@@ -1,6 +1,6 @@
 // Firebase 실시간 DB용 전송 계층. 실제 모임에서 쓰는 연결이다.
 // 함수 이름과 인자는 firebase 13.4.0 패키지의 선언 파일(public.d.ts)에서 확인했다.
-// 주의: 제작 환경에서는 Firebase에 접속할 수 없어 이 파일은 실제 서버로 시험하지 못했다(docs/REPORT.md 참조).
+// 제작 환경에서는 Firebase에 접속할 수 없다. 실제 서버 확인은 올린 주소의 연결 점검 화면(check.html)으로 한다(2026-12-05 통과, docs/REPORT.md 참조).
 
 import { initializeApp } from '../vendor/firebase/firebase-app.js';
 import { getAuth, signInAnonymously } from '../vendor/firebase/firebase-auth.js';

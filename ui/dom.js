@@ -3,6 +3,9 @@
 import { esc } from '../core/util.js';
 export { esc };
 
+/** 올린 판을 구분하는 표시. 공용 화면 오른쪽 위에 보인다. 새로 올린 뒤 이 값이 바뀌어 보이면 새 파일이 열린 것이다. */
+export const BUILD = '12.05-2';
+
 /** 객체를 HTML 속성에 넣을 수 있는 글자로. */
 export const attr = (obj) => esc(JSON.stringify(obj));
 
@@ -51,11 +54,30 @@ export function timer(until, now, cls = '') {
   return `<span class="timer ${cls} ${ms < 10000 ? 'hot' : ''}" data-until="${until}">${left(ms)}</span>`;
 }
 
+// 0이 된 뒤에도 잠깐은 화면을 덮어 둔다. 공용 화면이 다음 문제를 여는 데 0.3초쯤(먼저 낸 입력을 기다리는 시간) 걸리고 폰에 닿는 데 조금 더 걸리는데,
+// 그 사이에 지난 문제 화면이 다시 비치지 않게 하려는 것이다. 다음 문제가 오면 화면을 새로 그리면서 사라진다.
+const COUNT_HOLD_MS = 1200;
+const countShown = (ms, countMs) => ms > -COUNT_HOLD_MS && ms <= countMs;
+const countText = (ms) => (ms > 0 ? String(Math.ceil(ms / 1000)) : '');
+
+/** 화면 가득 3, 2, 1을 보여 주는 카운트다운. until 직전 countMs 동안 보이고, 숫자는 startTicker가 갱신한다. */
+export function countdown(until, countMs, now, label = '') {
+  if (!until) return '';
+  const ms = until - now;
+  return `<div class="countdown" data-count="${until}" data-count-ms="${countMs}" ${countShown(ms, countMs) ? '' : 'hidden'}><b>${countText(ms)}</b><span>${esc(label)}</span></div>`;
+}
+
 export function startTicker(root, getNow, onZero = null) {
   const fired = new Set();
   return setInterval(() => {
     const now = getNow();
     let hit = false;
+    for (const el of root.querySelectorAll('[data-count]')) {
+      const ms = Number(el.getAttribute('data-count')) - now;
+      const show = countShown(ms, Number(el.getAttribute('data-count-ms') || 3000));
+      if (el.hidden === show) el.hidden = !show;
+      if (show) { const num = el.querySelector('b'); const text = countText(ms); if (num && num.textContent !== text) num.textContent = text; }
+    }
     for (const el of root.querySelectorAll('[data-until]')) {
       const until = el.getAttribute('data-until');
       const ms = Number(until) - now;

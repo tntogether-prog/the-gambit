@@ -16,7 +16,9 @@ const started = Date.now();
 const log = (...a) => console.log(`[${((Date.now() - started) / 1000).toFixed(1).padStart(6)}초]`, ...a);
 
 // 시험이 오래 걸리지 않도록 문제 사이 쉬는 시간과 오답 잠금만 줄인 설정을 내준다. 나머지 규칙 숫자는 그대로다.
-const config = (await readFile(new URL('../config.js', import.meta.url), 'utf8')).replaceAll('gapMs: 6000', 'gapMs: 900').replace('lockMs: 30000', 'lockMs: 2500');
+const original = await readFile(new URL('../config.js', import.meta.url), 'utf8');
+const config = original.replace('gapMs: 7000, countMs: 3000', 'gapMs: 1500, countMs: 700').replaceAll('gapMs: 6000', 'gapMs: 900').replace('lockMs: 30000', 'lockMs: 2500');
+assert.ok(config.includes('gapMs: 1500, countMs: 700') && config.includes('gapMs: 900') && config.includes('lockMs: 2500'), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
 const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
 const base = `http://127.0.0.1:${relay.port}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
@@ -170,9 +172,23 @@ async function startGame(title, players) {
   await shot(host, `host-setup-${title}`);
   await hostClick('규칙 안내로');
   await host.waitForSelector('.rule-list');
+  if (title === '네모 세기') {                                                 // 규칙 안내에 2×2 예시 문제가 공용 화면과 폰에 함께 나온다
+    await host.waitForSelector('.sq-example .sq-mini');
+    await players[0].page.waitForSelector('.sq-example .sq-mini');
+    assert.equal(await host.$$eval('.sq-example .sq-mini', (els) => els.length), 4, '예시 문제의 정답 직사각형 4개가 보여야 한다');
+  }
   await shot(host, `host-rules-${title}`);
   await hostClick('게임 시작');
   await host.waitForFunction(() => window.__engine.s.phase === 'play');
+  if (title === '네모 세기') {                                                 // 첫 문제 앞: 3, 2, 1 카운트다운이 공용 화면과 폰에 뜬 뒤 3×3 판이 나온다
+    await host.waitForSelector('.countdown:not([hidden])');
+    await players[0].page.waitForSelector('.countdown:not([hidden])');
+    assert.equal(await host.evaluate(() => window.__engine.s.game.st.q), null, '카운트다운 동안에는 문제가 없어야 한다');
+    await host.waitForFunction(() => window.__engine.s.game.st.q);
+    assert.deepEqual(await host.evaluate(() => { const g = window.__engine.s.game.st.q.grid; return [g.length, g[0].length]; }), [3, 3], '첫 문제는 3×3 판이어야 한다');
+    await host.waitForSelector('.countdown', { state: 'detached' });
+    log('  네모 세기: 예시 문제 → 3, 2, 1 → 3×3 판 순서 확인');
+  }
 }
 
 /** 게임 하나를 화면 조작으로 끝까지 진행한다. chaos(k)는 k번째 걸음마다 불려 끊김이나 새로고침을 넣는다. */

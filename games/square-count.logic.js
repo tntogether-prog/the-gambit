@@ -3,6 +3,7 @@
 // 결정 사항 반영: 숫자 입력 제출, 오답은 30초 잠금, 정답 2회면 통과, 통과 단위가 절반(홀수면 올림)이면 종료, 통과 순서가 순위.
 
 import { BOARDS } from './square-count.boards.js';
+import { makeQuestion } from './square-count.gen.js';
 import { rngOf } from '../core/rng.js';
 import { ceilHalf } from '../core/util.js';
 
@@ -13,13 +14,20 @@ export const meta = {
   rules: [
     '숫자판과 목표 숫자가 동시에 공개되고 문제마다 5분이 주어집니다.',
     '한 칸, 정사각형, 서로 겹치는 직사각형도 경계가 다르면 각각 셉니다. 빈칸은 0입니다.',
+    '문제는 매번 새로 만들어집니다. 3×3 판에서 시작해 뒤로 갈수록 커지고, 가끔 빈칸이 많은 큰 판이 나옵니다. 목표 숫자가 0이면 빈칸으로만 된 직사각형을 셉니다.',
     '총개수를 숫자로 입력해 제출합니다. 가장 먼저 맞힌 쪽이 정답 1회를 얻고 그 문제는 닫힙니다.',
     '틀리면 30초 동안 다시 낼 수 없습니다.',
     '정답 2회를 얻으면 통과합니다. 참가 단위의 절반(홀수면 올림)이 통과하면 끝나고, 통과한 순서가 순위입니다.',
   ],
 };
 
-const DEFAULTS = { qMs: 300000, lockMs: 30000, need: 2, gapMs: 6000, mainCount: 24, passCount: null };
+// gapMs: 문제 사이 시간(결과 공개 + 카운트다운). countMs: 그 가운데 마지막 카운트다운(3, 2, 1) 시간. 첫 문제 앞에는 카운트다운만 한다.
+// source: 'gen'이면 문제를 매번 새로 만들고(square-count.gen.js), 'manual'이면 매뉴얼 부록 판을 1번부터 순서대로 낸다.
+// bigEvery: 몇 번째 문제마다 큰 판을 낼지(0이면 큰 판 없음).
+const DEFAULTS = { qMs: 300000, lockMs: 30000, need: 2, gapMs: 7000, countMs: 3000, mainCount: 24, passCount: null, source: 'gen', bigEvery: 6 };
+
+/** 규칙 안내에 보여 줄 예시 문제(매뉴얼 부록 1번 판). 본게임에는 나오지 않는다. */
+export const EXAMPLE = { grid: BOARDS[0].grid, target: BOARDS[0].target };
 const ok = (note) => ({ ok: true, note });
 const fail = (error) => ({ ok: false, error });
 
@@ -44,7 +52,11 @@ export function createState({ players, config = {}, seed = 1, now }) {
   const groups = Array.isArray(cfg.units) && cfg.units.length ? cfg.units : players.map((p) => [p.id]);
   const units = groups.map((members, i) => ({ id: 'u' + (i + 1), members, name: members.map((id) => names[id]).join('·') }));
   const st = {
-    cfg: { qMs: cfg.qMs, lockMs: cfg.lockMs, need: cfg.need, gapMs: cfg.gapMs, mainCount: Math.min(cfg.mainCount, BOARDS.length) },
+    cfg: {
+      qMs: cfg.qMs, lockMs: cfg.lockMs, need: cfg.need, gapMs: cfg.gapMs, countMs: Math.min(cfg.countMs, cfg.gapMs),
+      source: cfg.source === 'manual' ? 'manual' : 'gen', bigEvery: cfg.bigEvery,
+      mainCount: cfg.source === 'manual' ? Math.min(cfg.mainCount, BOARDS.length) : cfg.mainCount,
+    },
     units, who: Object.fromEntries(units.flatMap((u) => u.members.map((id) => [id, u.id]))),
     goal: cfg.passCount || ceilHalf(units.length),
     qi: -1, q: null, phase: 'gap', gapUntil: null,
@@ -52,7 +64,7 @@ export function createState({ players, config = {}, seed = 1, now }) {
     tsum: Object.fromEntries(units.map((u) => [u.id, 0])),
     passed: [], fills: [], lock: {}, tries: {}, last: null, rng: seed >>> 0,
   };
-  openNext(st, now);
+  st.gapUntil = now + st.cfg.countMs;                 // 첫 문제 앞: 3, 2, 1 카운트다운
   return st;
 }
 
@@ -60,7 +72,7 @@ function openNext(st, now) {
   st.qi++;
   st.lock = {};
   if (st.qi >= st.cfg.mainCount) return finishByExhaustion(st);
-  const board = BOARDS[st.qi];
+  const board = st.cfg.source === 'manual' ? BOARDS[st.qi] : makeQuestion(rngOf(st), st.qi + 1, { bigEvery: st.cfg.bigEvery });
   const rects = solve(board.grid, board.target);
   st.q = { n: board.n, grid: board.grid, target: board.target, openAt: now, deadline: now + st.cfg.qMs, answer: rects.length, rects };
   st.phase = 'q';
@@ -136,7 +148,7 @@ export function publicView(st) {
   return {
     phase: st.phase, qNo: st.qi + 1, total: st.cfg.mainCount, goal: st.goal, need: st.cfg.need,
     q: st.q && { n: st.q.n, grid: st.q.grid, target: st.q.target, deadline: st.q.deadline },   // 정답은 넣지 않는다
-    gapUntil: st.gapUntil,
+    gapUntil: st.gapUntil, countMs: st.cfg.countMs,
     units: st.units.map((u) => ({ id: u.id, name: u.name, members: u.members, score: st.score[u.id], pass: st.passed.indexOf(u.id) + 1, fill: st.fills.indexOf(u.id) + 1 })),
     locks: st.lock,
     last: st.last,

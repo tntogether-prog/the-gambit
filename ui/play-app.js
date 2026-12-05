@@ -5,7 +5,7 @@ import { connect } from '../core/transport.js';
 import { PlayerSession } from '../core/client.js';
 import { GAMES } from '../core/registry.js';
 import { normalizeCode } from '../core/util.js';
-import { morph, esc, attr, startTicker, keepAwake, browserSched, inAppBrowser, resultHtml } from './dom.js';
+import { morph, esc, attr, startTicker, keepAwake, browserSched, inAppBrowser, resultHtml, BUILD } from './dom.js';
 import { VIEWS } from './views.js';
 
 const app = document.getElementById('app');
@@ -33,6 +33,9 @@ async function boot() {
   }
   render();
 }
+
+/** 화면에 쓰는 현재 시각. 일시정지 중에는 멈춘 시각에 머문다. */
+const screenNow = () => { const pub = session && session.pub; return pub && pub.paused && pub.pausedAt ? pub.pausedAt : conn ? conn.serverNow() : Date.now(); };
 
 function render() { showAck(); morph(app, html()); }
 
@@ -62,7 +65,7 @@ function runHtml() {
   const net = !session.online ? `<span class="pill bad">연결 끊김 · 다시 붙는 중</span>` : session.slow ? `<span class="pill hot">전송 지연</span>` : session.busy ? `<span class="pill quiet">전송 중</span>` : `<span class="pill ok">연결됨</span>`;
   const bar = `<header class="topbar"><span class="who">${esc(mine ? mine.name : session.name)}</span><span class="room">방 <b class="code">${esc(code)}</b></span><span class="grow"></span>${net}</header>`;
   if (!mine) return `${bar}<main class="center-page"><h2>명단에 없습니다</h2><p>공용 화면에서 내보냈거나 아직 등록되지 않았습니다.</p><button class="btn primary" data-act="rejoin">다시 참가</button></main>`;
-  const x = { me, now: conn.serverNow(), name: nameOf, local: ui.local, busy: session.busy };
+  const x = { me, now: screenNow(), name: nameOf, local: ui.local, busy: session.busy };
   const paused = pub.paused ? `<div class="banner hot">일시정지 중입니다</div>` : '';
   const toast = ui.toast ? `<div class="toast ${ui.toast.ok ? 'ok' : 'bad'}">${esc(ui.toast.msg)}</div>` : '';
   return `${bar}${paused}<main class="phone phase-${pub.phase}">${phaseHtml(pub, priv, x, mine)}</main>${toast}`;
@@ -71,7 +74,8 @@ function runHtml() {
 function phaseHtml(pub, priv, x, mine) {
   if (pub.phase === 'lobby') {
     return `<div class="panel center"><p class="big">대기실</p><p class="hint">참가자 ${pub.roster.length}명 · 공용 화면에서 시작하면 여기 화면이 바뀝니다</p>
-      <button class="btn ${mine.ready ? 'ok' : 'primary'} wide" data-act="ready">${mine.ready ? '준비 완료 (누르면 취소)' : '준비됐어요'}</button></div>`;
+      <button class="btn ${mine.ready ? 'ok' : 'primary'} wide" data-act="ready">${mine.ready ? '준비 완료 (누르면 취소)' : '준비됐어요'}</button></div>
+      <p class="hint center">버전 ${BUILD}</p>`;
   }
   if (pub.phase === 'check') {
     const order = pub.check.order;
@@ -86,7 +90,7 @@ function phaseHtml(pub, priv, x, mine) {
     if (!meta) return `<div class="panel center"><p class="big">게임을 고르는 중</p><p class="hint">공용 화면을 봐 주세요</p></div>`;
     const inGame = pub.setup.picked.includes(x.me);
     return `<div class="panel"><p class="big">${esc(meta.name)}</p><p>${esc(meta.summary)}</p><p class="tag ${inGame ? 'ok' : ''}">${inGame ? '이번 게임 참가자입니다' : '이번 게임은 관전합니다'}</p>
-      ${pub.phase === 'rules' ? `<ol class="rule-list">${meta.rules.map((r) => `<li>${esc(r)}</li>`).join('')}</ol>` : ''}</div>`;
+      ${pub.phase === 'rules' ? `<ol class="rule-list">${meta.rules.map((r) => `<li>${esc(r)}</li>`).join('')}</ol>${VIEWS[meta.id].rulesHtml ? VIEWS[meta.id].rulesHtml() : ''}` : ''}</div>`;
   }
   if (pub.phase === 'play' || pub.phase === 'result') {
     const game = pub.game;
@@ -164,6 +168,6 @@ app.addEventListener('submit', async (ev) => {
 });
 
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') render(); });
-startTicker(app, () => (conn ? conn.serverNow() : Date.now()), () => render());
+startTicker(app, screenNow, () => render());
 keepAwake();
 boot();

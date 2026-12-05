@@ -1,9 +1,9 @@
-// 가상 참가자. 자기 폰에 보이는 정보(공개 정보 + 자기 개인 정보)만 보고 입력을 정한다.
-// 가끔 일부러 틀리거나 규칙에 어긋난 입력도 낸다.
+// 가상 참가자의 판단. 자기 폰에 보이는 정보(공개 정보 + 자기 개인 정보)만 보고 입력을 정한다.
+// 가끔 일부러 틀리거나 섣부른 선언도 한다. 자동 시험(tests/)과 연습 상대(core/practice-bot.js)가 함께 쓴다.
 
-import { solve } from '../../games/square-count.logic.js';
-import { findSets } from '../../games/gyeol-hap.logic.js';
-import { legalMoves } from '../../games/twelve-janggi.logic.js';
+import { solve } from '../games/square-count.logic.js';
+import { findSets } from '../games/gyeol-hap.logic.js';
+import { legalMoves } from '../games/twelve-janggi.logic.js';
 
 const COLORS = ['R', 'G', 'B'];
 

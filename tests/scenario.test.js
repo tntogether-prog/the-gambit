@@ -9,7 +9,7 @@ import { P } from '../core/room.js';
 import { MemoryConn } from '../core/transport-memory.js';
 import { HostEngine } from '../core/engine.js';
 import { World, drive } from './helpers/world.js';
-import { BOTS, junkAction } from './helpers/bots.js';
+import { BOTS, junkAction } from '../core/bots.js';
 import { solve } from '../games/square-count.logic.js';
 
 const SCALE = Number(process.env.GAMBIT_SCALE || 0.05);
@@ -247,7 +247,7 @@ test('제출 순서: 늦게 닿은 입력이 서버 시각으로는 더 이르�
   const w = await openEvening(303, 3);
   const uids = w.pub.roster.map((r) => r.id);
   startGame(w, 'square-count', uids);
-  await w.idle(1000);
+  await w.idle(4000);                                                     // 첫 문제 앞 카운트다운 3초
   const view = w.pub.game.view;
   const n = solve(view.q.grid, view.q.target).length;
   const gid = w.s.game.gid;
@@ -347,7 +347,7 @@ test('폰이 확인을 못 받고 다시 보낸 입력은 한 번만 처리된�
   await w.addPhone('가'); await w.addPhone('나'); await w.addPhone('다');
   await w.idle(2000);
   startGame(w, 'square-count', ['U01', 'U02', 'U03']);
-  await w.idle(1000);
+  await w.idle(4000);                                                     // 첫 문제 앞 카운트다운 3초
   const phone = w.phone('U01');
   const view = phone.session.pub.game.view;
   const wrong = solve(view.q.grid, view.q.target).length + 1;

@@ -1,0 +1,138 @@
+// 연습 상대. 폰 한 대처럼 방에 들어와 사람과 비슷한 속도로 게임을 한다.
+// "무엇을 낼지"는 core/bots.js의 가상 참가자와 같고(자기 폰에 보이는 정보만 쓴다), 여기서는 "언제 누를지"를 정한다.
+// 브라우저의 연습 상대 화면(bots.html)과 자동 시험(tests/practice.test.js)이 함께 쓴다.
+// 예외: 네모 세기에서는 판을 직접 세어 정답을 알고, 판이 어려울수록 오래 기다렸다가 낸다(사람이 세는 시간을 흉내 낸다).
+
+import { BOTS } from './bots.js';
+import { solve } from '../games/square-count.logic.js';
+
+/** 빠르기. k는 생각하는 시간에 곱하는 값이다. */
+export const SPEEDS = {
+  slow: { name: '느리게', k: 1.6 },
+  normal: { name: '보통', k: 1 },
+  fast: { name: '빠르게', k: 0.45 },
+  turbo: { name: '아주 빠르게 (시험용)', k: 0.04 },
+};
+
+const sec = (a, b) => [a * 1000, b * 1000];
+
+/** 네모 세기에서 사람이 판 하나를 세는 데 걸릴 법한 시간(초). 칸 수와 정답 개수가 많을수록 길고, 210초를 넘지 않는다. */
+export function countSeconds(grid, answer) {
+  return Math.min(210, 8 + grid.length * grid[0].length * 2.2 + answer * 1.6);
+}
+
+/**
+ * 게임별로 "지금 내가 정할 일"을 돌려준다. 할 일이 없으면 null.
+ * key: 같은 일인지 가리는 이름표(바뀌면 새로 생각한다). range: 생각하는 시간 범위(ms, 빠르기를 곱한다).
+ * wait: 빠르기와 상관없이 먼저 기다려야 하는 시간(ms). keepDeadline: 마감 직전에는 꼭 누르게 할지.
+ */
+const PLANS = {
+  'square-count'(v, pv, me, now) {
+    if (!v.q || pv.passed) return null;
+    const base = countSeconds(v.q.grid, solve(v.q.grid, v.q.target).length);
+    const lockWait = Math.max(0, pv.lockUntil - now);
+    const retry = !!pv.lastTry && pv.lastTry.qi === v.qNo - 1 && !pv.lastTry.ok;
+    if (retry || lockWait) return { key: `q${v.qNo}:retry${pv.lockUntil}`, wait: lockWait, range: [base * 200, base * 500] };   // 틀린 뒤: 잠금이 풀리고 다시 센 다음 낸다
+    return { key: `q${v.qNo}`, range: [base * 700, base * 1400] };
+  },
+  heavy13(v, pv, me) {
+    if (v.phase === 'submit') return pv.mine ? null : { key: `s${v.round}`, range: sec(3, 12), keepDeadline: true };
+    if (v.phase === 'place' && v.cur === me) return { key: `p${v.round}:${(v.queue || []).length}:${(v.held || []).length}:${v.curKind}`, range: sec(2, 6), keepDeadline: true };
+    return null;
+  },
+  'black-white'(v, pv, me) {
+    if (v.phase === 'choose') return v.chooser === me ? { key: 'choose', range: sec(2, 5) } : null;
+    if (v.phase === 'lead') return v.lead === me ? { key: `l${v.set}:${v.round}`, range: sec(3, 9), keepDeadline: true } : null;
+    if (v.phase === 'follow') return v.lead !== me ? { key: `f${v.set}:${v.round}`, range: sec(3, 9), keepDeadline: true } : null;
+    return null;
+  },
+  'gyeol-hap'(v, pv, me) {
+    if (v.turn !== me) return null;
+    if (v.phase === 'turn') return { key: `t${v.bi}:${v.found.length}:${v.log.length}:${JSON.stringify(v.passes)}`, range: sec(1.5, 6), keepDeadline: true };
+    if (v.phase === 'name') return { key: `n${v.bi}:${v.log.length}`, range: sec(1, 3), keepDeadline: true };
+    return null;
+  },
+  'twelve-janggi'(v, pv, me) {
+    return v.phase === 'play' && v.turn === pv.side ? { key: `m${v.game}:${v.moves}`, range: sec(2, 7), keepDeadline: true } : null;
+  },
+};
+
+/** 화면에 보여 줄 "방금 한 일". 숨겨야 하는 내용(낸 숫자 등)은 적지 않는다. */
+const LABELS = { answer: '답을 냄', submit: '카드를 냄', place: '돌을 놓음', hold: '보류함', first: '첫 선을 정함', play: '타일을 냄', hap: '합 선언', gyeol: '결 선언', pass: '넘김', name: '세 장을 지목', move: '말을 옮김', drop: '말을 내려놓음' };
+
+function squareAnswer(v, rng) {
+  const answer = solve(v.q.grid, v.q.target).length;
+  if (rng.next() < 0.72) return { t: 'answer', q: v.qNo - 1, n: answer };
+  const off = rng.pick(answer >= 20 ? [-3, -2, -1, 1, 2, 3] : [-2, -1, 1, 2]);                // 잘못 센 경우
+  return { t: 'answer', q: v.qNo - 1, n: Math.max(0, answer + off) };
+}
+
+export class PracticeBot {
+  /** session: 이미 입장한 PlayerSession. rng: core/rng.js의 난수기. speed: 생각하는 시간에 곱하는 값. */
+  constructor({ session, rng, speed = 1, name = '' }) {
+    Object.assign(this, { session, rng, speed, name });
+    this.key = null;        // 지금 생각 중인 일
+    this.at = 0;            // 누를 시각(서버 시각)
+    this.note = '연결 중';  // 화면에 보여 줄 상태
+    this.sent = 0;
+  }
+
+  /** 새 일이면 누를 시각을 정하고, 그 시각이 됐는지 알려 준다. */
+  due(key, now, plan, deadline = null) {
+    if (this.key !== key) {
+      this.key = key;
+      const [lo, hi] = plan.range;
+      this.at = now + (plan.wait || 0) + (lo + this.rng.next() * (hi - lo)) * this.speed;
+      if (plan.keepDeadline && deadline) this.at = Math.max(now + 250, Math.min(this.at, deadline - 1200));   // 시간 초과로 넘어가지 않게
+    }
+    return now >= this.at;
+  }
+
+  say(note) { this.note = note; return note; }
+
+  /** 주기적으로 부른다. now는 서버 시각(ms). 입력을 보냈으면 true. */
+  tick(now) {
+    const s = this.session;
+    if (!s.registered) { this.say('입장 중'); return false; }
+    if (!s.online) { this.say('연결 끊김 · 다시 붙는 중'); return false; }
+    const pub = s.pub;
+    if (!pub) { this.say('방 정보를 받는 중'); return false; }
+    if (!s.inRoster) { this.say('명단에 없음'); return false; }
+    if (s.busy) return false;                                         // 보낸 입력의 처리 결과를 기다리는 중
+    if (pub.paused) { this.say('일시정지'); return false; }
+
+    if (pub.phase === 'lobby') {
+      const mine = pub.roster.find((r) => r.id === s.uid);
+      if (mine.ready) { this.key = null; this.say('대기실 · 준비 완료'); return false; }
+      if (!this.due('ready', now, { range: sec(0.5, 2.5) })) { this.say('대기실'); return false; }
+      this.key = null;
+      s.send('ready', { on: true });
+      return this.acted('준비 표시');
+    }
+    if (pub.phase === 'check') {
+      const order = pub.check && pub.check.order;
+      if (!order || !order.open || order.taps.some((t) => t.id === s.uid)) { this.say('연결 점검'); return false; }
+      if (!this.due(`tap${order.n}`, now, { range: sec(0.3, 2.5) })) { this.say('연결 점검 · 누를 준비'); return false; }
+      this.key = null;
+      s.send('tap', {});
+      return this.acted('순서 점검 버튼을 누름');
+    }
+    if (pub.phase !== 'play' || !pub.game) { this.key = null; this.say(pub.phase === 'result' ? '결과 화면' : pub.phase === 'rules' ? '규칙 안내' : '게임 고르는 중'); return false; }
+
+    const g = pub.game;
+    if (!g.players.includes(s.uid)) { this.say('관전 중'); return false; }
+    const priv = s.priv;
+    if (!priv || priv.gid !== g.gid || !priv.view || !PLANS[g.id]) return false;   // 내 화면 정보가 아직 안 왔다
+    const v = g.view, pv = priv.view;
+    const plan = PLANS[g.id](v, pv, s.uid, now);
+    if (!plan) { this.key = null; this.say('차례를 기다리는 중'); return false; }
+    if (!this.due(`${g.gid}:${plan.key}`, now, plan, v.deadline || null)) { this.say('생각하는 중'); return false; }
+    this.key = null;                                                  // 같은 일을 다시 정하게 되면 새로 생각한다
+    const action = g.id === 'square-count' ? squareAnswer(v, this.rng) : BOTS[g.id](v, pv, s.uid, this.rng, now);
+    if (!action) { this.say('망설이는 중'); return false; }
+    s.sendGame(action);
+    return this.acted(LABELS[action.t] || '입력을 보냄');
+  }
+
+  acted(what) { this.sent++; this.say(`${what} (${this.sent}번째 입력)`); return true; }
+}

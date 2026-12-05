@@ -216,6 +216,11 @@ export class HostEngine {
     const me = s.roster[uid];
     if (!me || me.gone) return fail('명단에 없는 참가자입니다');
     if (type === 'ready') { me.ready = !!(payload && payload.on); return ok(); }
+    if (type === 'leave') {                                         // 스스로 나가기. 내보내기와 같고, 다시 참가하면 돌아온다
+      if (s.phase !== 'lobby') return fail('대기실에서만 나갈 수 있습니다');
+      me.gone = true; me.ready = false;
+      return ok();
+    }
     if (type === 'tap') {
       const order = s.phase === 'check' && s.check && s.check.order;
       if (!order || !order.open) return fail('순서 점검 중이 아닙니다');
@@ -388,7 +393,7 @@ export class HostEngine {
     const logic = this.logic();
     const order = s.check && s.check.order;
     return {
-      phase: s.phase, code: s.code, paused: !!s.paused,
+      phase: s.phase, code: s.code, paused: !!s.paused, pausedAt: s.paused ? s.paused.at : null,
       roster: this.activeIds().map((id) => ({ id, name: s.roster[id].name, ready: !!s.roster[id].ready })),
       check: s.check && {
         secret: s.check.secret && { shown: s.check.secret.shown, codes: s.check.secret.shown ? s.check.secret.codes : null },

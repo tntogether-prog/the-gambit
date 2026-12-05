@@ -6,7 +6,7 @@ import { HostEngine, problemWith } from '../core/engine.js';
 import { GAMES, GAME_LIST } from '../core/registry.js';
 import { createRoom, P } from '../core/room.js';
 import { normalizeCode } from '../core/util.js';
-import { morph, esc, attr, timer, startTicker, keepAwake, browserSched, resultHtml } from './dom.js';
+import { morph, esc, attr, timer, startTicker, keepAwake, browserSched, resultHtml, BUILD } from './dom.js';
 import { VIEWS } from './views.js';
 
 const app = document.getElementById('app');
@@ -53,6 +53,8 @@ async function boot() {
 }
 
 const joinUrl = () => new URL(`play.html?room=${code}`, location.href).href;
+/** 화면에 쓰는 현재 시각. 일시정지 중에는 멈춘 시각에 머문다(남은 시간 표시가 흐르지 않게). */
+const screenNow = () => { const pub = engine && engine.pub; return pub && pub.paused && pub.pausedAt ? pub.pausedAt : conn ? conn.serverNow() : Date.now(); };
 const nameOf = (id) => { const r = engine && engine.s && engine.s.roster[id]; return r ? r.name : '?'; };
 function toast(text) { ui.toast = text; render(); setTimeout(() => { if (ui.toast === text) { ui.toast = null; render(); } }, 3500); }
 const cmd = (type, payload) => `data-cmd='${attr({ type, payload })}'`;
@@ -69,11 +71,12 @@ function html() {
   if (ui.stage === 'error') return `<main class="center-page"><h1>공용 화면을 열 수 없습니다</h1><p>${esc(ui.error)}</p><div class="row"><a class="btn primary" href="?new=1">새 방 만들기</a><a class="btn" href="index.html">처음으로</a></div></main>`;
   const pub = engine.pub;
   if (!pub) return `<main class="center-page"><p class="hint">방을 불러오는 중…</p></main>`;
-  const x = { me: null, now: conn.serverNow(), name: nameOf, local: {}, busy: false };
+  const x = { me: null, now: screenNow(), name: nameOf, local: {}, busy: false };
   const status = [
     `<span class="pill ${engine.connected ? 'ok' : 'bad'}">${engine.connected ? '연결됨' : '연결 끊김'}</span>`,
     engine.lastCommitError ? `<span class="pill bad">기록 실패</span>` : '',
     `<span class="pill quiet">${transportName(CONFIG)}</span>`,
+    `<span class="pill quiet" title="올린 판 표시">버전 ${BUILD}</span>`,
     ui.awake ? '' : `<span class="pill quiet" title="이 브라우저는 화면 꺼짐 방지를 쓸 수 없습니다">화면 꺼짐 주의</span>`,
   ].join('');
   const bar = `<header class="topbar"><span class="brand">바보 중에 젤 똑똑이</span><span class="room">방 코드 <b class="code">${esc(code)}</b></span><span class="url">${esc(joinUrl())}</span><span class="grow"></span>${status}</header>`;
@@ -100,7 +103,7 @@ function phaseHtml(pub, x) {
   if (pub.phase === 'lobby') {
     return `<section class="lobby"><div class="join-box"><p>폰으로 들어오세요</p><p class="code xl">${esc(code)}</p><p class="url">${esc(joinUrl())}</p></div>
       <h2>참가자 ${pub.roster.length}명 <small>(접속 ${online}명)</small></h2>${rosterHtml(pub, { kick: true })}</section>
-      <footer class="controls">${btn('연결 점검', 'check.open', {}, '', !pub.roster.length)}${btn('게임 고르기', 'setup.open', {}, 'primary', !pub.roster.length)}</footer>`;
+      <footer class="controls"><a class="btn ghost left" href="bots.html?room=${esc(code)}" target="_blank" rel="noopener" title="혼자 시험할 때 쓰는 연습 상대를 새 창에서 들여보냅니다">연습 상대 (혼자 시험용)</a>${btn('연결 점검', 'check.open', {}, '', !pub.roster.length)}${btn('게임 고르기', 'setup.open', {}, 'primary', !pub.roster.length)}</footer>`;
   }
   if (pub.phase === 'check') {
     const secret = pub.check.secret, order = pub.check.order;
@@ -127,7 +130,7 @@ function phaseHtml(pub, x) {
   }
   if (pub.phase === 'rules') {
     const meta = GAMES.get(pub.setup.gameId).meta;
-    return `<section class="rules"><h2>${esc(meta.name)}</h2><p class="big">${esc(meta.summary)}</p><ol class="rule-list">${meta.rules.map((r) => `<li>${esc(r)}</li>`).join('')}</ol>
+    return `<section class="rules"><h2>${esc(meta.name)}</h2><p class="big">${esc(meta.summary)}</p><div class="rules-body ${VIEWS[meta.id].rulesHtml ? 'split' : ''}"><ol class="rule-list">${meta.rules.map((r) => `<li>${esc(r)}</li>`).join('')}</ol>${VIEWS[meta.id].rulesHtml ? VIEWS[meta.id].rulesHtml() : ''}</div>
       <p class="hint">참가자 ${pub.setup.picked.length}명: ${esc(pub.setup.picked.map(nameOf).join(', '))}</p></section>
       <footer class="controls">${btn('뒤로', 'rules.back', {})}${btn('게임 시작', 'rules.start', {}, 'primary')}</footer>`;
   }
@@ -161,6 +164,6 @@ app.addEventListener('click', (ev) => {
   else render();
 });
 
-startTicker(app, () => (conn ? conn.serverNow() : Date.now()));
+startTicker(app, screenNow, () => render());
 keepAwake((on) => { if (ui.awake !== on) { ui.awake = on; render(); } });
 boot();

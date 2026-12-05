@@ -1,28 +1,37 @@
 // 네모 세기 화면. 규칙 파일이 추려 준 정보(공개 정보 v, 개인 정보 pv)만으로 그린다.
 
-import { esc, attr, timer } from '../ui/dom.js';
+import { esc, attr, timer, countdown } from '../ui/dom.js';
+import { solve, EXAMPLE } from './square-count.logic.js';
+
+const rectName = (r) => (r[0] === r[1] ? r[0] : `${r[0]}–${r[1]}`);
+/** 숫자 뒤에 붙는 조사. 2, 4, 5, 9로 끝나는 수는 받침 없이 읽히므로 '가', 나머지는 '이'. */
+const iGa = (n) => ([2, 4, 5, 9].includes(Math.abs(n) % 10) ? '가' : '이');
 
 function gridHtml(grid, cls = '') {
   const cols = grid[0].length;
+  if (grid.length * cols >= 36) cls += ' big';                                // 큰 판은 칸 사이를 좁힌다
   const head = `<span class="sq-h"></span>${grid[0].map((_, c) => `<span class="sq-h">${String.fromCharCode(65 + c)}</span>`).join('')}`;
   const rows = grid.map((row, r) => `<span class="sq-h">${r + 1}</span>${row.map((n) => `<span class="sq-c ${n === 0 ? 'zero' : ''}">${n === 0 ? '' : n}</span>`).join('')}`).join('');
-  return `<div class="sq-grid ${cls}" style="--cols:${cols}">${head}${rows}</div>`;
+  return `<div class="sq-grid ${cls}" style="--cols:${cols};--rows:${grid.length}">${head}${rows}</div>`;
 }
 
-function lastHtml(v, x) {
+/** 직전 문제의 결과 한 줄: 누가 맞혔는지와 정답 개수. */
+function lastLine(v) {
   const last = v.last;
-  if (!last) return '';
   const who = last.winner ? esc(v.units.find((u) => u.id === last.winner).name) : null;
-  return `<div class="panel sq-last">
-    <p class="big">${who ? `<b>${who}</b> 정답!` : '시간 초과'} · 정답은 <b>${last.answer}개</b></p>
-    <p class="hint">${last.rects.length ? last.rects.map((r) => (r[0] === r[1] ? r[0] : `${r[0]}–${r[1]}`)).join('  ·  ') : '해당하는 직사각형이 없습니다'}</p>
-    ${v.phase === 'gap' ? `<p class="hint">다음 문제까지 ${timer(v.gapUntil, x.now)}</p>` : ''}
-  </div>`;
+  return `${who ? `<span class="sq-who">${who}</span> 정답!` : '시간 초과'} · 정답은 <b>${last.answer}개</b>`;
+}
+
+/** 정답 직사각형 목록. 많으면 앞의 몇 개만 보여 준다. */
+function rectsText(last, max) {
+  if (!last.rects.length) return '해당하는 직사각형이 없습니다';
+  const shown = last.rects.length > max ? last.rects.slice(0, max - 4) : last.rects;
+  return shown.map((r) => `<span class="nb">${rectName(r)}</span>`).join(' · ') + (shown.length < last.rects.length ? ` · <span class="nb">… 외 ${last.rects.length - shown.length}개</span>` : '');
 }
 
 function unitsHtml(v, x) {
   return `<ul class="sq-units ${v.units.length > 9 ? 'many' : ''}">${v.units.map((u) => {
-    const lock = (v.locks[u.id] || 0) > x.now;
+    const lock = v.phase === 'q' && (v.locks[u.id] || 0) > x.now;
     const dots = Array.from({ length: v.need }, (_, i) => `<i class="dot ${i < u.score ? 'on' : ''}"></i>`).join('');
     return `<li class="${u.pass || u.fill ? 'pass' : ''} ${u.members.includes(x.me) ? 'me' : ''}">
       <span class="who">${esc(u.name)}</span><span class="dots">${dots}</span>
@@ -34,10 +43,36 @@ function unitsHtml(v, x) {
 export function publicHtml(v, x) {
   const passed = v.units.filter((u) => u.pass).length;
   const head = `<header class="g-head"><h2>네모 세기</h2><span class="pill">문제 ${Math.min(v.qNo, v.total)} / ${v.total}</span><span class="pill">통과 ${passed} / ${v.goal}</span></header>`;
+  // 문제가 닫히면 목표 숫자가 있던 자리에 결과가 나오고, 판은 같은 자리에 흐리게 남는다.
   const body = v.q
     ? `<div class="sq-main"><div class="sq-target">목표 숫자 <b>${v.q.target}</b>${timer(v.q.deadline, x.now, 'xl')}</div>${gridHtml(v.q.grid, 'xl')}</div>`
-    : `<div class="sq-main">${v.last ? `<div class="sq-target">목표 숫자 <b>${v.last.target}</b></div>${gridHtml(v.last.grid, 'xl dim')}` : ''}${lastHtml(v, x)}</div>`;
-  return `${head}<div class="g-cols">${body}<aside>${unitsHtml(v, x)}</aside></div>`;
+    : v.last
+      ? `<div class="sq-main"><div class="sq-target sq-done">${lastLine(v)}</div>${gridHtml(v.last.grid, 'xl dim')}</div>`
+      : `<div class="sq-main">${v.phase === 'gap' ? '<p class="big">곧 첫 문제가 공개됩니다</p>' : ''}</div>`;
+  const lastBox = !v.q && v.last ? `<div class="panel sq-last"><h4>목표 숫자 ${v.last.target} · 합이 ${v.last.target}${iGa(v.last.target)} 되는 직사각형</h4><p class="hint">${rectsText(v.last, 16)}</p></div>` : '';
+  return `${head}<div class="g-cols">${body}<aside>${lastBox}${unitsHtml(v, x)}</aside></div>${gapCount(v, x)}`;
+}
+
+/** 문제 사이(그리고 첫 문제 앞)의 3, 2, 1. */
+function gapCount(v, x) {
+  return v.phase === 'gap' ? countdown(v.gapUntil, v.countMs, x.now, v.last ? '다음 문제' : '첫 문제') : '';
+}
+
+/** 규칙 안내 화면에 붙는 예시 문제. 2×2 판은 본게임에 나오지 않는다. */
+export function rulesHtml() {
+  const { grid, target } = EXAMPLE;
+  const rects = solve(grid, target);
+  const pos = (name) => [Number(name.slice(1)) - 1, name.charCodeAt(0) - 65];
+  const mini = (rect) => {
+    const [r1, c1] = pos(rect[0]), [r2, c2] = pos(rect[1]);
+    const cells = grid.map((row, r) => row.map((n, c) => `<span class="sq-c ${n === 0 ? 'zero' : ''} ${r >= r1 && r <= r2 && c >= c1 && c <= c2 ? 'on' : ''}">${n === 0 ? '' : n}</span>`).join('')).join('');
+    return `<figure class="sq-mini"><div class="sq-minigrid" style="--cols:${grid[0].length}">${cells}</div><figcaption>${rectName(rect)}</figcaption></figure>`;
+  };
+  return `<div class="panel sq-example"><h4>예시 문제</h4>
+    <div class="sq-target">목표 숫자 <b>${target}</b></div>${gridHtml(grid)}
+    <p>합이 ${target}${iGa(target)} 되는 직사각형은 아래 ${rects.length}개 → 정답 <b>${rects.length}</b></p>
+    <div class="sq-minis">${rects.map(mini).join('')}</div>
+    <p class="hint">A1–B1처럼 빈칸이 끼어도 합이 맞으면 셉니다. 본게임은 3×3 판부터 시작합니다.</p></div>`;
 }
 
 export const localKey = (v) => `sq:${v.qNo}:${v.phase}`;
@@ -52,17 +87,21 @@ export function reduceLocal(local, msg) {
 export function phoneHtml(v, pv, x) {
   const mine = v.units.find((u) => u.id === pv.unit);
   if (pv.passed) return `<div class="panel center"><p class="big">통과했습니다</p><p class="hint">${mine.pass}번째 통과 · 남은 사람들이 끝날 때까지 기다려 주세요</p></div>${unitsHtml(v, x)}`;
-  if (!v.q) return `${lastHtml(v, x)}${unitsHtml(v, x)}`;
+  if (!v.q) {
+    const box = v.last ? `<div class="panel sq-last"><p class="big">${lastLine(v)}</p><p class="hint">${rectsText(v.last, 24)}</p></div>` : '<div class="panel center"><p class="big">곧 첫 문제가 공개됩니다</p></div>';
+    return `${box}${unitsHtml(v, x)}${gapCount(v, x)}`;
+  }
   const locked = pv.lockUntil > x.now;
   const n = x.local.n || '';
-  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => `<button class="key" data-ui='${attr({ k: 'd', d })}'>${d}</button>`).join('');
+  const key = (d) => `<button class="key" data-ui='${attr({ k: 'd', d })}'>${d}</button>`;
+  // 숫자판은 두 줄이다. 큰 판이 나와도 판과 숫자판이 한 화면에 들어오게 하려는 것이다.
   return `<div class="sq-phone">
     <div class="sq-target">문제 ${v.qNo} · 목표 <b>${v.q.target}</b>${timer(v.q.deadline, x.now)}</div>
     ${gridHtml(v.q.grid)}
-    <p class="hint">합이 ${v.q.target}이 되는 직사각형은 모두 몇 개? · 내 정답 ${mine.score} / ${v.need}</p>
-    ${locked ? `<div class="panel bad center">오답입니다. ${timer(pv.lockUntil, x.now)} 뒤에 다시 낼 수 있습니다</div>` : ''}
+    ${locked ? `<div class="panel bad center"><p>오답입니다. ${timer(pv.lockUntil, x.now)} 뒤에 다시 낼 수 있습니다</p></div>`
+    : `<p class="hint center">합이 ${v.q.target}${iGa(v.q.target)} 되는 직사각형은 모두 몇 개? · 내 정답 ${mine.score} / ${v.need}</p>`}
     <div class="sq-entry"><output class="sq-n">${n === '' ? '<i>개수</i>' : esc(n)}</output>
       <button class="btn primary" ${n === '' || locked || x.busy ? 'disabled' : ''} data-send='${attr({ t: 'answer', q: v.qNo - 1, n: Number(n) })}' data-clear="1">제출</button></div>
-    <div class="keypad">${keys}<button class="key" data-ui='${attr({ k: 'clr' })}'>지움</button><button class="key" data-ui='${attr({ k: 'd', d: '0' })}'>0</button><button class="key" data-ui='${attr({ k: 'bs' })}'>←</button></div>
+    <div class="keypad">${['1', '2', '3', '4', '5'].map(key).join('')}<button class="key" data-ui='${attr({ k: 'bs' })}'>←</button>${['6', '7', '8', '9', '0'].map(key).join('')}<button class="key word" data-ui='${attr({ k: 'clr' })}'>지움</button></div>
   </div>`;
 }

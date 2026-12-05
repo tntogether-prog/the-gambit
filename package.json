@@ -9,7 +9,8 @@
     "test:full": "GAMBIT_SCALE=1 node --test tests/*.test.js",
     "e2e": "node tests-e2e/evening.e2e.js",
     "e2e:check": "node tests-e2e/check.e2e.js",
-    "relay": "node server/relay.js"
+    "relay": "node server/relay.js",
+    "e2e:bots": "node tests-e2e/bots.e2e.js"
   },
   "devDependencies": {
     "playwright-core": "^1.50.0",

@@ -3,9 +3,45 @@
 
 import { clone, pushId } from './util.js';
 
+/**
+ * 이벤트 통로 하나를 접속자 여러 개가 함께 쓰게 해 준다(연습 상대 화면처럼 한 페이지가 접속자를 여러 개 만들 때).
+ * 브라우저는 같은 서버로 여는 통로 수를 6개쯤으로 제한하므로, 접속자마다 통로를 따로 열면 일곱 번째부터 멈춘다.
+ */
+export class RelayMux {
+  constructor({ base = '' } = {}) {
+    this.base = base;
+    this.id = 'm' + pushId(Date.now()).replace(/[^A-Za-z0-9]/g, 'x');
+    this.es = null;
+    this.ready = false;
+    this.opening = null;
+    this.conns = new Map();           // 접속 번호 → RelayConn
+  }
+
+  open() {
+    if (this.ready) return Promise.resolve();
+    if (this.opening) return this.opening;
+    this.opening = new Promise((resolve, reject) => {
+      this.id = 'm' + pushId(Date.now()).replace(/[^A-Za-z0-9]/g, 'x');      // 다시 열 때는 새 번호로
+      const es = new EventSource(`${this.base}/api/stream?mux=${encodeURIComponent(this.id)}`);
+      this.es = es;
+      es.onopen = () => { this.ready = true; resolve(); };
+      es.onmessage = (m) => { const ev = JSON.parse(m.data); const conn = this.conns.get(ev.cid); if (conn) conn.deliver(ev); };
+      es.onerror = () => {
+        reject(new Error('STREAM'));
+        if (this.es !== es) return;
+        es.close(); this.es = null; this.ready = false;
+        const all = [...this.conns.values()];
+        this.conns.clear();
+        for (const conn of all) conn.drop();                                 // 서버는 이미 모두 끊긴 것으로 처리했다
+      };
+    }).finally(() => { this.opening = null; });
+    return this.opening;
+  }
+}
+
 export class RelayConn {
-  constructor({ base = '', storageKey = 'gambit.uid' } = {}) {
-    Object.assign(this, { base, storageKey });
+  constructor({ base = '', storageKey = 'gambit.uid', mux = null } = {}) {
+    Object.assign(this, { base, storageKey, mux });
     this.uid = null;
     this.cid = null;
     this.es = null;
@@ -49,11 +85,13 @@ export class RelayConn {
     if (this.online) return Promise.resolve();
     if (this.connecting) return this.connecting;
     this.connecting = (async () => {
+      if (this.mux) await this.mux.open();
       const t0 = Date.now();
-      const hello = await this.post('/api/connect', { uid: this.uid });
+      const hello = await this.post('/api/connect', this.mux ? { uid: this.uid, mux: this.mux.id } : { uid: this.uid });
       this.offset = hello.now - (t0 + Date.now()) / 2;
       this.cid = hello.cid;
-      await new Promise((resolve, reject) => {
+      if (this.mux) this.mux.conns.set(this.cid, this);
+      else await new Promise((resolve, reject) => {
         const es = new EventSource(`${this.base}/api/stream?cid=${encodeURIComponent(this.cid)}`);
         this.es = es;
         es.onopen = () => resolve();
@@ -74,6 +112,10 @@ export class RelayConn {
   /** 연결이 끊겼다. 원하는 상태가 "연결"이면 조금 뒤에 다시 붙는다. */
   drop() {
     if (this.es) { this.es.close(); this.es = null; }
+    if (this.mux && this.cid) {                                              // 함께 쓰는 통로는 그대로 두고 이 접속자만 뗀다
+      const had = this.mux.conns.delete(this.cid);
+      if (had && this.mux.ready) this.post('/api/disconnect', { cid: this.cid }).catch(() => {});
+    }
     this.cid = null;
     if (this.online) { this.online = false; for (const cb of this.connListeners) cb(false); }
     if (!this.wanted || this.retryTimer) return;

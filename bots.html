@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>연습 상대 · 바보 중에 젤 똑똑이</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="ui/style.css">
+  <style>
+    main.bots { padding: 1.2em 1em 3em; display: flex; flex-direction: column; gap: .9em; }
+    .bot-list { display: flex; flex-direction: column; gap: .35em; }
+    .bot-list li { display: flex; align-items: center; gap: .6em; padding: .45em .7em; border-radius: var(--r); background: var(--panel); border: 1px solid var(--line); }
+    .bot-list .who { min-width: 4.2em; }
+    .bot-list .note { margin-left: 0; flex: 1; }
+    select { font: inherit; font-size: 1.1em; padding: .55em .6em; border-radius: var(--r); border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+    .bots-form { display: grid; grid-template-columns: 1fr 1fr; gap: .7em; width: min(26em, 100%); text-align: left; }
+    .bots-form .full { grid-column: 1 / -1; }
+  </style>
+</head>
+<body class="phone">
+  <div id="app"><main class="center-page"><h1>연습 상대</h1><p class="hint">불러오는 중…</p></main></div>
+  <script type="module" src="ui/bots-app.js"></script>
+</body>
+</html>

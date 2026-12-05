@@ -84,7 +84,16 @@ function play(st, pid, n, now) {
 }
 
 export function applyAction(st, pid, a, ctx) {
-  if (!st.pids.includes(pid)) return fail(a.t === 'force' ? '이 게임에는 대신 진행할 일이 없습니다' : '이 게임의 참가자가 아닙니다');
+  if (a.t === 'force') {
+    // 공용 화면의 "대신 진행". 첫 선 지정권자가 고르지 않으면 게임이 멈추므로(이 단계에는 제한시간이 없다) 추첨으로 첫 선을 정한다.
+    // 임시 처리다: 매뉴얼에 이 경우의 규칙이 없어 docs/QUESTIONS.md에 질문으로 남겼다. 타일을 내는 단계는 30초 뒤 자동으로 처리되므로 대신 진행할 일이 없다.
+    if (st.phase !== 'choose') return fail('지금은 대신 진행할 일이 없습니다');
+    st.firstLead = rngOf(st).pick(st.pids);
+    st.lead = st.firstLead;
+    startTurn(st, ctx.now);
+    return ok('첫 선을 추첨으로 정했습니다');
+  }
+  if (!st.pids.includes(pid)) return fail('이 게임의 참가자가 아닙니다');
   if (a.t === 'first') {
     if (st.phase !== 'choose') return fail('첫 선은 이미 정해졌습니다');
     if (pid !== st.chooser) return fail('첫 선 지정권이 없습니다');

@@ -5,11 +5,12 @@ import assert from 'node:assert/strict';
 import { clone, ceilHalf } from '../core/util.js';
 import { makeRng } from '../core/rng.js';
 import { GAMES } from '../core/registry.js';
-import { BOTS, junkAction } from './helpers/bots.js';
+import { BOTS, junkAction } from '../core/bots.js';
 import { SQUARE_ANSWERS, GYEOL_ANSWERS } from './fixtures/manual-answers.js';
 import { BOARDS as SQ_BOARDS } from '../games/square-count.boards.js';
 import { BOARDS as GH_BOARDS } from '../games/gyeol-hap.boards.js';
 import * as sq from '../games/square-count.logic.js';
+import { makeQuestion, sumCounts, bigIndex, RAMP, BIG } from '../games/square-count.gen.js';
 import * as h13 from '../games/heavy13.logic.js';
 import * as bw from '../games/black-white.logic.js';
 import * as gh from '../games/gyeol-hap.logic.js';
@@ -93,12 +94,24 @@ test('네모 세기: 오답 잠금, 첫 정답에 닫힘, 시간 초과, 통과�
   const box = { st: sq.createState({ players: people(4), now: T0 }) };
   const ans = () => box.st.q.answer;
   assert.equal(box.st.goal, 2);
-  assert.equal(act(sq, box, 'P1', { t: 'answer', q: 0, n: ans() + 1 }, T0 + 1000).ok, true);        // 오답도 접수는 된다
-  assert.equal(act(sq, box, 'P1', { t: 'answer', q: 0, n: ans() }, T0 + 20000).ok, false);          // 30초 잠금 중
-  assert.equal(act(sq, box, 'P1', { t: 'answer', q: 0, n: ans() }, T0 + 31001).ok, true);           // 잠금이 풀린 뒤 정답
+  // 시작하면 문제가 바로 나오지 않고 3초 카운트다운부터 한다
   assert.equal(box.st.phase, 'gap');
+  assert.equal(box.st.q, null);
+  assert.equal(box.st.gapUntil, T0 + 3000);
+  assert.equal(act(sq, box, 'P1', { t: 'answer', q: 0, n: 1 }, T0 + 1000).ok, false);               // 카운트다운 중에는 답을 받지 않는다
+  assert.deepEqual(sq.timers(box.st), [{ id: 'gap-1', at: T0 + 3000 }]);
+  tick(sq, box, 'gap-1', box.st.gapUntil);
+  assert.equal(box.st.phase, 'q');
+  assert.equal(box.st.qi, 0);
+  const Q0 = box.st.q.openAt;
+  assert.equal(Q0, T0 + 3000);
+  assert.equal(act(sq, box, 'P1', { t: 'answer', q: 0, n: ans() + 1 }, Q0 + 1000).ok, true);        // 오답도 접수는 된다
+  assert.equal(act(sq, box, 'P1', { t: 'answer', q: 0, n: ans() }, Q0 + 20000).ok, false);          // 30초 잠금 중
+  assert.equal(act(sq, box, 'P1', { t: 'answer', q: 0, n: ans() }, Q0 + 31001).ok, true);           // 잠금이 풀린 뒤 정답
+  assert.equal(box.st.phase, 'gap');
+  assert.equal(box.st.gapUntil, Q0 + 31001 + 7000);                                                 // 결과 4초 + 카운트다운 3초
   assert.equal(box.st.score.u1, 1);
-  assert.equal(act(sq, box, 'P2', { t: 'answer', q: 0, n: box.st.last.answer }, T0 + 31002).ok, false);   // 이미 닫힌 문제
+  assert.equal(act(sq, box, 'P2', { t: 'answer', q: 0, n: box.st.last.answer }, Q0 + 31002).ok, false);   // 이미 닫힌 문제
   tick(sq, box, sq.timers(box.st)[0].id, box.st.gapUntil);
   assert.equal(box.st.qi, 1);
   const open = box.st.q.openAt;
@@ -108,7 +121,7 @@ test('네모 세기: 오답 잠금, 첫 정답에 닫힘, 시간 초과, 통과�
   tick(sq, box, 'gap1', box.st.gapUntil);
   assert.equal(act(sq, box, 'P1', { t: 'answer', q: 2, n: ans() }, box.st.q.openAt + 5).ok, true);  // 정답 2회 → 통과
   assert.deepEqual(box.st.passed, ['u1']);
-  assert.equal(open + 300000 + 6000, box.st.last.ms === 5 ? box.st.gapUntil - 6000 - 5 : NaN);
+  assert.equal(open + 300000 + 7000, box.st.last.ms === 5 ? box.st.gapUntil - 7000 - 5 : NaN);
   tick(sq, box, 'gap2', box.st.gapUntil);
   assert.equal(act(sq, box, 'P1', { t: 'answer', q: 3, n: ans() }, box.st.q.openAt + 5).ok, false); // 통과자는 빠진다
   for (const q of [3, 4]) {
@@ -123,7 +136,8 @@ test('네모 세기: 오답 잠금, 첫 정답에 닫힘, 시간 초과, 통과�
 
 test('네모 세기: 24문제를 다 쓰면 정답 수, 누적 시간, 추첨 순으로 남은 자리를 채운다', () => {
   const box = { st: sq.createState({ players: people(6), now: T0 }) };
-  act(sq, box, 'P2', { t: 'answer', q: 0, n: box.st.q.answer }, T0 + 4000);
+  tick(sq, box, 'gap-1', box.st.gapUntil);                                                          // 첫 문제 앞 카운트다운
+  act(sq, box, 'P2', { t: 'answer', q: 0, n: box.st.q.answer }, box.st.q.openAt + 4000);
   tick(sq, box, 'gap0', box.st.gapUntil);
   act(sq, box, 'P5', { t: 'answer', q: 1, n: box.st.q.answer }, box.st.q.openAt + 1000);            // P5가 더 빨리 맞혔다
   while (!sq.isOver(box.st)) { const t = nextTimer(sq, box.st); tick(sq, box, t.id, t.at); }
@@ -146,6 +160,68 @@ test('네모 세기: 무작위 자동 플레이(전체 1만 판), 진행 중인 
     assert.ok(st.passed.length === ceilHalf(n) || st.qi >= 24, '절반이 통과했거나 문제를 다 썼어야 한다');
     assert.deepEqual(result.rankings.map((r) => r.rank), result.rankings.map((_, i) => i + 1));
   }
+});
+
+test('네모 세기 문제 생성: 3×3에서 시작해 커지고, 정답 개수가 구간 범위 안이며, 큰 판은 정해진 차례에만 나온다', () => {
+  const seen = { num: 0, trap: 0, big: 0 };
+  let slowest = 0;
+  for (let seed = 1; seed <= runs(4000); seed++) {
+    const rng = makeRng(seed * 7919);
+    for (let no = 1; no <= 24; no++) {
+      const t0 = performance.now();
+      const q = makeQuestion(rng, no, { bigEvery: 6 });
+      slowest = Math.max(slowest, performance.now() - t0);
+      const answer = sq.solve(q.grid, q.target).length;
+      const cells = q.grid.flat();
+      assert.equal(q.n, no);
+      assert.ok(cells.every((v) => Number.isInteger(v) && v >= 0 && v <= 5), '칸 값은 0~5');
+      assert.ok(Number.isInteger(q.target) && q.target >= 0);
+      assert.equal(answer, sumCounts(q.grid).get(q.target) || 0, '빠른 계산과 전수 계산이 같아야 한다');
+      seen[q.kind]++;
+      if (no % 6 === 0) {
+        const spec = BIG[bigIndex(no, 6)];
+        assert.equal(q.kind, 'big');
+        assert.deepEqual([q.grid.length, q.grid[0].length], [spec.rows, spec.cols]);
+        assert.ok(q.target <= 2, '큰 판의 목표 숫자는 0~2');
+        assert.ok(answer >= spec.min && answer <= spec.max, `${no}번 큰 판 정답 ${answer}개`);
+      } else {
+        const stage = RAMP.find((s) => no <= s.upTo);
+        assert.deepEqual([q.grid.length, q.grid[0].length], [stage.rows, stage.cols]);
+        assert.ok(q.target >= 1, '보통 판의 목표 숫자는 1 이상');
+        if (q.kind === 'trap') { assert.equal(answer, 0); assert.ok(no > 1, '첫 문제는 함정이 아니다'); }
+        else assert.ok(answer >= stage.min && answer <= stage.max, `${no}번 정답 ${answer}개`);
+      }
+    }
+  }
+  assert.ok(seen.trap > 0 && seen.big > 0 && seen.num > seen.trap * 4);
+  assert.ok(slowest < 250, `문제 하나를 만드는 데 ${Math.round(slowest)}ms`);
+});
+
+test('네모 세기 문제 생성: 게임마다 문제가 다르고, 같은 씨앗이면 같은 문제가 나온다(새로고침 복구)', () => {
+  const firstBoards = new Set();
+  for (let seed = 1; seed <= 200; seed++) {
+    const a = { st: sq.createState({ players: people(2), seed, now: T0 }) };
+    const b = { st: sq.createState({ players: people(2), seed, now: T0 }) };
+    tick(sq, a, 'gap-1', T0 + 3000); tick(sq, b, 'gap-1', T0 + 3000);
+    assert.deepEqual(a.st.q, b.st.q);
+    assert.deepEqual([a.st.q.grid.length, a.st.q.grid[0].length], [3, 3]);          // 2×2 예시 판은 본게임에 나오지 않는다
+    assert.ok(a.st.q.answer >= 1, '첫 문제는 정답이 1개 이상');
+    firstBoards.add(JSON.stringify([a.st.q.grid, a.st.q.target]));
+    // 문제를 연 뒤 상태를 저장했다가 되살려도(공용 화면 새로고침) 다음 문제가 같아야 한다
+    const saved = { st: JSON.parse(JSON.stringify(a.st)) };
+    for (const box of [a, saved]) { tick(sq, box, 'q0', box.st.q.deadline); tick(sq, box, 'gap0', box.st.gapUntil); }
+    assert.deepEqual(a.st.q, saved.st.q);
+  }
+  assert.ok(firstBoards.size >= 190, `200게임의 첫 문제 가운데 서로 다른 것이 ${firstBoards.size}개`);
+});
+
+test('네모 세기: 예시 문제는 2×2 판이고 정답은 4개, 매뉴얼 판 순서대로 내는 설정도 남아 있다', () => {
+  assert.deepEqual(sq.EXAMPLE.grid, [[1, 0], [2, 1]]);
+  assert.equal(sq.solve(sq.EXAMPLE.grid, sq.EXAMPLE.target).length, 4);
+  const box = { st: sq.createState({ players: people(2), config: { source: 'manual' }, now: T0 }) };
+  tick(sq, box, 'gap-1', box.st.gapUntil);
+  assert.deepEqual(box.st.q.grid, SQ_BOARDS[0].grid);
+  assert.equal(box.st.cfg.mainCount, 24);
 });
 
 // ───────────────────────── 무거운 13 ─────────────────────────
@@ -309,6 +385,19 @@ test('흑과 백: 시간 초과, 재사용 금지, 연장 두 세트 뒤 한 수
   assert.equal(box.st.winner, f2);
   assert.equal(bw.publicView(box.st).log.at(-1).fn, 7);                 // 끝난 뒤에는 숫자를 연다
   assert.deepEqual(bw.getResult(box.st).eliminated, [box.st.pids.find((x) => x !== f2)]);
+});
+
+test('흑과 백: 첫 선 지정권자가 고르지 않으면 공용 화면의 대신 진행으로 추첨해서 이어 간다', () => {
+  for (let seed = 1; seed <= 40; seed++) {
+    const box = { st: bw.createState({ players: people(2), seed, now: T0 }) };
+    assert.equal(box.st.phase, 'choose');
+    assert.deepEqual(bw.timers(box.st), [], '첫 선 지정 단계에는 제한시간이 없다');
+    assert.equal(act(bw, box, '@host', { t: 'force' }, T0 + 60000).ok, true);
+    assert.equal(box.st.phase, 'lead');
+    assert.ok(box.st.pids.includes(box.st.lead));
+    assert.equal(box.st.deadline, T0 + 60000 + 30000);
+    assert.equal(act(bw, box, '@host', { t: 'force' }, T0 + 61000).ok, false);       // 타일 단계는 30초 뒤 자동 처리되므로 대신 진행할 일이 없다
+  }
 });
 
 test('흑과 백: 무작위 자동 플레이(전체 5,000판)', () => {

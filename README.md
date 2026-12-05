@@ -30,16 +30,27 @@ node server/relay.js
 
 올린 뒤에는 먼저 `올린주소/check.html`(연결 점검)을 열어 "점검 시작"을 누릅니다. 로그인, 읽기·쓰기, 보안 규칙, 끊김 감지를 실제 서버에서 차례로 확인하고, 점검용 방은 끝나면 지웁니다.
 
+## 혼자 시험하기 (연습 상대)
+
+공용 화면 대기실 아래의 "연습 상대 (혼자 시험용)"을 누르거나 `bots.html?room=방코드`를 새 창에서 엽니다. 몇 명을 들여보낼지와 빠르기를 고르면, 그 창이 폰 여러 대처럼 방에 들어가 준비 표시를 하고 게임을 합니다.
+
+- 최대 19명. 빠르기는 느리게, 보통, 빠르게, 아주 빠르게(시험용).
+- 창을 닫지 말고 따로 띄워 둡니다. 다른 창에 완전히 가려지거나 최소화되면 브라우저가 그 창을 느리게 돌릴 수 있습니다.
+- "모두 내보내기"는 대기실 화면일 때 명단에서 빼 줍니다.
+- 네모 세기에서는 정답을 알고 판 크기에 맞춰 기다렸다가 내고(일부러 틀리기도 합니다), 나머지 게임에서는 규칙에 맞는 수를 거의 무작위로 둡니다. 진행 확인용입니다.
+
 ## 폴더 구조
 
 ```
 index.html  host.html  play.html     첫 화면, 공용 화면, 참가자 폰
 check.html                           연결 점검 (올린 뒤 실제 서버에서 로그인·규칙·끊김 감지를 확인)
+bots.html                            연습 상대 (혼자 시험할 때 폰 여러 대 역할)
 config.js                            Firebase 설정값과 게임 숫자(제한시간 등)
 core/
   engine.js                          호스트 엔진: 입력을 서버 시각 순서로 처리하는 유일한 판정자
   client.js                          참가자 폰 쪽 연결
   room.js  registry.js  util.js  rng.js
+  bots.js  practice-bot.js           가상 참가자의 판단과, 사람과 비슷한 속도로 누르는 연습 상대
   transport.js                       전송 계층 고르기
   transport-firebase.js              Firebase 실시간 DB (실제 모임용)
   transport-relay.js                 로컬 시험 서버용
@@ -48,6 +59,7 @@ games/
   이름.logic.js                      게임 규칙 (화면·통신과 무관, 브라우저 없이 실행됨)
   이름.view.js                       게임 화면 (규칙이 추려 준 정보만으로 그림)
   이름.boards.js                     문제판 (매뉴얼 부록에서 그대로 옮김)
+  square-count.gen.js                네모 세기 문제 생성기 (판 크기 순서와 정답 개수 범위 표가 위쪽에 있음)
 ui/                                  공용 화면, 폰 화면, 스타일
 rules/database.rules.json            Firebase에 올릴 보안 규칙
 server/relay.js                      로컬 시험 서버
@@ -64,6 +76,7 @@ npm test            빠른 확인 (약 15초)
 npm run test:full   전체 판 수로 실행 (몇 분)
 npm install && npm run e2e     실제 크롬으로 화면을 눌러 가며 시험 (크롬 필요, CHROME=경로 로 지정 가능)
 npm run e2e:check   연결 점검 화면을 로컬 시험 서버에서 실제 크롬으로 확인
+npm run e2e:bots    연습 상대 9명만으로 게임 5개가 끝까지 진행되는지 실제 크롬으로 확인
 ```
 
 `npm test`는 추가 설치 없이 돌아갑니다. 다만 `rules/database.rules.json`을 판정하는 테스트는 `npm install`로 평가기(targaryen)를 설치해야 실행되고, 없으면 건너뜁니다.
@@ -82,4 +95,5 @@ npm run e2e:check   연결 점검 화면을 로컬 시험 서버에서 실제 �
 | `publicView(state)` / `playerView(state, playerId)` | 모두에게 보일 정보와 한 사람에게만 보일 정보 |
 | `isOver(state)` / `getResult(state)` | 종료 여부와 결과(순위, 탈락자, 보상) |
 
-화면 파일(`이름.view.js`)은 `publicHtml`, `phoneHtml`, `localKey`, `reduceLocal`을 내보냅니다. 기존 다섯 개를 참고하면 됩니다.
+화면 파일(`이름.view.js`)은 `publicHtml`, `phoneHtml`, `localKey`, `reduceLocal`을 내보냅니다. 규칙 안내 화면에 예시를 붙이려면 `rulesHtml`도 내보냅니다(네모 세기 참고). 기존 다섯 개를 참고하면 됩니다.
+연습 상대가 새 게임을 하게 하려면 `core/bots.js`에 판단을, `core/practice-bot.js`의 `PLANS`에 누르는 때를 한 항목씩 더합니다.

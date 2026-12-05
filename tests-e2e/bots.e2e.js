@@ -1,0 +1,131 @@
+// 연습 상대 화면 시험. 로컬 시험 서버를 띄우고 크롬에서 공용 화면 1개, 연습 상대 화면 1개(연습 상대 9명), 사람 역할 폰 1개를 연다.
+// 사람 역할 폰은 아무것도 누르지 않는다. 연습 상대만으로 준비 표시 → 연결 점검 → 게임 5개가 끝까지 진행되는지 본다.
+//   node tests-e2e/bots.e2e.js        SHOTS=폴더 CHROME=크롬경로 로 바꿀 수 있다
+
+import assert from 'node:assert/strict';
+import { readFile, mkdir } from 'node:fs/promises';
+import { chromium } from 'playwright-core';
+import { startRelay } from '../server/relay.js';
+
+const BOTS = 9;
+const SHOTS = process.env.SHOTS || null;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const started = Date.now();
+const log = (...a) => console.log(`[${((Date.now() - started) / 1000).toFixed(1).padStart(6)}초]`, ...a);
+
+// 문제 사이 쉬는 시간만 줄인다. 나머지 규칙 숫자는 그대로다.
+const original = await readFile(new URL('../config.js', import.meta.url), 'utf8');
+const config = original.replace('gapMs: 7000, countMs: 3000', 'gapMs: 1500, countMs: 700').replaceAll('gapMs: 6000', 'gapMs: 900');
+assert.ok(config.includes('gapMs: 1500, countMs: 700') && config.includes('gapMs: 900'), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
+const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
+const base = `http://127.0.0.1:${relay.port}`;
+const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
+const errors = [];
+const watch = (page, tag) => {
+  page.on('pageerror', (e) => errors.push(`${tag}: ${e.message}`));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(`${tag} console: ${m.text()}`); });
+};
+if (SHOTS) await mkdir(SHOTS, { recursive: true });
+let shotNo = 0;
+const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${String(++shotNo).padStart(2, '0')}-${name}.png` }); };
+
+// ───── 공용 화면 ─────
+const host = await (await browser.newContext({ viewport: { width: 1366, height: 768 } })).newPage();
+watch(host, '공용');
+await host.goto(`${base}/host.html?new=1`);
+await host.waitForSelector('.code.xl');
+const code = (await host.textContent('.code.xl')).trim();
+const hostClick = (text) => host.click(`button:has-text("${text}")`);
+const phase = () => host.evaluate(() => window.__engine.s.phase);
+
+// ───── 사람 역할 폰(아무것도 누르지 않는다) ─────
+const phone = await (await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
+watch(phone, '폰');
+await phone.goto(`${base}/play.html?room=${code}`);
+await phone.fill('input[name=name]', '용선');
+await phone.click('button:has-text("참가하기")');
+await phone.waitForSelector('text=대기실');
+
+// ───── 연습 상대 화면: 입력 양식으로 들여보낸다 ─────
+const botsPage = await (await browser.newContext({ viewport: { width: 420, height: 900 } })).newPage();
+watch(botsPage, '연습 상대');
+await botsPage.goto(`${base}/bots.html`);
+await botsPage.fill('input[name=code]', code.toLowerCase());                     // 소문자로 넣어도 된다
+await botsPage.fill('input[name=n]', String(BOTS));
+await botsPage.selectOption('select[name=speed]', 'turbo');
+await botsPage.click('button:has-text("들여보내기")');
+await botsPage.waitForFunction((n) => window.__bots.list.filter((b) => b.bot).length === n, BOTS, { timeout: 30000 });
+const botUids = await botsPage.evaluate(() => window.__bots.list.map((b) => b.session.uid));
+assert.equal(new Set(botUids).size, BOTS, '연습 상대마다 다른 접속자여야 한다');
+await host.waitForFunction((n) => document.querySelectorAll('.roster li').length === n, BOTS + 1);
+await host.waitForFunction((n) => document.querySelectorAll('.roster .tag.ok').length === n, BOTS);     // 연습 상대는 스스로 준비 표시를 한다
+log(`방 ${code}: 사람 역할 폰 1대 + 연습 상대 ${BOTS}명 입장, 연습 상대 전원 준비 표시`);
+await shot(host, 'host-lobby'); await shot(botsPage, 'bots-lobby');
+
+// ───── 연결 점검: 순서 점검에 연습 상대가 응답한다 ─────
+await hostClick('연결 점검');
+await hostClick('순서 점검 시작');
+await host.waitForFunction((n) => document.querySelectorAll('.taps li').length === n, BOTS);
+log(`순서 점검: 연습 상대 ${BOTS}명 응답`);
+await hostClick('대기실로');
+
+// ───── 게임 5개 ─────
+async function playGame(title, pick, capSec) {
+  await hostClick('게임 고르기');
+  await host.click(`.game-card:has-text("${title}")`);
+  await hostClick('비우기');
+  for (const name of pick) await host.click(`.roster .pick:has(.who:text-is("${name}"))`);
+  await hostClick('규칙 안내로');
+  await host.waitForSelector('.rule-list');
+  await hostClick('게임 시작');
+  await host.waitForFunction(() => window.__engine.s.phase === 'play');
+  const t0 = Date.now();
+  let shotDone = false;
+  while ((await phase()) === 'play') {
+    assert.ok(Date.now() - t0 < capSec * 1000, `${title}: ${capSec}초 안에 끝나지 않았습니다`);
+    if (!shotDone && Date.now() - t0 > 2500) { shotDone = true; await shot(host, `host-${title}`); await shot(botsPage, `bots-${title}`); await shot(phone, `phone-${title}`); }
+    await sleep(200);
+  }
+  await host.waitForSelector('.result');
+  await shot(host, `host-result-${title}`);
+  const result = await host.evaluate(() => window.__engine.s.result.res);
+  assert.equal(await host.evaluate(() => window.__engine.s.lastError), null);
+  log(`${title} 종료 (${((Date.now() - t0) / 1000).toFixed(1)}초): ${result.rankings.slice(0, 2).map((r) => `${r.rank}위 ${r.name}`).join(', ')}`);
+  await hostClick('대기실로');
+  await host.waitForFunction(() => window.__engine.s.phase === 'lobby');
+  return result;
+}
+const bot = (n) => `연습${n}`;
+const r1 = await playGame('네모 세기', ['용선', ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(bot)], 240);      // 사람 역할 폰은 누르지 않는다
+assert.equal(r1.rankings.length, 5, '10명 중 5명이 통과하면 끝나야 한다');
+assert.ok(r1.unranked.some((r) => r.name === '용선'), '아무것도 누르지 않은 사람은 통과하지 못한다');
+const r2 = await playGame('무거운 13', [1, 2, 3, 4, 5, 6, 7].map(bot), 240);
+assert.equal(r2.rankings.length, 7);
+const r3 = await playGame('흑과 백', [8, 9].map(bot), 120);
+assert.equal(r3.eliminated.length, 1);
+const r4 = await playGame('결! 합!', [1, 2].map(bot), 240);
+assert.equal(r4.eliminated.length, 1);
+const r5 = await playGame('십이장기', [3, 4].map(bot), 240);
+assert.equal(r5.eliminated.length, 1);
+
+// ───── 빠르기 바꾸기, 한 명 더, 모두 내보내기 ─────
+await botsPage.selectOption('select[data-act=speed]', 'normal');
+assert.equal(await botsPage.evaluate(() => window.__bots.list[0].bot.speed), 1);
+await botsPage.click('button:has-text("한 명 더")');
+await host.waitForFunction((n) => document.querySelectorAll('.roster li').length === n, BOTS + 2);
+await botsPage.click('button:has-text("모두 내보내기")');
+await host.waitForFunction(() => document.querySelectorAll('.roster li').length === 1, null, { timeout: 15000 });
+assert.deepEqual(await host.$$eval('.roster .who', (els) => els.map((e) => e.textContent)), ['용선']);
+await botsPage.waitForSelector('text=모두 내보내고 연결을 끊었습니다');
+log('빠르기 변경, 한 명 추가, 모두 내보내기 확인 (명단에 사람 역할 폰만 남음)');
+// 다시 들여보내면 같은 접속자로 돌아온다
+await botsPage.goto(`${base}/bots.html?room=${code}&n=2&speed=turbo`);
+await botsPage.waitForFunction(() => window.__bots.list.filter((b) => b.bot).length === 2, null, { timeout: 30000 });
+await host.waitForFunction(() => document.querySelectorAll('.roster li').length === 3);
+assert.deepEqual(await botsPage.evaluate(() => window.__bots.list.map((b) => b.session.uid)), botUids.slice(0, 2), '다시 들여보내면 같은 접속자여야 한다');
+log('다시 들여보내기: 같은 접속자로 복귀');
+
+assert.deepEqual(errors, [], '브라우저 오류가 없어야 한다');
+log('전부 통과');
+await browser.close();
+await relay.close();
