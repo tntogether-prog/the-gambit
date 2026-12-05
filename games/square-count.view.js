@@ -35,7 +35,14 @@ function rectsText(last, max) {
   return shown.map((r) => `<span class="nb">${rectName(r)}</span>`).join(' · ') + (shown.length < last.rects.length ? ` · <span class="nb">… 외 ${last.rects.length - shown.length}개</span>` : '');
 }
 
-/** 유형별로 풀이 맨 위에 붙이는 한 줄(무엇을 곱했는지). */
+/**
+ * 풀이에 줄마다의 식과 맨 위의 공식 설명까지 보여 줄지. false면 "어디에서 몇 개"와 그 합만 보여 준다
+ * (사용자 결정 12/06: 풀이는 최대한 간단하게, 정답이 틀리지 않았다는 것을 보여 주는 정도로).
+ * 식은 문제를 만들 때 계속 함께 만들어 두므로(how의 expr), true로 바꾸면 전처럼 나온다.
+ */
+const HOW_DETAIL = false;
+
+/** 유형별로 풀이 맨 위에 붙이는 한 줄(무엇을 곱했는지). HOW_DETAIL이 true일 때만 나온다. */
 const HOW_TIP = {
   ones: '넓이가 목표와 같은 모양(세로×가로)마다: 놓을 자리 수 − 구멍마다 그 구멍을 덮는 자리 수',
   sparse: '품는 숫자의 합이 목표인 묶음마다: 왼쪽 × 오른쪽 × 위 × 아래로 늘릴 수 있는 가짓수',
@@ -49,14 +56,14 @@ const exprHtml = (expr) => esc(expr).split(/ (?=[+−] )/)
   .map((part) => `<span class="nb">${part}</span>`).join(' ');
 
 /**
- * 닫힌 문제의 풀이. 구조가 있는 판은 "어디에서 몇 개"를 줄마다 보여 주고, 나머지 판은 정답 직사각형 목록을 보여 준다.
+ * 닫힌 문제의 풀이. 구조가 있는 판은 "어디에서 몇 개"를 줄마다 보여 주고(HOW_DETAIL이 true면 그 줄의 식도), 나머지 판은 정답 직사각형 목록을 보여 준다.
  * 풀이의 개수를 모두 더하면 정답이다(문제를 만들 때 맞춰 두었고 테스트가 확인한다).
  */
 export function solutionHtml(last, max) {
   if (!last.how || !last.how.length) return `<p class="hint">${rectsText(last, max)}</p>`;
-  const rows = last.how.map((p) => `<li><span class="sq-how-label">${esc(p.label)}</span><span class="sq-how-expr">${p.expr ? `${exprHtml(p.expr)} <span class="nb">= <b>${p.n}</b></span>` : `<b>${p.n}</b>`}</span></li>`).join('');
+  const rows = last.how.map((p) => `<li><span class="sq-how-label">${esc(p.label)}</span><span class="sq-how-expr">${HOW_DETAIL && p.expr ? `${exprHtml(p.expr)} <span class="nb">= <b>${p.n}</b></span>` : `<b>${p.n}</b>`}</span></li>`).join('');
   const sum = last.how.length > 1 ? `<p class="sq-how-sum">${last.how.map((p) => p.n).join(' + ')} = <b>${last.answer}</b></p>` : '';
-  return `${HOW_TIP[last.kind] ? `<p class="hint">${HOW_TIP[last.kind]}</p>` : ''}<ul class="sq-how">${rows}</ul>${sum}`;
+  return `${HOW_DETAIL && HOW_TIP[last.kind] ? `<p class="hint">${HOW_TIP[last.kind]}</p>` : ''}<ul class="sq-how">${rows}</ul>${sum}`;
 }
 
 function unitsHtml(v, x) {
