@@ -15,10 +15,11 @@ const PEOPLE = Math.max(2, Number(process.argv[5] || 2));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 await mkdir(OUT, { recursive: true });
 let config = await readFile(`${ROOT}config.js`, 'utf8');
-// 몸풀기 없이 1번부터 구조 있는 판. 아무도 답을 내지 않고 공용 화면에서 넘기기만 하므로 게임은 끝나지 않는다
+// 몸풀기 없이 1번부터 구조 있는 판. 아무도 답을 내지 않고 공용 화면에서 넘기기만 하므로 게임은 끝나지 않는다.
+// 문제 사이 시간(풀이 15초 + 3, 2, 1)은 실제 값 그대로 두고, 풀이 화면을 찍은 뒤 공용 화면의 "바로 다음 문제"로 넘어간다
 const before = "need: 2, mainCount: 30, gapMs: 18000, countMs: 3000 }";
 if (!config.includes(before)) throw new Error('config.js의 네모 세기 설정 줄이 바뀌었다. 이 도구의 바꿀 문자열을 맞춰 달라.');
-config = config.replace(before, "need: 2, mainCount: 30, gapMs: 3500, countMs: 800, ramp: [0, 0] }");
+config = config.replace(before, "need: 2, mainCount: 30, gapMs: 18000, countMs: 3000, ramp: [0, 0] }");
 const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
 const base = `http://127.0.0.1:${relay.port}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
@@ -65,6 +66,7 @@ for (let q = 1; q <= COUNT; q++) {
   const over2 = [await overflow(host), await overflow(phones[0]), await overflow(phones[1])];
   console.log(`     공개 화면 넘침 가로 ${over2.map((o) => o.x).join('/')} 세로 ${over2.map((o) => o.y).join('/')}`);
   await shot(host, `${tag}-host-reveal`); await shot(phones[0], `${tag}-phone-reveal`); await shot(phones[1], `${tag}-small-reveal`);
+  await host.click('button:has-text("바로 다음 문제")');
 }
 console.log(errors.length ? `브라우저 오류:\n${errors.join('\n')}` : '브라우저 오류 없음');
 await browser.close(); await relay.close();
