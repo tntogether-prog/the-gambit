@@ -77,6 +77,7 @@ npm run test:full   전체 판 수로 실행 (몇 분)
 npm install && npm run e2e     실제 크롬으로 화면을 눌러 가며 시험 (크롬 필요, CHROME=경로 로 지정 가능)
 npm run e2e:check   연결 점검 화면을 로컬 시험 서버에서 실제 크롬으로 확인
 npm run e2e:bots    연습 상대 9명만으로 게임 5개가 끝까지 진행되는지 실제 크롬으로 확인
+npm run e2e:alerts  흑과 백 첫 선 지정의 음성 안내 호출, 마감 임박 경고, 시간 초과 추첨을 실제 크롬으로 확인
 ```
 
 `npm test`는 추가 설치 없이 돌아갑니다. 다만 `rules/database.rules.json`을 판정하는 테스트는 `npm install`로 평가기(targaryen)를 설치해야 실행되고, 없으면 건너뜁니다.
@@ -96,4 +97,5 @@ npm run e2e:bots    연습 상대 9명만으로 게임 5개가 끝까지 진행�
 | `isOver(state)` / `getResult(state)` | 종료 여부와 결과(순위, 탈락자, 보상) |
 
 화면 파일(`이름.view.js`)은 `publicHtml`, `phoneHtml`, `localKey`, `reduceLocal`을 내보냅니다. 규칙 안내 화면에 예시를 붙이려면 `rulesHtml`도 내보냅니다(네모 세기 참고). 기존 다섯 개를 참고하면 됩니다.
+공용 화면이 소리 내어 읽을 안내는 `announce(v)`가 `{ key, text }`를 돌려주면 됩니다(key가 바뀔 때 한 번 읽습니다. 흑과 백 참고). 폰에서 "지금 내가 눌러야 하는 일"의 마감이 다가올 때 붉게 깜빡이고 진동을 울리려면 그 화면에 `urgent(마감 시각)`을 넣습니다(`ui/dom.js`).
 연습 상대가 새 게임을 하게 하려면 `core/bots.js`에 판단을, `core/practice-bot.js`의 `PLANS`에 누르는 때를 한 항목씩 더합니다.

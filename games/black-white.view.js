@@ -1,6 +1,6 @@
 // 흑과 백 화면.
 
-import { esc, attr, timer } from '../ui/dom.js';
+import { esc, attr, timer, urgent } from '../ui/dom.js';
 
 const tile = (color, text = '') => `<i class="bw-tile ${color === 'B' ? 'black' : 'white'}">${text}</i>`;
 const colorName = (c) => (c === 'B' ? '검정' : '흰색');
@@ -55,9 +55,10 @@ function statusText(v, x) {
   const follower = v.pids.find((id) => id !== v.lead);
   const prev = lastRound(v);
   const before = showsPrev(v) && v.phase === 'lead' ? `<span class="tag hot">${prev.round}회 ${prev.win ? `${esc(v.names[prev.win])} 승` : '무승부'}</span>` : '';
-  if (v.phase === 'choose') return `<b>${esc(v.names[v.chooser])}</b> 님이 첫 선을 정합니다`;
-  if (v.phase === 'lead') return `${before}<span>선 <b>${esc(v.names[v.lead])}</b> 님이 타일을 고르는 중 ${timer(v.deadline, x.now)}</span>`;
-  if (v.phase === 'follow') return `<span>선이 <b>${colorName(v.leadColor)}</b> 타일을 냈습니다. <b>${esc(v.names[follower])}</b> 님 차례 ${timer(v.deadline, x.now)}</span>`;
+  const lot = v.firstByLot && v.set === 1 && v.round === 1 && v.phase !== 'over' ? '<span class="tag">첫 선은 추첨으로 정했습니다</span>' : '';
+  if (v.phase === 'choose') return `<span><b>${esc(v.names[v.chooser])}</b> 님이 첫 선을 정합니다 ${timer(v.deadline, x.now)}</span>`;
+  if (v.phase === 'lead') return `${before}${lot}<span>선 <b>${esc(v.names[v.lead])}</b> 님이 타일을 고르는 중 ${timer(v.deadline, x.now)}</span>`;
+  if (v.phase === 'follow') return `${lot}<span>선이 <b>${colorName(v.leadColor)}</b> 타일을 냈습니다. <b>${esc(v.names[follower])}</b> 님 차례 ${timer(v.deadline, x.now)}</span>`;
   return `<b>${esc(v.names[v.winner])}</b> 승리${v.byLot ? ' (추첨)' : ''}`;
 }
 
@@ -67,6 +68,12 @@ export function publicHtml(v, x) {
     <div class="g-cols"><div class="bw-main">${boardHtml(v, x)}<p class="status">${statusText(v, x)}</p></div><aside>${log ? `<h4>지난 회</h4>${log}` : ''}</aside></div>`;
 }
 
+/** 공용 화면이 소리 내어 읽을 안내. key가 바뀔 때 한 번 읽는다. */
+export function announce(v) {
+  if (v.phase === 'choose') return { key: 'choose', text: `${v.names[v.chooser]} 님, 첫 선을 정해 주세요.` };
+  return null;
+}
+
 export const localKey = (v) => `bw:${v.set}:${v.round}:${v.phase}`;
 export function reduceLocal(local, msg) { return { n: msg.n }; }
 
@@ -74,7 +81,7 @@ export function phoneHtml(v, pv, x) {
   const head = `${boardHtml(v, x, pv)}<p class="status">${statusText(v, x)}</p>`;
   if (v.phase === 'choose') {
     if (v.chooser !== x.me) return `${head}<div class="panel center"><p>상대가 첫 선을 정하고 있습니다</p></div>`;
-    return `${head}<div class="panel hot center"><p class="big">첫 선을 정하세요</p><div class="row">
+    return `${head}${urgent(v.deadline)}<div class="panel hot center"><p class="big">첫 선을 정하세요 ${timer(v.deadline, x.now)}</p><p class="hint">시간 안에 고르지 않으면 추첨합니다</p><div class="row">
       <button class="btn primary" ${x.busy ? 'disabled' : ''} data-send='${attr({ t: 'first', who: 'me' })}'>내가 먼저</button>
       <button class="btn" ${x.busy ? 'disabled' : ''} data-send='${attr({ t: 'first', who: 'you' })}'>상대가 먼저</button></div></div>`;
   }

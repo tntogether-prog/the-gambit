@@ -13,26 +13,26 @@ export const meta = {
     '이긴 사람이 다음 선이고, 비기면 직전 선이 그대로 냅니다. 한 번 낸 타일은 그 세트에서 다시 쓸 수 없습니다.',
     '아홉 번 겨뤄 점수가 높은 쪽이 이깁니다. 동점이면 타일을 모두 되돌려 연장 세트를 합니다.',
     '30초 안에 내지 않으면 남은 타일 중 가장 작은 수가 나갑니다.',
-    '첫 선은 추첨으로 뽑힌 지정권자가 자신과 상대 중에서 고릅니다.',
+    '첫 선은 추첨으로 뽑힌 지정권자가 자신과 상대 중에서 고릅니다. 30초 안에 고르지 않으면 추첨으로 정합니다.',
   ],
 };
 
-const DEFAULTS = { turnMs: 30000, rounds: 9, extSets: 2 };
+const DEFAULTS = { turnMs: 30000, chooseMs: 30000, rounds: 9, extSets: 2 };
 const ok = (note) => ({ ok: true, note });
 const fail = (error) => ({ ok: false, error });
 export const colorOf = (n) => (n % 2 === 0 ? 'B' : 'W');
 const allTiles = () => [0, 1, 2, 3, 4, 5, 6, 7, 8];
 
-export function createState({ players, config = {}, seed = 1 }) {
+export function createState({ players, config = {}, seed = 1, now }) {
   const cfg = { ...DEFAULTS, ...config };
   const st = { rng: seed >>> 0 };
   const pids = players.map((p) => p.id);
   Object.assign(st, {
-    cfg: { turnMs: cfg.turnMs, rounds: cfg.rounds, extSets: cfg.extSets },
+    cfg: { turnMs: cfg.turnMs, chooseMs: cfg.chooseMs, rounds: cfg.rounds, extSets: cfg.extSets },
     pids, names: Object.fromEntries(players.map((p) => [p.id, p.name])),
     chooser: rngOf(st).pick(pids),                       // 가넷 없이 여는 판: 첫 선 지정권자를 추첨(동전)
     phase: 'choose', set: 1, round: 1, sudden: false,
-    firstLead: null, lead: null, leadTile: null, deadline: null,
+    firstLead: null, firstByLot: false, lead: null, leadTile: null, deadline: now + cfg.chooseMs,   // 첫 선 지정에도 제한시간이 있다(사용자 결정 12/05)
     tiles: Object.fromEntries(pids.map((id) => [id, allTiles()])),
     score: Object.fromEntries(pids.map((id) => [id, 0])),
     sets: [], log: [], winner: null, byLot: false,
@@ -43,6 +43,14 @@ export function createState({ players, config = {}, seed = 1 }) {
 const other = (st, id) => st.pids.find((x) => x !== id);
 
 function startTurn(st, now) { st.phase = 'lead'; st.leadTile = null; st.deadline = now + st.cfg.turnMs; }
+
+/** 지정권자가 제한시간 안에 고르지 않았거나 공용 화면에서 대신 진행을 눌렀을 때: 첫 선을 추첨한다. */
+function lotFirst(st, now) {
+  st.firstLead = rngOf(st).pick(st.pids);
+  st.firstByLot = true;
+  st.lead = st.firstLead;
+  startTurn(st, now);
+}
 
 function newSet(st, now, sudden) {
   st.sets.push({ ...st.score });
@@ -85,18 +93,16 @@ function play(st, pid, n, now) {
 
 export function applyAction(st, pid, a, ctx) {
   if (a.t === 'force') {
-    // 공용 화면의 "대신 진행". 첫 선 지정권자가 고르지 않으면 게임이 멈추므로(이 단계에는 제한시간이 없다) 추첨으로 첫 선을 정한다.
-    // 임시 처리다: 매뉴얼에 이 경우의 규칙이 없어 docs/QUESTIONS.md에 질문으로 남겼다. 타일을 내는 단계는 30초 뒤 자동으로 처리되므로 대신 진행할 일이 없다.
+    // 공용 화면의 "대신 진행". 첫 선 지정을 30초 기다리지 않고 바로 추첨한다. 타일을 내는 단계는 30초 뒤 자동으로 처리되므로 대신 진행할 일이 없다.
     if (st.phase !== 'choose') return fail('지금은 대신 진행할 일이 없습니다');
-    st.firstLead = rngOf(st).pick(st.pids);
-    st.lead = st.firstLead;
-    startTurn(st, ctx.now);
+    lotFirst(st, ctx.now);
     return ok('첫 선을 추첨으로 정했습니다');
   }
   if (!st.pids.includes(pid)) return fail('이 게임의 참가자가 아닙니다');
   if (a.t === 'first') {
     if (st.phase !== 'choose') return fail('첫 선은 이미 정해졌습니다');
     if (pid !== st.chooser) return fail('첫 선 지정권이 없습니다');
+    if (ctx.now >= st.deadline) return fail('제한시간이 끝났습니다');
     if (a.who !== 'me' && a.who !== 'you') return fail('나 또는 상대를 골라 주세요');
     st.firstLead = a.who === 'me' ? pid : other(st, pid);
     st.lead = st.firstLead;
@@ -114,10 +120,12 @@ export function applyAction(st, pid, a, ctx) {
 }
 
 export function timers(st) {
+  if (st.phase === 'choose') return [{ id: 'choose', at: st.deadline }];
   return st.phase === 'lead' || st.phase === 'follow' ? [{ id: `t${st.set}.${st.round}.${st.phase}`, at: st.deadline }] : [];
 }
 
 export function onTimer(st, id, ctx) {
+  if (st.phase === 'choose') { if (id === 'choose') lotFirst(st, ctx.now); return; }   // 시간 초과: 첫 선 추첨
   if (id !== `t${st.set}.${st.round}.${st.phase}`) return;
   const actor = st.phase === 'lead' ? st.lead : other(st, st.lead);
   play(st, actor, Math.min(...st.tiles[actor]), ctx.now);  // 시간 초과: 남은 최소 숫자
@@ -131,7 +139,7 @@ export function publicView(st) {
   for (const id of st.pids) for (const n of allTiles()) if (!st.tiles[id].includes(n)) used[id][colorOf(n)]++;
   return {
     phase: st.phase, set: st.set, round: st.round, rounds: st.cfg.rounds, sudden: st.sudden,
-    pids: st.pids, names: st.names, chooser: st.chooser, lead: st.lead, deadline: st.deadline,
+    pids: st.pids, names: st.names, chooser: st.chooser, firstByLot: !!st.firstByLot, lead: st.lead, deadline: st.deadline,
     score: st.score, sets: st.sets, used,
     leadColor: st.phase === 'follow' ? colorOf(st.leadTile) : null,
     log: st.log.map((e) => ({ set: e.set, round: e.round, lead: e.lead, follow: e.follow, lc: colorOf(e.ln), fc: colorOf(e.fn), win: e.win, ...(over ? { ln: e.ln, fn: e.fn } : {}) })),

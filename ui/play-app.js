@@ -37,7 +37,11 @@ async function boot() {
 /** 화면에 쓰는 현재 시각. 일시정지 중에는 멈춘 시각에 머문다. */
 const screenNow = () => { const pub = session && session.pub; return pub && pub.paused && pub.pausedAt ? pub.pausedAt : conn ? conn.serverNow() : Date.now(); };
 
-function render() { showAck(); morph(app, html()); }
+function render() {
+  showAck();
+  document.body.classList.toggle('is-paused', !!(session && session.pub && session.pub.paused));   // 멈춘 동안에는 마감 임박 경고도 멈춘다
+  morph(app, html());
+}
 
 function shell(body) {
   const inApp = inAppBrowser();

@@ -18,7 +18,8 @@ const sec = (a, b) => [a * 1000, b * 1000];
 
 /** 네모 세기에서 사람이 판 하나를 세는 데 걸릴 법한 시간(초). 칸 수와 정답 개수가 많을수록 길고, 210초를 넘지 않는다. */
 export function countSeconds(grid, answer) {
-  return Math.min(210, 8 + grid.length * grid[0].length * 2.2 + answer * 1.6);
+  const cells = grid.flat().filter((v) => v !== null).length;        // 판 밖(칸이 없는 곳)은 세지 않는다
+  return Math.min(210, 8 + cells * 2.2 + answer * 1.6);
 }
 
 /**
@@ -41,7 +42,7 @@ const PLANS = {
     return null;
   },
   'black-white'(v, pv, me) {
-    if (v.phase === 'choose') return v.chooser === me ? { key: 'choose', range: sec(2, 5) } : null;
+    if (v.phase === 'choose') return v.chooser === me ? { key: 'choose', range: sec(2, 5), keepDeadline: true } : null;
     if (v.phase === 'lead') return v.lead === me ? { key: `l${v.set}:${v.round}`, range: sec(3, 9), keepDeadline: true } : null;
     if (v.phase === 'follow') return v.lead !== me ? { key: `f${v.set}:${v.round}`, range: sec(3, 9), keepDeadline: true } : null;
     return null;

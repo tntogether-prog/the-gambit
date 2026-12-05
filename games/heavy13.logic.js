@@ -10,6 +10,7 @@ export const meta = {
   rules: [
     '각자 숫자 카드 0~6 한 장씩과 색 칩(빨강·초록·파랑 2개씩, 무지개 1개)을 갖습니다. 7라운드 뒤 다시 채워 모두 14라운드를 합니다.',
     '라운드마다 3분 안에 숫자 한 장과 색 칩 하나를 몰래 냅니다. 모두 내면 한꺼번에 공개합니다.',
+    '3분 안에 내지 않으면 자동으로 나갑니다. 남은 숫자 중 가장 큰 수가, 합이 가장 큰 받침대의 색으로 나갑니다(합이 같으면 바위가 많은 쪽, 그다음 내 색 칩이 많이 남은 쪽, 그다음 왼쪽).',
     '무지개를 낸 사람부터, 나머지는 큰 숫자부터 차례로 그 색 받침대에 바위를 놓습니다. 같은 순위는 선부터 시계 방향입니다. 무지개는 놓을 받침대를 고릅니다.',
     '자기 차례에 라운드당 한 번 보류할 수 있습니다. 보류한 사람들은 나머지가 다 놓은 뒤 보류한 역순으로 놓습니다.',
     '놓은 뒤 합이 13 이상이면 놓은 사람이 먼저 있던 바위 개수만큼 벌점을 받고, 받침대에는 새 바위만 남습니다. 마지막으로 벌점을 받은 사람이 다음 선입니다.',
@@ -84,7 +85,7 @@ function place(st, id, to) {
     st.penAt[id] = ++st.penSeq;
     st.roundPen = id;
   } else st.ped[to].push(n);
-  st.log.push({ id, n, c: st.sub[id].c, to, sum, pen });
+  st.log.push({ id, n, c: st.sub[id].c, to, sum, pen, ...(st.sub[id].auto ? { auto: true } : {}) });
 }
 
 function endRound(st, now) {
@@ -103,16 +104,31 @@ function endRound(st, now) {
   st.deadline = now + st.cfg.subMs;
 }
 
-/** 미제출 처리: 남은 숫자 중 최소, 남은 칩은 빨강·초록·파랑 우선, 무지개뿐이면 무지개. */
-function autoPair(hand) {
-  const c = COLORS.find((x) => hand.chips[x] > 0) || 'W';
-  return { n: Math.min(...hand.nums), c };
+const pedSum = (st, c) => st.ped[c].reduce((a, x) => a + x, 0);
+
+/**
+ * 자리를 비운 사람 몫을 놓을 받침대 고르기(사용자 결정 12/05).
+ * 합이 가장 큰 받침대 → 바위가 가장 많은 받침대 → (색 칩을 고를 때) 그 색 칩이 더 많이 남은 쪽 → 왼쪽(빨강·초록·파랑 순).
+ */
+export function pickPed(st, colors, chips = null) {
+  return colors.slice().sort((a, b) => pedSum(st, b) - pedSum(st, a) || st.ped[b].length - st.ped[a].length
+    || (chips ? chips[b] - chips[a] : 0) || COLORS.indexOf(a) - COLORS.indexOf(b))[0];
+}
+
+/**
+ * 미제출 처리(사용자 결정 12/05): 남은 숫자 중 가장 큰 수를, 남은 색 칩 가운데 위 우선순위로 고른 색으로 낸다.
+ * 남은 색 칩이 무지개뿐이면 무지개를 내고, 놓을 받침대는 놓는 차례에 같은 우선순위로 고른다.
+ */
+function autoPair(st, pid) {
+  const hand = st.hand[pid];
+  const have = COLORS.filter((c) => hand.chips[c] > 0);
+  return { n: Math.max(...hand.nums), c: have.length ? pickPed(st, have, hand.chips) : 'W', auto: true };
 }
 
 export function applyAction(st, pid, a, ctx) {
   if (a.t === 'force') {
     if (st.phase !== 'place' || !st.cur) return fail('지금은 대신 진행할 일이 없습니다');
-    return doPlace(st, st.cur, st.sub[st.cur].c === 'W' ? 'R' : st.sub[st.cur].c, ctx.now);   // 고르지 않으면 빨강에 즉시
+    return doPlace(st, st.cur, st.sub[st.cur].c === 'W' ? pickPed(st, COLORS) : st.sub[st.cur].c, ctx.now);   // 보류 없이 즉시 놓는다. 무지개는 합이 가장 큰 받침대로
   }
   if (!st.seats.includes(pid)) return fail('이 게임의 참가자가 아닙니다');
   if (a.r !== st.round) return fail('지난 라운드의 입력입니다');
@@ -158,7 +174,7 @@ export function timers(st) {
 
 export function onTimer(st, id, ctx) {
   if (st.phase !== 'submit' || id !== 'sub' + st.round) return;
-  for (const pid of st.seats) if (!st.sub[pid]) st.sub[pid] = autoPair(st.hand[pid]);
+  for (const pid of st.seats) if (!st.sub[pid]) st.sub[pid] = autoPair(st, pid);
   lockRound(st, ctx.now);
 }
 

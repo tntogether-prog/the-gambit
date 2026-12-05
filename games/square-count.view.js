@@ -10,8 +10,10 @@ const iGa = (n) => ([2, 4, 5, 9].includes(Math.abs(n) % 10) ? '가' : '이');
 function gridHtml(grid, cls = '') {
   const cols = grid[0].length;
   if (grid.length * cols >= 36) cls += ' big';                                // 큰 판은 칸 사이를 좁힌다
+  if (grid.some((row) => row.includes(null))) cls += ' holes';                // 칸이 없는 곳이 있는 판: 빈칸도 또렷하게 그려 모양이 보이게 한다
   const head = `<span class="sq-h"></span>${grid[0].map((_, c) => `<span class="sq-h">${String.fromCharCode(65 + c)}</span>`).join('')}`;
-  const rows = grid.map((row, r) => `<span class="sq-h">${r + 1}</span>${row.map((n) => `<span class="sq-c ${n === 0 ? 'zero' : ''}">${n === 0 ? '' : n}</span>`).join('')}`).join('');
+  // 칸 값이 null이면 판 밖(칸이 없는 곳)이다. 자리만 차지하고 그리지 않는다.
+  const rows = grid.map((row, r) => `<span class="sq-h">${r + 1}</span>${row.map((n) => (n === null ? '<span class="sq-x"></span>' : `<span class="sq-c ${n === 0 ? 'zero' : ''}">${n === 0 ? '' : n}</span>`)).join('')}`).join('');
   return `<div class="sq-grid ${cls}" style="--cols:${cols};--rows:${grid.length}">${head}${rows}</div>`;
 }
 

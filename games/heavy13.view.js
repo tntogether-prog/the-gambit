@@ -18,14 +18,14 @@ function logHtml(log, x, title) {
   if (!log || !log.length) return '';
   return `<div class="panel h13-log"><h4>${title}</h4><ol>${log.map((e) => (e.hold
     ? `<li class="quiet">${esc(x.name(e.id))} 보류</li>`
-    : `<li class="${e.pen ? 'bad' : ''}">${esc(x.name(e.id))} · <b>${e.n}</b> ${chip(e.c)} → ${COLOR_NAME[e.to]} (합 ${e.sum})${e.pen ? ` <b>벌점 +${e.pen}</b>` : ''}</li>`)).join('')}</ol></div>`;
+    : `<li class="${e.pen ? 'bad' : ''}">${esc(x.name(e.id))} · <b>${e.n}</b> ${chip(e.c)} → ${COLOR_NAME[e.to]} (합 ${e.sum})${e.pen ? ` <b>벌점 +${e.pen}</b>` : ''}${e.auto ? ' <span class="tag">자동 제출</span>' : ''}</li>`)).join('')}</ol></div>`;
 }
 
 function seatsHtml(v, x) {
   return `<ul class="h13-seats">${v.seats.map((s) => {
     const sub = v.shown && v.shown[s.id];
     const state = v.phase === 'submit' ? (s.done ? '<span class="tag ok">제출</span>' : '<span class="tag">고르는 중</span>')
-      : sub ? `<span class="pair"><b>${sub.n}</b>${chip(sub.c)}</span>` : '';
+      : sub ? `<span class="pair"><b>${sub.n}</b>${chip(sub.c)}</span>${sub.auto ? '<span class="tag">자동</span>' : ''}` : '';
     const mark = v.cur === s.id ? '<span class="tag hot">차례</span>' : v.held.includes(s.id) ? '<span class="tag">보류</span>' : '';
     return `<li class="${v.cur === s.id ? 'cur' : ''} ${s.id === x.me ? 'me' : ''}"><span class="who">${s.id === v.lead ? '★ ' : ''}${esc(s.name)}</span>${state}${mark}<span class="pen">벌점 <b>${s.pen}</b></span></li>`;
   }).join('')}</ul>`;
@@ -65,7 +65,7 @@ export function phoneHtml(v, pv, x) {
     action = `<div class="panel hot center"><p class="big">내 차례</p><div class="row">${place}</div>
       ${pv.canHold ? `<button class="btn ghost wide" ${x.busy ? 'disabled' : ''} data-send='${attr({ t: 'hold', r: v.round })}'>보류 (이번 라운드 한 번)</button>` : ''}</div>`;
   }
-  return `${head}${mine ? `<p class="hint center">내가 낸 것: <b>${mine.n}</b> ${chip(mine.c)}</p>` : ''}${action}${miniPeds(v)}`;
+  return `${head}${mine ? `<p class="hint center">내가 낸 것: <b>${mine.n}</b> ${chip(mine.c)}${mine.auto ? ' · 시간이 지나 자동으로 나갔습니다' : ''}</p>` : ''}${action}${miniPeds(v)}`;
 }
 
 function miniPeds(v) {

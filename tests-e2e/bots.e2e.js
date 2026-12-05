@@ -30,7 +30,8 @@ let shotNo = 0;
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${String(++shotNo).padStart(2, '0')}-${name}.png` }); };
 
 // ───── 공용 화면 ─────
-const host = await (await browser.newContext({ viewport: { width: 1366, height: 768 } })).newPage();
+const [hostW, hostH] = (process.env.HOST_VP || '1366x768').split('x').map(Number);        // HOST_VP=390x844 로 공용 화면을 폰 크기로 열어 볼 수 있다
+const host = await (await browser.newContext({ viewport: { width: hostW, height: hostH } })).newPage();
 watch(host, '공용');
 await host.goto(`${base}/host.html?new=1`);
 await host.waitForSelector('.code.xl');

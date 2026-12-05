@@ -4,7 +4,7 @@ import { esc } from '../core/util.js';
 export { esc };
 
 /** 올린 판을 구분하는 표시. 공용 화면 오른쪽 위에 보인다. 새로 올린 뒤 이 값이 바뀌어 보이면 새 파일이 열린 것이다. */
-export const BUILD = '12.05-2';
+export const BUILD = '12.05-3';
 
 /** 객체를 HTML 속성에 넣을 수 있는 글자로. */
 export const attr = (obj) => esc(JSON.stringify(obj));
@@ -67,11 +67,39 @@ export function countdown(until, countMs, now, label = '') {
   return `<div class="countdown" data-count="${until}" data-count-ms="${countMs}" ${countShown(ms, countMs) ? '' : 'hidden'}><b>${countText(ms)}</b><span>${esc(label)}</span></div>`;
 }
 
+/**
+ * 마감이 임박했음을 알리는 표시(화면에는 보이지 않는다). 폰 화면에서 "지금 내가 눌러야 하는 일"에만 붙인다.
+ * 마감 ms 전부터 startTicker가 화면을 붉게 깜빡이고, 진동을 지원하는 폰(안드로이드)은 진동도 울린다.
+ */
+export function urgent(until, ms = 5000) {
+  return until ? `<i class="urgent-mark" data-urgent="${until}" data-urgent-ms="${ms}" hidden></i>` : '';
+}
+
+function buzz(pattern) {
+  try { if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate(pattern); } catch { /* 진동을 못 쓰는 기기 */ }
+}
+
 export function startTicker(root, getNow, onZero = null) {
   const fired = new Set();
+  const buzzed = new Map();           // 마감 시각 → 마지막으로 진동을 울린 초
+  let flashing = false;
   return setInterval(() => {
     const now = getNow();
     let hit = false;
+    let urgentNow = false;
+    const paused = document.body.classList.contains('is-paused');
+    for (const el of root.querySelectorAll('[data-urgent]')) {
+      const until = Number(el.getAttribute('data-urgent'));
+      const ms = until - now;
+      if (paused || ms <= 0 || ms > Number(el.getAttribute('data-urgent-ms') || 5000)) continue;
+      urgentNow = true;
+      const sec = Math.ceil(ms / 1000);
+      if (buzzed.get(until) !== sec) {                                  // 처음에는 세 번 끊어서, 그 뒤로는 1초마다 짧게
+        buzz(buzzed.has(until) ? [160] : [220, 110, 220, 110, 220]);
+        buzzed.set(until, sec);
+      }
+    }
+    if (urgentNow !== flashing) { flashing = urgentNow; document.body.classList.toggle('urgent', flashing); }
     for (const el of root.querySelectorAll('[data-count]')) {
       const ms = Number(el.getAttribute('data-count')) - now;
       const show = countShown(ms, Number(el.getAttribute('data-count-ms') || 3000));

@@ -28,11 +28,12 @@ export const CONFIG = {
   },
 
   games: {
-    // 네모 세기: 문제당 5분, 오답 잠금 30초, 정답 2회 통과. 문제 사이 7초(결과 4초 + 3, 2, 1 카운트다운 3초), 여섯 문제마다 큰 판.
-    // 판 크기 순서와 정답 개수 범위는 games/square-count.gen.js 위쪽의 표에서 바꾼다.
-    'square-count': { qMs: 300000, lockMs: 30000, need: 2, gapMs: 7000, countMs: 3000, bigEvery: 6 },
+    // 네모 세기: 문제당 5분, 오답 잠금 30초, 정답 2회 통과. 문제 사이 7초(결과 4초 + 3, 2, 1 카운트다운 3초).
+    // 판 크기 단계와 큰 판 주기는 인원에 맞춰 자동으로 정한다(games/square-count.gen.js의 planFor와 위쪽 표).
+    // 고정하려면 bigEvery: 6(큰 판 주기, 0이면 큰 판 없음), ramp: [3, 8, 13](단계가 끝나는 문제 번호), bigStyle: 'rect'(네모난 큰 판)를 넣는다.
+    'square-count': { qMs: 300000, lockMs: 30000, need: 2, gapMs: 7000, countMs: 3000 },
     heavy13: { subMs: 180000 },                                              // 제출 3분
-    'black-white': { turnMs: 30000 },                                        // 타일 선택 30초
+    'black-white': { turnMs: 30000, chooseMs: 30000 },                                        // 타일 선택 30초, 첫 선 지정 30초(지나면 추첨)
     'gyeol-hap': { turnMs: 10000, nameMs: 5000, boardMs: 300000, passLimit: 6, gapMs: 6000 },
     'twelve-janggi': { turnMs: 90000 },                                      // 한 수 90초
   },

@@ -60,6 +60,11 @@ input:focus { outline: 2px solid var(--blue); }
 main.phone { padding: .8em .8em 4em; display: flex; flex-direction: column; gap: .8em; }
 .controls { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: .6em; justify-content: flex-end; padding: .6em 1em; background: color-mix(in srgb, var(--bg) 88%, transparent); border-top: 1px solid var(--line); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); z-index: 10; }
 .controls .left { margin-right: auto; }
+.pill.as-btn { font: inherit; font-size: .8em; cursor: pointer; }
+/* 마감 임박 경고: 폰 화면 전체가 1초에 두 번 붉게 깜빡인다(누르는 데는 방해되지 않는다) */
+body.urgent::after { content: ''; position: fixed; inset: 0; z-index: 8; pointer-events: none; background: #ff2a2a; opacity: 0; animation: urgent-flash .5s steps(1, end) infinite; }
+body.urgent.is-paused::after { display: none; }
+@keyframes urgent-flash { 0% { opacity: .42; } 50% { opacity: 0; } }
 .g-cols { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 1em; align-items: start; }
 .g-cols.even { grid-template-columns: 1fr 1fr; }
 .g-head { display: flex; align-items: center; gap: .7em; flex-wrap: wrap; }
@@ -102,11 +107,13 @@ body.host .rules-body.split { display: grid; grid-template-columns: minmax(0, 1f
 @supports (width: 1cqw) {
   .sq-main, .sq-phone { container-type: inline-size; width: 100%; }
   .sq-main .sq-grid, .sq-phone .sq-grid {
-    --cell: max(1.3em, min(calc((100cqw - 1.3em - var(--cols) * var(--gap)) / var(--cols)), calc((var(--fit-h) - 1.3em - var(--rows) * var(--gap)) / var(--rows)), var(--max-cell)));
+    --cell: max(.6em, min(calc((100cqw - 1.3em - var(--cols) * var(--gap)) / var(--cols)), calc((var(--fit-h) - 1.3em - var(--rows) * var(--gap)) / var(--rows)), var(--max-cell)));
     width: auto; grid-template-columns: 1.3em repeat(var(--cols), var(--cell)); grid-template-rows: 1.3em; grid-auto-rows: var(--cell);
   }
   .sq-main .sq-c, .sq-phone .sq-c { aspect-ratio: auto; font-size: clamp(.72em, calc(var(--cell) * .46), 1.5em); }
 }
+.sq-x { visibility: hidden; }
+.sq-grid.holes .sq-c.zero { border-style: solid; border-color: color-mix(in srgb, var(--ink) 34%, transparent); background: color-mix(in srgb, var(--panel2) 55%, transparent); }
 .sq-done .sq-who { font-weight: 800; font-size: 1.25em; }
 .sq-last h4 { margin: 0; } .nb { white-space: nowrap; }
 .sq-example { align-items: center; text-align: center; gap: .4em; padding: .7em 1em; } .sq-example .sq-grid { width: 7.5em; } .sq-example .sq-target { font-size: 1.05em; }
@@ -220,6 +227,9 @@ body.host .codes li, body.host .taps li { break-inside: avoid; margin-bottom: .3
 
 @media (max-width: 760px) {
   .g-cols, .g-cols.even { grid-template-columns: 1fr; }
+  body.host .rules-body.split { display: flex; }          /* 공용 화면을 폰으로 열었을 때: 규칙과 예시를 위아래로 */
+  body.host .topbar .url { display: none; }               /* 좁은 화면에서는 주소를 감추고 방 코드만 보인다 */
+  .controls .btn { white-space: nowrap; padding-left: .8em; padding-right: .8em; } .controls .wide { display: none; }
   .bw-left .wide { display: none; }
   .bw-duel { gap: .4em; } .bw-duel .side { padding: .5em .4em; }
   .sq-grid.xl { font-size: 1em; }

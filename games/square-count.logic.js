@@ -3,7 +3,7 @@
 // 결정 사항 반영: 숫자 입력 제출, 오답은 30초 잠금, 정답 2회면 통과, 통과 단위가 절반(홀수면 올림)이면 종료, 통과 순서가 순위.
 
 import { BOARDS } from './square-count.boards.js';
-import { makeQuestion } from './square-count.gen.js';
+import { makeQuestion, planFor } from './square-count.gen.js';
 import { rngOf } from '../core/rng.js';
 import { ceilHalf } from '../core/util.js';
 
@@ -14,32 +14,41 @@ export const meta = {
   rules: [
     '숫자판과 목표 숫자가 동시에 공개되고 문제마다 5분이 주어집니다.',
     '한 칸, 정사각형, 서로 겹치는 직사각형도 경계가 다르면 각각 셉니다. 빈칸은 0입니다.',
-    '문제는 매번 새로 만들어집니다. 3×3 판에서 시작해 뒤로 갈수록 커지고, 가끔 빈칸이 많은 큰 판이 나옵니다. 목표 숫자가 0이면 빈칸으로만 된 직사각형을 셉니다.',
+    '문제는 매번 새로 만들어집니다. 3×3 판에서 시작해 뒤로 갈수록 커지고, 사이사이 계단 모양 덩어리 세 개로 된 큰 판이 나옵니다. 칸이 없는 곳을 지나는 직사각형은 세지 않습니다. 목표 숫자가 0이면 빈칸으로만 된 직사각형을 셉니다.',
     '총개수를 숫자로 입력해 제출합니다. 가장 먼저 맞힌 쪽이 정답 1회를 얻고 그 문제는 닫힙니다.',
     '틀리면 30초 동안 다시 낼 수 없습니다.',
     '정답 2회를 얻으면 통과합니다. 참가 단위의 절반(홀수면 올림)이 통과하면 끝나고, 통과한 순서가 순위입니다.',
+    '문제는 모두 24개입니다. 24문제를 다 쓰고도 통과 자리가 남으면 한 문제를 맞힌 쪽이 빨리 맞힌 순서로 그 자리를 채웁니다. 한 문제도 못 맞힌 쪽은 통과하지 못합니다.',
   ],
 };
 
 // gapMs: 문제 사이 시간(결과 공개 + 카운트다운). countMs: 그 가운데 마지막 카운트다운(3, 2, 1) 시간. 첫 문제 앞에는 카운트다운만 한다.
 // source: 'gen'이면 문제를 매번 새로 만들고(square-count.gen.js), 'manual'이면 매뉴얼 부록 판을 1번부터 순서대로 낸다.
-// bigEvery: 몇 번째 문제마다 큰 판을 낼지(0이면 큰 판 없음).
-const DEFAULTS = { qMs: 300000, lockMs: 30000, need: 2, gapMs: 7000, countMs: 3000, mainCount: 24, passCount: null, source: 'gen', bigEvery: 6 };
+// ramp: 판 크기 단계가 끝나는 문제 번호 목록. bigEvery: 몇 번째 문제마다 큰 판을 낼지(0이면 큰 판 없음).
+//       둘 다 비워 두면 인원에 맞춰 정한다(square-count.gen.js의 planFor). 인원이 적으면 단계가 짧아져 큰 판까지 빨리 간다.
+// bigStyle: 큰 판의 모양. 'chunks'는 계단 모양 덩어리 세 개, 'rect'는 네모난 판.
+const DEFAULTS = { qMs: 300000, lockMs: 30000, need: 2, gapMs: 7000, countMs: 3000, mainCount: 24, passCount: null, source: 'gen', ramp: null, bigEvery: null, bigStyle: 'chunks' };
 
 /** 규칙 안내에 보여 줄 예시 문제(매뉴얼 부록 1번 판). 본게임에는 나오지 않는다. */
 export const EXAMPLE = { grid: BOARDS[0].grid, target: BOARDS[0].target };
 const ok = (note) => ({ ok: true, note });
 const fail = (error) => ({ ok: false, error });
 
-/** 합이 목표와 같은 직사각형을 전부 찾는다. [왼쪽 위, 오른쪽 아래] 좌표 쌍 목록. 열은 A부터, 행은 1부터. */
+/**
+ * 합이 목표와 같은 직사각형을 전부 찾는다. [왼쪽 위, 오른쪽 아래] 좌표 쌍 목록. 열은 A부터, 행은 1부터.
+ * 칸 값이 null이면 판 밖(칸이 없는 곳)이다. 판 밖을 하나라도 포함하는 직사각형은 세지 않는다.
+ */
 export function solve(grid, target) {
   const R = grid.length, C = grid[0].length;
   const found = [];
   for (let r1 = 0; r1 < R; r1++) for (let c1 = 0; c1 < C; c1++) {
     for (let r2 = r1; r2 < R; r2++) for (let c2 = c1; c2 < C; c2++) {
-      let sum = 0;
-      for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) sum += grid[r][c];
-      if (sum === target) found.push([cell(r1, c1), cell(r2, c2)]);
+      let sum = 0, onBoard = true;
+      for (let r = r1; r <= r2 && onBoard; r++) for (let c = c1; c <= c2; c++) {
+        if (grid[r][c] === null) { onBoard = false; break; }
+        sum += grid[r][c];
+      }
+      if (onBoard && sum === target) found.push([cell(r1, c1), cell(r2, c2)]);
     }
   }
   return found;
@@ -51,14 +60,19 @@ export function createState({ players, config = {}, seed = 1, now }) {
   const names = Object.fromEntries(players.map((p) => [p.id, p.name]));
   const groups = Array.isArray(cfg.units) && cfg.units.length ? cfg.units : players.map((p) => [p.id]);
   const units = groups.map((members, i) => ({ id: 'u' + (i + 1), members, name: members.map((id) => names[id]).join('·') }));
+  const goal = cfg.passCount || ceilHalf(units.length);
+  const plan = planFor(goal * cfg.need);              // 게임이 끝나는 데 필요한 최소 문제 수에 맞춘 출제 계획
   const st = {
     cfg: {
       qMs: cfg.qMs, lockMs: cfg.lockMs, need: cfg.need, gapMs: cfg.gapMs, countMs: Math.min(cfg.countMs, cfg.gapMs),
-      source: cfg.source === 'manual' ? 'manual' : 'gen', bigEvery: cfg.bigEvery,
+      source: cfg.source === 'manual' ? 'manual' : 'gen',
+      ramp: Array.isArray(cfg.ramp) ? cfg.ramp : plan.ramp,
+      bigEvery: Number.isInteger(cfg.bigEvery) ? cfg.bigEvery : plan.bigEvery,
+      bigStyle: cfg.bigStyle === 'rect' ? 'rect' : 'chunks',
       mainCount: cfg.source === 'manual' ? Math.min(cfg.mainCount, BOARDS.length) : cfg.mainCount,
     },
     units, who: Object.fromEntries(units.flatMap((u) => u.members.map((id) => [id, u.id]))),
-    goal: cfg.passCount || ceilHalf(units.length),
+    goal,
     qi: -1, q: null, phase: 'gap', gapUntil: null,
     score: Object.fromEntries(units.map((u) => [u.id, 0])),
     tsum: Object.fromEntries(units.map((u) => [u.id, 0])),
@@ -72,7 +86,8 @@ function openNext(st, now) {
   st.qi++;
   st.lock = {};
   if (st.qi >= st.cfg.mainCount) return finishByExhaustion(st);
-  const board = st.cfg.source === 'manual' ? BOARDS[st.qi] : makeQuestion(rngOf(st), st.qi + 1, { bigEvery: st.cfg.bigEvery });
+  const board = st.cfg.source === 'manual' ? BOARDS[st.qi]
+    : makeQuestion(rngOf(st), st.qi + 1, { ramp: st.cfg.ramp || undefined, bigEvery: st.cfg.bigEvery ?? undefined, bigStyle: st.cfg.bigStyle || 'rect' });   // 예전 판에서 저장된 방은 예전 방식으로 이어 간다
   const rects = solve(board.grid, board.target);
   st.q = { n: board.n, grid: board.grid, target: board.target, openAt: now, deadline: now + st.cfg.qMs, answer: rects.length, rects };
   st.phase = 'q';
@@ -88,10 +103,13 @@ function closeQuestion(st, now, winner, by) {
   st.gapUntil = now + st.cfg.gapMs;
 }
 
-/** 매뉴얼: 문제를 다 쓰면 통과가 확정된 쪽은 그대로 두고, 남은 자리를 정답 수, 누적 정답 시간, 추첨 순으로 채운다. */
+/**
+ * 문제를 다 쓰면 통과가 확정된 쪽은 그대로 두고, 남은 자리를 정답 수, 누적 정답 시간(짧은 쪽), 추첨 순으로 채운다(매뉴얼).
+ * 다만 한 문제도 못 맞힌 쪽은 채우지 않는다(사용자 결정 12/05). 그래서 통과 인원이 정원보다 적게 끝날 수 있다.
+ */
 function finishByExhaustion(st) {
   const rng = rngOf(st);
-  const left = st.units.filter((u) => !st.passed.includes(u.id)).map((u) => ({ id: u.id, score: st.score[u.id], time: st.tsum[u.id], lot: rng.next() }));
+  const left = st.units.filter((u) => !st.passed.includes(u.id) && st.score[u.id] > 0).map((u) => ({ id: u.id, score: st.score[u.id], time: st.tsum[u.id], lot: rng.next() }));
   left.sort((a, b) => b.score - a.score || a.time - b.time || a.lot - b.lot);
   st.fills = left.slice(0, Math.max(0, st.goal - st.passed.length)).map((x) => x.id);
   st.q = null;

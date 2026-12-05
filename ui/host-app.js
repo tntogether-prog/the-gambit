@@ -7,6 +7,7 @@ import { GAMES, GAME_LIST } from '../core/registry.js';
 import { createRoom, P } from '../core/room.js';
 import { normalizeCode } from '../core/util.js';
 import { morph, esc, attr, timer, startTicker, keepAwake, browserSched, resultHtml, BUILD } from './dom.js';
+import { speech, primeSpeech, toggleSpeech, say } from './speech.js';
 import { VIEWS } from './views.js';
 
 const app = document.getElementById('app');
@@ -61,7 +62,20 @@ const cmd = (type, payload) => `data-cmd='${attr({ type, payload })}'`;
 const btn = (label, type, payload, cls = '', off = false) => `<button class="btn ${cls}" ${off ? 'disabled' : ''} ${cmd(type, payload)}>${label}</button>`;
 const sure = (label, key, type, payload, cls = '') => `<button class="btn ${cls} ${ui.confirm === key ? 'danger' : ''}" data-confirm="${esc(key)}" ${cmd(type, payload)}>${ui.confirm === key ? '한 번 더 누르면 실행' : label}</button>`;
 
-function render() { morph(app, html()); }
+function render() { morph(app, html()); announce(); }
+
+/** 게임 화면이 정해 둔 안내 문장을 소리 내어 읽는다. 같은 안내는 한 번만 읽는다. */
+let spokenKey = null;
+function announce() {
+  const pub = engine && engine.pub;
+  if (!pub || pub.phase !== 'play' || !pub.game || pub.paused || engine.yielded) return;
+  const view = VIEWS[pub.game.id];
+  const a = view && view.announce ? view.announce(pub.game.view) : null;
+  const key = a ? `${pub.game.gid}:${a.key}` : null;
+  if (key === spokenKey) return;
+  spokenKey = key;
+  if (a) say(a.text);
+}
 
 function html() {
   if (ui.stage === 'boot' || ui.stage === 'connecting') return `<main class="center-page"><h1>바보 중에 젤 똑똑이</h1><p class="hint">공용 화면을 준비하는 중…</p>${ui.slow ? '<p class="hint bad">연결이 오래 걸립니다. 인터넷 연결을 확인해 주세요.</p>' : ''}</main>`;
@@ -76,6 +90,7 @@ function html() {
     `<span class="pill ${engine.connected ? 'ok' : 'bad'}">${engine.connected ? '연결됨' : '연결 끊김'}</span>`,
     engine.lastCommitError ? `<span class="pill bad">기록 실패</span>` : '',
     `<span class="pill quiet">${transportName(CONFIG)}</span>`,
+    speech.supported ? `<button class="pill ${speech.on ? 'ok' : 'quiet'} as-btn" data-act="voice" title="공용 화면의 음성 안내를 켜거나 끕니다">음성 안내 ${speech.on ? '켜짐' : '꺼짐'}</button>` : `<span class="pill quiet" title="이 브라우저는 읽어 주기 기능이 없습니다">음성 안내 불가</span>`,
     `<span class="pill quiet" title="올린 판 표시">버전 ${BUILD}</span>`,
     ui.awake ? '' : `<span class="pill quiet" title="이 브라우저는 화면 꺼짐 방지를 쓸 수 없습니다">화면 꺼짐 주의</span>`,
   ].join('');
@@ -103,7 +118,7 @@ function phaseHtml(pub, x) {
   if (pub.phase === 'lobby') {
     return `<section class="lobby"><div class="join-box"><p>폰으로 들어오세요</p><p class="code xl">${esc(code)}</p><p class="url">${esc(joinUrl())}</p></div>
       <h2>참가자 ${pub.roster.length}명 <small>(접속 ${online}명)</small></h2>${rosterHtml(pub, { kick: true })}</section>
-      <footer class="controls"><a class="btn ghost left" href="bots.html?room=${esc(code)}" target="_blank" rel="noopener" title="혼자 시험할 때 쓰는 연습 상대를 새 창에서 들여보냅니다">연습 상대 (혼자 시험용)</a>${btn('연결 점검', 'check.open', {}, '', !pub.roster.length)}${btn('게임 고르기', 'setup.open', {}, 'primary', !pub.roster.length)}</footer>`;
+      <footer class="controls"><a class="btn ghost left" href="bots.html?room=${esc(code)}" target="_blank" rel="noopener" title="혼자 시험할 때 쓰는 연습 상대를 새 창에서 들여보냅니다">연습 상대<span class="wide"> (혼자 시험용)</span></a>${btn('연결 점검', 'check.open', {}, '', !pub.roster.length)}${btn('게임 고르기', 'setup.open', {}, 'primary', !pub.roster.length)}</footer>`;
   }
   if (pub.phase === 'check') {
     const secret = pub.check.secret, order = pub.check.order;
@@ -148,6 +163,8 @@ function phaseHtml(pub, x) {
 }
 
 app.addEventListener('click', (ev) => {
+  primeSpeech();                                                      // 브라우저는 화면을 누른 뒤에만 소리를 내게 한다
+  if (ev.target.closest('[data-act="voice"]')) { if (toggleSpeech()) say('음성 안내를 켰습니다.'); render(); return; }
   const el = ev.target.closest('[data-cmd]');
   if (!el || el.disabled || !engine) return;
   const key = el.getAttribute('data-confirm');
