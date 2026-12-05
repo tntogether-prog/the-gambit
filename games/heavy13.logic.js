@@ -1,0 +1,215 @@
+// 무거운 13 (매뉴얼 02) 규칙.
+// 숫자 카드(0~6)와 색 칩을 몰래 동시에 내고, 받침대의 합이 13 이상이 되게 만든 사람이 벌점을 받는다.
+
+import { rngOf } from '../core/rng.js';
+
+export const meta = {
+  id: 'heavy13', name: '무거운 13', kind: 'prison', source: '매뉴얼 02',
+  minPlayers: 4, maxPlayers: 7, parity: 'any', needsOrder: false,
+  summary: '합이 13에 닿는 받침대를 피하세요. 벌점은 그 받침대에 먼저 있던 바위의 개수입니다.',
+  rules: [
+    '각자 숫자 카드 0~6 한 장씩과 색 칩(빨강·초록·파랑 2개씩, 무지개 1개)을 갖습니다. 7라운드 뒤 다시 채워 모두 14라운드를 합니다.',
+    '라운드마다 3분 안에 숫자 한 장과 색 칩 하나를 몰래 냅니다. 모두 내면 한꺼번에 공개합니다.',
+    '무지개를 낸 사람부터, 나머지는 큰 숫자부터 차례로 그 색 받침대에 바위를 놓습니다. 같은 순위는 선부터 시계 방향입니다. 무지개는 놓을 받침대를 고릅니다.',
+    '자기 차례에 라운드당 한 번 보류할 수 있습니다. 보류한 사람들은 나머지가 다 놓은 뒤 보류한 역순으로 놓습니다.',
+    '놓은 뒤 합이 13 이상이면 놓은 사람이 먼저 있던 바위 개수만큼 벌점을 받고, 받침대에는 새 바위만 남습니다. 마지막으로 벌점을 받은 사람이 다음 선입니다.',
+    '14라운드 뒤 벌점이 적은 순서로 순위를 정합니다. 벌점이 같으면 더 최근에 받은 사람이 아래입니다. 7명이면 6·7위, 4~6명이면 꼴찌 1명이 탈락합니다.',
+  ],
+};
+
+const DEFAULTS = { subMs: 180000, rounds: 14, bust: 13, refillEvery: 7 };
+export const COLORS = ['R', 'G', 'B'];
+const ok = (note) => ({ ok: true, note });
+const fail = (error) => ({ ok: false, error });
+const fullHand = () => ({ nums: [0, 1, 2, 3, 4, 5, 6], chips: { R: 2, G: 2, B: 2, W: 1 } });
+
+export function createState({ players, config = {}, seed = 1, now }) {
+  const cfg = { ...DEFAULTS, ...config };
+  const st = { rng: seed >>> 0 };
+  const rng = rngOf(st);
+  const seats = rng.shuffle(players.map((p) => p.id));                 // 좌석 공개 추첨
+  Object.assign(st, {
+    cfg: { subMs: cfg.subMs, rounds: cfg.rounds, bust: cfg.bust, refillEvery: cfg.refillEvery },
+    seats, names: Object.fromEntries(players.map((p) => [p.id, p.name])),
+    lead: rng.pick(seats),                                              // 단독 개최의 첫 선은 추첨
+    round: 1, phase: 'submit', deadline: now + cfg.subMs,
+    hand: Object.fromEntries(seats.map((id) => [id, fullHand()])),
+    sub: {}, ped: { R: [], G: [], B: [] },
+    pen: Object.fromEntries(seats.map((id) => [id, 0])), penAt: Object.fromEntries(seats.map((id) => [id, 0])), penSeq: 0,
+    queue: [], held: [], heldUsed: {}, cur: null, curKind: null, log: [], roundPen: null, prev: null, lots: null,
+  });
+  return st;
+}
+
+/** 선부터 시계 방향 순서. */
+function fromLead(st) {
+  const i = st.seats.indexOf(st.lead);
+  return st.seats.slice(i).concat(st.seats.slice(0, i));
+}
+
+function lockRound(st, now) {
+  const order = fromLead(st);
+  for (const id of order) {
+    const { n, c } = st.sub[id];
+    st.hand[id].nums = st.hand[id].nums.filter((x) => x !== n);
+    st.hand[id].chips[c]--;
+  }
+  const rainbow = order.filter((id) => st.sub[id].c === 'W');
+  const rest = order.filter((id) => st.sub[id].c !== 'W');
+  rest.sort((a, b) => st.sub[b].n - st.sub[a].n || order.indexOf(a) - order.indexOf(b));   // 큰 숫자부터, 같으면 선부터
+  Object.assign(st, { queue: rainbow.concat(rest), held: [], heldUsed: {}, log: [], roundPen: null, phase: 'place', deadline: null });
+  advance(st, now);
+}
+
+function advance(st, now) {
+  for (;;) {
+    if (st.queue.length) { st.cur = st.queue[0]; st.curKind = 'normal'; return; }      // 놓을지 보류할지 본인이 정한다
+    if (!st.held.length) return endRound(st, now);
+    const id = st.held[st.held.length - 1];                                            // 보류한 역순
+    if (st.sub[id].c === 'W') { st.cur = id; st.curKind = 'held'; return; }           // 무지개는 실제로 놓을 때 받침대를 고른다
+    st.held.pop();
+    place(st, id, st.sub[id].c);
+  }
+}
+
+function place(st, id, to) {
+  const n = st.sub[id].n;
+  const before = st.ped[to].length;
+  const sum = st.ped[to].reduce((a, x) => a + x, 0) + n;
+  let pen = 0;
+  if (sum >= st.cfg.bust) {
+    pen = before;                                                                      // 먼저 있던 바위 개수만큼 벌점
+    st.ped[to] = [n];                                                                  // 새 바위만 남긴다
+    st.pen[id] += pen;
+    st.penAt[id] = ++st.penSeq;
+    st.roundPen = id;
+  } else st.ped[to].push(n);
+  st.log.push({ id, n, c: st.sub[id].c, to, sum, pen });
+}
+
+function endRound(st, now) {
+  if (st.roundPen) st.lead = st.roundPen;                                              // 벌점이 없던 판은 선 유지
+  st.prev = { round: st.round, log: st.log, sub: st.sub };
+  st.cur = null; st.curKind = null; st.sub = {};
+  if (st.round >= st.cfg.rounds) {
+    const rng = rngOf(st);
+    st.lots = Object.fromEntries(st.seats.map((id) => [id, rng.next()]));              // 탈락 경계 동률에만 쓰는 추첨값
+    st.phase = 'over';
+    return;
+  }
+  if (st.round % st.cfg.refillEvery === 0) for (const id of st.seats) st.hand[id] = fullHand();   // 손패와 색 칩만 복구
+  st.round++;
+  st.phase = 'submit';
+  st.deadline = now + st.cfg.subMs;
+}
+
+/** 미제출 처리: 남은 숫자 중 최소, 남은 칩은 빨강·초록·파랑 우선, 무지개뿐이면 무지개. */
+function autoPair(hand) {
+  const c = COLORS.find((x) => hand.chips[x] > 0) || 'W';
+  return { n: Math.min(...hand.nums), c };
+}
+
+export function applyAction(st, pid, a, ctx) {
+  if (a.t === 'force') {
+    if (st.phase !== 'place' || !st.cur) return fail('지금은 대신 진행할 일이 없습니다');
+    return doPlace(st, st.cur, st.sub[st.cur].c === 'W' ? 'R' : st.sub[st.cur].c, ctx.now);   // 고르지 않으면 빨강에 즉시
+  }
+  if (!st.seats.includes(pid)) return fail('이 게임의 참가자가 아닙니다');
+  if (a.r !== st.round) return fail('지난 라운드의 입력입니다');
+  if (a.t === 'submit') {
+    if (st.phase !== 'submit') return fail('지금은 낼 수 없습니다');
+    if (ctx.now >= st.deadline) return fail('제한시간이 끝났습니다');
+    const hand = st.hand[pid];
+    if (!hand.nums.includes(a.n)) return fail('남아 있지 않은 숫자입니다');
+    if (!(hand.chips[a.c] > 0)) return fail('남아 있지 않은 색 칩입니다');
+    st.sub[pid] = { n: a.n, c: a.c };
+    if (st.seats.every((id) => st.sub[id])) lockRound(st, ctx.now);
+    return ok('제출했습니다');
+  }
+  if (st.phase !== 'place' || st.cur !== pid) return fail('내 차례가 아닙니다');
+  if (a.t === 'hold') {
+    if (st.curKind !== 'normal') return fail('이미 보류한 뒤입니다');
+    if (st.heldUsed[pid]) return fail('보류는 라운드에 한 번입니다');
+    st.queue.shift();
+    st.held.push(pid);
+    st.heldUsed[pid] = true;
+    st.log.push({ id: pid, hold: true });
+    advance(st, ctx.now);
+    return ok('보류했습니다');
+  }
+  if (a.t === 'place') {
+    const chip = st.sub[pid].c;
+    if (chip === 'W' && !COLORS.includes(a.to)) return fail('놓을 받침대를 골라 주세요');
+    return doPlace(st, pid, chip === 'W' ? a.to : chip, ctx.now);
+  }
+  return fail('알 수 없는 입력입니다');
+}
+
+function doPlace(st, id, to, now) {
+  if (st.curKind === 'normal') st.queue.shift(); else st.held.pop();
+  place(st, id, to);
+  advance(st, now);
+  return ok();
+}
+
+export function timers(st) {
+  return st.phase === 'submit' ? [{ id: 'sub' + st.round, at: st.deadline }] : [];
+}
+
+export function onTimer(st, id, ctx) {
+  if (st.phase !== 'submit' || id !== 'sub' + st.round) return;
+  for (const pid of st.seats) if (!st.sub[pid]) st.sub[pid] = autoPair(st.hand[pid]);
+  lockRound(st, ctx.now);
+}
+
+export function shiftTime(st, ms) { if (st.deadline) st.deadline += ms; }
+
+export function publicView(st) {
+  const open = st.phase !== 'submit';                         // 전원이 낸 뒤에만 공개
+  return {
+    phase: st.phase, round: st.round, rounds: st.cfg.rounds, bust: st.cfg.bust, lead: st.lead, deadline: st.deadline,
+    seats: st.seats.map((id) => ({ id, name: st.names[id], pen: st.pen[id], done: !!st.sub[id] })),
+    ped: st.ped,
+    shown: open ? st.sub : null,
+    queue: st.queue, held: st.held, cur: st.cur, curKind: st.curKind,
+    log: st.log, prev: st.prev,
+  };
+}
+
+export function playerView(st, pid) {
+  const mine = st.sub[pid] || null;
+  const myTurn = st.phase === 'place' && st.cur === pid;
+  return {
+    hand: st.hand[pid], mine,
+    canHold: myTurn && st.curKind === 'normal' && !st.heldUsed[pid],
+    mustPick: myTurn && !!mine && mine.c === 'W',
+  };
+}
+
+export const isOver = (st) => st.phase === 'over';
+
+/** 벌점이 적은 순, 같으면 더 일찍 마지막 벌점을 받은 사람이 위. 둘 다 같으면(무벌점끼리) 공동 순위. */
+export function standings(st) {
+  const order = st.seats.slice().sort((a, b) => st.pen[a] - st.pen[b] || st.penAt[a] - st.penAt[b]);
+  let rank = 0;
+  return order.map((id, i) => {
+    const p = order[i - 1];
+    if (i === 0 || st.pen[p] !== st.pen[id] || st.penAt[p] !== st.penAt[id]) rank = i + 1;
+    return { id, rank, pen: st.pen[id] };
+  });
+}
+
+export function getResult(st) {
+  const table = standings(st);
+  const cut = st.seats.length >= 7 ? 2 : 1;
+  const lots = st.lots || {};
+  const byWorst = table.slice().sort((a, b) => b.rank - a.rank || (lots[a.id] || 0) - (lots[b.id] || 0));   // 경계 동률만 추첨
+  const eliminated = byWorst.slice(0, cut).map((x) => x.id);
+  const first = table.filter((x) => x.rank === 1).map((x) => x.id);
+  return {
+    rankings: table.map((x) => ({ ids: [x.id], name: st.names[x.id], rank: x.rank, label: `벌점 ${x.pen}` })),
+    unranked: [], eliminated,
+    rewards: [{ ids: first, amount: Math.floor(4 / first.length), unit: '피스', note: '매뉴얼 기준(1위 4개, 공동이면 나누고 나머지는 버림)' }],
+    note: `${st.seats.length}명 기준 하위 ${cut}명 탈락`,
+  };
+}

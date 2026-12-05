@@ -1,0 +1,43 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "rooms": {
+      "$code": {
+        ".read": "auth != null && data.child('meta/hostUid').val() === auth.uid",
+        ".write": "auth != null && ((!data.exists() && newData.child('meta/hostUid').val() === auth.uid) || (data.child('meta/hostUid').exists() && data.child('meta/hostUid').val() === auth.uid))",
+        "meta": {
+          ".read": "auth != null",
+          ".validate": "newData.hasChildren(['hostUid', 'createdAt']) && newData.child('hostUid').isString() && newData.child('createdAt').isNumber()"
+        },
+        "public": {
+          ".read": "auth != null"
+        },
+        "players": {
+          ".read": "auth != null",
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && root.child('rooms').child($code).child('meta').child('hostUid').exists()",
+            ".validate": "newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 12"
+          }
+        },
+        "presence": {
+          ".read": "auth != null",
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && root.child('rooms').child($code).child('meta').child('hostUid').exists()"
+          }
+        },
+        "private": {
+          "$uid": {
+            ".read": "auth != null && auth.uid === $uid"
+          }
+        },
+        "inbox": {
+          "$key": {
+            ".write": "auth != null && !data.exists() && newData.exists() && newData.child('uid').val() === auth.uid && root.child('rooms').child($code).child('meta').child('hostUid').exists()",
+            ".validate": "newData.child('uid').isString() && newData.child('type').isString() && newData.child('type').val().length >= 1 && newData.child('type').val().length <= 24 && newData.child('at').val() === now && (!newData.child('j').exists() || (newData.child('j').isString() && newData.child('j').val().length <= 4000))"
+          }
+        }
+      }
+    }
+  }
+}

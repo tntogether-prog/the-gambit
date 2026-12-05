@@ -1,0 +1,428 @@
+// 실사용 기준 백테스트. 실제 모임처럼 공용 화면 1대와 폰 17대를 가상으로 붙이고,
+// 지연, 폰 시계 차이, 화면 잠금(끊김), 새로고침, 공용 화면 재시작, 중복 터치를 섞어 게임 5개를 끝까지 돌린다.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { clone, SERVER_TS } from '../core/util.js';
+import { GAMES } from '../core/registry.js';
+import { P } from '../core/room.js';
+import { MemoryConn } from '../core/transport-memory.js';
+import { HostEngine } from '../core/engine.js';
+import { World, drive } from './helpers/world.js';
+import { BOTS, junkAction } from './helpers/bots.js';
+import { solve } from '../games/square-count.logic.js';
+
+const SCALE = Number(process.env.GAMBIT_SCALE || 0.05);
+const EVENINGS = Math.max(3, Math.round(60 * SCALE));          // GAMBIT_SCALE=1 이면 60번의 저녁
+const NAMES = ['민수', '지은', '서준', '하윤', '도윤', '서연', '민수', '예준', '지우', '시우', '수아', '주원', '지호', '하은', '준서', '유나', '건우'];
+
+/** 기록된 처리 내역을 새 규칙 인스턴스에 처음부터 다시 적용한다. 엔진의 최종 상태와 같아야 한다. */
+function replay(journal) {
+  const from = journal.map((e) => e.k).lastIndexOf('start');
+  const start = journal[from];
+  const logic = GAMES.get(start.id);
+  let st = logic.createState({ players: start.players, config: start.config, seed: start.seed, now: start.now });
+  for (const e of journal.slice(from + 1)) {
+    if (e.k === 'a') {
+      const draft = clone(st);
+      const r = logic.applyAction(draft, e.uid, e.a, { now: e.now });
+      assert.equal(!!(r && r.ok), e.ok, '다시 적용했을 때 접수 여부가 달라졌습니다');
+      if (e.ok) st = draft;
+    } else if (e.k === 't') { const draft = clone(st); logic.onTimer(draft, e.id, { now: e.now }); st = draft; }
+    else if (e.k === 'shift') logic.shiftTime(st, e.ms);
+  }
+  return st;
+}
+
+async function openEvening(seed, count = 17, opts = {}) {
+  const w = new World({ seed, ...opts });
+  await w.openRoom();
+  for (let i = 0; i < count; i++) { await w.addPhone(NAMES[i % NAMES.length]); await w.idle(w.rng.int(400)); }
+  await w.idle(3000);
+  return w;
+}
+
+function startGame(w, id, uids) {
+  assert.equal(w.cmd('setup.open').ok, true);
+  assert.equal(w.cmd('setup.game', { id }).ok, true);
+  w.cmd('setup.none');
+  for (const uid of uids) w.cmd('setup.toggle', { uid });
+  const r = w.cmd('setup.rules');
+  assert.equal(r.ok, true, r.error);
+  assert.equal(w.cmd('rules.start').ok, true);
+  assert.equal(w.s.phase, 'play');
+}
+
+/** 게임 하나를 봇들로 끝까지 돌린다. chaos가 켜져 있으면 끊김과 재시작을 섞는다. */
+async function playGame(w, id, uids, { chaos = true, capMs = 8 * 3600e3 } = {}) {
+  startGame(w, id, uids);
+  const bot = BOTS[id];
+  const began = w.sim.now;
+  const stats = { sleeps: 0, phoneReloads: 0, hostReloads: 0, hostBlips: 0, dupes: 0, junk: 0, pauses: 0, lateJoin: 0, sent: 0 };
+  let paused = false;
+  while (w.s.phase === 'play') {
+    assert.ok(w.sim.now - began < capMs, `${id}: 가상 시간 ${capMs / 3600e3}시간 안에 끝나지 않았습니다`);
+    await w.sim.advance(150 + w.rng.int(900));
+    if (chaos) {
+      const roll = w.rng.next();
+      const phone = w.rng.pick(w.phones);
+      if (roll < 0.012 && phone.conn.online) {                           // 화면 잠금, 다른 앱, 전화
+        stats.sleeps++;
+        phone.conn.setOffline(true);
+        w.sim.after(1500 + w.rng.int(40000), () => phone.conn.setOffline(false));
+      } else if (roll < 0.016) { stats.phoneReloads++; await w.bootPhone(phone); }        // 폰 새로고침
+      else if (roll < 0.019) { stats.hostReloads++; await w.bootHost({ freshConn: true }); }   // 공용 화면 새로고침
+      else if (roll < 0.022 && w.hostConn.online) {                      // 공용 화면 와이파이 순간 끊김
+        stats.hostBlips++;
+        const conn = w.hostConn;
+        conn.setOffline(true);
+        w.sim.after(800 + w.rng.int(6000), () => conn.setOffline(false));
+      } else if (roll < 0.03) { stats.junk++; phone.session.sendGame(junkAction(w.rng)); }
+      else if (roll < 0.033 && !paused && stats.pauses < 2) {            // 진행 중 일시정지
+        stats.pauses++; paused = true;
+        w.cmd('game.pause');
+        const resume = () => {                                             // 공용 화면이 다시 켜지는 중이면 조금 뒤에 다시 누른다
+          if (!w.s) return w.sim.after(500, resume);
+          paused = false;
+          if (w.s.phase === 'play' && w.s.paused) w.cmd('game.resume');
+        };
+        w.sim.after(5000 + w.rng.int(30000), resume);
+      } else if (roll < 0.035 && !stats.lateJoin && w.phones.length < 19) {   // 게임 도중 새로 온 사람
+        stats.lateJoin++;
+        const late = await w.addPhone('늦은사람');
+        late.session.sendGame({ t: 'answer', q: 0, n: 1 });              // 참가자가 아니므로 거절되어야 한다
+      }
+    }
+    for (const uid of uids) {
+      const phone = w.phone(uid);
+      const s = phone.session;
+      if (!s.pub || !s.pub.game || s.pub.game.id !== id || s.pub.phase !== 'play') continue;
+      if (!phone.conn.online && w.rng.next() < 0.9) continue;            // 끊긴 폰은 대개 조용하지만 가끔 누른다(나중에 전송됨)
+      if (w.rng.next() < 0.5) continue;
+      const action = bot(s.pub.game.view, s.priv && s.priv.view, uid, w.rng, phone.conn.serverNow());
+      if (!action) continue;
+      s.sendGame(action);
+      stats.sent++;
+      if (chaos && w.rng.next() < 0.02) { stats.dupes++; s.sendGame(action); }   // 두 번 눌림
+    }
+  }
+  // 모두 다시 연결하고 조용해질 때까지 기다린 뒤 검사한다
+  w.hostConn.setOffline(false);
+  for (const phone of w.phones) phone.conn.setOffline(false);
+  await w.idle(60000);
+  assert.equal(w.s.phase, 'result');
+  assert.deepEqual(w.mismatches(), [], '폰이 받은 화면 정보가 공용 화면과 다릅니다');
+  assert.equal(w.inboxSize(), 0, '처리되지 않은 입력이 남았습니다');
+  assert.deepEqual(w.log, [], '엔진 오류 기록');
+  assert.equal(w.s.lastError, null);
+  const fromStart = w.journal.slice(w.journal.map((e) => e.k).lastIndexOf('start'));
+  const keys = fromStart.filter((e) => e.k === 'a' && e.key).map((e) => e.key);
+  assert.equal(new Set(keys).size, keys.length, '같은 입력이 두 번 처리됐습니다');
+  assert.equal(JSON.stringify(replay(w.journal)), JSON.stringify(w.s.game.st), '기록을 다시 적용한 결과가 엔진 상태와 다릅니다');
+  if (GAMES.get(id).meta.needsOrder) {
+    const stamps = fromStart.filter((e) => e.k === 'a' && e.at).map((e) => e.at);
+    assert.deepEqual(stamps, stamps.slice().sort((a, b) => a - b), '서버 시각 순서대로 처리되지 않았습니다');
+  }
+  const result = w.s.result.res;
+  assert.equal(w.cmd('result.close').ok, true);
+  await w.idle(2000);
+  return { result, stats, minutes: Math.round((w.sim.now - began) / 60000) };
+}
+
+// ───────────────────────── 한 저녁 통째로 ─────────────────────────
+test(`실사용: 17명이 게임 5개를 연달아 한다 (저녁 ${EVENINGS}번, 끊김·새로고침·재시작 포함)`, async () => {
+  const total = { sleeps: 0, phoneReloads: 0, hostReloads: 0, hostBlips: 0, dupes: 0, junk: 0, pauses: 0, lateJoin: 0, sent: 0, events: 0 };
+  const firstSeed = Number(process.env.GAMBIT_SEED || 1);
+  for (let seed = firstSeed; seed < firstSeed + EVENINGS; seed++) {
+    try { await evening(seed, total); } catch (err) { err.message = `[저녁 씨앗 ${seed}] ${err.message}`; throw err; }
+  }
+  console.log(`      가상 저녁 ${EVENINGS}번: 입력 ${total.sent}건, 폰 끊김 ${total.sleeps}회, 폰 새로고침 ${total.phoneReloads}회, 공용 화면 새로고침 ${total.hostReloads}회, 공용 화면 순간 끊김 ${total.hostBlips}회, 중복 터치 ${total.dupes}회, 엉뚱한 입력 ${total.junk}건, 일시정지 ${total.pauses}회, 도중 입장 ${total.lateJoin}명`);
+});
+
+async function evening(seed, total) {
+  {
+    const w = await openEvening(seed);
+    assert.equal(w.pub.roster.length, 17);
+    assert.equal(new Set(w.pub.roster.map((r) => r.name)).size, 17, '같은 닉네임은 번호를 붙여 구분해야 합니다');
+    assert.deepEqual(w.mismatches(), []);
+    const ids = () => w.rng.shuffle(w.pub.roster.map((r) => r.id).filter((id) => w.phone(id)));
+    const plan = [['square-count', 17], ['heavy13', 7], ['black-white', 2], ['gyeol-hap', 2], ['twelve-janggi', 2]];
+    for (const [id, n] of plan) {
+      const uids = ids().slice(0, n);
+      const { result, stats } = await playGame(w, id, uids);
+      for (const k of Object.keys(stats)) total[k] += stats[k];
+      const ranked = result.rankings.flatMap((r) => r.ids).concat(result.unranked.flatMap((r) => r.ids));
+      assert.deepEqual(ranked.slice().sort(), uids.slice().sort(), `${id}: 결과에 참가자 전원이 한 번씩 있어야 합니다`);
+      assert.ok(result.eliminated.every((x) => uids.includes(x)));
+    }
+    total.events += w.sim.count;
+  }
+}
+
+// ───────────────────────── 입장과 명단 ─────────────────────────
+test('입장: 같은 닉네임, 새로고침 복귀, 내보내기와 다시 입장, 게임 도중 입장', async () => {
+  const w = await openEvening(101, 4);
+  assert.deepEqual(w.pub.roster.map((r) => r.name), ['민수', '지은', '서준', '하윤']);
+  const twin = await w.addPhone('민수');
+  await w.idle(2000);
+  assert.equal(w.pub.roster.find((r) => r.id === twin.uid).name, '민수2');
+  // 새로고침: 닉네임을 다시 묻지 않고 같은 사람으로 돌아온다
+  const info = await w.bootPhone(w.phones[1]);
+  assert.deepEqual([info.registered, info.name], [true, '지은']);
+  await w.idle(2000);
+  assert.equal(w.pub.roster.length, 5);
+  // 준비 표시
+  w.phones[2].session.send('ready', { on: true });
+  await w.idle(2000);
+  assert.equal(w.pub.roster[2].ready, true);
+  // 내보내기 → 명단에서 빠지고, 다시 입장하면 돌아온다
+  assert.equal(w.cmd('kick', { uid: twin.uid }).ok, true);
+  await w.idle(2000);
+  assert.equal(w.pub.roster.length, 4);
+  assert.equal(twin.session.inRoster, false);
+  await drive(w.sim, twin.session.register('민수'));
+  await w.idle(2000);
+  assert.equal(w.pub.roster.length, 5);
+  // 없는 방
+  const stray = new MemoryConn({ hub: w.hub, sim: w.sim, uid: 'STRAY' });
+  await drive(w.sim, stray.signIn());
+  assert.equal(await drive(w.sim, stray.get(P.meta('ZZZZZ'))), null);
+  // 게임 도중 입장한 사람은 명단에는 보이지만 그 판에는 참여하지 못한다
+  startGame(w, 'square-count', w.pub.roster.map((r) => r.id));
+  const late = await w.addPhone('늦은사람');
+  await w.idle(2000);
+  assert.equal(w.pub.roster.length, 6);
+  assert.equal(late.session.priv.view, null);
+  late.session.sendGame({ t: 'answer', q: 0, n: 4 });
+  await w.idle(2000);
+  assert.deepEqual([late.session.lastAck.ok, late.session.lastAck.msg], [false, '이 게임의 참가자가 아닙니다']);
+  assert.deepEqual(w.mismatches(), []);
+});
+
+// ───────────────────────── 점검 화면 ─────────────────────────
+test('점검: 비밀 번호는 본인 폰에만 가고, 순서 점검은 서버에 닿은 순서대로 나온다', async () => {
+  const w = await openEvening(202, 17);
+  w.cmd('check.open');
+  w.cmd('check.secret');
+  await w.idle(3000);
+  const codes = w.s.check.secret.codes;
+  assert.equal(new Set(Object.values(codes)).size, 17);
+  for (const phone of w.phones) {
+    assert.equal(phone.session.priv.secret, codes[phone.uid]);
+    assert.equal(w.rawPublic().check.secret.codes, null, '공개 전에는 공개 정보에 번호가 없어야 합니다');
+    const other = w.phones.find((p) => p !== phone);
+    await assert.rejects(drive(w.sim, phone.conn.get(P.priv(w.code, other.uid))), /PERMISSION_DENIED/);   // 남의 번호는 못 읽는다
+    await assert.rejects(drive(w.sim, phone.conn.get(P.hostSnap(w.code))), /PERMISSION_DENIED/);
+  }
+  w.cmd('check.reveal');
+  await w.idle(3000);
+  assert.deepEqual(w.phones[0].session.pub.check.secret.codes, codes);
+
+  // 순서 점검: 누른 시각과 지연이 제각각이어도 "서버에 닿은 시각" 순서가 그대로 나와야 한다
+  for (let round = 0; round < 5; round++) {
+    w.cmd('check.order');
+    await w.idle(1500);
+    const arrivals = [];
+    const hubWrite = w.hub.applyWrite.bind(w.hub);
+    w.hub.applyWrite = (uid, ops) => { if (ops.some(([p]) => p.includes('/inbox/')) && uid !== 'HOSTUID') arrivals.push(uid); return hubWrite(uid, ops); };
+    for (const phone of w.rng.shuffle(w.phones)) w.sim.after(w.rng.int(300), () => phone.session.send('tap', {}));
+    await w.idle(5000);
+    w.hub.applyWrite = hubWrite;
+    const shown = w.pub.check.order.taps;
+    assert.equal(shown.length, 17);
+    assert.deepEqual(shown.map((t) => t.id), arrivals, '공용 화면의 순서가 서버에 닿은 순서와 다릅니다');
+    assert.deepEqual(shown.map((t) => t.ms), shown.map((t) => t.ms).slice().sort((a, b) => a - b));
+    w.phones[3].session.send('tap', {});                                  // 두 번 누르면 거절
+    await w.idle(2000);
+    assert.equal(w.phones[3].session.lastAck.ok, false);
+  }
+  w.cmd('check.close');
+  await w.idle(1000);
+  assert.equal(w.s.phase, 'lobby');
+  assert.deepEqual(w.mismatches(), []);
+});
+
+// ───────────────────────── 순서와 마감 ─────────────────────────
+test('제출 순서: 늦게 닿은 입력이 서버 시각으로는 더 이르면 그쪽이 득점한다', async () => {
+  const w = await openEvening(303, 3);
+  const uids = w.pub.roster.map((r) => r.id);
+  startGame(w, 'square-count', uids);
+  await w.idle(1000);
+  const view = w.pub.game.view;
+  const n = solve(view.q.grid, view.q.target).length;
+  const gid = w.s.game.gid;
+  const t = w.hostConn.serverNow();
+  const entry = (uid, at) => ({ uid, type: 'g', at, j: JSON.stringify({ gid, a: { t: 'answer', q: 0, n } }) });
+  // 공용 화면에는 B의 입력이 먼저 닿지만, 서버 시각은 A가 40ms 이르다
+  w.engine.onInbox('k-b', entry(uids[1], t + 40));
+  w.sim.after(150, () => w.engine.onInbox('k-a', entry(uids[0], t)));
+  await w.idle(3000);
+  assert.equal(w.s.game.st.last.by, uids[0]);
+  assert.equal(w.s.game.st.score.u1, 1);
+  assert.equal(w.s.game.st.score.u2, 0);
+});
+
+test('마감 경계: 마감 5ms 전에 서버에 닿은 수는 인정되고, 마감 뒤에 닿은 수는 시간패가 된다', async () => {
+  for (const late of [false, true]) {
+    const w = new World({ seed: 404, latency: [40, 40], hostLatency: [200, 200], skewMs: 9000 });
+    await w.openRoom();
+    await w.addPhone('가'); await w.addPhone('나');
+    await w.idle(2000);
+    startGame(w, 'twelve-janggi', ['U01', 'U02']);
+    await w.idle(1000);
+    const st = w.s.game.st;
+    const mover = w.phone(st.pids[st.turn]);
+    const deadline = st.deadline;
+    const pv = mover.session.pub.game.view;
+    const move = BOTS['twelve-janggi'](pv, mover.session.priv.view, mover.uid, w.rng);
+    // 폰에서 서버까지 40ms. 마감 5ms 전(또는 5ms 후)에 닿도록 보낸다.
+    w.sim.at(deadline - 40 + (late ? 5 : -5), () => mover.session.sendGame(move));
+    await w.sim.run(deadline + 5000);
+    if (late) {
+      assert.equal(w.s.phase, 'result');
+      assert.equal(w.s.game.st.why, 'time');
+      assert.equal(w.s.result.res.eliminated[0], mover.uid);
+    } else {
+      assert.equal(w.s.phase, 'play');
+      assert.equal(w.s.game.st.moves, 1, '마감 전에 닿은 수가 인정되어야 합니다');
+    }
+  }
+});
+
+test('공용 화면 통신이 끊긴 동안에는 마감을 처리하지 않고, 돌아온 뒤 서버 시각 순서로 처리한다', async () => {
+  const w = new World({ seed: 505, latency: [30, 60], hostLatency: [20, 40] });
+  await w.openRoom();
+  await w.addPhone('가'); await w.addPhone('나');
+  await w.idle(2000);
+  startGame(w, 'twelve-janggi', ['U01', 'U02']);
+  await w.idle(1000);
+  const st = w.s.game.st;
+  const mover = w.phone(st.pids[st.turn]);
+  const move = BOTS['twelve-janggi'](mover.session.pub.game.view, mover.session.priv.view, mover.uid, w.rng);
+  w.hostConn.setOffline(true);                                            // 공용 화면 와이파이가 끊김
+  w.sim.at(st.deadline - 20000, () => mover.session.sendGame(move));      // 그 사이 참가자는 제때 수를 뒀다
+  await w.sim.run(st.deadline + 30000);
+  assert.equal(w.s.game.st.moves, 0);
+  assert.equal(w.s.phase, 'play', '끊긴 동안 시간패를 선언하면 안 됩니다');
+  w.hostConn.setOffline(false);
+  await w.idle(4000);
+  assert.equal(w.s.game.st.moves, 1, '제때 둔 수가 인정되어야 합니다');
+  assert.equal(w.s.phase, 'play');
+});
+
+// ───────────────────────── 복구와 중복 ─────────────────────────
+test('공용 화면이 어느 순간에 꺼졌다 켜져도 입력은 한 번씩만 처리된다', async () => {
+  let totalReloads = 0;
+  for (let seed = 1; seed <= 6; seed++) {
+    const w = await openEvening(600 + seed, 6);
+    const uids = w.pub.roster.map((r) => r.id);
+    startGame(w, 'heavy13', uids);
+    let reloads = 0;
+    while (w.s.phase === 'play') {
+      await w.sim.advance(40 + w.rng.int(260));                           // 처리 직후, 기록 전송 도중 등 아무 때나 끈다
+      if (w.rng.next() < 0.2) { reloads++; await w.bootHost({ freshConn: true }); }
+      for (const uid of uids) {
+        const s = w.phone(uid).session;
+        if (!s.pub || !s.pub.game || s.pub.phase !== 'play' || w.rng.next() < 0.6) continue;
+        const a = BOTS.heavy13(s.pub.game.view, s.priv && s.priv.view, uid, w.rng);
+        if (a) s.sendGame(a);
+      }
+    }
+    await w.idle(20000);
+    totalReloads += reloads;
+    assert.deepEqual(w.mismatches(), []);
+    assert.equal(w.inboxSize(), 0);
+    assert.equal(JSON.stringify(replay(w.journal)), JSON.stringify(w.s.game.st));
+    assert.equal(w.s.game.st.round, 14);
+    const keys = w.journal.filter((e) => e.k === 'a' && e.key).map((e) => e.key);
+    assert.equal(new Set(keys).size, keys.length, '같은 입력이 두 번 처리됐습니다');
+  }
+  assert.ok(totalReloads >= 30, `재시작이 충분히 일어나지 않았습니다 (${totalReloads}회)`);
+  console.log(`      공용 화면 재시작 ${totalReloads}회`);
+});
+
+test('폰이 확인을 못 받고 다시 보낸 입력은 한 번만 처리된다', async () => {
+  const w = new World({ seed: 707, latency: [100, 100], hostLatency: [10, 10] });
+  await w.openRoom();
+  await w.addPhone('가'); await w.addPhone('나'); await w.addPhone('다');
+  await w.idle(2000);
+  startGame(w, 'square-count', ['U01', 'U02', 'U03']);
+  await w.idle(1000);
+  const phone = w.phone('U01');
+  const view = phone.session.pub.game.view;
+  const wrong = solve(view.q.grid, view.q.target).length + 1;
+  phone.session.sendGame({ t: 'answer', q: 0, n: wrong });               // 100ms 뒤 서버 도착, 200ms 뒤 확인 도착 예정
+  await w.sim.advance(150);
+  phone.conn.setOffline(true);                                            // 확인을 받기 전에 끊김 → 다시 붙으면 재전송
+  await w.sim.advance(3000);
+  assert.equal(w.inboxSize(), 0);                                         // 공용 화면은 이미 처리하고 지웠다
+  phone.conn.setOffline(false);
+  await w.idle(5000);
+  assert.equal(phone.conn.stats.resent, 1);
+  const answers = w.journal.filter((e) => e.k === 'a' && e.uid === 'U01');
+  assert.equal(answers.length, 1, '재전송된 입력이 다시 처리됐습니다');
+  assert.equal(w.inboxSize(), 0);
+  assert.equal(phone.session.lastAck.ok, true);
+  assert.deepEqual(w.mismatches(), []);
+});
+
+test('같은 방의 공용 화면을 두 번 열면 먼저 열린 쪽이 물러난다', async () => {
+  const w = await openEvening(808, 3);
+  const first = w.engine;
+  const conn2 = new MemoryConn({ hub: w.hub, sim: w.sim, uid: 'HOSTUID', latency: () => 20, rnd: w.rng.next });
+  const second = new HostEngine({ conn: conn2, code: w.code, games: GAMES, cfg: w.cfg, sched: w.sched });
+  await drive(w.sim, second.start());
+  await w.idle(1000);
+  assert.equal(first.yielded, true);
+  assert.equal(first.command('setup.open').ok, false);
+  assert.equal(second.command('setup.open').ok, true);
+  assert.deepEqual(second.s.roster, first.s.roster);
+  // 호스트가 아닌 사람은 공용 화면을 열 수 없다
+  const fake = new HostEngine({ conn: w.phones[0].conn, code: w.code, games: GAMES, cfg: w.cfg, sched: w.sched });
+  await assert.rejects(drive(w.sim, fake.start()), /PERMISSION_DENIED/);
+});
+
+test('일시정지: 멈춘 동안 마감이 흐르지 않고 입력도 받지 않는다', async () => {
+  const w = await openEvening(909, 2);
+  startGame(w, 'twelve-janggi', ['U01', 'U02']);
+  await w.idle(1000);
+  const st = w.s.game.st;
+  const mover = w.phone(st.pids[st.turn]);
+  const before = st.deadline;
+  assert.equal(w.cmd('game.pause').ok, true);
+  await w.idle(5000);
+  mover.session.sendGame(BOTS['twelve-janggi'](mover.session.pub.game.view, mover.session.priv.view, mover.uid, w.rng));
+  await w.idle(200000);                                                   // 90초가 훌쩍 지나도
+  assert.equal(w.s.phase, 'play');
+  assert.equal(mover.session.lastAck.msg, '일시정지 중입니다');
+  assert.equal(w.cmd('game.resume').ok, true);
+  assert.ok(w.s.game.st.deadline - before >= 205000 - 1000);
+  await w.idle(2000);
+  mover.session.sendGame(BOTS['twelve-janggi'](mover.session.pub.game.view, mover.session.priv.view, mover.uid, w.rng));
+  await w.idle(3000);
+  assert.equal(w.s.game.st.moves, 1);
+  assert.equal(w.cmd('game.abort').ok, true);
+  assert.equal(w.s.phase, 'lobby');
+});
+
+test('규칙: 참가자는 공개 정보를 고치거나 남의 이름으로 입력하거나 서버 시각을 속일 수 없다', async () => {
+  const w = await openEvening(111, 3);
+  const conn = w.phones[0].conn;
+  const denied = (p) => assert.rejects(drive(w.sim, p), /PERMISSION_DENIED/);
+  await denied(conn.set(P.pub(w.code), { v: 1, j: '{}' }));
+  await denied(conn.set(`${P.inbox(w.code)}/x1`, { uid: 'U02', type: 'tap', at: SERVER_TS }));        // 남의 이름
+  await denied(conn.set(`${P.inbox(w.code)}/x2`, { uid: 'U01', type: 'tap', at: w.sim.now - 60000 })); // 과거 시각
+  await denied(conn.set(`${P.inbox(w.code)}/x3`, { uid: 'U01', type: 'tap', at: w.sim.now + 60000 })); // 미래 시각
+  await denied(conn.set(P.meta(w.code), { hostUid: 'U01', createdAt: SERVER_TS }));                   // 방 가로채기
+  await denied(conn.set(`${P.players(w.code)}/U02`, { name: '사칭' }));
+  await denied(conn.set(P.priv(w.code, 'U01'), { v: 9, j: '{}' }));
+  await denied(conn.get(P.inbox(w.code)));
+  w.hostConn.setOffline(true);                                                                        // 공용 화면이 처리해 지우기 전의 입력으로 확인한다
+  await drive(w.sim, conn.set(`${P.inbox(w.code)}/x4`, { uid: 'U01', type: 'ready', at: SERVER_TS, j: '{"on":true}' }));   // 정상 입력
+  await denied(conn.set(`${P.inbox(w.code)}/x4`, { uid: 'U01', type: 'ready', at: SERVER_TS, j: '{"on":false}' }));       // 이미 쓴 입력 고치기
+  await denied(conn.set(`${P.inbox(w.code)}/x4`, null));                                              // 지우기
+  await denied(conn.set(`${P.players('NOROOM')}/U01`, { name: '유령' }));                              // 없는 방에 쓰기
+  w.hostConn.setOffline(false);
+  await w.idle(4000);
+  assert.equal(w.pub.roster[0].ready, true);
+});

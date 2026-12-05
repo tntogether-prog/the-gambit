@@ -1,0 +1,18 @@
+{
+  "name": "the-gambit-v2",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "바보 중에 젤 똑똑이 (THE GAMBIT) v2 - 통신 뼈대와 게임 5종",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "test:full": "GAMBIT_SCALE=1 node --test tests/*.test.js",
+    "e2e": "node tests-e2e/evening.e2e.js",
+    "e2e:check": "node tests-e2e/check.e2e.js",
+    "relay": "node server/relay.js"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.50.0",
+    "targaryen": "^3.1.0"
+  }
+}

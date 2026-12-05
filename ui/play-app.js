@@ -1,0 +1,169 @@
+// 참가자 폰 화면. 자기에게 보여도 되는 정보만 받아서 그리고, 누른 것은 입력함으로 보낸다.
+
+import { CONFIG } from '../config.js';
+import { connect } from '../core/transport.js';
+import { PlayerSession } from '../core/client.js';
+import { GAMES } from '../core/registry.js';
+import { normalizeCode } from '../core/util.js';
+import { morph, esc, attr, startTicker, keepAwake, browserSched, inAppBrowser, resultHtml } from './dom.js';
+import { VIEWS } from './views.js';
+
+const app = document.getElementById('app');
+const ui = { stage: 'boot', error: null, local: {}, localKey: null, toast: null, toastKey: null, busyName: false };
+let conn = null, session = null, code = '';
+
+async function boot() {
+  code = normalizeCode(new URLSearchParams(location.search).get('room') || '');
+  if (!code) { ui.stage = 'code'; return render(); }
+  ui.stage = 'connecting';
+  render();
+  setTimeout(() => { if (ui.stage === 'connecting') { ui.slow = true; render(); } }, 8000);
+  try {
+    conn = await connect(CONFIG);
+    session = new PlayerSession({ conn, code, sched: browserSched, onChange: render });
+    const info = await session.open();
+    if (!info.exists) ui.stage = 'noroom';
+    else if (info.registered) { session.start(); ui.stage = 'run'; }
+    else ui.stage = 'name';
+    window.__session = session;                           // 점검용
+  } catch (err) {
+    console.error(err);
+    ui.stage = 'error';
+    ui.error = `연결하지 못했습니다: ${err && err.message ? err.message : err}`;
+  }
+  render();
+}
+
+function render() { showAck(); morph(app, html()); }
+
+function shell(body) {
+  const inApp = inAppBrowser();
+  return `${inApp ? `<div class="banner hot">앱 안의 브라우저에서 열렸습니다. 화면이 끊길 수 있으니 Safari나 Chrome으로 열어 주세요. <button class="btn small" data-act="copy">주소 복사</button></div>` : ''}${body}`;
+}
+
+function html() {
+  if (ui.stage === 'boot' || ui.stage === 'connecting') return shell(`<main class="center-page"><h1>바보 중에 젤 똑똑이</h1><p class="hint">방 ${esc(code)}에 연결하는 중…</p>${ui.slow ? '<p class="hint bad">연결이 오래 걸립니다. 인터넷 연결을 확인해 주세요.</p>' : ''}</main>`);
+  if (ui.stage === 'code') return shell(`<main class="center-page"><h1>바보 중에 젤 똑똑이</h1>
+    <form data-form="code" class="stack"><label>방 코드<input name="code" inputmode="latin" autocapitalize="characters" autocomplete="off" maxlength="8" placeholder="공용 화면의 코드" required></label>
+    <button class="btn primary wide">들어가기</button></form></main>`);
+  if (ui.stage === 'noroom') return shell(`<main class="center-page"><h1>방을 찾을 수 없습니다</h1><p>코드 <b class="code">${esc(code)}</b> 을(를) 다시 확인해 주세요.</p><a class="btn primary" href="play.html">코드 다시 입력</a></main>`);
+  if (ui.stage === 'error') return shell(`<main class="center-page"><h1>연결 실패</h1><p>${esc(ui.error)}</p><a class="btn primary" href="${esc(location.href)}">다시 시도</a></main>`);
+  if (ui.stage === 'name') return shell(`<main class="center-page"><h1>방 ${esc(code)}</h1>
+    <form data-form="name" class="stack"><label>닉네임<input name="name" maxlength="${CONFIG.engine.nameMax}" autocomplete="off" placeholder="${CONFIG.engine.nameMax}자까지" required></label>
+    <button class="btn primary wide" ${ui.busyName ? 'disabled' : ''}>참가하기</button>${ui.error ? `<p class="hint bad">${esc(ui.error)}</p>` : ''}</form></main>`);
+  return shell(runHtml());
+}
+
+function runHtml() {
+  const pub = session.pub, priv = session.priv, me = session.uid;
+  if (!pub) return `<main class="center-page"><p class="hint">${session.online ? '방 정보를 받는 중…' : '연결을 기다리는 중…'}</p></main>`;
+  const mine = pub.roster.find((r) => r.id === me);
+  const nameOf = (id) => { const r = pub.roster.find((p) => p.id === id); return r ? r.name : '?'; };
+  const net = !session.online ? `<span class="pill bad">연결 끊김 · 다시 붙는 중</span>` : session.slow ? `<span class="pill hot">전송 지연</span>` : session.busy ? `<span class="pill quiet">전송 중</span>` : `<span class="pill ok">연결됨</span>`;
+  const bar = `<header class="topbar"><span class="who">${esc(mine ? mine.name : session.name)}</span><span class="room">방 <b class="code">${esc(code)}</b></span><span class="grow"></span>${net}</header>`;
+  if (!mine) return `${bar}<main class="center-page"><h2>명단에 없습니다</h2><p>공용 화면에서 내보냈거나 아직 등록되지 않았습니다.</p><button class="btn primary" data-act="rejoin">다시 참가</button></main>`;
+  const x = { me, now: conn.serverNow(), name: nameOf, local: ui.local, busy: session.busy };
+  const paused = pub.paused ? `<div class="banner hot">일시정지 중입니다</div>` : '';
+  const toast = ui.toast ? `<div class="toast ${ui.toast.ok ? 'ok' : 'bad'}">${esc(ui.toast.msg)}</div>` : '';
+  return `${bar}${paused}<main class="phone phase-${pub.phase}">${phaseHtml(pub, priv, x, mine)}</main>${toast}`;
+}
+
+function phaseHtml(pub, priv, x, mine) {
+  if (pub.phase === 'lobby') {
+    return `<div class="panel center"><p class="big">대기실</p><p class="hint">참가자 ${pub.roster.length}명 · 공용 화면에서 시작하면 여기 화면이 바뀝니다</p>
+      <button class="btn ${mine.ready ? 'ok' : 'primary'} wide" data-act="ready">${mine.ready ? '준비 완료 (누르면 취소)' : '준비됐어요'}</button></div>`;
+  }
+  if (pub.phase === 'check') {
+    const order = pub.check.order;
+    const myTap = order ? order.taps.findIndex((t) => t.id === x.me) : -1;
+    const secret = pub.check.secret ? `<div class="panel center"><p class="hint">내 폰에만 보이는 번호</p><p class="code xl">${esc((priv && priv.secret) || '…')}</p>${pub.check.secret.shown ? '<p class="hint">공용 화면의 내 번호와 같은지 확인하세요</p>' : ''}</div>` : '';
+    const tap = !order ? '' : myTap >= 0 ? `<div class="panel center"><p class="big">${myTap + 1}번째</p><p class="hint">${myTap === 0 ? '가장 먼저 닿았습니다' : `1등보다 ${(order.taps[myTap].ms / 1000).toFixed(3)}초 늦게 닿았습니다`}</p></div>`
+      : order.open ? `<button class="btn primary huge" ${x.busy ? 'disabled' : ''} data-act="tap">지금 누르기</button>` : `<div class="panel center">순서 점검이 멈췄습니다</div>`;
+    return `${secret}${tap}${!secret && !tap ? '<div class="panel center"><p class="big">연결 점검</p><p class="hint">공용 화면의 안내를 따라 주세요</p></div>' : ''}`;
+  }
+  if (pub.phase === 'setup' || pub.phase === 'rules') {
+    const meta = pub.setup && pub.setup.gameId ? GAMES.get(pub.setup.gameId).meta : null;
+    if (!meta) return `<div class="panel center"><p class="big">게임을 고르는 중</p><p class="hint">공용 화면을 봐 주세요</p></div>`;
+    const inGame = pub.setup.picked.includes(x.me);
+    return `<div class="panel"><p class="big">${esc(meta.name)}</p><p>${esc(meta.summary)}</p><p class="tag ${inGame ? 'ok' : ''}">${inGame ? '이번 게임 참가자입니다' : '이번 게임은 관전합니다'}</p>
+      ${pub.phase === 'rules' ? `<ol class="rule-list">${meta.rules.map((r) => `<li>${esc(r)}</li>`).join('')}</ol>` : ''}</div>`;
+  }
+  if (pub.phase === 'play' || pub.phase === 'result') {
+    const game = pub.game;
+    const view = VIEWS[game.id];
+    const result = pub.phase === 'result' ? resultHtml(pub.result, x.name, x.me) : '';
+    if (!game.players.includes(x.me) || pub.phase === 'result') {
+      return `${result}${pub.phase === 'play' ? '<p class="tag">관전 중</p>' : ''}<div class="spectate g-${game.id}">${safe(() => view.publicHtml(game.view, x))}</div>`;
+    }
+    if (!priv || priv.gid !== game.gid || !priv.view) return `<div class="panel center"><p class="hint">내 화면을 받는 중…</p></div>`;
+    const key = view.localKey(game.view);
+    if (key !== ui.localKey) { ui.localKey = key; ui.local = {}; x.local = ui.local; }
+    return `<div class="g-${game.id}">${safe(() => view.phoneHtml(game.view, priv.view, x))}</div>`;
+  }
+  return '';
+}
+
+/** 공개 정보와 개인 정보는 따로 도착하므로 잠깐 어긋날 수 있다. 그 사이에는 기다린다. */
+function safe(fn) {
+  try { return fn(); } catch (err) { console.warn('화면 그리기 대기', err); return `<div class="panel center"><p class="hint">화면을 맞추는 중…</p></div>`; }
+}
+
+function showAck() {
+  const ack = session && session.lastAck;
+  if (!ack || ack.key === ui.toastKey) return;
+  ui.toastKey = ack.key;
+  if (!ack.msg && ack.ok) return;
+  const toast = { ok: ack.ok, msg: ack.msg || '처리하지 못했습니다' };
+  ui.toast = toast;
+  setTimeout(() => { if (ui.toast === toast) { ui.toast = null; render(); } }, 3500);
+}
+
+app.addEventListener('click', (ev) => {
+  const send = ev.target.closest('[data-send]');
+  if (send) {
+    if (send.disabled || session.busy) return;
+    session.sendGame(JSON.parse(send.getAttribute('data-send')));
+    if (send.hasAttribute('data-clear')) ui.local = {};
+    return render();
+  }
+  const local = ev.target.closest('[data-ui]');
+  if (local && session && session.pub && session.pub.game) {
+    if (local.disabled) return;
+    ui.local = VIEWS[session.pub.game.id].reduceLocal(ui.local, JSON.parse(local.getAttribute('data-ui')));
+    return render();
+  }
+  const act = ev.target.closest('[data-act]');
+  if (!act || act.disabled) return;
+  const kind = act.getAttribute('data-act');
+  if (kind === 'ready') { const mine = session.pub.roster.find((r) => r.id === session.uid); session.send('ready', { on: !(mine && mine.ready) }); }
+  if (kind === 'tap') session.send('tap', {});
+  if (kind === 'rejoin') session.register(session.name || '참가자').catch((err) => { ui.toast = { ok: false, msg: err.message }; render(); });
+  if (kind === 'copy' && navigator.clipboard) navigator.clipboard.writeText(location.href).catch(() => {});
+  render();
+});
+
+app.addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const form = ev.target;
+  const data = new FormData(form);
+  if (form.getAttribute('data-form') === 'code') {
+    const next = normalizeCode(data.get('code'));
+    if (next) location.href = `play.html?room=${next}`;
+    return;
+  }
+  if (form.getAttribute('data-form') === 'name') {
+    ui.busyName = true; ui.error = null; render();
+    try {
+      await session.register(String(data.get('name') || ''));
+      session.start();
+      ui.stage = 'run';
+    } catch (err) { ui.error = err && err.message ? err.message : String(err); }
+    ui.busyName = false;
+    render();
+  }
+});
+
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') render(); });
+startTicker(app, () => (conn ? conn.serverNow() : Date.now()), () => render());
+keepAwake();
+boot();

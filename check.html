@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>연결 점검 · 바보 중에 젤 똑똑이</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="ui/style.css">
+  <style>
+    main.check { padding: 1.2em 1em 3em; display: flex; flex-direction: column; gap: .9em; }
+    .check-list { display: flex; flex-direction: column; gap: .35em; }
+    .check-list li { display: grid; grid-template-columns: 1.6em 1fr; gap: .2em .5em; padding: .5em .7em; border-radius: var(--r); background: var(--panel); border: 1px solid var(--line); }
+    .check-list li .mark { font-weight: 800; }
+    .check-list li.ok .mark { color: var(--mint); }
+    .check-list li.fail { border-color: var(--red); }
+    .check-list li.fail .mark { color: var(--red); }
+    .check-list li.run .mark { color: var(--amber); }
+    .check-list li.wait { opacity: .55; }
+    .check-list li .note { grid-column: 2; color: var(--dim); font-size: .85em; word-break: break-all; }
+    .check-list li.fail .note { color: var(--red); }
+    .check-info { color: var(--dim); font-size: .8em; word-break: break-all; }
+  </style>
+</head>
+<body class="phone">
+  <div id="app"><main class="center-page"><h1>연결 점검</h1><p class="hint">불러오는 중…</p></main></div>
+  <script type="module" src="ui/check-app.js"></script>
+</body>
+</html>

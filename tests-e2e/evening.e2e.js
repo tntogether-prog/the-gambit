@@ -1,0 +1,281 @@
+// 실제 브라우저 시험. 로컬 시험 서버를 띄우고 크롬에서 공용 화면 1개(iPad 크기)와 폰 화면 여러 개를 열어
+// 화면의 버튼을 실제로 눌러 가며 입장 → 점검 → 게임 5개를 끝까지 진행한다. 도중에 폰 끊김, 새로고침, 공용 화면 새로고침을 넣는다.
+//   npm install            (playwright-core 설치)
+//   node tests-e2e/evening.e2e.js          PHONES=17 SHOTS=폴더 CHROME=크롬경로 로 바꿀 수 있다
+
+import assert from 'node:assert/strict';
+import { readFile, mkdir } from 'node:fs/promises';
+import { chromium } from 'playwright-core';
+import { startRelay } from '../server/relay.js';
+
+const N = Number(process.env.PHONES || 17);
+const SHOTS = process.env.SHOTS || null;
+const NAMES = ['민수', '지은', '서준', '하윤', '도윤', '서연', '민수', '예준', '지우', '시우', '수아', '주원', '지호', '하은', '준서', '유나', '건우', '채원', '현우', '다은'];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const started = Date.now();
+const log = (...a) => console.log(`[${((Date.now() - started) / 1000).toFixed(1).padStart(6)}초]`, ...a);
+
+// 시험이 오래 걸리지 않도록 문제 사이 쉬는 시간과 오답 잠금만 줄인 설정을 내준다. 나머지 규칙 숫자는 그대로다.
+const config = (await readFile(new URL('../config.js', import.meta.url), 'utf8')).replaceAll('gapMs: 6000', 'gapMs: 900').replace('lockMs: 30000', 'lockMs: 2500');
+const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
+const base = `http://127.0.0.1:${relay.port}`;
+const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
+const errors = [];
+const watch = (page, tag) => {
+  page.on('pageerror', (e) => errors.push(`${tag}: ${e.message}`));
+  page.on('console', (m) => { if (m.type() === 'error' && !/ERR_INTERNET_DISCONNECTED|ERR_NETWORK|ERR_FAILED|Failed to fetch|EventSource/.test(m.text())) errors.push(`${tag} console: ${m.text()}`); });
+};
+if (SHOTS) await mkdir(SHOTS, { recursive: true });
+let shotNo = 0;
+const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${String(++shotNo).padStart(2, '0')}-${name}.png` }); };
+
+// ───── 공용 화면 ─────
+const hostCtx = await browser.newContext({ viewport: { width: 1024, height: 768 } });
+const host = await hostCtx.newPage();
+watch(host, '공용');
+await host.goto(`${base}/host.html?new=1`);
+await host.waitForSelector('.code.xl');
+const code = (await host.textContent('.code.xl')).trim();
+log(`방 ${code} 생성`);
+const hostState = () => host.evaluate(() => ({ phase: window.__engine.s.phase, pub: JSON.stringify(window.__engine.pub), game: window.__engine.s.game && window.__engine.s.game.id, players: window.__engine.s.game ? window.__engine.s.game.players : [] }));
+const hostClick = async (text) => { await host.click(`button:has-text("${text}")`); };
+
+// ───── 폰 ─────
+const phones = [];
+for (let i = 0; i < N; i++) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  watch(page, `폰${i + 1}`);
+  await page.goto(`${base}/play.html?room=${code}`);
+  await page.fill('input[name=name]', NAMES[i]);
+  await page.click('button:has-text("참가하기")');
+  await page.waitForSelector('text=대기실');
+  phones.push({ i, ctx, page, uid: await page.evaluate(() => window.__session.uid) });
+}
+await host.waitForFunction((n) => document.querySelectorAll('.roster li').length === n, N);
+const names = await host.$$eval('.roster .who', (els) => els.map((e) => e.textContent));
+assert.equal(new Set(names).size, N, '같은 닉네임은 번호가 붙어 구분되어야 한다');
+log(`폰 ${N}대 입장: ${names.join(', ')}`);
+await phones[0].page.click('button:has-text("준비됐어요")');
+await host.waitForSelector('.roster .tag.ok');
+await shot(host, 'host-lobby'); await shot(phones[0].page, 'phone-lobby');
+
+/** 모든 폰이 받은 공개 정보가 공용 화면과 같아질 때까지 기다린다. */
+async function settle(what, timeout = 15000) {
+  const until = Date.now() + timeout;
+  for (;;) {
+    const want = (await hostState()).pub;
+    const got = await Promise.all(phones.map((p) => p.page.evaluate(() => (window.__session && window.__session.pub ? JSON.stringify(window.__session.pub) : null)).catch(() => null)));
+    const bad = got.map((g, i) => (g === want ? null : i + 1)).filter(Boolean);
+    if (!bad.length) return;
+    assert.ok(Date.now() < until, `${what}: 폰 ${bad.join(', ')}의 화면 정보가 공용 화면과 다릅니다`);
+    await sleep(100);
+  }
+}
+
+// ───── 연결 점검 ─────
+await hostClick('연결 점검');
+await hostClick('번호 보내기');
+await phones[N - 1].page.waitForFunction(() => /^\d{3}$/.test((document.querySelector('.code.xl') || {}).textContent || ''));
+const seen = await Promise.all(phones.map((p) => p.page.textContent('.code.xl')));
+assert.equal(new Set(seen).size, N, '폰마다 다른 번호가 보여야 한다');
+assert.ok(!/\d{3}/.test(await host.textContent('.check .panel')), '공개 전에는 공용 화면의 점검 칸에 번호가 없어야 한다');
+await hostClick('번호 공개해서 대조');
+await host.waitForSelector('.codes li');
+const shown = await host.$$eval('.codes li', (els) => els.map((e) => [e.querySelector('.who').textContent, e.querySelector('.code').textContent]));
+for (const p of phones) assert.equal(shown.find(([name]) => name === names[p.i])[1], seen[p.i], '공용 화면의 번호가 폰의 번호와 같아야 한다');
+log('비밀 채널 점검 통과: 폰마다 다른 번호, 공개 후 대조 일치');
+await shot(host, 'host-check-secret'); await shot(phones[0].page, 'phone-check-secret');
+await hostClick('순서 점검 시작');
+await phones[N - 1].page.waitForSelector('button:has-text("지금 누르기")');
+await Promise.all(phones.map((p) => p.page.click('button:has-text("지금 누르기")')));
+await host.waitForFunction((n) => document.querySelectorAll('.taps li').length === n, N);
+const gaps = await host.$$eval('.taps .note', (els) => els.map((e) => e.textContent));
+log(`순서 점검 통과: ${N}명 모두 표시, 마지막 사람 ${gaps[gaps.length - 1]}`);
+await shot(host, 'host-check-order'); await shot(phones[0].page, 'phone-check-order');
+await hostClick('대기실로');
+
+// ───── 폰에서 한 걸음: 화면의 버튼을 실제로 누른다 ─────
+async function uiStep() {
+  const s = window.__session;
+  if (!s || !s.pub || s.pub.phase !== 'play' || !s.pub.game || s.busy || !s.online) return null;
+  const g = s.pub.game;
+  if (!g.players.includes(s.uid) || !s.priv || s.priv.gid !== g.gid || !s.priv.view) return null;
+  const v = g.view, pv = s.priv.view;
+  const all = (sel) => [...document.querySelectorAll(sel)];
+  const click = (el) => { if (el && !el.disabled) { el.click(); return true; } return false; };
+  const byText = (sel, text) => all(sel).find((e) => e.textContent.includes(text) && !e.disabled);
+  const any = (list) => list[Math.floor(Math.random() * list.length)];
+  if (g.id === 'square-count') {
+    if (!v.q || pv.passed || document.querySelector('.panel.bad') || Math.random() < 0.5) return null;
+    const { solve } = await import('/games/square-count.logic.js');
+    const answer = solve(v.q.grid, v.q.target).length;
+    const n = Math.random() < 0.7 ? answer : answer + 1;
+    click(byText('.key', '지움'));
+    for (const d of String(n)) click(all('.key').find((k) => k.textContent.trim() === d));
+    return click(byText('.btn', '제출')) ? `답 ${n}` : null;
+  }
+  if (g.id === 'heavy13') {
+    if (v.phase === 'submit') {
+      if (pv.mine) return null;
+      click(any(all('.card'))); click(any(all('.chipbtn').filter((c) => !c.disabled)));
+      return click(byText('.btn', '내기')) ? '제출' : null;
+    }
+    if (v.phase !== 'place' || v.cur !== s.uid) return null;
+    const hold = byText('.btn', '보류');
+    if (hold && Math.random() < 0.25) return click(hold) ? '보류' : null;
+    return click(any(all('.panel.hot .btn').filter((e) => e.textContent.includes('놓기') && !e.disabled))) ? '배치' : null;
+  }
+  if (g.id === 'black-white') {
+    if (v.phase === 'choose') return v.chooser === s.uid && click(byText('.btn', Math.random() < 0.5 ? '내가 먼저' : '상대가 먼저')) ? '첫 선 지정' : null;
+    const actor = v.phase === 'lead' ? v.lead : v.pids.find((id) => id !== v.lead);
+    if (actor !== s.uid || (v.phase !== 'lead' && v.phase !== 'follow')) return null;
+    if (!document.querySelector('.bw-pick.sel')) return click(any(all('.bw-pick').filter((e) => !e.disabled))) ? '타일 선택' : null;
+    return click(byText('.btn', '내기')) ? '타일 제출' : null;
+  }
+  if (g.id === 'gyeol-hap') {
+    if (v.turn !== s.uid) return null;
+    const { findSets } = await import('/games/gyeol-hap.logic.js');
+    const left = findSets(v.tiles).map((x) => x.join('-')).filter((k) => !v.found.includes(k));
+    if (v.phase === 'turn') return click(byText('.btn', left.length ? '합!' : '결!')) ? (left.length ? '합 선언' : '결 선언') : null;
+    if (v.phase !== 'name') return null;
+    const target = (left[0] || '1-2-3').split('-').map(Number);
+    const tiles = all('button.gh-tile');
+    for (const n of target) if (tiles[n - 1] && !tiles[n - 1].classList.contains('sel')) return click(tiles[n - 1]) ? `그림 ${n}` : null;
+    return click(byText('.btn', '확정')) ? '세 장 확정' : null;
+  }
+  if (g.id === 'twelve-janggi') {
+    if (v.phase !== 'play' || v.turn !== pv.side) return null;
+    const { legalMoves } = await import('/games/twelve-janggi.logic.js');
+    const moves = legalMoves(v, pv.side);
+    const take = moves.find((m) => m.t === 'move' && v.cells[m.to] && v.cells[m.to].t === 'K');
+    const cell = (i) => document.querySelector(`.tj-cell[data-cell="${i}"]`);
+    const go = all('.tj-cell[data-go]');
+    if (take) {
+      if (cell(take.from).hasAttribute('data-sel')) return click(cell(take.to)) ? '왕 잡기' : null;
+      return click(cell(take.from)) ? '말 선택' : null;
+    }
+    if (go.length) return click(any(go)) ? '수 두기' : null;
+    const pool = all('.tj-cell[data-ui]').filter((c) => c.querySelector('.tj-piece.mine')).concat(all('.tj-slot[data-ui]'));
+    return click(any(pool)) ? '말 선택' : null;
+  }
+  return null;
+}
+
+async function startGame(title, players) {
+  await hostClick('게임 고르기');
+  await host.click(`.game-card:has-text("${title}")`);
+  await hostClick('비우기');
+  for (const p of players) await host.click(`.roster .pick:has(.who:text-is("${names[p.i]}"))`);
+  await shot(host, `host-setup-${title}`);
+  await hostClick('규칙 안내로');
+  await host.waitForSelector('.rule-list');
+  await shot(host, `host-rules-${title}`);
+  await hostClick('게임 시작');
+  await host.waitForFunction(() => window.__engine.s.phase === 'play');
+}
+
+/** 게임 하나를 화면 조작으로 끝까지 진행한다. chaos(k)는 k번째 걸음마다 불려 끊김이나 새로고침을 넣는다. */
+async function playThrough(title, players, { chaos = async () => {}, capSec = 240, shotAt = 12 } = {}) {
+  await startGame(title, players);
+  const t0 = Date.now();
+  const counts = {};
+  let k = 0;
+  while ((await hostState()).phase === 'play') {
+    assert.ok(Date.now() - t0 < capSec * 1000, `${title}: ${capSec}초 안에 끝나지 않았습니다`);
+    for (const p of players) {
+      const did = await p.page.evaluate(uiStep).catch(() => null);          // 새로고침 중인 폰은 건너뛴다
+      if (did) counts[did.replace(/ \d+$/, '')] = (counts[did.replace(/ \d+$/, '')] || 0) + 1;
+    }
+    k++;
+    if (k === shotAt) { await shot(host, `host-${title}`); await shot(players[0].page, `phone-${title}`); await shot(players[players.length - 1].page, `phone2-${title}`); }
+    await chaos(k);
+    await sleep(40);
+  }
+  await settle(`${title} 종료`);
+  await host.waitForSelector('.result');
+  await players[0].page.waitForSelector('.result');
+  await shot(host, `host-result-${title}`); await shot(players[0].page, `phone-result-${title}`);
+  const result = await host.evaluate(() => window.__engine.s.result.res);
+  log(`${title} 종료 (${((Date.now() - t0) / 1000).toFixed(1)}초): ${result.rankings.slice(0, 3).map((r) => `${r.rank}위 ${r.name}`).join(', ')}${result.eliminated.length ? ` / 탈락 ${result.eliminated.length}명` : ''} · 조작 ${JSON.stringify(counts)}`);
+  await hostClick('대기실로');
+  await host.waitForFunction(() => window.__engine.s.phase === 'lobby');
+  return result;
+}
+
+const reconnects = [];
+async function sleepPhone(p, ms) {                                           // 화면 잠금이나 와이파이 끊김 흉내
+  await p.ctx.setOffline(true);
+  await sleep(ms);
+  const t = Date.now();
+  await p.ctx.setOffline(false);
+  await p.page.waitForFunction(() => window.__session.online, null, { timeout: 20000 });
+  reconnects.push(Date.now() - t);
+}
+async function reloadPhone(p) {
+  await p.page.reload();
+  await p.page.waitForFunction(() => window.__session && window.__session.pub, null, { timeout: 15000 });
+  assert.equal(await p.page.evaluate(() => window.__session.uid), p.uid, '새로고침 뒤에도 같은 사람이어야 한다');
+}
+async function reloadHost() {
+  const before = await host.evaluate(() => JSON.stringify(window.__engine.s.game && { id: window.__engine.s.game.id, gid: window.__engine.s.game.gid }));
+  await host.reload();
+  await host.waitForFunction(() => window.__engine && window.__engine.pub, null, { timeout: 15000 });
+  assert.equal(await host.evaluate(() => JSON.stringify(window.__engine.s.game && { id: window.__engine.s.game.id, gid: window.__engine.s.game.gid })), before, '공용 화면 새로고침 뒤 같은 게임이 이어져야 한다');
+  assert.equal(await host.evaluate(() => window.__engine.recovered), true);
+}
+
+// ───── 게임 5개 ─────
+let pending = [];
+const bg = (promise) => pending.push(promise.catch((e) => errors.push(`끼워 넣은 상황 실패: ${e.message}`)));
+const r1 = await playThrough('네모 세기', phones, { capSec: 300, chaos: async (k) => {
+  if (k === 6) bg(sleepPhone(phones[3], 3000));
+  if (k === 10) bg(reloadPhone(phones[5]));
+  if (k === 15) { await reloadHost(); log('  공용 화면 새로고침 → 같은 문제에서 이어짐'); }
+  if (k === 25) bg(sleepPhone(phones[8 % N], 5000));
+} });
+await Promise.all(pending); pending = [];
+assert.equal(r1.rankings.length, Math.ceil(N / 2), '절반(올림)이 통과하면 끝나야 한다');
+
+const seven = phones.slice(0, Math.min(7, N));
+const r2 = await playThrough('무거운 13', seven, { capSec: 300, chaos: async (k) => {
+  if (k === 20) bg(sleepPhone(seven[1], 2500));
+  if (k === 40) { await reloadHost(); log('  공용 화면 새로고침 → 같은 라운드에서 이어짐'); }
+  if (k === 60) bg(reloadPhone(seven[2]));
+} });
+await Promise.all(pending); pending = [];
+assert.equal(r2.rankings.length, seven.length);
+assert.equal(r2.eliminated.length, seven.length >= 7 ? 2 : 1);
+
+const pair = (a, b) => [phones[a % N], phones[b % N]];
+const r3 = await playThrough('흑과 백', pair(7, 8), { chaos: async (k) => { if (k === 8) bg(reloadPhone(phones[7 % N])); } });
+await Promise.all(pending); pending = [];
+assert.equal(r3.eliminated.length, 1);
+const r4 = await playThrough('결! 합!', pair(9, 10), { chaos: async (k) => { if (k === 30) { await reloadHost(); log('  공용 화면 새로고침 → 같은 판에서 이어짐'); } } });
+assert.equal(r4.eliminated.length, 1);
+const r5 = await playThrough('십이장기', pair(11, 12), { chaos: async (k) => { if (k === 6) bg(sleepPhone(phones[11 % N], 1500)); } });
+await Promise.all(pending); pending = [];
+assert.equal(r5.eliminated.length, 1);
+
+await settle('마지막 확인');
+assert.deepEqual(errors, [], '브라우저 오류가 없어야 한다');
+
+// Firebase 연결부가 브라우저에서 불러와지고 만들어지는지만 확인한다(이 환경에서는 Firebase 서버에 접속할 수 없다).
+const fbPage = await hostCtx.newPage();
+await fbPage.goto(`${base}/index.html`);
+const fb = await fbPage.evaluate(async () => {
+  const m = await import('/core/transport-firebase.js');
+  const conn = new m.FirebaseConn({ apiKey: 'test', authDomain: 'test.firebaseapp.com', databaseURL: 'https://test-default-rtdb.asia-southeast1.firebasedatabase.app', projectId: 'test', appId: '1:1:web:1' });
+  let online = null;
+  const off = conn.onConnection((v) => { online = v; });
+  await new Promise((r) => setTimeout(r, 300));
+  off();
+  const fine = Math.abs(conn.serverNow() - Date.now()) < 5000;
+  conn.close();
+  return { methods: ['signIn', 'get', 'set', 'update', 'push', 'onValue', 'onChildAdded', 'onDisconnectSet'].every((k) => typeof conn[k] === 'function'), online, fine };
+});
+assert.deepEqual(fb, { methods: true, online: false, fine: true });
+log('Firebase 연결부: 브라우저에서 불러오기와 생성까지 확인 (실제 서버 연결은 확인 못 함)');
+log(`전부 통과. 끊겼다 돌아온 폰이 다시 연결되기까지: ${reconnects.map((ms) => (ms / 1000).toFixed(1) + '초').join(', ')} (같은 컴퓨터 안에서 잰 값이라 실제 폰과는 다릅니다)`);
+await browser.close();
+await relay.close();

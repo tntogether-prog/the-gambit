@@ -1,0 +1,454 @@
+// 호스트 엔진. 공용 화면에서만 돈다. 방 안의 유일한 판정자다.
+//  - 참가자 입력(inbox)과 지나간 마감을 서버 시각 순서로 하나씩 처리한다.
+//  - 처리 결과(공개 정보, 개인 정보, 복구용 기록)와 처리한 입력의 삭제를 한 번에 쓴다.
+//    그래서 도중에 꺼져도 "처리했는데 기록이 없다"거나 "두 번 처리했다"가 생기지 않는다.
+//  - 게임 규칙은 모른다. 규칙은 games/*.logic.js가 맡는다.
+
+import { SERVER_TS, clone, pushId } from './util.js';
+import { rngOf, seedFrom } from './rng.js';
+import { P, unpack } from './room.js';
+
+export const HOST = '@host';
+const ok = () => ({ ok: true });
+const fail = (error) => ({ ok: false, error });
+
+export class HostEngine {
+  constructor({ conn, code, games, cfg = {}, sched, onChange = () => {}, log = () => {} }) {
+    this.conn = conn;
+    this.code = code;
+    this.games = games;                       // Map: id -> 규칙 모듈
+    this.gameCfg = cfg.games || {};
+    this.cfg = { confirmMs: 300, reconnectGraceMs: 1000, takeoverMs: 0, ackKeep: 4, dedupeKeep: 600, nameMax: 8, ...(cfg.engine || {}) };
+    this.sched = sched;                       // { after(ms, fn) -> 취소 함수 }
+    this.onChange = onChange;
+    this.log = log;
+    this.sid = pushId(sched.wall ? sched.wall() : Date.now(), sched.rnd || Math.random);   // 이 창의 표식
+    this.s = null;
+    this.pending = new Map();
+    this.done = [];
+    this.recent = new Set();
+    this.written = { pub: null, priv: {} };
+    this.connected = false;
+    this.resumeAt = 0;
+    this.dirty = false;
+    this.stopped = false;
+    this.yielded = false;
+    this.cancelWake = null;
+    this.unsubs = [];
+    this.journal = null;                      // 배열을 넣어 두면 처리한 일을 순서대로 기록한다(테스트용)
+    this.pub = null;
+    this.lastCommitError = null;
+  }
+
+  async start() {
+    await this.conn.signIn();
+    await this.conn.set(P.hostLock(this.code), { sid: this.sid, at: SERVER_TS });
+    if (this.cfg.takeoverMs > 0) await new Promise((r) => this.sched.after(this.cfg.takeoverMs, r));
+    const saved = unpack(await this.conn.get(P.hostSnap(this.code)));
+    this.s = saved || freshState(this.code, this.sid);
+    this.recovered = !!saved;
+    if (this.journal) {                        // 이전 실행이 처리만 하고 기록하지 못한 일은 없던 일이다(테스트용 기록 정리)
+      const kept = this.journal.filter((e) => e.n <= this.s.n);
+      this.journal.length = 0;
+      this.journal.push(...kept);
+    }
+    this.recent = new Set(this.s.recent);
+    this.unsubs = [
+      this.conn.onConnection((on) => this.onConnection(on)),
+      this.conn.onValue(P.hostLock(this.code), (lock) => { if (lock && lock.sid && lock.sid !== this.sid) this.giveUp(); }),
+      this.conn.onValue(P.players(this.code), (players) => this.onPlayers(players || {})),
+      this.conn.onChildAdded(P.inbox(this.code), (key, entry) => this.onInbox(key, entry)),
+    ];
+    this.dirty = true;
+    this.pump();
+    return this;
+  }
+
+  stop() {
+    this.stopped = true;
+    if (this.cancelWake) this.cancelWake();
+    for (const off of this.unsubs) off();
+    this.unsubs = [];
+  }
+
+  giveUp() {                                   // 다른 창이 같은 방의 공용 화면을 열었다
+    this.yielded = true;
+    this.stop();
+    this.onChange();
+  }
+
+  onConnection(on) {
+    this.connected = on;
+    if (on) { this.resumeAt = this.conn.serverNow() + this.cfg.reconnectGraceMs; this.pump(); }
+    this.onChange();
+  }
+
+  // ----- 참가자 명단 -----
+  onPlayers(players) {
+    const s = this.s;
+    for (const [uid, p] of Object.entries(players)) {
+      if (!p || typeof p.name !== 'string') continue;
+      const raw = p.name.trim().slice(0, this.cfg.nameMax) || '이름없음';
+      const cur = s.roster[uid];
+      if (!cur) {
+        s.roster[uid] = { name: this.uniqueName(raw, uid), raw, ready: false, seat: s.joinSeq++, j: p.joinedAt || 0 };
+        this.dirty = true;
+      } else {
+        if (cur.gone && p.joinedAt !== cur.j) { cur.gone = false; cur.ready = false; this.dirty = true; }
+        cur.j = p.joinedAt || 0;
+        if (cur.raw !== raw && s.phase === 'lobby') { cur.raw = raw; cur.name = this.uniqueName(raw, uid); this.dirty = true; }
+      }
+    }
+    if (this.dirty) this.pump();
+  }
+
+  uniqueName(raw, uid) {
+    const taken = new Set(Object.entries(this.s.roster).filter(([id]) => id !== uid).map(([, r]) => r.name));
+    if (!taken.has(raw)) return raw;
+    for (let n = 2; ; n++) if (!taken.has(raw + n)) return raw + n;
+  }
+
+  activeIds() {
+    return Object.entries(this.s.roster).filter(([, r]) => !r.gone).sort((a, b) => a[1].seat - b[1].seat).map(([id]) => id);
+  }
+
+  // ----- 입력 받기 -----
+  onInbox(key, entry) {
+    if (this.stopped || !entry || typeof entry !== 'object') return;
+    if (typeof entry.uid !== 'string' || typeof entry.type !== 'string' || typeof entry.at !== 'number') { this.done.push(key); this.dirty = true; return this.pump(); }
+    this.pending.set(key, { key, uid: entry.uid, type: entry.type, at: entry.at, j: entry.j });
+    this.pump();
+  }
+
+  firstPending() {
+    let best = null;
+    for (const e of this.pending.values()) if (!best || e.at < best.at || (e.at === best.at && e.key < best.key)) best = e;
+    return best;
+  }
+
+  logic() { return this.s.game ? this.games.get(this.s.game.id) : null; }
+
+  nextTimer() {
+    const s = this.s;
+    if (s.phase !== 'play' || !s.game || s.paused) return null;
+    let best = null;
+    for (const t of this.logic().timers(s.game.st) || []) if (!best || t.at < best.at) best = t;
+    return best;
+  }
+
+  needsOrder() {
+    const s = this.s;
+    if (s.phase === 'check') return !!(s.check && s.check.order && s.check.order.open);
+    if (s.phase === 'play' && s.game) return !!this.logic().meta.needsOrder;
+    return false;
+  }
+
+  /** 처리할 수 있는 일을 시각 순서대로 전부 처리하고, 바뀐 것이 있으면 한 번에 기록한다. */
+  pump() {
+    if (this.stopped || !this.s) return;
+    if (this.cancelWake) { this.cancelWake(); this.cancelWake = null; }
+    const now = this.conn.serverNow();
+    const wait = this.cfg.confirmMs;
+    if (this.connected && now >= this.resumeAt) {
+      for (let guard = 0; guard < 100000; guard++) {
+        const timer = this.nextTimer();
+        const first = this.firstPending();
+        if (timer && timer.at + wait <= now && (!first || timer.at <= first.at)) { this.fireTimer(timer); continue; }
+        if (first && (!timer || first.at < timer.at)) {
+          if (this.needsOrder() && first.at + wait > now) break;   // 더 이른 시각의 입력이 올 수 있으니 조금 기다린다
+          this.pending.delete(first.key);
+          this.applyEntry(first);
+          continue;
+        }
+        break;
+      }
+    }
+    if (this.dirty) this.commit();
+    this.scheduleWake();
+  }
+
+  scheduleWake() {
+    if (this.stopped || !this.connected) return;
+    const now = this.conn.serverNow();
+    const wait = this.cfg.confirmMs;
+    let at = Infinity;
+    const timer = this.nextTimer();
+    if (timer) at = Math.min(at, timer.at + wait);
+    const first = this.firstPending();
+    if (first) at = Math.min(at, first.at + wait);
+    if (at === Infinity) return;
+    if (this.resumeAt > now) at = Math.max(at, this.resumeAt);
+    this.cancelWake = this.sched.after(Math.max(1, at - now), () => { this.cancelWake = null; this.pump(); });
+  }
+
+  // ----- 입력 하나 처리 -----
+  applyEntry(e) {
+    const s = this.s;
+    this.done.push(e.key);
+    this.dirty = true;
+    if (this.recent.has(e.key)) return;                             // 재전송된 같은 입력
+    this.remember(e.key);
+    const now = Math.max(e.at, s.lastAt);
+    s.lastAt = now;
+    if (!s.roster[e.uid]) return;                                   // 명단에 없는 사람의 입력은 버린다
+    let payload = null;
+    try { payload = e.j ? JSON.parse(e.j) : null; } catch { return this.ack(e.uid, e.key, fail('형식이 잘못된 입력입니다')); }
+    let result;
+    try { result = this.handle(e.uid, e.type, payload, { now, key: e.key, at: e.at }); } catch (err) { result = this.crash(err); }
+    this.ack(e.uid, e.key, result || ok());
+  }
+
+  remember(key) {
+    const s = this.s;
+    s.recent.push(key);
+    this.recent.add(key);
+    while (s.recent.length > this.cfg.dedupeKeep) this.recent.delete(s.recent.shift());
+  }
+
+  ack(uid, key, result) {
+    const list = this.s.acks[uid] || (this.s.acks[uid] = []);
+    list.push({ k: key, ok: !!result.ok, m: result.error || result.note || '' });
+    while (list.length > this.cfg.ackKeep) list.shift();
+  }
+
+  handle(uid, type, payload, ctx) {
+    const s = this.s;
+    const me = s.roster[uid];
+    if (!me || me.gone) return fail('명단에 없는 참가자입니다');
+    if (type === 'ready') { me.ready = !!(payload && payload.on); return ok(); }
+    if (type === 'tap') {
+      const order = s.phase === 'check' && s.check && s.check.order;
+      if (!order || !order.open) return fail('순서 점검 중이 아닙니다');
+      if (order.taps.some((t) => t.uid === uid)) return fail('이미 눌렀습니다');
+      order.taps.push({ uid, at: ctx.now });
+      return ok();
+    }
+    if (type === 'g') return this.gameAction(uid, payload, ctx);
+    return fail('알 수 없는 입력입니다');
+  }
+
+  gameAction(uid, payload, ctx) {
+    const s = this.s;
+    const g = s.game;
+    if (s.phase !== 'play' || !g) return fail('진행 중인 게임이 없습니다');
+    if (!payload || payload.gid !== g.gid) return fail('지난 게임의 입력입니다');
+    if (s.paused) return fail('일시정지 중입니다');
+    if (uid !== HOST && !g.players.includes(uid)) return fail('이 게임의 참가자가 아닙니다');
+    const draft = clone(g.st);
+    const result = this.logic().applyAction(draft, uid, payload.a || {}, ctx);
+    this.note({ k: 'a', uid, a: clone(payload.a || {}), now: ctx.now, ok: !!(result && result.ok), key: ctx.key || null, at: ctx.at || null });
+    if (!result || !result.ok) return result || fail('처리하지 못했습니다');
+    g.st = draft;
+    this.afterStep(ctx.now);
+    return result;
+  }
+
+  fireTimer(timer) {
+    const s = this.s;
+    const now = Math.max(timer.at, s.lastAt);
+    s.lastAt = now;
+    this.dirty = true;
+    try {
+      const draft = clone(s.game.st);
+      this.logic().onTimer(draft, timer.id, { now });
+      this.note({ k: 't', id: timer.id, now });
+      const again = (this.logic().timers(draft) || []).some((t) => t.id === timer.id && t.at === timer.at);
+      if (again) throw new Error(`타이머 ${timer.id}가 처리 뒤에도 그대로 남아 있습니다`);
+      s.game.st = draft;
+      this.afterStep(now);
+    } catch (err) { this.crash(err); }
+  }
+
+  /** 처리한 일을 기록한다(테스트용). n은 이 일이 담길 기록 번호다. */
+  note(entry) { if (this.journal) this.journal.push({ ...entry, n: this.s.n + 1 }); }
+
+  afterStep(now) {
+    const s = this.s;
+    const logic = this.logic();
+    if (logic.isOver(s.game.st)) {
+      s.result = { gameId: s.game.id, name: logic.meta.name, gid: s.game.gid, res: logic.getResult(s.game.st), at: now };
+      s.phase = 'result';
+      s.paused = null;
+    }
+  }
+
+  crash(err) {
+    const s = this.s;
+    this.log('게임 처리 중 오류', err);
+    s.lastError = `게임 처리 중 오류가 나서 중단했습니다: ${err && err.message ? err.message : err}`;
+    if (s.game) { s.game = null; s.result = null; s.paused = null; s.phase = 'lobby'; }
+    return fail('게임 오류');
+  }
+
+  // ----- 공용 화면의 버튼 -----
+  command(type, payload = {}) {
+    if (this.stopped || !this.s) return fail('공용 화면이 멈춰 있습니다');
+    const s = this.s;
+    const now = Math.max(this.conn.serverNow(), s.lastAt);
+    s.lastAt = now;
+    let result;
+    try { result = this.hostCommand(type, payload, { now }) || ok(); } catch (err) { result = this.crash(err); }
+    this.dirty = true;
+    this.pump();
+    return result;
+  }
+
+  hostCommand(type, p, ctx) {
+    const s = this.s;
+    const rng = rngOf(s, 'rng');
+    switch (type) {
+      case 'check.open': if (s.phase !== 'lobby') return fail('대기실에서만 열 수 있습니다'); s.phase = 'check'; s.check = { secret: null, order: null, rounds: 0 }; return ok();
+      case 'check.secret': {
+        if (s.phase !== 'check') return fail('점검 화면이 아닙니다');
+        const codes = {};
+        const used = new Set();
+        for (const uid of this.activeIds()) { let c; do { c = String(100 + rng.int(900)); } while (used.has(c)); used.add(c); codes[uid] = c; }
+        s.check.secret = { codes, shown: false };
+        return ok();
+      }
+      case 'check.reveal': if (s.phase !== 'check' || !s.check.secret) return fail('먼저 번호를 보내야 합니다'); s.check.secret.shown = true; return ok();
+      case 'check.order': if (s.phase !== 'check') return fail('점검 화면이 아닙니다'); s.check.rounds++; s.check.order = { open: true, n: s.check.rounds, taps: [] }; return ok();
+      case 'check.orderStop': if (s.phase !== 'check' || !s.check.order) return fail('순서 점검 중이 아닙니다'); s.check.order.open = false; return ok();
+      case 'check.close': if (s.phase !== 'check') return fail('점검 화면이 아닙니다'); s.phase = 'lobby'; s.check = null; return ok();
+      case 'kick': {
+        if (s.phase !== 'lobby') return fail('대기실에서만 내보낼 수 있습니다');
+        if (!s.roster[p.uid]) return fail('명단에 없습니다');
+        s.roster[p.uid].gone = true; s.roster[p.uid].ready = false;
+        return ok();
+      }
+      case 'setup.open': if (s.phase !== 'lobby') return fail('대기실에서만 열 수 있습니다'); s.phase = 'setup'; s.setup = { gameId: null, picked: [] }; return ok();
+      case 'setup.close': if (s.phase !== 'setup') return fail('게임 선택 화면이 아닙니다'); s.phase = 'lobby'; s.setup = null; return ok();
+      case 'setup.game': {
+        if (s.phase !== 'setup') return fail('게임 선택 화면이 아닙니다');
+        const logic = this.games.get(p.id);
+        if (!logic) return fail('없는 게임입니다');
+        const ids = this.activeIds();
+        s.setup = { gameId: p.id, picked: !problemWith(logic.meta, ids.length) ? ids : [] };
+        return ok();
+      }
+      case 'setup.toggle': {
+        if (s.phase !== 'setup' || !s.setup.gameId) return fail('먼저 게임을 고르세요');
+        if (!this.activeIds().includes(p.uid)) return fail('명단에 없습니다');
+        const i = s.setup.picked.indexOf(p.uid);
+        if (i >= 0) s.setup.picked.splice(i, 1); else s.setup.picked.push(p.uid);
+        return ok();
+      }
+      case 'setup.all': if (s.phase !== 'setup' || !s.setup.gameId) return fail('먼저 게임을 고르세요'); s.setup.picked = this.activeIds(); return ok();
+      case 'setup.none': if (s.phase !== 'setup' || !s.setup.gameId) return fail('먼저 게임을 고르세요'); s.setup.picked = []; return ok();
+      case 'setup.rules': {
+        if (s.phase !== 'setup' || !s.setup.gameId) return fail('먼저 게임을 고르세요');
+        const active = this.activeIds();
+        s.setup.picked = active.filter((id) => s.setup.picked.includes(id));
+        const problem = problemWith(this.games.get(s.setup.gameId).meta, s.setup.picked.length);
+        if (problem) return fail(problem);
+        s.phase = 'rules';
+        return ok();
+      }
+      case 'rules.back': if (s.phase !== 'rules') return fail('규칙 안내 화면이 아닙니다'); s.phase = 'setup'; return ok();
+      case 'rules.start': {
+        if (s.phase !== 'rules') return fail('규칙 안내 화면이 아닙니다');
+        const logic = this.games.get(s.setup.gameId);
+        const players = s.setup.picked.map((id) => ({ id, name: s.roster[id].name }));
+        const config = { ...(this.gameCfg[logic.meta.id] || {}), ...(p.config || {}) };
+        const seed = rng.int(4294967296);
+        const gid = String(100000 + rng.int(900000));
+        const st = logic.createState({ players, config, seed, now: ctx.now });
+        this.note({ k: 'start', id: logic.meta.id, players: clone(players), config: clone(config), seed, now: ctx.now });
+        s.game = { id: logic.meta.id, gid, players: players.map((x) => x.id), st };
+        s.result = null; s.paused = null; s.lastError = null;
+        s.phase = 'play';
+        this.afterStep(ctx.now);
+        return ok();
+      }
+      case 'game.pause': if (s.phase !== 'play' || s.paused) return fail('진행 중일 때만 멈출 수 있습니다'); s.paused = { at: ctx.now }; return ok();
+      case 'game.resume': {
+        if (s.phase !== 'play' || !s.paused) return fail('멈춰 있지 않습니다');
+        const gap = Math.max(0, ctx.now - s.paused.at);
+        const draft = clone(s.game.st);
+        this.logic().shiftTime(draft, gap);
+        this.note({ k: 'shift', ms: gap, now: ctx.now });
+        s.game.st = draft; s.paused = null;
+        return ok();
+      }
+      case 'game.force': {
+        if (s.phase !== 'play') return fail('진행 중인 게임이 없습니다');
+        return this.gameAction(HOST, { gid: s.game.gid, a: { t: 'force' } }, ctx);
+      }
+      case 'game.abort': if (s.phase !== 'play') return fail('진행 중인 게임이 없습니다'); s.game = null; s.result = null; s.paused = null; s.phase = 'lobby'; return ok();
+      case 'result.close': if (s.phase !== 'result') return fail('결과 화면이 아닙니다'); s.game = null; s.result = null; s.setup = null; s.phase = 'lobby'; return ok();
+      case 'error.clear': s.lastError = null; return ok();
+      default: return fail('알 수 없는 명령입니다');
+    }
+  }
+
+  // ----- 기록 -----
+  buildPublic() {
+    const s = this.s;
+    const g = s.game;
+    const logic = this.logic();
+    const order = s.check && s.check.order;
+    return {
+      phase: s.phase, code: s.code, paused: !!s.paused,
+      roster: this.activeIds().map((id) => ({ id, name: s.roster[id].name, ready: !!s.roster[id].ready })),
+      check: s.check && {
+        secret: s.check.secret && { shown: s.check.secret.shown, codes: s.check.secret.shown ? s.check.secret.codes : null },
+        order: order && { open: order.open, n: order.n, taps: order.taps.map((t) => ({ id: t.uid, ms: t.at - order.taps[0].at })) },
+      },
+      setup: s.setup,
+      game: g && { id: g.id, gid: g.gid, players: g.players, view: logic.publicView(g.st) },
+      result: s.result,
+      err: s.lastError || null,
+    };
+  }
+
+  buildPrivate(uid) {
+    const s = this.s;
+    const g = s.game;
+    const secret = s.check && s.check.secret ? s.check.secret.codes[uid] || null : null;
+    return {
+      gid: g ? g.gid : null,
+      view: g && g.players.includes(uid) ? this.logic().playerView(g.st, uid) : null,
+      acks: s.acks[uid] || [],
+      secret,
+    };
+  }
+
+  commit() {
+    const s = this.s;
+    this.dirty = false;
+    s.n++;
+    const ops = {};
+    this.pub = this.buildPublic();
+    const pubText = JSON.stringify(this.pub);
+    if (pubText !== this.written.pub) { ops[P.pub(this.code)] = { v: s.n, j: pubText }; this.written.pub = pubText; }
+    for (const uid of new Set([...Object.keys(s.roster), ...Object.keys(s.acks)])) {
+      const text = JSON.stringify(this.buildPrivate(uid));
+      if (text !== this.written.priv[uid]) { ops[P.priv(this.code, uid)] = { v: s.n, j: text }; this.written.priv[uid] = text; }
+    }
+    ops[P.hostSnap(this.code)] = { v: s.n, j: JSON.stringify(s) };
+    for (const key of this.done.splice(0)) ops[`${P.inbox(this.code)}/${key}`] = null;
+    this.conn.update(ops).then(
+      () => { if (this.lastCommitError) { this.lastCommitError = null; this.onChange(); } },
+      (err) => { this.lastCommitError = String(err && err.message ? err.message : err); this.log('기록 실패', err); this.onChange(); },
+    );
+    this.onChange();
+  }
+}
+
+export function problemWith(meta, count) {
+  if (count < meta.minPlayers) return `${meta.name}은(는) ${meta.minPlayers}명 이상이어야 합니다 (지금 ${count}명)`;
+  if (count > meta.maxPlayers) return `${meta.name}은(는) ${meta.maxPlayers}명까지입니다 (지금 ${count}명)`;
+  if (meta.parity === 'even' && count % 2) return `${meta.name}은(는) 짝수 인원이어야 합니다`;
+  if (meta.parity === 'odd' && count % 2 === 0) return `${meta.name}은(는) 홀수 인원이어야 합니다`;
+  return null;
+}
+
+function freshState(code, salt) {
+  return {
+    ver: 1, code, n: 0, phase: 'lobby',
+    roster: {}, joinSeq: 0,
+    check: null, setup: null, game: null, result: null, paused: null,
+    acks: {}, recent: [], lastAt: 0, lastError: null,
+    rng: seedFrom(code + ':' + salt),
+  };
+}
