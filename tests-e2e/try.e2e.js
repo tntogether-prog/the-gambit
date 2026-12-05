@@ -1,4 +1,4 @@
-// 혼자 풀어 보는 화면(try.html)을 실제 브라우저로 확인한다: "시작"을 누르고 세 묶음(15문제)을 연속으로 풀면서
+// 혼자 풀어 보는 화면(try.html)을 실제 브라우저로 확인한다: "시작"을 누르고 묶음 둘 이상을 연속으로 풀면서
 // 유형과 단계가 게임 순서대로 나오는지, 오답·정답·풀이 보기·다음 문제·기록 복사, 새로고침 뒤 이어서 풀기를 눌러 본다.
 //   node tests-e2e/try.e2e.js        SHOTS=폴더 CHROME=크롬경로 로 바꿀 수 있다
 
@@ -6,11 +6,12 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startRelay } from '../server/relay.js';
-import { KINDS, LEVELS } from '../games/square-count.gen.js';
+import { KINDS, LEVELS, TOP_LEVEL, levelIndex } from '../games/square-count.gen.js';
 
 const SHOTS = process.env.SHOTS || null;
 const SET = KINDS.length;
-const SETS = Math.max(...KINDS.map((k) => LEVELS[k].length));               // 가장 높은 단계까지 한 번씩 돌아본다
+const TOP = Math.min(TOP_LEVEL, Math.max(...KINDS.map((k) => LEVELS[k].length)));   // 게임이 내는 가장 높은 단계(1이면 묶음을 넘겨도 같은 크기)
+const SETS = Math.max(2, TOP);                                             // 가장 높은 단계까지 한 번씩, 적어도 두 묶음을 돌아본다
 const relay = await startRelay({ port: 0, quiet: true });
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
 const errors = [];
@@ -38,14 +39,16 @@ try {
       await page.waitForSelector('.sq-grid');
       const s = await state();
       const kind = KINDS[no % SET];
-      const level = Math.min(LEVELS[kind].length - 1, Math.floor(no / SET));
+      const level = levelIndex(kind, no);
+      const top = no >= SET * (TOP - 1) && no < SET * TOP;                  // 가장 높은 단계가 처음 나오는 묶음(캡처는 이 묶음만 찍는다)
       assert.deepEqual([s.stage, s.no, s.kind, s.done], ['q', no, kind, null], `${no + 1}번 문제는 ${kind}`);
-      assert.match(await page.textContent('.try-bar'), new RegExp(`문제 ${(no % SET) + 1} / ${SET}.*${level + 1}단계.*전체 ${no + 1}번째`), '몇 번째 문제인지와 단계가 보인다');
+      assert.match(await page.textContent('.try-bar'), new RegExp(`문제 ${(no % SET) + 1} / ${SET}.*${TOP > 1 ? `${level + 1}단계` : ''}.*전체 ${no + 1}번째`), '몇 번째 문제인지(단계가 여럿이면 단계도) 보인다');
+      if (TOP === 1) assert.doesNotMatch(await page.textContent('.try-bar'), /단계/, '단계가 하나뿐이면 단계를 적지 않는다');
       assert.equal(await page.locator('.sq-grid .sq-c').count() > 0, true, '판이 그려진다');
       // 판과 입력 칸이 한 화면에 들어오는지(스크롤 없이 답을 낼 수 있어야 한다)
       const fits = await page.evaluate(() => document.querySelector('.try-entry').getBoundingClientRect().bottom <= window.innerHeight);
       assert.equal(fits, true, `${tag} ${kind} ${level + 1}단계: 판과 입력 칸이 한 화면에 들어와야 한다`);
-      if (level === LEVELS[kind].length - 1 && no < SET * LEVELS[kind].length) await shot(`${kind}-${level + 1}-문제`);
+      if (top) await shot(`${kind}-${level + 1}-문제`);
       // 틀린 답 → 오답 안내, 문제는 그대로 열려 있고 다음 문제 버튼은 없다
       await page.fill('input[name=n]', String(s.answer + 1));
       await page.click('button:has-text("확인")');
@@ -73,12 +76,12 @@ try {
       const shown = await page.textContent('[data-up]');
       await page.waitForTimeout(1200);
       assert.equal(await page.textContent('[data-up]'), shown, '끝난 문제의 시계는 멈춘다');
-      if (level === LEVELS[kind].length - 1 && no < SET * LEVELS[kind].length) await shot(`${kind}-${level + 1}-풀이`);
+      if (top) await shot(`${kind}-${level + 1}-풀이`);
       const lastOfSet = no % SET === SET - 1;
       if (lastOfSet) {
-        // 묶음의 끝: 마쳤다는 안내와 다음 묶음 버튼. 마지막 단계를 지나면 "같은 단계"로 바뀐다
+        // 묶음의 끝: 마쳤다는 안내와 다음 묶음 버튼. 단계가 여럿이면 "한 단계 어렵게"였다가 마지막 단계를 지나면 "같은 단계"로 바뀐다
         assert.match(await page.textContent('.try-setend'), /다섯 문제를 마쳤습니다/);
-        assert.match(await page.textContent('[data-act=next]'), Math.floor((no + 1) / SET) < SETS ? /다음 5문제 \(한 단계 어렵게\)/ : /다음 5문제 \(같은 단계\)/);
+        assert.match(await page.textContent('[data-act=next]'), TOP === 1 ? /^다음 5문제$/ : Math.floor((no + 1) / SET) < TOP ? /다음 5문제 \(한 단계 어렵게\)/ : /다음 5문제 \(같은 단계\)/);
         if (no === SET - 1) await shot('묶음 끝');
       } else {
         assert.match(await page.textContent('[data-act=next]'), /^다음 문제$/);
@@ -91,7 +94,7 @@ try {
     await page.waitForFunction(() => /복사했습니다/.test(document.body.textContent) || document.querySelector('.try-copy'));
     const lines = await page.evaluate(() => window.__try.log);
     assert.equal(lines.length, solved);
-    assert.ok(lines.every((line, i) => new RegExp(`^${i + 1}번 · .+ \\d단계 · \\d+×\\d+ · 목표 \\d+ · 정답 \\d+개 · \\d+:\\d\\d · `).test(line)), '기록 줄의 모양');
+    assert.ok(lines.every((line, i) => new RegExp(`^${i + 1}번 · [^·]+${TOP > 1 ? ' \\d단계' : ' 판'} · \\d+×\\d+ · 목표 \\d+ · 정답 \\d+개 · \\d+:\\d\\d · `).test(line)), '기록 줄의 모양');
     assert.equal(await page.evaluate(() => window.__try.copyText.split('\n').length), solved, '복사되는 글은 전체 기록이다');
     await shot('기록');
 

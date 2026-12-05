@@ -10,7 +10,7 @@ import { SQUARE_ANSWERS, GYEOL_ANSWERS } from './fixtures/manual-answers.js';
 import { BOARDS as SQ_BOARDS } from '../games/square-count.boards.js';
 import { BOARDS as GH_BOARDS } from '../games/gyeol-hap.boards.js';
 import * as sq from '../games/square-count.logic.js';
-import { makeQuestion, sumCounts, kindIndex, planFor, STAGES, KINDS, LEVELS, howOnes, howSparse, howBlobs, howSame } from '../games/square-count.gen.js';
+import { makeQuestion, kindBoard, sumCounts, kindIndex, levelIndex, planFor, STAGES, KINDS, LEVELS, TOP_LEVEL, howOnes, howSparse, howBlobs, howSame } from '../games/square-count.gen.js';
 import * as h13 from '../games/heavy13.logic.js';
 import * as bw from '../games/black-white.logic.js';
 import * as gh from '../games/gyeol-hap.logic.js';
@@ -339,18 +339,8 @@ test('네모 세기 문제 생성: 몸풀기 뒤에는 1 가득 → 곱셈 → �
       const idx = kindIndex(no, plan.ramp);
       if (idx >= 0) {
         const kind = KINDS[idx % KINDS.length];
-        const spec = LEVELS[kind][Math.min(LEVELS[kind].length - 1, Math.floor(idx / KINDS.length))];
-        const what = `${no}번(${kind}, 씨앗 ${seed})`;
-        assert.equal(q.kind, kind, what);
-        assert.ok(answer >= spec.min && answer <= spec.max, `${what} 정답 ${answer}개 (범위 ${spec.min}~${spec.max})`);
-        if (kind === 'neg') { assert.equal(q.how, undefined); checkNeg(q, spec); continue; }
-        assert.ok(Array.isArray(q.how) && q.how.length >= 2, `${what} 풀이가 두 줄 이상`);
-        assert.equal(q.how.reduce((a, p) => a + p.n, 0), answer, `${what} 풀이의 개수를 모두 더하면 정답`);
-        assert.ok(q.how.every((p) => typeof p.label === 'string' && p.label && typeof p.expr === 'string' && p.expr && Number.isInteger(p.n) && p.n > 0), `${what} 풀이의 모든 줄에 식이 있다`);
-        if (kind === 'ones') checkOnes(q, spec);
-        if (kind === 'sparse') checkSparse(q, spec);
-        if (kind === 'blobs') checkBlobs(q, spec);
-        if (kind === 'same') checkSame(q);
+        assert.equal(levelIndex(kind, idx), Math.min(TOP_LEVEL, LEVELS[kind].length, Math.floor(idx / KINDS.length) + 1) - 1, '단계는 한 바퀴마다 하나씩 오르되 TOP_LEVEL을 넘지 않는다');
+        checkKindBoard(q, kind, LEVELS[kind][levelIndex(kind, idx)], answer, `${no}번(${kind}, 씨앗 ${seed})`);
       } else {
         const stage = STAGES[no <= plan.ramp[0] ? 0 : 1];
         assert.deepEqual([q.grid.length, q.grid[0].length], [stage.rows, stage.cols]);
@@ -365,6 +355,39 @@ test('네모 세기 문제 생성: 몸풀기 뒤에는 1 가득 → 곱셈 → �
   assert.ok(seen.trap > 0 && seen.ones > 0 && seen.sparse > 0 && seen.neg > 0 && seen.blobs > 0 && seen.same > 0 && seen.num > seen.trap * 4);
   assert.ok(slowest < 400, `문제 하나를 만드는 데 ${Math.round(slowest)}ms`);
 });
+
+test('네모 세기 문제 생성: 지금은 1단계 크기로만 내고, 표에 남겨 둔 더 큰 단계도 풀이가 맞는 판을 만든다', () => {
+  assert.equal(TOP_LEVEL, 1, '사용자 결정 12/06: 한 바퀴마다 판을 키우지 않는다');
+  const top = Math.max(...KINDS.map((k) => LEVELS[k].length));
+  for (let seed = 1; seed <= runs(400); seed++) {
+    const rng = makeRng(seed * 104729);
+    for (let idx = 0; idx < KINDS.length * (top + 1); idx++) {
+      const kind = KINDS[idx % KINDS.length];
+      // 기본값: 몇 바퀴를 돌아도 첫 단계의 크기와 정답 범위
+      const now = kindBoard(rng, idx);
+      checkKindBoard(now, kind, LEVELS[kind][0], sq.solve(now.grid, now.target).length, `${idx}번째(${kind}, 씨앗 ${seed})`);
+      // 단계를 끝까지 열면 전처럼 한 바퀴마다 커진다
+      const spec = LEVELS[kind][Math.min(LEVELS[kind].length - 1, Math.floor(idx / KINDS.length))];
+      assert.equal(LEVELS[kind][levelIndex(kind, idx, KINDS.length, top)], spec);
+      const big = kindBoard(rng, idx, KINDS, top);
+      checkKindBoard(big, kind, spec, sq.solve(big.grid, big.target).length, `${idx}번째(${kind}, 단계를 연 것, 씨앗 ${seed})`);
+    }
+  }
+});
+
+/** 구조가 있는 판 하나가 그 단계의 조건(spec)에 맞는지: 유형, 정답 범위, 풀이의 합, 유형별 모양. */
+function checkKindBoard(q, kind, spec, answer, what) {
+  assert.equal(q.kind, kind, what);
+  assert.ok(answer >= spec.min && answer <= spec.max, `${what} 정답 ${answer}개 (범위 ${spec.min}~${spec.max})`);
+  if (kind === 'neg') { assert.equal(q.how, undefined); checkNeg(q, spec); return; }
+  assert.ok(Array.isArray(q.how) && q.how.length >= 2, `${what} 풀이가 두 줄 이상`);
+  assert.equal(q.how.reduce((a, p) => a + p.n, 0), answer, `${what} 풀이의 개수를 모두 더하면 정답`);
+  assert.ok(q.how.every((p) => typeof p.label === 'string' && p.label && typeof p.expr === 'string' && p.expr && Number.isInteger(p.n) && p.n > 0), `${what} 풀이의 모든 줄에 식이 있다`);
+  if (kind === 'ones') checkOnes(q, spec);
+  if (kind === 'sparse') checkSparse(q, spec);
+  if (kind === 'blobs') checkBlobs(q, spec);
+  if (kind === 'same') checkSame(q);
+}
 
 /** "4×3 − 2", "4×4 − 6 − 1", "2×3×2×3" 같은 풀이 식을 계산한다. */
 function evalExpr(expr) {
