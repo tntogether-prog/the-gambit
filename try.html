@@ -9,9 +9,12 @@
   <style>
     main.try { padding: .8em .8em 3em; display: flex; flex-direction: column; gap: .6em; max-width: 520px; margin: 0 auto; }
     main.try h2 { font-size: 1.15em; }
-    .try-pick { display: grid; grid-template-columns: 1.6fr 1fr auto; gap: .5em; }
-    .try-pick select { font: inherit; padding: .5em .5em; border-radius: var(--r); border: 1px solid var(--line); background: var(--panel); color: var(--ink); min-width: 0; }
-    .try-pick .btn { min-height: 0; padding: .5em .9em; white-space: nowrap; }
+    .try-bar { display: flex; align-items: baseline; gap: .6em; flex-wrap: wrap; }
+    .try-bar b { font-size: 1.15em; }
+    .try-bar .hint { margin-left: auto; }
+    .try-start { display: flex; flex-direction: column; gap: .6em; }
+    .try-next { width: 100%; }
+    .try-setend { display: flex; flex-direction: column; gap: .6em; width: 100%; }
     main.try .sq-phone .sq-grid { --fit-h: calc(100dvh - 21rem); }
     .try-entry { display: grid; grid-template-columns: 1fr auto auto; gap: .5em; width: 100%; }
     .try-entry input { font: inherit; font-size: 1.5em; font-weight: 800; text-align: center; padding: .25em; border-radius: var(--r); border: 1px solid var(--line); background: var(--panel); color: var(--ink); min-width: 0; width: 100%; }
