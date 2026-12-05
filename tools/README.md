@@ -12,4 +12,6 @@
 | `node tools/ge5-check.mjs` | 방송 '5 이상' 판 검산(아직 넣지 않은 유형. `docs/QUESTIONS.md` 8-C) |
 | `node tools/proto-elegant.mjs` | "풀이법이 있는 문제" 후보를 손으로 짠 판에서 시험해 본 기록(12월 5일 밤). 숫자가 제각각인 묶음 판이 왜 노동이 되는지도 여기서 확인했다 |
 
+`tools/manual-check/`에는 12월 4일에 35게임 매뉴얼을 검산할 때 쓴 파이썬 스크립트가 있습니다(그 폴더의 README 참고).
+
 주의: 시뮬레이션에서 연습 상대가 문제를 푸는 데 걸리는 시간은 가정한 값입니다(`core/practice-bot.js`의 `countSeconds`). 사람이 실제로 걸리는 시간이 아닙니다.

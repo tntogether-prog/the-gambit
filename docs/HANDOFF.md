@@ -245,12 +245,22 @@ npm run e2e:try           혼자 풀어 보는 화면(try.html)
 3. 2단계: 저녁 전체 흐름(게임 순서, 탈락·보상 반영, 감옥 등). 보상 방식과 화폐 이름이 먼저 정해져야 한다(QUESTIONS 6).
 4. 3단계: 게임 추가. 돼지 저금통, 벽바둑, 수식 신호등이 다음 순위(결정으로 공백이 메워져 있음).
 
-## 13. 관련 자료
+## 13. 자료가 있는 곳
 
-- Claude 문서 "35게임 매뉴얼 보완·검증 보고서": https://claude.ai/artifact/TZmJwUwfDNRA4yKa7YP9Fy
-- Claude 문서 "DEVIL'S CONSOLE 1단계 설계안과 작업 지시서": https://claude.ai/artifact/E7UBK3J9KX1R2Q1aEgcTzu (제목은 옛 이름 그대로. 바꿀지는 사용자가 꺼낼 때 진행)
-- 35게임 매뉴얼 원본(HTML): 사용자가 가지고 있음. 저장소에는 없음. `games/*.boards.js`의 문제판은 이 매뉴얼의 부록에서 옮긴 것.
-- 이 저장소의 문서: `README.md`, `docs/QUESTIONS.md`, `docs/REPORT.md`, `docs/PHONE_CHECKLIST.md`, `docs/FIREBASE_SETUP.md`, `docs/PROJECT_INSTRUCTIONS.md`, `tools/README.md`.
+프로젝트에 넣는 문서 여섯 개(`HANDOFF`, `PROJECT_INSTRUCTIONS`, `QUESTIONS`, `REPORT`, `README`, `PHONE_CHECKLIST`)는 요약과 안내입니다. 실물은 아래에 따로 있습니다.
+
+| 무엇 | 어디에 있나 | 새 대화에서 쓰는 법 |
+| --- | --- | --- |
+| 만든 결과물(코드 전체, 테스트, 도구) | GitHub 저장소 `tntogether-prog/the-gambit` | 저장소를 연결한다. 위 문서들도 저장소에 같은 것이 있다 |
+| 화면 모습(레이아웃) | 실물은 코드(`ui/style.css`, `ui/host-app.js`, `ui/play-app.js`, `games/*.view.js`). 캡처 모음은 `docs/screens/` | 캡처를 본다. 다시 찍는 법은 `docs/screens/README.md` |
+| 게임 사전조사(35게임 규칙 대조, 판정 공백, 게임별 활용 코멘트, 출처) | Claude 문서 "35게임 매뉴얼 보완·검증 보고서": https://claude.ai/artifact/TZmJwUwfDNRA4yKa7YP9Fy | 문서 도구가 있는 대화에서 링크로 읽는다. 이 저장소에는 결론 요약만 있다(4절, 9절) |
+| 1단계 설계안과 작업 지시서 | Claude 문서 "DEVIL'S CONSOLE 1단계 설계안과 작업 지시서": https://claude.ai/artifact/E7UBK3J9KX1R2Q1aEgcTzu (제목은 옛 이름 그대로. 바꿀지는 사용자가 꺼낼 때 진행) | 링크로 읽는다. 구조 요약은 5절에 있다 |
+| 35게임 매뉴얼 원본(HTML) | 사용자가 가지고 있다. 저장소에는 없다 | 프로젝트의 컨텍스트에 넣어 달라고 한다. `games/*.boards.js`의 문제판은 이 매뉴얼의 부록에서 옮긴 것 |
+| 매뉴얼 검산과 시뮬레이션 스크립트 | `tools/manual-check/` | 매뉴얼을 글로 바꾼 뒤 실행한다(`tools/manual-check/README.md`) |
+| 열린 질문, 보고서, 점검표, 서버 준비 안내 | `docs/QUESTIONS.md`, `docs/REPORT.md`, `docs/PHONE_CHECKLIST.md`, `docs/FIREBASE_SETUP.md` | |
+| 개발 도구 | `tools/README.md` | |
+
+Claude 문서 두 개는 이 저장소에 넣지 않았습니다. 저장소가 공개라서, 조사와 결정 기록을 공개할지는 사용자가 정할 일이기 때문입니다. 링크로 읽히지 않으면 사용자가 문서 제목 메뉴의 내보내기(Export)로 내려받아 프로젝트의 컨텍스트에 넣으면 됩니다.
 
 ## 14. 용어
 
