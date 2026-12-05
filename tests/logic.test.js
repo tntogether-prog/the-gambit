@@ -10,7 +10,7 @@ import { SQUARE_ANSWERS, GYEOL_ANSWERS } from './fixtures/manual-answers.js';
 import { BOARDS as SQ_BOARDS } from '../games/square-count.boards.js';
 import { BOARDS as GH_BOARDS } from '../games/gyeol-hap.boards.js';
 import * as sq from '../games/square-count.logic.js';
-import { makeQuestion, sumCounts, specialIndex, planFor, STAGES, SPECIALS, SPECIAL } from '../games/square-count.gen.js';
+import { makeQuestion, sumCounts, kindIndex, planFor, STAGES, KINDS, LEVELS, howOnes, howSparse, howBlobs, howSame } from '../games/square-count.gen.js';
 import * as h13 from '../games/heavy13.logic.js';
 import * as bw from '../games/black-white.logic.js';
 import * as gh from '../games/gyeol-hap.logic.js';
@@ -248,34 +248,28 @@ test('네모 세기: 30문제를 다 쓰면 한 문제를 맞힌 쪽이 빨리 �
   assert.deepEqual(many.st.fills, ['u2', 'u3'], '3초, 6초, 9초 가운데 빠른 둘');
 });
 
-test('네모 세기 출제 계획: 인원이 적으면 단계가 짧아져 방송 유형 판까지 빨리 간다', () => {
-  assert.deepEqual(planFor(20), { ramp: [3, 9, 15], specialEvery: 6 });    // 20명: 통과 10명 × 정답 2회
-  assert.deepEqual(planFor(18), { ramp: [3, 8, 13], specialEvery: 6 });    // 17명: 통과 9명 × 정답 2회
-  assert.deepEqual(planFor(10), { ramp: [2, 5, 8], specialEvery: 3 });     // 10명
-  assert.deepEqual(planFor(6), { ramp: [1, 3, 5], specialEvery: 2 });      // 6명
-  assert.deepEqual(planFor(2), { ramp: [1, 2, 3], specialEvery: 2 });      // 2명: 3×3, 방송 유형 판, 4×5 …
+test('네모 세기 출제 계획: 3×3, 4×4로 몸을 푼 뒤에는 구조가 있는 판만 나오고, 인원이 적으면 몸풀기가 짧다', () => {
+  assert.deepEqual(planFor(20), { ramp: [3, 6] });      // 20명: 통과 10명 × 정답 2회
+  assert.deepEqual(planFor(18), { ramp: [3, 6] });      // 17명: 3×3 1~3번, 4×4 4~6번, 7번부터 구조가 있는 판
+  assert.deepEqual(planFor(10), { ramp: [2, 4] });
+  assert.deepEqual(planFor(6), { ramp: [1, 2] });
+  assert.deepEqual(planFor(2), { ramp: [1, 1] });       // 2명: 3×3 한 문제 뒤 바로
   for (let m = 1; m <= 40; m++) {
-    const { ramp, specialEvery } = planFor(m);
-    assert.ok(ramp[0] >= 1 && ramp[1] > ramp[0] && ramp[2] > ramp[1], '단계마다 적어도 한 문제');
-    assert.ok(specialEvery >= 2, '방송 유형 판이 연달아 나오지 않고, 첫 문제는 늘 3×3 보통 판이다');
-    if (m >= 6) assert.ok(specialEvery * 3 <= m, '게임이 가장 빨리 끝나도 세 유형이 한 번씩 나온다');
-    assert.ok(ramp[2] <= Math.max(3, m), '마지막 단계(5×6)는 최소 문제 수 안에서 시작한다');
+    const { ramp } = planFor(m);
+    assert.ok(ramp[0] >= 1 && ramp[1] >= ramp[0], '첫 문제는 늘 3×3 몸풀기 판이다');
+    assert.ok(ramp[1] <= Math.max(1, Math.ceil(m / 3)), '몸풀기는 최소 문제 수의 3분의 1을 넘지 않는다');
   }
+  assert.deepEqual([1, 6, 7, 8, 11, 12, 30].map((no) => kindIndex(no, [3, 6])), [-1, -1, 0, 1, 4, 5, 23]);
   // 게임을 만들 때 인원에 맞는 계획이 상태에 들어가고, 설정으로 고정할 수도 있다
-  assert.deepEqual(sq.createState({ players: people(2), now: T0 }).cfg.ramp, [1, 2, 3]);
-  assert.equal(sq.createState({ players: people(2), now: T0 }).cfg.specialEvery, 2);
-  assert.deepEqual(sq.createState({ players: people(17), now: T0 }).cfg.ramp, [3, 8, 13]);
-  assert.equal(sq.createState({ players: people(17), now: T0 }).cfg.specialEvery, 6);
-  assert.deepEqual(sq.createState({ players: people(17), now: T0 }).cfg.specials, SPECIALS);
-  const fixed = sq.createState({ players: people(2), config: { specialEvery: 0, ramp: [5, 9, 12], specials: ['blobs'] }, now: T0 }).cfg;
-  assert.deepEqual([fixed.specialEvery, fixed.ramp, fixed.specials], [0, [5, 9, 12], ['blobs']]);
-  // 방송 유형 판 차례: 주기의 배수 번째 문제
-  assert.deepEqual([5, 6, 7, 12, 18, 24, 30].map((no) => specialIndex(no, 6)), [-1, 0, -1, 1, 2, 3, 4]);
-  assert.equal(specialIndex(6, 0), -1);
+  assert.deepEqual(sq.createState({ players: people(2), now: T0 }).cfg.ramp, [1, 1]);
+  assert.deepEqual(sq.createState({ players: people(17), now: T0 }).cfg.ramp, [3, 6]);
+  assert.deepEqual(sq.createState({ players: people(17), now: T0 }).cfg.kinds, KINDS);
+  const fixed = sq.createState({ players: people(2), config: { ramp: [2, 5], kinds: ['blobs'] }, now: T0 }).cfg;
+  assert.deepEqual([fixed.ramp, fixed.kinds], [[2, 5], ['blobs']]);
 });
 
-test('네모 세기 문제 생성: 3×3에서 시작해 커지고, 정해진 차례에 방송 유형 판(음수 → 숫자 묶음 → 덩어리)이 나온다', () => {
-  const seen = { num: 0, trap: 0, neg: 0, blocks: 0, blobs: 0 };
+test('네모 세기 문제 생성: 몸풀기 뒤에는 1 가득 → 곱셈 → 음수 → 덩어리 → 같은 숫자 묶음 순으로 돌고, 풀이의 합이 정답과 같다', () => {
+  const seen = { num: 0, trap: 0, ones: 0, sparse: 0, neg: 0, blobs: 0, same: 0 };
   let slowest = 0;
   for (let seed = 1; seed <= runs(4000); seed++) {
     const rng = makeRng(seed * 7919);
@@ -291,29 +285,41 @@ test('네모 세기 문제 생성: 3×3에서 시작해 커지고, 정해진 차
       assert.ok(Number.isInteger(q.target) && q.target >= 0);
       assert.equal(answer, sumCounts(q.grid).get(q.target) || 0, '빠른 계산과 전수 계산이 같아야 한다');
       seen[q.kind]++;
-      const slot = specialIndex(no, plan.specialEvery);
-      if (slot >= 0) {
-        const kind = SPECIALS[slot % 3];
-        const spec = SPECIAL[kind][Math.min(SPECIAL[kind].length - 1, Math.floor(slot / 3))];
-        assert.equal(q.kind, kind, `${no}번은 ${slot + 1}번째 방송 유형 판`);
-        assert.ok(answer >= spec.min && answer <= spec.max, `${no}번 ${kind} 판 정답 ${answer}개 (범위 ${spec.min}~${spec.max})`);
-        if (kind === 'neg') checkNeg(q, spec);
-        if (kind === 'blocks') checkBlocks(q);
+      const idx = kindIndex(no, plan.ramp);
+      if (idx >= 0) {
+        const kind = KINDS[idx % KINDS.length];
+        const spec = LEVELS[kind][Math.min(LEVELS[kind].length - 1, Math.floor(idx / KINDS.length))];
+        const what = `${no}번(${kind}, 씨앗 ${seed})`;
+        assert.equal(q.kind, kind, what);
+        assert.ok(answer >= spec.min && answer <= spec.max, `${what} 정답 ${answer}개 (범위 ${spec.min}~${spec.max})`);
+        if (kind === 'neg') { assert.equal(q.how, undefined); checkNeg(q, spec); continue; }
+        assert.ok(Array.isArray(q.how) && q.how.length >= 2, `${what} 풀이가 두 줄 이상`);
+        assert.equal(q.how.reduce((a, p) => a + p.n, 0), answer, `${what} 풀이의 개수를 모두 더하면 정답`);
+        assert.ok(q.how.every((p) => typeof p.label === 'string' && p.label && typeof p.expr === 'string' && p.expr && Number.isInteger(p.n) && p.n > 0), `${what} 풀이의 모든 줄에 식이 있다`);
+        if (kind === 'ones') checkOnes(q, spec);
+        if (kind === 'sparse') checkSparse(q, spec);
         if (kind === 'blobs') checkBlobs(q, spec);
+        if (kind === 'same') checkSame(q);
       } else {
-        const at = plan.ramp.findIndex((end) => no <= end);
-        const stage = STAGES[at === -1 ? STAGES.length - 1 : at];
+        const stage = STAGES[no <= plan.ramp[0] ? 0 : 1];
         assert.deepEqual([q.grid.length, q.grid[0].length], [stage.rows, stage.cols]);
-        assert.ok(cells.every((v) => v !== null && v >= 0 && v <= 5), '보통 판은 0~5이고 판 밖 칸이 없다');
-        assert.ok(q.target >= 1, '보통 판의 목표 숫자는 1 이상');
+        assert.ok(cells.every((v) => v !== null && v >= 0 && v <= 5), '몸풀기 판은 0~5이고 판 밖 칸이 없다');
+        assert.ok(q.target >= 1, '몸풀기 판의 목표 숫자는 1 이상');
+        assert.equal(q.how, undefined);
         if (q.kind === 'trap') { assert.equal(answer, 0); assert.ok(no > 1, '첫 문제는 함정이 아니다'); }
         else { assert.equal(q.kind, 'num'); assert.ok(answer >= stage.min && answer <= stage.max, `${no}번 정답 ${answer}개`); }
       }
     }
   }
-  assert.ok(seen.trap > 0 && seen.neg > 0 && seen.blocks > 0 && seen.blobs > 0 && seen.num > seen.trap * 4);
+  assert.ok(seen.trap > 0 && seen.ones > 0 && seen.sparse > 0 && seen.neg > 0 && seen.blobs > 0 && seen.same > 0 && seen.num > seen.trap * 4);
   assert.ok(slowest < 400, `문제 하나를 만드는 데 ${Math.round(slowest)}ms`);
 });
+
+/** "4×3 − 2", "4×4 − 6 − 1", "2×3×2×3" 같은 풀이 식을 계산한다. */
+function evalExpr(expr) {
+  const [mul, ...minus] = expr.split(' − ');
+  return mul.split('×').reduce((a, x) => a * Number(x), 1) - minus.reduce((a, x) => a + Number(x), 0);
+}
 
 /** 음수 판: 칸이 모두 차 있고 −8~8(0 제외), 목표 0. */
 function checkNeg(q, spec) {
@@ -323,42 +329,191 @@ function checkNeg(q, spec) {
   assert.equal(q.target, 0);
 }
 
-/** 숫자 묶음 판: 7×7 자리에 1~9가 한 번씩 든 3×3 묶음 셋, 묶음을 잇는 '목표 + 1' 칸 둘. */
-function checkBlocks(q) {
-  assert.deepEqual([q.grid.length, q.grid[0].length], [7, 7]);
-  assert.ok(q.target >= 15 && q.target <= 24, `목표 ${q.target}`);
-  const links = [];
-  q.grid.forEach((row, r) => row.forEach((v, c) => { if (v === q.target + 1) links.push([r, c]); }));
-  assert.equal(links.length, 2, "잇는 칸은 둘이고 '목표 + 1'이 적혀 있다");
-  const digits = q.grid.map((row) => row.map((v) => (v === q.target + 1 ? null : v)));
-  const groups = chunksOf(digits);
-  assert.deepEqual(groups.map((g) => g.length), [9, 9, 9], '잇는 칸을 빼면 아홉 칸짜리 묶음 셋');
-  for (const g of groups) {
-    assert.deepEqual(g.map(([r, c]) => digits[r][c]).sort(), [1, 2, 3, 4, 5, 6, 7, 8, 9], '묶음마다 1~9가 한 번씩');
-    const rs = g.map(([r]) => r), cs = g.map(([, c]) => c);
-    assert.deepEqual([Math.max(...rs) - Math.min(...rs), Math.max(...cs) - Math.min(...cs)], [2, 2], '묶음은 3×3');
+/** 1 가득 판: 1로 찬 판에 구멍 몇 개. 풀이는 넓이가 목표인 모양마다 "자리 수 − 구멍을 덮는 자리 수". */
+function checkOnes(q, spec) {
+  assert.deepEqual([q.grid.length, q.grid[0].length], [spec.rows, spec.cols]);
+  assert.ok(q.grid.flat().every((v) => v === 1 || v === null));
+  assert.equal(q.grid.flat().filter((v) => v === null).length, spec.holes);
+  assert.ok(spec.targets.includes(q.target));
+  for (const p of q.how) {
+    const [h, w] = p.label.replace(' 모양', '').split('×').map(Number);
+    assert.equal(h * w, q.target, '모양의 넓이가 목표와 같다');
+    assert.ok(p.expr.startsWith(`${spec.rows - h + 1}×${spec.cols - w + 1}`), '식은 놓을 자리 수(곱셈)로 시작한다');
+    assert.equal(evalExpr(p.expr), p.n);
   }
-  assert.equal(chunksOf(q.grid).length, 1, '잇는 칸까지 치면 판 전체가 하나로 이어진다');
-  assert.equal(sq.solve(q.grid, q.target).length, sq.solve(digits, q.target).length, '잇는 칸은 어떤 정답에도 들어가지 않는다');
+  assert.ok(q.how.some((p) => p.expr.includes('−')), '구멍 때문에 빼는 것이 하나는 있다');
+  assert.ok(q.how.every((p) => p.expr.split(' − ').length <= 1 + spec.holes), '빼는 수는 구멍마다 하나씩');
 }
 
-/** 덩어리 판: 숫자 없는 칸 덩어리 셋이 한 줄에서 1이 적힌 칸 둘로 이어진다. 목표 0. */
-function checkBlobs(q, spec) {
-  assert.ok(q.grid.length <= spec.rows && q.grid.length >= 2);
-  assert.equal(q.grid[0].length, spec.width + 2);
-  assert.equal(q.target, 0);
-  const ones = [];
-  q.grid.forEach((row, r) => row.forEach((v, c) => { assert.ok(v === null || v === 0 || v === 1); if (v === 1) ones.push([r, c]); }));
-  assert.equal(ones.length, 2, '1이 적힌 칸은 둘');
-  assert.equal(ones[0][0], ones[1][0], '두 칸은 같은 줄에 있다');
-  for (const [r, c] of ones) assert.ok(q.grid.every((row, y) => y === r || row[c] === null), '잇는 칸의 위아래에는 칸이 없다');
-  const blank = q.grid.map((row) => row.map((v) => (v === 1 ? null : v)));
-  const groups = chunksOf(blank);
-  assert.equal(groups.length, 3, '1이 적힌 칸을 빼면 덩어리 셋');
-  assert.ok(groups.every((g) => g.length >= 2));
-  assert.equal(chunksOf(q.grid).length, 1, '1이 적힌 칸까지 치면 판 전체가 하나로 이어진다');
-  assert.ok(q.grid.every((row) => row.some((v) => v !== null)), '칸이 하나도 없는 줄은 없다');
+/** 곱셈 판: 판 밖 칸 없이 넓은 빈칸에 숫자 몇 개. 풀이는 숫자 묶음마다 곱셈 한 번. */
+function checkSparse(q, spec) {
+  assert.deepEqual([q.grid.length, q.grid[0].length], [spec.rows, spec.cols]);
+  assert.ok(q.grid.flat().every((v) => v !== null && v >= 0 && v <= 3));
+  assert.equal(q.grid.flat().filter((v) => v > 0).length, spec.nums);
+  assert.ok(spec.targets.includes(q.target));
+  assert.ok(q.how.length <= 4);
+  for (const p of q.how) {
+    assert.match(p.expr, /^\d+×\d+×\d+×\d+$/, '왼쪽×오른쪽×위×아래');
+    assert.equal(evalExpr(p.expr), p.n, '곱셈이 실제 개수와 딱 맞는 판만 낸다');
+  }
 }
+
+/** 덩어리 판: 숫자 없는 칸 덩어리 셋이 길목으로 이어진다. 목표 0. 길목은 1 한 칸(막힘)이거나, 1 한 칸과 빈칸 한 칸(반만 막힘). */
+function checkBlobs(q, spec) {
+  const R = q.grid.length, C = q.grid[0].length;
+  assert.ok(R <= spec.rows && R >= 2);
+  assert.equal(C, spec.width + 2);
+  assert.equal(q.target, 0);
+  assert.ok(q.grid.flat().every((v) => v === null || v === 0 || v === 1));
+  const gates = [];
+  for (let c = 0; c < C; c++) if (q.grid.some((row) => row[c] === 1)) gates.push(c);
+  assert.equal(gates.length, 2, '길목은 둘');
+  const cellsOf = (c) => q.grid.map((row, r) => [r, row[c]]).filter(([, v]) => v !== null);
+  const openRows = [];
+  for (const g of gates) {
+    const col = cellsOf(g);
+    assert.equal(col.length, spec.open ? 2 : 1, '길목의 칸 수');
+    assert.equal(col.filter(([, v]) => v === 1).length, 1, '길목마다 1은 하나');
+    if (spec.open) { assert.equal(col[1][0] - col[0][0], 1, '길목의 두 칸은 위아래로 붙어 있다'); openRows.push(col.find(([, v]) => v === 0)[0]); }
+  }
+  if (spec.open) assert.notEqual(openRows[0], openRows[1], '두 길목의 뚫린 칸은 서로 다른 줄에 있다');
+  const blank = q.grid.map((row) => row.map((v, c) => (gates.includes(c) ? null : v)));
+  const groups = chunksOf(blank).sort((x, y) => Math.min(...x.map(([, c]) => c)) - Math.min(...y.map(([, c]) => c)));   // 왼쪽 덩어리부터
+  assert.equal(groups.length, 3, '길목을 빼면 덩어리 셋');
+  assert.ok(groups.every((g) => g.length >= 2));
+  assert.equal(chunksOf(q.grid).length, 1, '길목까지 치면 판 전체가 하나로 이어진다');
+  assert.ok(q.grid.every((row) => row.some((v) => v !== null)), '칸이 하나도 없는 줄은 없다');
+  // 풀이: 덩어리 셋(꽉 찬 네모 하나, 또는 둘을 겹친 모양이라 식이 있다), 그리고 길목이 뚫려 있으면 길목마다 곱셈 한 번
+  assert.deepEqual(q.how.map((p) => p.tag), spec.open ? ['blob', 'blob', 'blob', 'gate', 'gate'] : ['blob', 'blob', 'blob']);
+  assert.deepEqual(q.how.slice(0, 3).map((p) => p.label), ['왼쪽 덩어리', '가운데 덩어리', '오른쪽 덩어리']);
+  const tri = (n) => n * (n + 1) / 2;
+  for (const [i, p] of q.how.slice(0, 3).entries()) {
+    assert.equal(p.n, sq.solve(groups[i].reduce((g, [r, c]) => { g[r][c] = 0; return g; }, q.grid.map((row) => row.map(() => null))), 0).length, '덩어리 하나만 떼어 세어도 같은 개수');
+    const full = p.expr.match(/^꽉 찬 (\d+)×(\d+): (\d+)×(\d+)$/);
+    if (full) {
+      const [h, w, a, b2] = full.slice(1).map(Number);
+      assert.deepEqual([a, b2, a * b2], [tri(h), tri(w), p.n]);
+      assert.equal(groups[i].length, h * w, '꽉 찬 네모');
+    } else {
+      const two = p.expr.match(/^(\d+)×(\d+) 안 (\d+) \+ (\d+)×(\d+) 안 (\d+) − 겹친 (\d+)×(\d+) 안 (\d+)$/);
+      assert.ok(two, `덩어리 식의 모양: ${p.expr}`);
+      const [h1, w1, n1, h2, w2, n2, h3, w3, n3] = two.slice(1).map(Number);
+      assert.deepEqual([n1, n2, n3], [tri(h1) * tri(w1), tri(h2) * tri(w2), tri(h3) * tri(w3)]);
+      assert.equal(n1 + n2 - n3, p.n);
+      assert.equal(groups[i].length, h1 * w1 + h2 * w2 - h3 * w3, '두 네모를 겹친 넓이가 덩어리의 칸 수');
+    }
+  }
+  assert.ok(q.how.filter((p) => p.expr.includes('겹친')).length >= 2, '덩어리 셋 가운데 둘 이상은 네모 둘을 겹친 모양');
+  for (const p of q.how.slice(3)) { assert.match(p.label, /길목을 지남$/); assert.match(p.expr, /^\d+×\d+$/); assert.equal(evalExpr(p.expr), p.n); }
+}
+
+/** 같은 숫자 묶음 판: 7×7 자리에 한 가지 숫자로 찬 3×3 묶음 셋(서로 다른 2~5), 묶음 사이는 1이 세 칸. */
+function checkSame(q) {
+  assert.deepEqual([q.grid.length, q.grid[0].length], [7, 7]);
+  const links = q.grid.map((row) => row.map((v) => (v === 1 ? 1 : null)));
+  assert.deepEqual(chunksOf(links).map((g) => g.length), [3, 3], '길목은 1이 세 칸씩 두 곳');
+  const blocks = chunksOf(q.grid.map((row) => row.map((v) => (v === 1 ? null : v))));
+  assert.deepEqual(blocks.map((g) => g.length), [9, 9, 9]);
+  const values = blocks.map((g) => { const set = new Set(g.map(([r, c]) => q.grid[r][c])); assert.equal(set.size, 1, '묶음은 한 가지 숫자'); return [...set][0]; });
+  assert.equal(new Set(values).size, 3, '묶음마다 숫자가 다르다');
+  assert.ok(values.every((v) => v >= 2 && v <= 5));
+  assert.equal(chunksOf(q.grid).length, 1);
+  assert.ok(q.how.filter((p) => p.tag === 'in').length >= 2, '묶음 안에서 나오는 정답이 두 묶음 이상');
+  assert.ok(q.how.some((p) => p.tag === 'cross'), '길목을 지나는 정답이 있다');
+  assert.ok(q.how.every((p) => ['in', 'cross', 'gate'].includes(p.tag)));
+  for (const p of q.how) assert.equal(p.expr.split(', ').reduce((a, part) => a + Number(part.match(/ (\d+)개$/)[1]), 0), p.n, '모양별 개수의 합');
+}
+
+test('네모 세기 풀이: 손으로 푼 예시 판과 방송 덩어리 판에서 풀이가 손계산과 같다', () => {
+  const _ = null;
+  const sums = (how) => how.map((p) => p.n);
+  // 방송 덩어리 판(정답 114): 39 + 40 + 35. 왼쪽은 4×2 안의 30 + 2×3 안의 18 − 겹치는 2×2 안의 9
+  const broadcast = [
+    [_, _, _, _, _, 0, _, 0, _, _, _],
+    [0, 0, _, _, 0, 0, _, 0, 0, _, _],
+    [0, 0, 0, _, 0, 0, _, 0, 0, 0, _],
+    [0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0],
+    [0, 0, _, _, 0, 0, _, _, _, _, _],
+    [_, _, _, _, 0, _, _, _, _, _, _],
+  ];
+  assert.deepEqual(sums(howBlobs(broadcast)), [39, 40, 35]);
+  assert.equal(howBlobs(broadcast).clean, true);
+  assert.equal(howBlobs(broadcast)[0].expr, '4×2 안 30 + 2×3 안 18 − 겹친 2×2 안 9');
+  assert.deepEqual([howBlobs(broadcast)[1].expr, howBlobs(broadcast)[2].expr, howBlobs(broadcast).simple], ['', '', false], '가운데와 오른쪽은 계단이 여러 단이라 짧은 식이 없다. 이런 판은 만들어 내지 않는다');
+  assert.deepEqual([sq.solve(broadcast, 1).length, sq.solve(broadcast, 2).length], [4 * 3 + 3 * 5, 4 * 5], '같은 판에서 목표 1과 2는 곱셈으로 끝난다');
+  // 길목을 두 칸으로 넓히고 한 칸만 1로 막은 판: 48 + 41 + 22 + 4×3 + 4×3 = 135 (가운데 덩어리는 계단이 여러 단이라 식이 없다)
+  const open = [
+    [_, _, _, _, _, 0, 0, _, _, _],
+    [0, 0, 0, _, 0, 0, 0, _, 0, 0],
+    [0, 0, 0, 1, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, _, 1, 0, 0],
+    [0, 0, _, _, 0, _, _, _, 0, _],
+  ];
+  assert.deepEqual(howBlobs(open).map((p) => [p.label, p.expr, p.n]), [
+    ['왼쪽 덩어리', '3×3 안 36 + 4×2 안 30 − 겹친 3×2 안 18', 48], ['가운데 덩어리', '', 41], ['오른쪽 덩어리', '3×2 안 18 + 4×1 안 10 − 겹친 3×1 안 6', 22],
+    ['왼쪽 길목을 지남', '4×3', 12], ['오른쪽 길목을 지남', '4×3', 12]]);
+  // 덩어리가 모두 "꽉 찬 네모 하나 또는 둘을 겹친 모양"이면 덩어리마다 식이 나온다
+  const tidy = [
+    [0, 0, _, _, _, _, _, 0, _],
+    [0, 0, 0, 1, 0, 0, 1, 0, 0],
+    [0, 0, _, _, 0, 0, _, 0, _],
+  ];
+  assert.deepEqual(howBlobs(tidy).map((p) => [p.tag, p.label, p.expr, p.n]), [
+    ['blob', '왼쪽 덩어리', '3×2 안 18 + 1×3 안 6 − 겹친 1×2 안 3', 21], ['blob', '가운데 덩어리', '꽉 찬 2×2: 3×3', 9], ['blob', '오른쪽 덩어리', '3×1 안 6 + 1×2 안 3 − 겹친 1×1 안 1', 8]]);
+  assert.deepEqual([howBlobs(tidy).clean, howBlobs(tidy).simple, sq.solve(tidy, 0).length], [true, true, 38]);
+  assert.equal(sq.solve(open, 0).length, 135);
+  // 곱셈 판: 36 + 24 + 60 = 120
+  const sparse = [
+    [0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 1, 0, 2, 0, 0, 1, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 3, 0, 0, 0, 0],
+  ];
+  assert.deepEqual(howSparse(sparse, 3).map((p) => [p.label, p.expr, p.n]), [
+    ['B2의 1, D2의 2를 함께', '2×3×2×3', 36], ['D2의 2, G2의 1을 함께', '2×2×2×3', 24], ['D5의 3만', '4×5×3×1', 60]]);
+  assert.equal(howSparse(sparse, 3).clean, true);
+  assert.equal(sq.solve(sparse, 3).length, 120);
+  // 대각선 쪽에 다른 숫자가 걸리면 곱셈이 실제보다 커진다. 그런 판은 clean이 아니라서 문제로 내지 않는다
+  const corner = [[1, 0, 0], [0, 0, 0], [0, 0, 2]];
+  assert.equal(howSparse(corner, 2).clean, false);
+  assert.equal(sq.solve(corner, 2).length, 8);                             // 곱셈으로는 3×1×3×1 = 9지만 A1의 1까지 품는 판 전체는 3이라 빠진다
+  // 1 가득 판: 4 + 10 + 9 = 23
+  const ones = Array.from({ length: 5 }, () => new Array(6).fill(1));
+  ones[2][2] = _;
+  assert.deepEqual(howOnes(ones, 6).map((p) => [p.label, p.expr, p.n]), [['1×6 모양', '5×1 − 1', 4], ['2×3 모양', '4×4 − 6', 10], ['3×2 모양', '3×5 − 6', 9]]);
+  assert.equal(sq.solve(ones, 6).length, 23);
+  // 구멍이 둘이면 구멍마다 따로 뺀다: 2×3 모양은 놓을 자리 16곳에서 C2를 덮는 6곳과 F5를 덮는 1곳을 뺀다
+  ones[2][2] = 1; ones[1][2] = _; ones[4][5] = _;
+  assert.deepEqual(howOnes(ones, 6).map((p) => [p.label, p.expr, p.n]), [['1×6 모양', '5×1 − 1 − 1', 3], ['2×3 모양', '4×4 − 6 − 1', 9], ['3×2 모양', '3×5 − 4 − 1', 10]]);
+  assert.deepEqual([howOnes(ones, 6).clean, sq.solve(ones, 6).length], [true, 22]);
+  // 같은 숫자 묶음 판: 묶음 안 4 + 4 + 6, 길목을 지나는 것 5 + 2 + 3 = 24
+  const same = Array.from({ length: 7 }, () => new Array(7).fill(_));
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) { same[r][c] = 2; same[r][c + 4] = 3; same[r + 4][c + 4] = 4; }
+  for (let k = 0; k < 3; k++) { same[k][3] = 1; same[3][4 + k] = 1; }
+  assert.deepEqual(howSame(same, 12).map((p) => [p.label, p.expr, p.n]), [
+    ['2 묶음 안', '2×3 2개, 3×2 2개', 4], ['3 묶음 안', '2×2 4개', 4], ['4 묶음 안', '1×3 3개, 3×1 3개', 6],
+    ['2와 3 묶음에 걸침', '1×5 3개, 2×3 2개', 5], ['3 묶음과 길목에 걸침', '3×2 1개, 2×3 1개', 2], ['3과 4 묶음에 걸침', '4×1 3개', 3]]);
+  assert.equal(sq.solve(same, 12).length, 24);
+});
+
+test('네모 세기: 풀이는 문제가 닫힌 뒤에만 공개된다', () => {
+  const box = { st: sq.createState({ players: people(2), seed: 11, now: T0 }) };       // 2명: 2번 문제부터 구조가 있는 판
+  tick(sq, box, 'gap-1', box.st.gapUntil);
+  assert.equal(box.st.q.how, null, '몸풀기 판에는 풀이가 없다');
+  tick(sq, box, 'q0', box.st.q.deadline);
+  assert.equal(box.st.last.how, null);
+  tick(sq, box, 'gap0', box.st.gapUntil);
+  assert.equal(box.st.q.kind, 'ones');
+  const open = sq.publicView(box.st);
+  assert.deepEqual(Object.keys(open.q).sort(), ['deadline', 'grid', 'kind', 'n', 'target'], '열려 있는 동안에는 판과 목표만 나간다');
+  assert.ok(!JSON.stringify(open).includes('모양'), '풀이가 미리 새지 않는다');
+  const answer = box.st.q.answer;
+  act(sq, box, 'P1', { t: 'answer', q: 1, n: answer }, box.st.q.openAt + 5000);
+  const closed = sq.publicView(box.st);
+  assert.equal(closed.last.kind, 'ones');
+  assert.equal(closed.last.how.reduce((a, p) => a + p.n, 0), answer);
+});
 
 /** 판에서 서로 붙어 있는 칸끼리 묶은 덩어리 목록. 덩어리마다 [줄, 칸] 좌표 목록. */
 function chunksOf(grid) {

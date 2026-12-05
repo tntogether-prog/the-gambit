@@ -4,7 +4,7 @@
 // 통과 단위가 절반(홀수면 올림)이면 종료, 통과 순서가 순위, 문제는 30개.
 
 import { BOARDS } from './square-count.boards.js';
-import { makeQuestion, planFor, SPECIALS } from './square-count.gen.js';
+import { makeQuestion, planFor, KINDS } from './square-count.gen.js';
 import { rngOf } from '../core/rng.js';
 import { ceilHalf } from '../core/util.js';
 
@@ -15,7 +15,7 @@ export const meta = {
   rules: [
     '숫자판과 목표 숫자가 동시에 공개되고 문제마다 5분이 주어집니다.',
     '한 칸, 정사각형, 서로 겹치는 직사각형도 경계가 다르면 각각 셉니다. 빈칸은 0이고, 칸이 없는 곳을 지나는 직사각형은 세지 않습니다.',
-    '문제는 매번 새로 만들어집니다. 3×3 판에서 시작해 커지고, 사이사이 방송에 나온 유형(음수 판, 숫자 묶음 판, 덩어리 판)이 나옵니다.',
+    '3×3, 4×4 판으로 몸을 푼 뒤에는 구조를 찾으면 곱셈 몇 번으로 풀리는 판이 나옵니다. 문제를 닫을 때 풀이를 함께 보여 줍니다.',
     '총개수를 입력해 제출합니다. 가장 먼저 맞힌 사람이 정답 1회를 얻고 그 문제는 닫힙니다.',
     '기회는 문제마다 한 번입니다. 틀리면 그 문제에는 다시 낼 수 없고, 모두 틀리면 정답을 공개하고 넘어갑니다.',
     '정답 2회면 통과입니다. 절반(홀수면 올림)이 통과하면 끝나고, 통과한 순서가 순위입니다.',
@@ -28,10 +28,9 @@ export const meta = {
 // gapMs: 문제 사이 시간(결과 공개 + 카운트다운). countMs: 그 가운데 마지막 카운트다운(3, 2, 1) 시간. 첫 문제 앞에는 카운트다운만 한다.
 // mainCount: 준비하는 문제 수. 규칙 안내 문구(위 rules)의 "30개"와 맞춰야 한다.
 // source: 'gen'이면 문제를 매번 새로 만들고(square-count.gen.js), 'manual'이면 매뉴얼 부록 판을 1번부터 순서대로 낸다.
-// ramp: 판 크기 단계가 끝나는 문제 번호 목록. specialEvery: 몇 번째 문제마다 방송 유형 판을 낼지(0이면 내지 않음).
-//       둘 다 비워 두면 인원에 맞춰 정한다(square-count.gen.js의 planFor). 인원이 적으면 단계가 짧아진다.
-// specials: 방송 유형 판이 나오는 순서. 비워 두면 음수 판 → 숫자 묶음 판 → 덩어리 판(square-count.gen.js의 SPECIALS).
-const DEFAULTS = { qMs: 300000, attempts: 1, lockMs: 30000, need: 2, gapMs: 7000, countMs: 3000, mainCount: 30, passCount: null, source: 'gen', ramp: null, specialEvery: null, specials: null };
+// ramp: 몸풀기 판(3×3, 4×4)이 끝나는 문제 번호 [3×3의 끝, 4×4의 끝]. 비워 두면 인원에 맞춰 정한다(square-count.gen.js의 planFor).
+// kinds: 몸풀기 뒤에 나오는 "구조가 있는 판"의 순서. 비워 두면 1 가득 → 곱셈 → 음수 → 덩어리 → 같은 숫자 묶음(square-count.gen.js의 KINDS).
+const DEFAULTS = { qMs: 300000, attempts: 1, lockMs: 30000, need: 2, gapMs: 7000, countMs: 3000, mainCount: 30, passCount: null, source: 'gen', ramp: null, kinds: null };
 
 /** 규칙 안내에 보여 줄 예시 문제(매뉴얼 부록 1번 판). 본게임에는 나오지 않는다. */
 export const EXAMPLE = { grid: BOARDS[0].grid, target: BOARDS[0].target };
@@ -72,9 +71,8 @@ export function createState({ players, config = {}, seed = 1, now }) {
       qMs: cfg.qMs, attempts: Number.isInteger(cfg.attempts) && cfg.attempts > 0 ? cfg.attempts : 0, lockMs: cfg.lockMs,
       need: cfg.need, gapMs: cfg.gapMs, countMs: Math.min(cfg.countMs, cfg.gapMs),
       source: cfg.source === 'manual' ? 'manual' : 'gen',
-      ramp: Array.isArray(cfg.ramp) ? cfg.ramp : plan.ramp,
-      specialEvery: Number.isInteger(cfg.specialEvery) ? cfg.specialEvery : plan.specialEvery,
-      specials: Array.isArray(cfg.specials) ? cfg.specials : SPECIALS,
+      ramp: Array.isArray(cfg.ramp) && cfg.ramp.length >= 2 ? cfg.ramp.slice(0, 2) : plan.ramp,
+      kinds: Array.isArray(cfg.kinds) ? cfg.kinds : KINDS,
       mainCount: cfg.source === 'manual' ? Math.min(cfg.mainCount, BOARDS.length) : cfg.mainCount,
     },
     units, who: Object.fromEntries(units.flatMap((u) => u.members.map((id) => [id, u.id]))),
@@ -94,9 +92,10 @@ function openNext(st, now) {
   st.used = {};
   if (st.qi >= st.cfg.mainCount) return finishByExhaustion(st);
   const board = st.cfg.source === 'manual' ? BOARDS[st.qi]
-    : makeQuestion(rngOf(st), st.qi + 1, { ramp: st.cfg.ramp || undefined, specialEvery: st.cfg.specialEvery ?? st.cfg.bigEvery ?? undefined, specials: st.cfg.specials || undefined });   // bigEvery: 예전 판에서 저장된 방
+    : makeQuestion(rngOf(st), st.qi + 1, { ramp: Array.isArray(st.cfg.ramp) && st.cfg.ramp.length >= 2 ? st.cfg.ramp : undefined, kinds: st.cfg.kinds || undefined });   // 예전 판에서 저장된 방은 기본 순서로 이어 간다
   const rects = solve(board.grid, board.target);
-  st.q = { n: board.n, grid: board.grid, target: board.target, openAt: now, deadline: now + st.cfg.qMs, answer: rects.length, rects };
+  // how: 풀이(구조가 있는 판에만 있다). 문제가 닫힐 때 정답과 함께 공개한다. 정답 개수는 언제나 전수 계산(solve)이 기준이다.
+  st.q = { n: board.n, grid: board.grid, target: board.target, kind: board.kind || 'num', openAt: now, deadline: now + st.cfg.qMs, answer: rects.length, rects, how: board.how || null };
   st.phase = 'q';
   st.gapUntil = null;
 }
@@ -104,7 +103,7 @@ function openNext(st, now) {
 /** why: 문제가 닫힌 까닭. 'correct' 정답, 'time' 시간 초과, 'allwrong' 모두 오답, 'skip' 공용 화면에서 넘김. */
 function closeQuestion(st, now, winner, by, why) {
   const q = st.q;
-  st.last = { qi: st.qi, n: q.n, grid: q.grid, target: q.target, answer: q.answer, rects: q.rects, winner, by, why, ms: winner ? now - q.openAt : null };
+  st.last = { qi: st.qi, n: q.n, grid: q.grid, target: q.target, kind: q.kind, answer: q.answer, rects: q.rects, how: q.how || null, winner, by, why, ms: winner ? now - q.openAt : null };
   st.q = null;
   if (st.passed.length >= st.goal) { st.phase = 'over'; return; }
   st.phase = 'gap';
@@ -189,7 +188,7 @@ export function shiftTime(st, ms) {
 export function publicView(st) {
   return {
     phase: st.phase, qNo: st.qi + 1, total: st.cfg.mainCount, goal: st.goal, need: st.cfg.need,
-    q: st.q && { n: st.q.n, grid: st.q.grid, target: st.q.target, deadline: st.q.deadline },   // 정답은 넣지 않는다
+    q: st.q && { n: st.q.n, grid: st.q.grid, target: st.q.target, kind: st.q.kind, deadline: st.q.deadline },   // 정답과 풀이는 넣지 않는다
     gapUntil: st.gapUntil, countMs: st.cfg.countMs,
     units: st.units.map((u) => ({ id: u.id, name: u.name, members: u.members, score: st.score[u.id], pass: st.passed.indexOf(u.id) + 1, fill: st.fills.indexOf(u.id) + 1 })),
     locks: st.lock,

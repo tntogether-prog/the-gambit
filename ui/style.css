@@ -102,7 +102,7 @@ body.host .rules-body.split .rule-list { font-size: .92em; gap: .38em; }   /* �
 .sq-target { font-size: 1.2em; display: flex; align-items: center; gap: .5em; } .sq-target b { font-size: 1.7em; color: var(--amber); }
 /* 판 크기: 칸 한 변(--cell)을 "들어갈 자리의 너비"와 "화면 높이에서 다른 것들을 뺀 높이" 가운데 작은 쪽에 맞춘다. 큰 판도 스크롤 없이 한 화면에 들어온다. */
 .sq-grid { --gap: .3em; --max-cell: 4.2em; --fit-h: 200vh; display: grid; grid-template-columns: 1.3em repeat(var(--cols), 1fr); gap: var(--gap); width: min(100%, calc(var(--cols) * 4.2em + 1.6em)); }
-.sq-grid.xl { --max-cell: 6.2em; --fit-h: calc(100dvh - 15.5 * var(--u)); font-size: 1.5em; width: min(100%, calc(var(--cols) * 6.2em + 1.6em)); }
+.sq-grid.xl { --max-cell: 6.2em; --fit-h: calc(100dvh - 15.9 * var(--u)); font-size: 1.5em; width: min(100%, calc(var(--cols) * 6.2em + 1.6em)); }
 .sq-grid.dim { opacity: .55; }
 .sq-grid.big { --gap: .16em; } .sq-grid.big .sq-c { border-radius: .22em; }
 .sq-phone .sq-grid { --fit-h: calc(100dvh - 22.5rem); }
@@ -118,6 +118,17 @@ body.host .rules-body.split .rule-list { font-size: .92em; gap: .38em; }   /* �
 .sq-grid.holes .sq-c.zero { border-style: solid; border-color: color-mix(in srgb, var(--ink) 34%, transparent); background: color-mix(in srgb, var(--panel2) 55%, transparent); }
 .sq-done .sq-who { font-weight: 800; font-size: 1.25em; }
 .sq-last h4 { margin: 0; } .nb { white-space: nowrap; }
+/* 닫힌 문제: 판(왼쪽, 줄어듦)과 풀이(오른쪽). 좁은 화면에서는 위아래로 놓인다. */
+.sq-reveal { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1em; align-items: start; width: 100%; }
+.sq-board { display: flex; justify-content: center; }
+.sq-reveal .sq-grid.dim { opacity: .85; }
+.sq-reveal .sq-last { gap: .4em; font-size: clamp(.8em, 2.1vh, 1em); padding: .7em .9em; }   /* 화면이 좁고 높으면(아이패드) 글자를 키운다 */ .sq-reveal .sq-last .hint { font-size: .92em; text-align: left; }
+@supports (width: 1cqw) { .sq-board { container-type: inline-size; } }
+.sq-how { display: flex; flex-direction: column; gap: .25em; }
+.sq-how li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 .8em; align-items: baseline; padding: .2em .55em; background: var(--panel2); border-radius: .45em; }
+.sq-how-label { font-weight: 700; }
+.sq-how-expr { margin-left: auto; text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; } .sq-how-expr b { color: var(--amber); font-size: 1.1em; }
+.sq-how-sum { text-align: right; font-variant-numeric: tabular-nums; } .sq-how-sum b { color: var(--amber); font-size: 1.2em; }
 .sq-example { align-items: center; text-align: center; gap: .4em; padding: .7em 1em; } .sq-example .sq-grid { width: 7.5em; } .sq-example .sq-target { font-size: 1.05em; }
 .sq-minis { display: flex; flex-wrap: wrap; justify-content: center; gap: .9em; } .sq-mini { margin: 0; display: flex; flex-direction: column; align-items: center; gap: .15em; }
 .sq-minigrid { display: grid; grid-template-columns: repeat(var(--cols), 1.7em); gap: .14em; } .sq-minigrid .sq-c { font-size: .95em; border-radius: .2em; }
@@ -248,5 +259,6 @@ section.check > .panel:first-child { grid-column: 1 / -1; }
   .bw-left .wide { display: none; }
   .bw-duel { gap: .4em; } .bw-duel .side { padding: .5em .4em; }
   .sq-grid.xl { font-size: 1em; }
+  .sq-reveal { grid-template-columns: 1fr; }
   .timer.xl { font-size: 1.2em; }
 }

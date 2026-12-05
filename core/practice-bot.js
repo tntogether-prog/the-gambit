@@ -16,9 +16,18 @@ export const SPEEDS = {
 
 const sec = (a, b) => [a * 1000, b * 1000];
 
-/** 네모 세기에서 사람이 판 하나를 세는 데 걸릴 법한 시간(초). 칸 수와 정답 개수가 많을수록 길고, 210초를 넘지 않는다. */
-export function countSeconds(grid, answer) {
+/**
+ * 네모 세기에서 사람이 판 하나를 푸는 데 걸릴 법한 시간(초). 210초를 넘지 않는다.
+ * 몸풀기 판과 음수 판은 하나씩 더해 보는 판이라 칸 수와 정답 개수가 많을수록 길다.
+ * 구조가 있는 판은 곱셈 몇 번으로 풀리므로 정답 개수와는 상관없이 판의 크기에 따라 정한다.
+ * 모두 제가 정한 값이고 실제 사람의 속도를 잰 것이 아니다.
+ */
+export function countSeconds(grid, answer, kind = 'num') {
   const cells = grid.flat().filter((v) => v !== null).length;        // 판 밖(칸이 없는 곳)은 세지 않는다
+  if (kind === 'ones') return Math.min(210, 25 + cells * 1.5);
+  if (kind === 'sparse') return Math.min(210, 35 + cells * 1.4);
+  if (kind === 'blobs') return Math.min(210, 45 + cells * 3);
+  if (kind === 'same') return Math.min(210, 60 + cells * 2);
   return Math.min(210, 8 + cells * 2.2 + answer * 1.6);
 }
 
@@ -30,7 +39,7 @@ export function countSeconds(grid, answer) {
 const PLANS = {
   'square-count'(v, pv, me, now) {
     if (!v.q || pv.passed || pv.out) return null;                     // 이 문제에 이미 틀렸으면 다시 내지 못한다
-    const base = countSeconds(v.q.grid, solve(v.q.grid, v.q.target).length);
+    const base = countSeconds(v.q.grid, solve(v.q.grid, v.q.target).length, v.q.kind);
     const lockWait = Math.max(0, pv.lockUntil - now);
     const retry = !!pv.lastTry && pv.lastTry.qi === v.qNo - 1 && !pv.lastTry.ok;
     if (retry || lockWait) return { key: `q${v.qNo}:retry${pv.lockUntil}`, wait: lockWait, range: [base * 200, base * 500] };   // (횟수 제한이 없는 설정에서) 틀린 뒤: 잠금이 풀리고 다시 센 다음 낸다

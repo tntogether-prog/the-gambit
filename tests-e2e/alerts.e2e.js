@@ -1,5 +1,5 @@
 // 경고(붉은 깜빡임, 진동, 경고음)와 시작 전 점검, 음성 안내 시험. 로컬 시험 서버와 실제 크롬으로 확인한다.
-// 폰 두 대를 연다. '용선'은 진동과 화면 꺼짐 방지가 되는 안드로이드 폰 역할, '상대'는 둘 다 없는 아이폰 역할이다.
+// 폰 두 대를 연다. '가온'은 진동과 화면 꺼짐 방지가 되는 안드로이드 폰 역할, '상대'는 둘 다 없는 아이폰 역할이다.
 // - 시작 전 점검: 공용 화면이 안내를 읽고, 폰에서 "경고 울려 보기"를 누르면 깜빡임·진동·경고음이 나오고, 결과를 누르면 공용 화면에 모인다.
 // - 흑과 백 첫 선 지정: 공용 화면이 "OO 님, 첫 선을 정해 주세요."를 읽고, 5초 남으면 지정권자 폰만 경고가 켜지고, 시간이 지나면 추첨한다.
 // - 타일을 내는 차례에도 마감 5초 전에 차례인 사람 폰만 경고가 켜진다(제한시간이 있는 모든 차례에 같은 방식으로 붙어 있다).
@@ -54,7 +54,7 @@ const iphone = () => {                                 // 진동 기능과 화�
   delete Navigator.prototype.wakeLock;
 };
 const phones = [];
-for (const [name, device] of [['용선', android], ['상대', iphone]]) {
+for (const [name, device] of [['가온', android], ['상대', iphone]]) {
   const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
   watch(page, name);
   await page.addInitScript(device);
@@ -107,7 +107,7 @@ await me.page.click('button:has-text("소리·진동 다 됨")');
 await you.page.click('.sense-answers button:text-is("소리 들림")');
 await host.waitForFunction(() => document.querySelector('.check').textContent.includes('확인 2 / 2명'));
 const rows = await host.$$eval('.sense-list li', (els) => els.map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
-assert.deepEqual(rows, ['용선소리 ○진동 ○', '상대소리 ○진동 없음화면']);
+assert.deepEqual(rows, ['가온소리 ○진동 ○', '상대소리 ○진동 없음화면']);
 assert.ok((await host.textContent('.check')).includes('진동 없는 폰 1명'));
 await me.page.waitForSelector('text=보냈습니다 · 소리 들림 · 진동 옴');
 await shot(host, 'host-sense-done'); await shot(me.page, 'phone-sense-sent');

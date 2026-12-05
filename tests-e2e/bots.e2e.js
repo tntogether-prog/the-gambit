@@ -43,7 +43,7 @@ const phase = () => host.evaluate(() => window.__engine.s.phase);
 const phone = await (await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
 watch(phone, '폰');
 await phone.goto(`${base}/play.html?room=${code}`);
-await phone.fill('input[name=name]', '용선');
+await phone.fill('input[name=name]', '가온');
 await phone.click('button:has-text("참가하기")');
 await phone.waitForSelector('text=대기실');
 
@@ -102,9 +102,9 @@ async function playGame(title, pick, capSec) {
   return result;
 }
 const bot = (n) => `연습${n}`;
-const r1 = await playGame('네모 세기', ['용선', ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(bot)], 240);      // 사람 역할 폰은 누르지 않는다
+const r1 = await playGame('네모 세기', ['가온', ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(bot)], 240);      // 사람 역할 폰은 누르지 않는다
 assert.equal(r1.rankings.length, 5, '10명 중 5명이 통과하면 끝나야 한다');
-assert.ok(r1.unranked.some((r) => r.name === '용선'), '아무것도 누르지 않은 사람은 통과하지 못한다');
+assert.ok(r1.unranked.some((r) => r.name === '가온'), '아무것도 누르지 않은 사람은 통과하지 못한다');
 const r2 = await playGame('무거운 13', [1, 2, 3, 4, 5, 6, 7].map(bot), 240);
 assert.equal(r2.rankings.length, 7);
 const r3 = await playGame('흑과 백', [8, 9].map(bot), 120);
@@ -121,7 +121,7 @@ await botsPage.click('button:has-text("한 명 더")');
 await host.waitForFunction((n) => document.querySelectorAll('.roster li').length === n, BOTS + 2);
 await botsPage.click('button:has-text("모두 내보내기")');
 await host.waitForFunction(() => document.querySelectorAll('.roster li').length === 1, null, { timeout: 15000 });
-assert.deepEqual(await host.$$eval('.roster .who', (els) => els.map((e) => e.textContent)), ['용선']);
+assert.deepEqual(await host.$$eval('.roster .who', (els) => els.map((e) => e.textContent)), ['가온']);
 await botsPage.waitForSelector('text=모두 내보내고 연결을 끊었습니다');
 log('빠르기 변경, 한 명 추가, 모두 내보내기 확인 (명단에 사람 역할 폰만 남음)');
 // 다시 들여보내면 같은 접속자로 돌아온다

@@ -30,8 +30,8 @@ export const CONFIG = {
   games: {
     // 네모 세기: 문제당 5분, 기회는 문제마다 한 번(attempts: 1), 정답 2회 통과, 문제 30개(mainCount: 30). 문제 사이 7초(결과 4초 + 3, 2, 1 카운트다운 3초).
     // attempts: 0으로 바꾸면 예전처럼 횟수 제한 없이 틀릴 때마다 lockMs(30초) 동안 잠근다.
-    // 판 크기 단계와 방송 유형 판 주기는 인원에 맞춰 자동으로 정한다(games/square-count.gen.js의 planFor).
-    // 고정하려면 specialEvery: 6(방송 유형 판 주기, 0이면 내지 않음), ramp: [3, 8, 13](단계가 끝나는 문제 번호), specials: ['neg', 'blocks', 'blobs'](나오는 순서)를 넣는다.
+    // 3×3, 4×4 판으로 몸을 푼 뒤에는 "구조가 있는 판"이 돌아가며 나온다(games/square-count.gen.js). 몸풀기 길이는 인원에 맞춰 자동으로 정한다.
+    // 고정하려면 ramp: [3, 6](3×3의 끝 번호, 4×4의 끝 번호), kinds: ['ones', 'sparse', 'neg', 'blobs', 'same'](나오는 순서, 빼고 싶은 유형은 지운다)를 넣는다.
     'square-count': { qMs: 300000, attempts: 1, lockMs: 30000, need: 2, mainCount: 30, gapMs: 7000, countMs: 3000 },
     heavy13: { subMs: 180000, placeMs: 30000 },                             // 제출 3분, 놓는 차례 30초(지나면 보류 없이 바로 놓인다)
     'black-white': { turnMs: 30000, chooseMs: 30000 },                                        // 타일 선택 30초, 첫 선 지정 30초(지나면 추첨)

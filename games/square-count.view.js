@@ -10,7 +10,7 @@ const eunNeun = (n) => ([2, 4, 5, 9].includes(Math.abs(n) % 10) ? '는' : '은')
 /** 칸에 적는 글자. 0은 빈칸, 음수는 긴 빼기표로 적는다. */
 const numText = (n) => (n === 0 ? '' : n < 0 ? `−${-n}` : String(n));
 
-function gridHtml(grid, cls = '') {
+export function gridHtml(grid, cls = '') {
   const cols = grid[0].length;
   if (grid.length * cols >= 36) cls += ' big';                                // 큰 판은 칸 사이를 좁힌다
   if (grid.some((row) => row.includes(null))) cls += ' holes';                // 칸이 없는 곳이 있는 판: 빈칸도 또렷하게 그려 모양이 보이게 한다
@@ -35,6 +35,30 @@ function rectsText(last, max) {
   return shown.map((r) => `<span class="nb">${rectName(r)}</span>`).join(' · ') + (shown.length < last.rects.length ? ` · <span class="nb">… 외 ${last.rects.length - shown.length}개</span>` : '');
 }
 
+/** 유형별로 풀이 맨 위에 붙이는 한 줄(무엇을 곱했는지). */
+const HOW_TIP = {
+  ones: '넓이가 목표와 같은 모양(세로×가로)마다: 놓을 자리 수 − 구멍마다 그 구멍을 덮는 자리 수',
+  sparse: '품는 숫자의 합이 목표인 묶음마다: 왼쪽 × 오른쪽 × 위 × 아래로 늘릴 수 있는 가짓수',
+  blobs: '꽉 찬 a×b 안의 직사각형은 a(a+1)/2 × b(b+1)/2개. 네모 둘을 겹친 덩어리는 둘을 더하고 겹친 곳을 뺍니다',
+  same: '묶음 안에서는 넓이가 (목표 ÷ 그 숫자)인 모양(세로×가로), 길목을 지나는 것은 모양별로',
+};
+
+/** 풀이 식을 항 단위로 끊어, 좁은 화면에서 줄이 바뀌더라도 항 가운데에서 끊기지 않게 한다. */
+const exprHtml = (expr) => esc(expr).split(/ (?=[+−] )/)
+  .flatMap((part) => part.split(', ').map((piece, i, all) => (i < all.length - 1 ? `${piece},` : piece)))
+  .map((part) => `<span class="nb">${part}</span>`).join(' ');
+
+/**
+ * 닫힌 문제의 풀이. 구조가 있는 판은 "어디에서 몇 개"를 줄마다 보여 주고, 나머지 판은 정답 직사각형 목록을 보여 준다.
+ * 풀이의 개수를 모두 더하면 정답이다(문제를 만들 때 맞춰 두었고 테스트가 확인한다).
+ */
+export function solutionHtml(last, max) {
+  if (!last.how || !last.how.length) return `<p class="hint">${rectsText(last, max)}</p>`;
+  const rows = last.how.map((p) => `<li><span class="sq-how-label">${esc(p.label)}</span><span class="sq-how-expr">${p.expr ? `${exprHtml(p.expr)} <span class="nb">= <b>${p.n}</b></span>` : `<b>${p.n}</b>`}</span></li>`).join('');
+  const sum = last.how.length > 1 ? `<p class="sq-how-sum">${last.how.map((p) => p.n).join(' + ')} = <b>${last.answer}</b></p>` : '';
+  return `${HOW_TIP[last.kind] ? `<p class="hint">${HOW_TIP[last.kind]}</p>` : ''}<ul class="sq-how">${rows}</ul>${sum}`;
+}
+
 function unitsHtml(v, x) {
   return `<ul class="sq-units ${v.units.length > 9 ? 'many' : ''}">${v.units.map((u) => {
     const lock = v.phase === 'q' && (v.locks[u.id] || 0) > x.now;
@@ -51,13 +75,14 @@ export function publicHtml(v, x) {
   const passed = v.units.filter((u) => u.pass).length;
   const head = `<header class="g-head"><h2>네모 세기</h2><span class="pill">문제 ${Math.min(v.qNo, v.total)} / ${v.total}</span><span class="pill">통과 ${passed} / ${v.goal}</span></header>`;
   // 문제가 닫히면 목표 숫자가 있던 자리에 결과가 나오고, 판은 같은 자리에 흐리게 남는다.
+  // 문제가 닫히면 목표 숫자가 있던 자리에 결과가 나오고, 판은 왼쪽으로 줄어들며 그 오른쪽에 풀이가 나온다. 참가자 목록은 제자리에 그대로 있다.
+  const lastBox = v.last ? `<div class="panel sq-last"><h4>목표 숫자 ${v.last.target} · ${v.last.how && v.last.how.length ? '풀이' : `합이 ${v.last.target}${iGa(v.last.target)} 되는 직사각형`}</h4>${solutionHtml(v.last, 16)}</div>` : '';
   const body = v.q
     ? `<div class="sq-main"><div class="sq-target">목표 숫자 <b>${v.q.target}</b>${timer(v.q.deadline, x.now, 'xl')}</div>${gridHtml(v.q.grid, 'xl')}</div>`
     : v.last
-      ? `<div class="sq-main"><div class="sq-target sq-done">${lastLine(v)}</div>${gridHtml(v.last.grid, 'xl dim')}</div>`
+      ? `<div class="sq-main"><div class="sq-target sq-done">${lastLine(v)}</div><div class="sq-reveal"><div class="sq-board">${gridHtml(v.last.grid, 'xl dim')}</div>${lastBox}</div></div>`
       : `<div class="sq-main">${v.phase === 'gap' ? `<p class="big">곧 첫 문제가 공개됩니다</p><p class="hint">문제는 모두 ${v.total}개 준비되어 있습니다</p>` : ''}</div>`;
-  const lastBox = !v.q && v.last ? `<div class="panel sq-last"><h4>목표 숫자 ${v.last.target} · 합이 ${v.last.target}${iGa(v.last.target)} 되는 직사각형</h4><p class="hint">${rectsText(v.last, 16)}</p></div>` : '';
-  return `${head}<div class="g-cols">${body}<aside>${lastBox}${unitsHtml(v, x)}</aside></div>${gapCount(v, x)}`;
+  return `${head}<div class="g-cols">${body}<aside>${unitsHtml(v, x)}</aside></div>${gapCount(v, x)}`;
 }
 
 /** 공용 화면이 소리 내어 읽을 안내. key가 바뀔 때 한 번 읽는다. 시작할 때 준비된 문제 수를 알리고, 모두 틀려 닫힌 문제는 정답을 알린다. */
@@ -109,7 +134,7 @@ export function phoneHtml(v, pv, x) {
   const mine = v.units.find((u) => u.id === pv.unit);
   if (pv.passed) return `<div class="panel center"><p class="big">통과했습니다</p><p class="hint">${mine.pass}번째 통과 · 남은 사람들이 끝날 때까지 기다려 주세요</p></div>${unitsHtml(v, x)}`;
   if (!v.q) {
-    const box = v.last ? `<div class="panel sq-last"><p class="big">${lastLine(v)}</p><p class="hint">${rectsText(v.last, 24)}</p></div>` : `<div class="panel center"><p class="big">곧 첫 문제가 공개됩니다</p><p class="hint">문제는 모두 ${v.total}개 준비되어 있습니다</p></div>`;
+    const box = v.last ? `<div class="panel sq-last"><p class="big">${lastLine(v)}</p>${solutionHtml(v.last, 24)}</div>` : `<div class="panel center"><p class="big">곧 첫 문제가 공개됩니다</p><p class="hint">문제는 모두 ${v.total}개 준비되어 있습니다</p></div>`;
     return `${box}${unitsHtml(v, x)}${gapCount(v, x)}`;
   }
   const locked = pv.lockUntil > x.now;

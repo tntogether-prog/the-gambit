@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>네모 세기 풀어 보기 · 바보 중에 젤 똑똑이</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="ui/style.css">
+  <style>
+    main.try { padding: .8em .8em 3em; display: flex; flex-direction: column; gap: .6em; max-width: 520px; margin: 0 auto; }
+    main.try h2 { font-size: 1.15em; }
+    .try-pick { display: grid; grid-template-columns: 1.6fr 1fr auto; gap: .5em; }
+    .try-pick select { font: inherit; padding: .5em .5em; border-radius: var(--r); border: 1px solid var(--line); background: var(--panel); color: var(--ink); min-width: 0; }
+    .try-pick .btn { min-height: 0; padding: .5em .9em; white-space: nowrap; }
+    main.try .sq-phone .sq-grid { --fit-h: calc(100dvh - 21rem); }
+    .try-entry { display: grid; grid-template-columns: 1fr auto auto; gap: .5em; width: 100%; }
+    .try-entry input { font: inherit; font-size: 1.5em; font-weight: 800; text-align: center; padding: .25em; border-radius: var(--r); border: 1px solid var(--line); background: var(--panel); color: var(--ink); min-width: 0; width: 100%; }
+    .try-entry .btn { min-height: 0; padding: .5em .9em; white-space: nowrap; }
+    .try-result { min-height: 1.5em; text-align: center; font-weight: 700; }
+    .try-result.ok { color: var(--mint); } .try-result.bad { color: var(--red); }
+    .try-log { display: flex; flex-direction: column; gap: .25em; font-size: .88em; }
+    .try-log li { padding: .25em .55em; background: var(--panel2); border-radius: .45em; }
+    .try-copy { width: 100%; min-height: 6em; font: inherit; font-size: .85em; border-radius: var(--r); border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: .5em; }
+    main.try .timer { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body class="phone">
+  <div id="app"><main class="center-page"><h1>네모 세기 풀어 보기</h1><p class="hint">불러오는 중…</p></main></div>
+  <script type="module" src="ui/try-app.js"></script>
+</body>
+</html>
