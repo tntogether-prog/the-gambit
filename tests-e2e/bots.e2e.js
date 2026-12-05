@@ -15,7 +15,7 @@ const log = (...a) => console.log(`[${((Date.now() - started) / 1000).toFixed(1)
 
 // 문제 사이 쉬는 시간만 줄인다. 나머지 규칙 숫자는 그대로다.
 const original = await readFile(new URL('../config.js', import.meta.url), 'utf8');
-const config = original.replace('gapMs: 7000, countMs: 3000', 'gapMs: 1500, countMs: 700').replaceAll('gapMs: 6000', 'gapMs: 900');
+const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 1500, countMs: 700').replaceAll('gapMs: 6000', 'gapMs: 900');
 assert.ok(config.includes('gapMs: 1500, countMs: 700') && config.includes('gapMs: 900'), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
 const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
 const base = `http://127.0.0.1:${relay.port}`;

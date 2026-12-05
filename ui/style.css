@@ -70,7 +70,7 @@ body.urgent.is-paused::after { display: none; }
 .g-head { display: flex; align-items: center; gap: .7em; flex-wrap: wrap; }
 .status { font-size: 1.15em; display: flex; align-items: center; gap: .5em; flex-wrap: wrap; }
 .timer { font-variant-numeric: tabular-nums; font-weight: 800; color: var(--mint); padding: 0 .3em; }
-.timer.xl { font-size: 1.5em; } .timer.hot { color: var(--red); }
+.timer.xl { font-size: 1.5em; } .timer.hot { color: var(--red); } .timer.calm, .timer.calm.hot { color: inherit; font-weight: 700; padding: 0; }   /* 급하지 않은 안내용 시계 */
 
 .join-box { text-align: center; padding: 1em; border: 1px dashed var(--line); border-radius: var(--r); }
 .roster { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5em, 1fr)); gap: .5em; }

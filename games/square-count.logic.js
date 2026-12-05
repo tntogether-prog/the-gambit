@@ -2,6 +2,7 @@
 // 합이 목표 숫자가 되는 직사각형의 총개수를 먼저 맞히는 게임. 첫 정답에 문제를 닫는다.
 // 결정 사항 반영: 숫자 입력 제출, 기회는 문제마다 한 번(모두 틀리면 정답을 공개하고 다음 문제), 정답 2회면 통과,
 // 통과 단위가 절반(홀수면 올림)이면 종료, 통과 순서가 순위, 문제는 30개.
+// 문제가 닫히면 풀이를 15초 보여 주고 3, 2, 1을 센 뒤 다음 문제를 연다. 통과하지 않은 사람이 모두 "준비 완료"를 누르면 15초를 기다리지 않는다(사용자 결정 12/06).
 
 import { BOARDS } from './square-count.boards.js';
 import { makeQuestion, planFor, KINDS } from './square-count.gen.js';
@@ -15,7 +16,7 @@ export const meta = {
   rules: [
     '숫자판과 목표 숫자가 동시에 공개되고 문제마다 5분이 주어집니다.',
     '한 칸, 정사각형, 서로 겹치는 직사각형도 경계가 다르면 각각 셉니다. 빈칸은 0이고, 칸이 없는 곳을 지나는 직사각형은 세지 않습니다.',
-    '3×3, 4×4 판으로 몸을 푼 뒤에는 구조를 찾으면 곱셈 몇 번으로 풀리는 판이 나옵니다. 문제를 닫을 때 풀이를 함께 보여 줍니다.',
+    '3×3, 4×4 판으로 몸을 푼 뒤에는 구조를 찾으면 곱셈 몇 번으로 풀리는 판이 나옵니다. 문제를 닫을 때 풀이를 15초 동안 보여 줍니다. 모두 폰에서 "준비 완료"를 누르면 바로 다음 문제로 넘어갑니다.',
     '총개수를 입력해 제출합니다. 가장 먼저 맞힌 사람이 정답 1회를 얻고 그 문제는 닫힙니다.',
     '기회는 문제마다 한 번입니다. 틀리면 그 문제에는 다시 낼 수 없고, 모두 틀리면 정답을 공개하고 넘어갑니다.',
     '정답 2회면 통과입니다. 절반(홀수면 올림)이 통과하면 끝나고, 통과한 순서가 순위입니다.',
@@ -25,12 +26,13 @@ export const meta = {
 
 // attempts: 한 문제에 답을 낼 수 있는 횟수. 1이면 틀린 사람은 그 문제에 다시 못 내고, 통과하지 않은 사람이 모두 틀리면 문제를 닫는다(사용자 결정 12/05).
 //           0이면 횟수 제한 없이 틀릴 때마다 lockMs 동안 잠근다(예전 방식).
-// gapMs: 문제 사이 시간(결과 공개 + 카운트다운). countMs: 그 가운데 마지막 카운트다운(3, 2, 1) 시간. 첫 문제 앞에는 카운트다운만 한다.
+// gapMs: 문제 사이 시간(결과와 풀이 공개 + 카운트다운). countMs: 그 가운데 마지막 카운트다운(3, 2, 1) 시간. 첫 문제 앞에는 카운트다운만 한다.
+//        기본값 18초는 풀이 15초 + 카운트다운 3초다. 통과하지 않은 사람이 모두 "준비 완료"(ready)를 누르면 바로 카운트다운으로 넘어간다.
 // mainCount: 준비하는 문제 수. 규칙 안내 문구(위 rules)의 "30개"와 맞춰야 한다.
 // source: 'gen'이면 문제를 매번 새로 만들고(square-count.gen.js), 'manual'이면 매뉴얼 부록 판을 1번부터 순서대로 낸다.
 // ramp: 몸풀기 판(3×3, 4×4)이 끝나는 문제 번호 [3×3의 끝, 4×4의 끝]. 비워 두면 인원에 맞춰 정한다(square-count.gen.js의 planFor).
 // kinds: 몸풀기 뒤에 나오는 "구조가 있는 판"의 순서. 비워 두면 1 가득 → 곱셈 → 음수 → 덩어리 → 같은 숫자 묶음(square-count.gen.js의 KINDS).
-const DEFAULTS = { qMs: 300000, attempts: 1, lockMs: 30000, need: 2, gapMs: 7000, countMs: 3000, mainCount: 30, passCount: null, source: 'gen', ramp: null, kinds: null };
+const DEFAULTS = { qMs: 300000, attempts: 1, lockMs: 30000, need: 2, gapMs: 18000, countMs: 3000, mainCount: 30, passCount: null, source: 'gen', ramp: null, kinds: null };
 
 /** 규칙 안내에 보여 줄 예시 문제(매뉴얼 부록 1번 판). 본게임에는 나오지 않는다. */
 export const EXAMPLE = { grid: BOARDS[0].grid, target: BOARDS[0].target };
@@ -80,7 +82,7 @@ export function createState({ players, config = {}, seed = 1, now }) {
     qi: -1, q: null, phase: 'gap', gapUntil: null,
     score: Object.fromEntries(units.map((u) => [u.id, 0])),
     tsum: Object.fromEntries(units.map((u) => [u.id, 0])),
-    passed: [], fills: [], lock: {}, used: {}, tries: {}, last: null, rng: seed >>> 0,
+    passed: [], fills: [], lock: {}, used: {}, ready: {}, tries: {}, last: null, rng: seed >>> 0,
   };
   st.gapUntil = now + st.cfg.countMs;                 // 첫 문제 앞: 3, 2, 1 카운트다운
   return st;
@@ -90,6 +92,7 @@ function openNext(st, now) {
   st.qi++;
   st.lock = {};
   st.used = {};
+  st.ready = {};
   if (st.qi >= st.cfg.mainCount) return finishByExhaustion(st);
   const board = st.cfg.source === 'manual' ? BOARDS[st.qi]
     : makeQuestion(rngOf(st), st.qi + 1, { ramp: Array.isArray(st.cfg.ramp) && st.cfg.ramp.length >= 2 ? st.cfg.ramp : undefined, kinds: st.cfg.kinds || undefined });   // 예전 판에서 저장된 방은 기본 순서로 이어 간다
@@ -105,10 +108,14 @@ function closeQuestion(st, now, winner, by, why) {
   const q = st.q;
   st.last = { qi: st.qi, n: q.n, grid: q.grid, target: q.target, kind: q.kind, answer: q.answer, rects: q.rects, how: q.how || null, winner, by, why, ms: winner ? now - q.openAt : null };
   st.q = null;
+  st.ready = {};
   if (st.passed.length >= st.goal) { st.phase = 'over'; return; }
   st.phase = 'gap';
   st.gapUntil = now + st.cfg.gapMs;
 }
+
+/** 풀이를 보는 동안 "준비 완료"를 눌러야 하는 쪽: 아직 통과하지 않은 쪽 전부. */
+const waiting = (st) => st.units.filter((u) => !st.passed.includes(u.id));
 
 /**
  * 문제를 다 쓰면 통과가 확정된 쪽은 그대로 두고, 남은 자리를 정답 수, 누적 정답 시간(짧은 쪽), 추첨 순으로 채운다(매뉴얼).
@@ -133,6 +140,18 @@ export function applyAction(st, pid, a, ctx) {
     if (st.phase === 'gap') { openNext(st, ctx.now); return ok(); }
     if (st.phase === 'q') { closeQuestion(st, ctx.now, null, null, 'skip'); return ok('문제를 넘겼습니다'); }
     return fail('지금은 대신 진행할 일이 없습니다');
+  }
+  if (a.t === 'ready') {
+    // 풀이를 다 봤다는 표시. 통과하지 않은 쪽이 모두 누르면 남은 시간을 기다리지 않고 바로 카운트다운(3, 2, 1)으로 넘어간다.
+    const mine = st.who[pid];
+    if (!mine) return fail('이 게임의 참가자가 아닙니다');
+    if (st.phase !== 'gap' || !st.last) return fail('지금은 누를 수 없습니다');
+    if (a.q !== st.qi) return fail('지난 문제의 버튼입니다');
+    if (st.passed.includes(mine)) return fail('이미 통과했습니다');
+    st.ready = st.ready || {};                                       // 예전 판에서 저장된 방에는 이 칸이 없다
+    st.ready[mine] = true;
+    if (waiting(st).every((u) => st.ready[u.id])) st.gapUntil = Math.min(st.gapUntil, ctx.now + st.cfg.countMs);
+    return ok();
   }
   if (a.t !== 'answer') return fail('알 수 없는 입력입니다');
   const unit = st.who[pid];
@@ -194,13 +213,16 @@ export function publicView(st) {
     locks: st.lock,
     attempts: st.cfg.attempts || 0,
     out: st.phase === 'q' ? st.units.filter((u) => isOut(st, u.id)).map((u) => u.id) : [],   // 이 문제에 틀려서 더 낼 수 없는 쪽(낸 숫자는 숨긴다)
+    // 풀이를 보는 동안: "준비 완료"를 누른 쪽과 눌러야 하는 쪽의 수. 모두 누르면 바로 카운트다운으로 넘어간다
+    ready: st.phase === 'gap' && st.last ? waiting(st).filter((u) => (st.ready || {})[u.id]).map((u) => u.id) : [],
+    readyOf: st.phase === 'gap' && st.last ? waiting(st).length : 0,
     last: st.last,
   };
 }
 
 export function playerView(st, pid) {
   const unit = st.who[pid];
-  return { unit, lockUntil: st.lock[unit] || 0, out: st.phase === 'q' && isOut(st, unit), passed: st.passed.includes(unit), lastTry: st.tries[pid] || null };
+  return { unit, lockUntil: st.lock[unit] || 0, out: st.phase === 'q' && isOut(st, unit), passed: st.passed.includes(unit), ready: st.phase === 'gap' && !!(st.ready || {})[unit], lastTry: st.tries[pid] || null };
 }
 
 export const isOver = (st) => st.phase === 'over';

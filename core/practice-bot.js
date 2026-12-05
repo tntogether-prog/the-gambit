@@ -38,7 +38,10 @@ export function countSeconds(grid, answer, kind = 'num') {
  */
 const PLANS = {
   'square-count'(v, pv, me, now) {
-    if (!v.q || pv.passed || pv.out) return null;                     // 이 문제에 이미 틀렸으면 다시 내지 못한다
+    if (pv.passed) return null;
+    // 풀이를 보는 동안: 몇 초 읽다가 "준비 완료"를 누른다(혼자 시험할 때 모두 누르면 넘어가는 모습을 보려는 것이다. 읽는 시간은 제가 정한 값이다)
+    if (!v.q) return v.phase === 'gap' && v.last && !pv.ready ? { key: `ready${v.qNo}`, range: sec(3, 9) } : null;
+    if (pv.out) return null;                                          // 이 문제에 이미 틀렸으면 다시 내지 못한다
     const base = countSeconds(v.q.grid, solve(v.q.grid, v.q.target).length, v.q.kind);
     const lockWait = Math.max(0, pv.lockUntil - now);
     const retry = !!pv.lastTry && pv.lastTry.qi === v.qNo - 1 && !pv.lastTry.ok;
@@ -68,7 +71,7 @@ const PLANS = {
 };
 
 /** 화면에 보여 줄 "방금 한 일". 숨겨야 하는 내용(낸 숫자 등)은 적지 않는다. */
-const LABELS = { answer: '답을 냄', submit: '카드를 냄', place: '돌을 놓음', hold: '보류함', first: '첫 선을 정함', play: '타일을 냄', hap: '합 선언', gyeol: '결 선언', pass: '넘김', name: '세 장을 지목', move: '말을 옮김', drop: '말을 내려놓음' };
+const LABELS = { ready: '준비 완료를 누름', answer: '답을 냄', submit: '카드를 냄', place: '돌을 놓음', hold: '보류함', first: '첫 선을 정함', play: '타일을 냄', hap: '합 선언', gyeol: '결 선언', pass: '넘김', name: '세 장을 지목', move: '말을 옮김', drop: '말을 내려놓음' };
 
 function squareAnswer(v, rng) {
   const answer = solve(v.q.grid, v.q.target).length;
@@ -145,7 +148,7 @@ export class PracticeBot {
     if (!plan) { this.key = null; this.say('차례를 기다리는 중'); return false; }
     if (!this.due(`${g.gid}:${plan.key}`, now, plan, v.deadline || null)) { this.say('생각하는 중'); return false; }
     this.key = null;                                                  // 같은 일을 다시 정하게 되면 새로 생각한다
-    const action = g.id === 'square-count' ? squareAnswer(v, this.rng) : BOTS[g.id](v, pv, s.uid, this.rng, now);
+    const action = g.id !== 'square-count' ? BOTS[g.id](v, pv, s.uid, this.rng, now) : v.q ? squareAnswer(v, this.rng) : { t: 'ready', q: v.qNo - 1 };
     if (!action) { this.say('망설이는 중'); return false; }
     s.sendGame(action);
     return this.acted(LABELS[action.t] || '입력을 보냄');

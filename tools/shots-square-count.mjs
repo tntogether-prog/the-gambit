@@ -16,7 +16,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 await mkdir(OUT, { recursive: true });
 let config = await readFile(`${ROOT}config.js`, 'utf8');
 // 몸풀기 없이 1번부터 구조 있는 판. 아무도 답을 내지 않고 공용 화면에서 넘기기만 하므로 게임은 끝나지 않는다
-const before = "need: 2, mainCount: 30, gapMs: 7000, countMs: 3000 }";
+const before = "need: 2, mainCount: 30, gapMs: 18000, countMs: 3000 }";
 if (!config.includes(before)) throw new Error('config.js의 네모 세기 설정 줄이 바뀌었다. 이 도구의 바꿀 문자열을 맞춰 달라.');
 config = config.replace(before, "need: 2, mainCount: 30, gapMs: 3500, countMs: 800, ramp: [0, 0] }");
 const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });

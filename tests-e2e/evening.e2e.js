@@ -16,9 +16,10 @@ const started = Date.now();
 const log = (...a) => console.log(`[${((Date.now() - started) / 1000).toFixed(1).padStart(6)}초]`, ...a);
 
 // 시험이 오래 걸리지 않도록 문제 사이 쉬는 시간만 줄인 설정을 내준다. 나머지 규칙 숫자는 그대로다.
+// 네모 세기의 문제 사이는 6초로 둔다. 폰들이 "준비 완료"를 눌러서 그보다 일찍 넘어가는 것을 확인하려는 것이다.
 const original = await readFile(new URL('../config.js', import.meta.url), 'utf8');
-const config = original.replace('gapMs: 7000, countMs: 3000', 'gapMs: 1500, countMs: 700').replaceAll('gapMs: 6000', 'gapMs: 900');
-assert.ok(config.includes('gapMs: 1500, countMs: 700') && config.includes('gapMs: 900'), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
+const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 6000, countMs: 700').replaceAll("gapMs: 6000 }", "gapMs: 900 }");
+assert.ok(config.includes('gapMs: 6000, countMs: 700') && config.includes('gapMs: 900 }'), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
 const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
 const base = `http://127.0.0.1:${relay.port}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
@@ -123,7 +124,8 @@ async function uiStep() {
   const byText = (sel, text) => all(sel).find((e) => e.textContent.includes(text) && !e.disabled);
   const any = (list) => list[Math.floor(Math.random() * list.length)];
   if (g.id === 'square-count') {
-    if (!v.q || pv.passed || document.querySelector('.panel.bad') || Math.random() < 0.5) return null;
+    if (!v.q) return !pv.passed && click(byText('.btn', '준비 완료')) ? '준비 완료' : null;   // 풀이가 떠 있는 동안: 준비 완료를 누른다
+    if (pv.passed || document.querySelector('.panel.bad') || Math.random() < 0.5) return null;
     const { solve } = await import('/games/square-count.logic.js');
     const answer = solve(v.q.grid, v.q.target).length;
     const n = Math.random() < 0.7 ? answer : answer + 1;
@@ -259,7 +261,15 @@ async function reloadHost() {
 let pending = [];
 const bg = (promise) => pending.push(promise.catch((e) => errors.push(`끼워 넣은 상황 실패: ${e.message}`)));
 let skipped = false;
+let gapSeen = { qi: null, until: 0 }, early = 0, pillSeen = false;           // "준비 완료"로 일찍 넘어간 문제 수, 공용 화면의 "준비 ○ / ○" 표시를 봤는지
 const r1 = await playThrough('네모 세기', phones, { capSec: 300, chaos: async (k) => {
+  // 풀이가 떠 있는 동안 다음 문제 시각이 앞당겨지는지 본다(통과하지 않은 폰이 모두 "준비 완료"를 누르면 앞당겨진다)
+  const gap = await host.evaluate(() => { const st = window.__engine && window.__engine.s.game && window.__engine.s.game.st; return st && st.phase === 'gap' && st.last ? { qi: st.qi, until: st.gapUntil } : null; }).catch(() => null);
+  if (gap) {
+    if (gapSeen.qi !== gap.qi) gapSeen = { ...gap, counted: false };
+    else if (gap.until < gapSeen.until && !gapSeen.counted) { gapSeen.counted = true; early++; }
+    if (!pillSeen) pillSeen = /준비 \d+ \/ \d+/.test(await host.textContent('.g-head').catch(() => ''));
+  }
   if (k >= 20 && !skipped && await host.$('button:has-text("이 문제 넘기기")')) {   // 공용 화면에서 문제를 넘긴다(두 번 눌러야 실행)
     skipped = true;
     const qi = await host.evaluate(() => window.__engine.s.game.st.qi);
@@ -278,6 +288,9 @@ const r1 = await playThrough('네모 세기', phones, { capSec: 300, chaos: asyn
 await Promise.all(pending); pending = [];
 assert.equal(r1.rankings.length, Math.ceil(N / 2), '절반(올림)이 통과하면 끝나야 한다');
 assert.ok(skipped, '문제 넘기기를 한 번은 해 봤어야 한다');
+assert.ok(early >= 3, `폰들이 모두 "준비 완료"를 눌러 일찍 넘어간 문제가 있어야 한다(본 것 ${early}문제)`);
+assert.ok(pillSeen, '풀이가 떠 있는 동안 공용 화면에 "준비 ○ / ○" 표시가 보여야 한다');
+log(`  풀이가 떠 있는 동안 폰들이 "준비 완료"를 눌러 일찍 넘어간 문제: ${early}개`);
 
 const seven = phones.slice(0, Math.min(7, N));
 const r2 = await playThrough('무거운 13', seven, { capSec: 300, chaos: async (k) => {

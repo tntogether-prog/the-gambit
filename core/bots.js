@@ -9,7 +9,12 @@ const COLORS = ['R', 'G', 'B'];
 
 export const BOTS = {
   'square-count'(pub, priv, me, rng, now) {
-    if (!pub.q || !priv || priv.passed || priv.out || priv.lockUntil > now) return null;
+    if (!priv || priv.passed) return null;
+    if (!pub.q) {                                                           // 풀이를 보는 동안: 뜸을 들이다가 "준비 완료"를 누른다
+      if (pub.phase !== 'gap' || !pub.last || priv.ready || rng.next() < 0.5) return null;
+      return { t: 'ready', q: pub.qNo - 1 };
+    }
+    if (priv.out || priv.lockUntil > now) return null;
     if (rng.next() < 0.55) return null;                                     // 아직 세는 중
     const answer = solve(pub.q.grid, pub.q.target).length;
     const n = rng.next() < 0.6 ? answer : Math.max(0, answer + rng.pick([-2, -1, 1, 2]));

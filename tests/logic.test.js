@@ -151,10 +151,10 @@ test('네모 세기: 기회는 문제마다 한 번. 틀리면 그 문제에 다
   assert.ok(!JSON.stringify(sq.publicView(box.st)).includes(`"n":${ans() + 1}`), '틀린 숫자는 공개 정보에 없다');
   assert.deepEqual([send('P1', ans(), Q0 + 60000).ok, send('P1', ans(), Q0 + 60000).error], [false, '이 문제에는 이미 답을 냈습니다']);
   assert.equal(box.st.phase, 'q', '한 명이 틀려도 문제는 열려 있다');
-  // P2가 맞힌다 → 문제가 닫히고 7초(결과 4초 + 카운트다운 3초) 뒤 다음 문제
+  // P2가 맞힌다 → 문제가 닫히고 18초(풀이 15초 + 카운트다운 3초) 뒤 다음 문제
   assert.equal(send('P2', ans(), Q0 + 61000).note, '정답입니다');
   assert.equal(box.st.phase, 'gap');
-  assert.equal(box.st.gapUntil, Q0 + 61000 + 7000);
+  assert.equal(box.st.gapUntil, Q0 + 61000 + 18000);
   assert.deepEqual([box.st.last.winner, box.st.last.why, box.st.score.u2], ['u2', 'correct', 1]);
   assert.equal(act(sq, box, 'P3', { t: 'answer', q: 0, n: box.st.last.answer }, Q0 + 61001).ok, false);   // 이미 닫힌 문제
   tick(sq, box, 'gap0', box.st.gapUntil);
@@ -170,7 +170,7 @@ test('네모 세기: 기회는 문제마다 한 번. 틀리면 그 문제에 다
   assert.equal(send('P4', answer1 + 5, Q1 + 9000).note, '오답입니다. 모두 틀려서 정답을 공개합니다');
   assert.equal(box.st.phase, 'gap');
   assert.deepEqual([box.st.last.winner, box.st.last.why, box.st.last.answer], [null, 'allwrong', answer1]);
-  assert.equal(box.st.gapUntil, Q1 + 9000 + 7000);
+  assert.equal(box.st.gapUntil, Q1 + 9000 + 18000);
   assert.deepEqual(sq.publicView(box.st).out, [], '문제가 닫히면 오답 표시도 사라진다');
   tick(sq, box, 'gap1', box.st.gapUntil);
 
@@ -206,6 +206,57 @@ test('네모 세기: 기회는 문제마다 한 번. 틀리면 그 문제에 다
   const res = sq.getResult(box.st);
   assert.deepEqual(res.rankings.map((r) => [r.rank, r.ids[0]]), [[1, 'P2'], [2, 'P3']]);
   assert.equal(res.unranked.length, 2);
+});
+
+test('네모 세기: 풀이는 15초 보여 주고, 통과하지 않은 사람이 모두 "준비 완료"를 누르면 바로 3, 2, 1로 넘어간다', () => {
+  const box = { st: sq.createState({ players: people(4), now: T0 }) };
+  const ready = (pid, at, q = box.st.qi) => act(sq, box, pid, { t: 'ready', q }, at);
+  // 첫 문제 앞의 카운트다운과 문제가 열려 있는 동안에는 누를 것이 없다
+  assert.equal(ready('P1', T0 + 500).ok, false);
+  tick(sq, box, 'gap-1', box.st.gapUntil);
+  assert.equal(ready('P1', box.st.q.openAt + 500).ok, false);
+  // 1번 문제를 P2가 맞힌다 → 풀이 15초 + 카운트다운 3초
+  const C0 = box.st.q.openAt + 20000;
+  act(sq, box, 'P2', { t: 'answer', q: 0, n: box.st.q.answer }, C0);
+  assert.deepEqual([box.st.phase, box.st.gapUntil], ['gap', C0 + 18000]);
+  assert.deepEqual([sq.publicView(box.st).ready, sq.publicView(box.st).readyOf], [[], 4]);
+  // 세 명이 눌러도 한 명이 남아 있으면 그대로 기다린다
+  assert.equal(ready('P1', C0 + 2000).ok, true);
+  assert.equal(ready('P1', C0 + 2500).ok, true, '두 번 눌러도 된다');
+  assert.equal(ready('P3', C0 + 3000).ok, true);
+  assert.equal(ready('P2', C0 + 4000).ok, true);
+  assert.equal(box.st.gapUntil, C0 + 18000);
+  assert.deepEqual(sq.publicView(box.st).ready, ['u1', 'u2', 'u3']);
+  assert.deepEqual([sq.playerView(box.st, 'P1').ready, sq.playerView(box.st, 'P4').ready], [true, false]);
+  assert.equal(ready('P4', C0 + 5000, 5).ok, false, '다른 문제 번호로 온 것은 받지 않는다');
+  // 마지막 한 명이 누르면 남은 시간을 기다리지 않고 3초 카운트다운으로 넘어간다
+  assert.equal(ready('P4', C0 + 5000).ok, true);
+  assert.equal(box.st.gapUntil, C0 + 5000 + 3000);
+  assert.deepEqual(sq.timers(box.st), [{ id: 'gap0', at: C0 + 8000 }]);
+  tick(sq, box, 'gap0', box.st.gapUntil);
+  assert.deepEqual([box.st.phase, box.st.qi], ['q', 1]);
+  assert.deepEqual(sq.publicView(box.st).ready, [], '다음 문제가 열리면 표시가 지워진다');
+  assert.equal(sq.playerView(box.st, 'P1').ready, false);
+
+  // 2번 문제도 P2가 맞혀 통과한다 → 통과한 사람은 세지 않는다. 남은 세 명만 누르면 넘어간다
+  const C1 = box.st.q.openAt + 1000;
+  act(sq, box, 'P2', { t: 'answer', q: 1, n: box.st.q.answer }, C1);
+  assert.deepEqual(box.st.passed, ['u2']);
+  assert.equal(sq.publicView(box.st).readyOf, 3);
+  assert.equal(ready('P2', C1 + 500).error, '이미 통과했습니다');
+  for (const [i, pid] of ['P1', 'P3', 'P4'].entries()) ready(pid, C1 + 1000 * (i + 1));
+  assert.equal(box.st.gapUntil, C1 + 3000 + 3000);
+  tick(sq, box, 'gap1', box.st.gapUntil);
+
+  // 아무도 누르지 않으면 18초 뒤에 넘어간다. 카운트다운이 이미 시작된 뒤에 모두 눌러도 시간이 늘어나지 않는다
+  const C2 = box.st.q.openAt + 1000;
+  act(sq, box, '@host', { t: 'force' }, C2);                             // 공용 화면에서 넘긴 문제도 풀이를 보여 준다
+  assert.equal(box.st.gapUntil, C2 + 18000);
+  for (const pid of ['P1', 'P3', 'P4']) ready(pid, C2 + 16500);
+  assert.equal(box.st.gapUntil, C2 + 18000);
+  // 일시정지하면 그만큼 밀린다
+  sq.shiftTime(box.st, 4000);
+  assert.equal(box.st.gapUntil, C2 + 22000);
 });
 
 test('네모 세기: 설정으로 예전 방식(횟수 제한 없이 오답 30초 잠금)으로 되돌릴 수 있다', () => {

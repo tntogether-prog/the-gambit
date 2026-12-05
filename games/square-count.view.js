@@ -63,17 +63,21 @@ function unitsHtml(v, x) {
   return `<ul class="sq-units ${v.units.length > 9 ? 'many' : ''}">${v.units.map((u) => {
     const lock = v.phase === 'q' && (v.locks[u.id] || 0) > x.now;
     const out = v.phase === 'q' && (v.out || []).includes(u.id);       // 이 문제에 틀려서 더 낼 수 없다(낸 숫자는 보여 주지 않는다)
+    const ready = !v.q && (v.ready || []).includes(u.id);              // 풀이를 다 보고 "준비 완료"를 눌렀다
     const dots = Array.from({ length: v.need }, (_, i) => `<i class="dot ${i < u.score ? 'on' : ''}"></i>`).join('');
     return `<li class="${u.pass || u.fill ? 'pass' : ''} ${u.members.includes(x.me) ? 'me' : ''}">
       <span class="who">${esc(u.name)}</span><span class="dots">${dots}</span>
-      ${u.pass ? `<span class="tag ok">${u.pass}번째 통과</span>` : u.fill ? '<span class="tag ok">채움</span>' : out ? '<span class="tag bad">오답</span>' : lock ? `<span class="tag bad">잠금 ${timer(v.locks[u.id], x.now)}</span>` : ''}
+      ${u.pass ? `<span class="tag ok">${u.pass}번째 통과</span>` : u.fill ? '<span class="tag ok">채움</span>' : ready ? '<span class="tag ok">준비</span>' : out ? '<span class="tag bad">오답</span>' : lock ? `<span class="tag bad">잠금 ${timer(v.locks[u.id], x.now)}</span>` : ''}
     </li>`;
   }).join('')}</ul>`;
 }
 
 export function publicHtml(v, x) {
   const passed = v.units.filter((u) => u.pass).length;
-  const head = `<header class="g-head"><h2>네모 세기</h2><span class="pill">문제 ${Math.min(v.qNo, v.total)} / ${v.total}</span><span class="pill">통과 ${passed} / ${v.goal}</span></header>`;
+  // 풀이를 보여 주는 동안에는 "준비 완료"를 누른 사람 수와 다음 문제까지 남은 시간을 함께 보여 준다. 모두 누르면 바로 3, 2, 1로 넘어간다.
+  const showing = v.phase === 'gap' && !!v.last && v.readyOf > 0;
+  const readyPill = showing ? `<span class="pill ${v.ready.length >= v.readyOf ? 'ok' : ''}" data-k="ready">준비 ${v.ready.length} / ${v.readyOf}</span><span class="pill quiet" data-k="next">다음 문제까지 ${timer(v.gapUntil, x.now, 'calm')}</span>` : '';
+  const head = `<header class="g-head"><h2>네모 세기</h2><span class="pill">문제 ${Math.min(v.qNo, v.total)} / ${v.total}</span><span class="pill">통과 ${passed} / ${v.goal}</span>${readyPill}</header>`;
   // 문제가 닫히면 목표 숫자가 있던 자리에 결과가 나오고, 판은 같은 자리에 흐리게 남는다.
   // 문제가 닫히면 목표 숫자가 있던 자리에 결과가 나오고, 판은 왼쪽으로 줄어들며 그 오른쪽에 풀이가 나온다. 참가자 목록은 제자리에 그대로 있다.
   const lastBox = v.last ? `<div class="panel sq-last"><h4>목표 숫자 ${v.last.target} · ${v.last.how && v.last.how.length ? '풀이' : `합이 ${v.last.target}${iGa(v.last.target)} 되는 직사각형`}</h4>${solutionHtml(v.last, 16)}</div>` : '';
@@ -135,7 +139,13 @@ export function phoneHtml(v, pv, x) {
   if (pv.passed) return `<div class="panel center"><p class="big">통과했습니다</p><p class="hint">${mine.pass}번째 통과 · 남은 사람들이 끝날 때까지 기다려 주세요</p></div>${unitsHtml(v, x)}`;
   if (!v.q) {
     const box = v.last ? `<div class="panel sq-last"><p class="big">${lastLine(v)}</p>${solutionHtml(v.last, 24)}</div>` : `<div class="panel center"><p class="big">곧 첫 문제가 공개됩니다</p><p class="hint">문제는 모두 ${v.total}개 준비되어 있습니다</p></div>`;
-    return `${box}${unitsHtml(v, x)}${gapCount(v, x)}`;
+    // 풀이를 다 봤으면 "준비 완료"를 누른다. 통과하지 않은 사람이 모두 누르면 남은 시간을 기다리지 않고 바로 3, 2, 1로 넘어간다. 누르지 않아도 시간이 되면 넘어간다.
+    const count = `${(v.ready || []).length} / ${v.readyOf}`;
+    const ready = !(v.phase === 'gap' && v.last && v.readyOf > 0) ? ''
+      : pv.ready ? `<p class="hint center sq-ready-note">준비 완료 · 다른 사람을 기다리는 중 (${count}) · ${timer(v.gapUntil, x.now, 'calm')} 뒤 다음 문제</p>`
+        : `<button class="btn primary wide sq-ready" ${x.busy ? 'disabled' : ''} data-send='${attr({ t: 'ready', q: v.qNo - 1 })}'>준비 완료</button>
+           <p class="hint center sq-ready-note">모두 누르면 바로 다음 문제로 넘어갑니다 (${count}) · 누르지 않아도 ${timer(v.gapUntil, x.now, 'calm')} 뒤에 넘어갑니다</p>`;
+    return `${box}${ready}${unitsHtml(v, x)}${gapCount(v, x)}`;
   }
   const locked = pv.lockUntil > x.now;
   const out = !!pv.out;                                                 // 이 문제의 기회를 다 썼다
