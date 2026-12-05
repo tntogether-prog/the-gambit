@@ -1,10 +1,11 @@
 // 화면 공통 도구.
 
 import { esc } from '../core/util.js';
+import { beep, primeSound } from './sound.js';
 export { esc };
 
 /** 올린 판을 구분하는 표시. 공용 화면 오른쪽 위에 보인다. 새로 올린 뒤 이 값이 바뀌어 보이면 새 파일이 열린 것이다. */
-export const BUILD = '12.05-3';
+export const BUILD = '12.05-4';
 
 /** 객체를 HTML 속성에 넣을 수 있는 글자로. */
 export const attr = (obj) => esc(JSON.stringify(obj));
@@ -69,7 +70,8 @@ export function countdown(until, countMs, now, label = '') {
 
 /**
  * 마감이 임박했음을 알리는 표시(화면에는 보이지 않는다). 폰 화면에서 "지금 내가 눌러야 하는 일"에만 붙인다.
- * 마감 ms 전부터 startTicker가 화면을 붉게 깜빡이고, 진동을 지원하는 폰(안드로이드)은 진동도 울린다.
+ * 마감 ms 전부터 startTicker가 화면을 붉게 깜빡이고, 작은 경고음을 내고, 진동을 지원하는 폰(안드로이드)은 진동도 울린다.
+ * 제한시간이 있는 내 차례에는 모두 붙인다(사용자 결정 12/05).
  */
 export function urgent(until, ms = 5000) {
   return until ? `<i class="urgent-mark" data-urgent="${until}" data-urgent-ms="${ms}" hidden></i>` : '';
@@ -79,9 +81,25 @@ function buzz(pattern) {
   try { if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate(pattern); } catch { /* 진동을 못 쓰는 기기 */ }
 }
 
+/** 경고 한 번: 진동과 경고음을 같은 박자로 낸다. 처음에는 세 번 끊어서, 그 뒤로는 1초마다 짧게 한 번. */
+function ring(first) {
+  const pattern = first ? [220, 110, 220, 110, 220] : [160];
+  buzz(pattern);
+  beep(pattern);
+}
+
+const demo = { until: 0, sec: null };
+/** 경고를 시험 삼아 울린다(시작 전 점검의 "경고 울려 보기"). 실제 경고와 같은 깜빡임, 진동, 소리가 ms 동안 난다. 버튼을 누른 자리에서 부른다. */
+export function demoAlert(ms = 2600) {
+  primeSound();
+  demo.until = Date.now() + ms;
+  demo.sec = Math.ceil(ms / 1000);
+  ring(true);
+}
+
 export function startTicker(root, getNow, onZero = null) {
   const fired = new Set();
-  const buzzed = new Map();           // 마감 시각 → 마지막으로 진동을 울린 초
+  const buzzed = new Map();           // 마감 시각 → 마지막으로 경고를 울린 초
   let flashing = false;
   return setInterval(() => {
     const now = getNow();
@@ -94,10 +112,13 @@ export function startTicker(root, getNow, onZero = null) {
       if (paused || ms <= 0 || ms > Number(el.getAttribute('data-urgent-ms') || 5000)) continue;
       urgentNow = true;
       const sec = Math.ceil(ms / 1000);
-      if (buzzed.get(until) !== sec) {                                  // 처음에는 세 번 끊어서, 그 뒤로는 1초마다 짧게
-        buzz(buzzed.has(until) ? [160] : [220, 110, 220, 110, 220]);
-        buzzed.set(until, sec);
-      }
+      if (buzzed.get(until) !== sec) { ring(!buzzed.has(until)); buzzed.set(until, sec); }
+    }
+    const demoLeft = demo.until - Date.now();                        // 시험 삼아 울리는 경고(기기 시계로 잰다)
+    if (demoLeft > 0) {
+      urgentNow = true;
+      const sec = Math.ceil(demoLeft / 1000);
+      if (demo.sec !== sec) { ring(false); demo.sec = sec; }
     }
     if (urgentNow !== flashing) { flashing = urgentNow; document.body.classList.toggle('urgent', flashing); }
     for (const el of root.querySelectorAll('[data-count]')) {
@@ -118,15 +139,29 @@ export function startTicker(root, getNow, onZero = null) {
   }, 200);
 }
 
-/** 화면이 꺼지지 않게 요청한다. 지원하지 않거나 거절되어도 게임은 계속된다. 화면이 다시 보이면 다시 요청한다. */
+/**
+ * 화면이 꺼지지 않게 요청한다(Screen Wake Lock). 지원하지 않거나 거절되어도 게임은 계속된다.
+ * - 화면이 보이는 동안에만 유지된다. 다른 탭이나 앱으로 갔다 오면 브라우저가 풀어 버리므로, 화면이 다시 보일 때와 화면을 누를 때 다시 요청한다.
+ * - 크롬·엣지 84, 파이어폭스 126, 사파리 16.4(아이폰·아이패드·맥) 이상에서 된다. 그보다 오래된 기기나 절전 모드에서는 안 될 수 있다.
+ * - onState(true/false)로 지금 유지되고 있는지 알려 준다. 화면에 "화면 꺼짐 주의" 표시를 띄우는 데 쓴다.
+ */
 export function keepAwake(onState = () => {}) {
   let lock = null;
+  let asking = false;
+  const held = () => !!lock && !lock.released;
   const ask = async () => {
     if (!('wakeLock' in navigator) || document.visibilityState !== 'visible') return onState(false);
-    try { lock = await navigator.wakeLock.request('screen'); onState(true); lock.addEventListener('release', () => onState(false)); } catch { onState(false); }
+    if (held() || asking) return;
+    asking = true;
+    try {
+      lock = await navigator.wakeLock.request('screen');
+      onState(true);
+      lock.addEventListener('release', () => onState(false));
+    } catch { onState(false); }
+    asking = false;
   };
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') ask(); });
-  document.addEventListener('pointerdown', () => { if (!lock || lock.released) ask(); }, { passive: true });
+  document.addEventListener('pointerdown', () => { if (!held()) ask(); }, { passive: true });
   ask();
 }
 

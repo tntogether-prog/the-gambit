@@ -29,11 +29,11 @@ export function countSeconds(grid, answer) {
  */
 const PLANS = {
   'square-count'(v, pv, me, now) {
-    if (!v.q || pv.passed) return null;
+    if (!v.q || pv.passed || pv.out) return null;                     // 이 문제에 이미 틀렸으면 다시 내지 못한다
     const base = countSeconds(v.q.grid, solve(v.q.grid, v.q.target).length);
     const lockWait = Math.max(0, pv.lockUntil - now);
     const retry = !!pv.lastTry && pv.lastTry.qi === v.qNo - 1 && !pv.lastTry.ok;
-    if (retry || lockWait) return { key: `q${v.qNo}:retry${pv.lockUntil}`, wait: lockWait, range: [base * 200, base * 500] };   // 틀린 뒤: 잠금이 풀리고 다시 센 다음 낸다
+    if (retry || lockWait) return { key: `q${v.qNo}:retry${pv.lockUntil}`, wait: lockWait, range: [base * 200, base * 500] };   // (횟수 제한이 없는 설정에서) 틀린 뒤: 잠금이 풀리고 다시 센 다음 낸다
     return { key: `q${v.qNo}`, range: [base * 700, base * 1400] };
   },
   heavy13(v, pv, me) {
@@ -111,9 +111,16 @@ export class PracticeBot {
       return this.acted('준비 표시');
     }
     if (pub.phase === 'check') {
+      const sense = pub.check && pub.check.sense;
+      if (sense && !(sense.got && sense.got[s.uid])) {                // 소리·진동 점검: 연습 상대는 소리를 낼 폰이 없으므로 "된다"고만 답한다
+        if (!this.due(`sense${sense.n}`, now, { range: sec(1, 5) })) { this.say('시작 전 점검 · 소리와 진동 확인 중'); return false; }
+        this.key = null;
+        s.send('sense', { s: true, v: true, w: true });
+        return this.acted('소리·진동 점검에 답함');
+      }
       const order = pub.check && pub.check.order;
-      if (!order || !order.open || order.taps.some((t) => t.id === s.uid)) { this.say('연결 점검'); return false; }
-      if (!this.due(`tap${order.n}`, now, { range: sec(0.3, 2.5) })) { this.say('연결 점검 · 누를 준비'); return false; }
+      if (!order || !order.open || order.taps.some((t) => t.id === s.uid)) { this.say('시작 전 점검'); return false; }
+      if (!this.due(`tap${order.n}`, now, { range: sec(0.3, 2.5) })) { this.say('시작 전 점검 · 누를 준비'); return false; }
       this.key = null;
       s.send('tap', {});
       return this.acted('순서 점검 버튼을 누름');

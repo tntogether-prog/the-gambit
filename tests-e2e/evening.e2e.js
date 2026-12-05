@@ -1,7 +1,7 @@
 // 실제 브라우저 시험. 로컬 시험 서버를 띄우고 크롬에서 공용 화면 1개(iPad 크기)와 폰 화면 여러 개를 열어
 // 화면의 버튼을 실제로 눌러 가며 입장 → 점검 → 게임 5개를 끝까지 진행한다. 도중에 폰 끊김, 새로고침, 공용 화면 새로고침을 넣는다.
 //   npm install            (playwright-core 설치)
-//   node tests-e2e/evening.e2e.js          PHONES=17 SHOTS=폴더 CHROME=크롬경로 로 바꿀 수 있다
+//   node tests-e2e/evening.e2e.js          PHONES=17 SHOTS=폴더 CHROME=크롬경로 HOST_VP=1366x768 로 바꿀 수 있다
 
 import assert from 'node:assert/strict';
 import { readFile, mkdir } from 'node:fs/promises';
@@ -15,10 +15,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const started = Date.now();
 const log = (...a) => console.log(`[${((Date.now() - started) / 1000).toFixed(1).padStart(6)}초]`, ...a);
 
-// 시험이 오래 걸리지 않도록 문제 사이 쉬는 시간과 오답 잠금만 줄인 설정을 내준다. 나머지 규칙 숫자는 그대로다.
+// 시험이 오래 걸리지 않도록 문제 사이 쉬는 시간만 줄인 설정을 내준다. 나머지 규칙 숫자는 그대로다.
 const original = await readFile(new URL('../config.js', import.meta.url), 'utf8');
-const config = original.replace('gapMs: 7000, countMs: 3000', 'gapMs: 1500, countMs: 700').replaceAll('gapMs: 6000', 'gapMs: 900').replace('lockMs: 30000', 'lockMs: 2500');
-assert.ok(config.includes('gapMs: 1500, countMs: 700') && config.includes('gapMs: 900') && config.includes('lockMs: 2500'), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
+const config = original.replace('gapMs: 7000, countMs: 3000', 'gapMs: 1500, countMs: 700').replaceAll('gapMs: 6000', 'gapMs: 900');
+assert.ok(config.includes('gapMs: 1500, countMs: 700') && config.includes('gapMs: 900'), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
 const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
 const base = `http://127.0.0.1:${relay.port}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
@@ -32,7 +32,8 @@ let shotNo = 0;
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${String(++shotNo).padStart(2, '0')}-${name}.png` }); };
 
 // ───── 공용 화면 ─────
-const hostCtx = await browser.newContext({ viewport: { width: 1024, height: 768 } });
+const [hostW, hostH] = (process.env.HOST_VP || '1024x768').split('x').map(Number);      // HOST_VP=1366x768 처럼 공용 화면 크기를 바꿔 볼 수 있다
+const hostCtx = await browser.newContext({ viewport: { width: hostW, height: hostH } });
 const host = await hostCtx.newPage();
 watch(host, '공용');
 await host.goto(`${base}/host.html?new=1`);
@@ -75,8 +76,21 @@ async function settle(what, timeout = 15000) {
   }
 }
 
-// ───── 연결 점검 ─────
-await hostClick('연결 점검');
+// ───── 시작 전 점검 ─────
+await host.waitForSelector('.lobby-tip');                                    // 대기실: 게임 전에 소리와 진동을 맞추라는 안내
+await hostClick('시작 전 점검');
+await hostClick('소리·진동 점검 시작');
+await phones[N - 1].page.waitForSelector('button:has-text("경고 울려 보기")');
+await phones[0].page.click('button:has-text("경고 울려 보기")');
+await phones[0].page.waitForFunction(() => document.body.classList.contains('urgent'), null, { timeout: 1500 });
+assert.equal(await phones[1 % N].page.evaluate(() => document.body.classList.contains('urgent')), false, '경고는 누른 폰에서만 울린다');
+await shot(phones[0].page, 'phone-check-sense');
+for (const p of phones) await p.page.click(p.i % 5 === 4 ? '.sense-answers button:text-is("소리만 됨")' : '.sense-answers button:text-is("소리·진동 다 됨")');
+await host.waitForFunction((n) => document.querySelector('.check').textContent.includes(`확인 ${n} / ${n}명`), N);
+assert.equal(await host.$$eval('.sense-list li', (els) => els.length), N);
+assert.ok((await host.textContent('.check')).includes(`진동 안 옴(✕) ${Math.floor(N / 5)}명`));
+log(`소리·진동 점검 통과: ${N}명의 결과가 공용 화면에 모임`);
+await shot(host, 'host-check-sense');
 await hostClick('번호 보내기');
 await phones[N - 1].page.waitForFunction(() => /^\d{3}$/.test((document.querySelector('.code.xl') || {}).textContent || ''));
 const seen = await Promise.all(phones.map((p) => p.page.textContent('.code.xl')));
@@ -244,7 +258,18 @@ async function reloadHost() {
 // ───── 게임 5개 ─────
 let pending = [];
 const bg = (promise) => pending.push(promise.catch((e) => errors.push(`끼워 넣은 상황 실패: ${e.message}`)));
+let skipped = false;
 const r1 = await playThrough('네모 세기', phones, { capSec: 300, chaos: async (k) => {
+  if (k >= 20 && !skipped && await host.$('button:has-text("이 문제 넘기기")')) {   // 공용 화면에서 문제를 넘긴다(두 번 눌러야 실행)
+    skipped = true;
+    const qi = await host.evaluate(() => window.__engine.s.game.st.qi);
+    await host.click('button:has-text("이 문제 넘기기")');
+    assert.equal(await host.evaluate(() => window.__engine.s.game.st.qi), qi, '한 번 눌러서는 넘어가지 않는다');
+    await host.click('button:has-text("한 번 더 누르면 실행")');
+    await host.waitForFunction(() => window.__engine.s.game.st.last && window.__engine.s.game.st.last.why === 'skip');
+    await host.waitForSelector('text=넘긴 문제');
+    log('  공용 화면에서 문제 넘기기 → 정답 공개 후 다음 문제');
+  }
   if (k === 6) bg(sleepPhone(phones[3], 3000));
   if (k === 10) bg(reloadPhone(phones[5]));
   if (k === 15) { await reloadHost(); log('  공용 화면 새로고침 → 같은 문제에서 이어짐'); }
@@ -252,6 +277,7 @@ const r1 = await playThrough('네모 세기', phones, { capSec: 300, chaos: asyn
 } });
 await Promise.all(pending); pending = [];
 assert.equal(r1.rankings.length, Math.ceil(N / 2), '절반(올림)이 통과하면 끝나야 한다');
+assert.ok(skipped, '문제 넘기기를 한 번은 해 봤어야 한다');
 
 const seven = phones.slice(0, Math.min(7, N));
 const r2 = await playThrough('무거운 13', seven, { capSec: 300, chaos: async (k) => {

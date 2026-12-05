@@ -9,7 +9,7 @@ const COLORS = ['R', 'G', 'B'];
 
 export const BOTS = {
   'square-count'(pub, priv, me, rng, now) {
-    if (!pub.q || !priv || priv.passed || priv.lockUntil > now) return null;
+    if (!pub.q || !priv || priv.passed || priv.out || priv.lockUntil > now) return null;
     if (rng.next() < 0.55) return null;                                     // 아직 세는 중
     const answer = solve(pub.q.grid, pub.q.target).length;
     const n = rng.next() < 0.6 ? answer : Math.max(0, answer + rng.pick([-2, -1, 1, 2]));

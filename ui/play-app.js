@@ -5,11 +5,12 @@ import { connect } from '../core/transport.js';
 import { PlayerSession } from '../core/client.js';
 import { GAMES } from '../core/registry.js';
 import { normalizeCode } from '../core/util.js';
-import { morph, esc, attr, startTicker, keepAwake, browserSched, inAppBrowser, resultHtml, BUILD } from './dom.js';
+import { morph, esc, attr, startTicker, keepAwake, browserSched, inAppBrowser, resultHtml, demoAlert, BUILD } from './dom.js';
+import { sound, primeSound } from './sound.js';
 import { VIEWS } from './views.js';
 
 const app = document.getElementById('app');
-const ui = { stage: 'boot', error: null, local: {}, localKey: null, toast: null, toastKey: null, busyName: false };
+const ui = { stage: 'boot', error: null, local: {}, localKey: null, toast: null, toastKey: null, busyName: false, awake: false };
 let conn = null, session = null, code = '';
 
 async function boot() {
@@ -26,6 +27,7 @@ async function boot() {
     else if (info.registered) { session.start(); ui.stage = 'run'; }
     else ui.stage = 'name';
     window.__session = session;                           // 점검용
+    window.__sound = sound;
   } catch (err) {
     console.error(err);
     ui.stage = 'error';
@@ -67,7 +69,8 @@ function runHtml() {
   const mine = pub.roster.find((r) => r.id === me);
   const nameOf = (id) => { const r = pub.roster.find((p) => p.id === id); return r ? r.name : '?'; };
   const net = !session.online ? `<span class="pill bad">연결 끊김 · 다시 붙는 중</span>` : session.slow ? `<span class="pill hot">전송 지연</span>` : session.busy ? `<span class="pill quiet">전송 중</span>` : `<span class="pill ok">연결됨</span>`;
-  const bar = `<header class="topbar"><span class="who">${esc(mine ? mine.name : session.name)}</span><span class="room">방 <b class="code">${esc(code)}</b></span><span class="grow"></span>${net}</header>`;
+  const awake = ui.awake ? '' : `<span class="pill quiet" title="화면 꺼짐 방지가 걸리지 않았습니다. 화면이 꺼지면 다시 켜 주세요.">화면 꺼짐 주의</span>`;
+  const bar = `<header class="topbar"><span class="who">${esc(mine ? mine.name : session.name)}</span><span class="room">방 <b class="code">${esc(code)}</b></span><span class="grow"></span>${awake}${net}</header>`;
   if (!mine) return `${bar}<main class="center-page"><h2>명단에 없습니다</h2><p>공용 화면에서 내보냈거나 아직 등록되지 않았습니다.</p><button class="btn primary" data-act="rejoin">다시 참가</button></main>`;
   const x = { me, now: screenNow(), name: nameOf, local: ui.local, busy: session.busy };
   const paused = pub.paused ? `<div class="banner hot">일시정지 중입니다</div>` : '';
@@ -87,7 +90,12 @@ function phaseHtml(pub, priv, x, mine) {
     const secret = pub.check.secret ? `<div class="panel center"><p class="hint">내 폰에만 보이는 번호</p><p class="code xl">${esc((priv && priv.secret) || '…')}</p>${pub.check.secret.shown ? '<p class="hint">공용 화면의 내 번호와 같은지 확인하세요</p>' : ''}</div>` : '';
     const tap = !order ? '' : myTap >= 0 ? `<div class="panel center"><p class="big">${myTap + 1}번째</p><p class="hint">${myTap === 0 ? '가장 먼저 닿았습니다' : `1등보다 ${(order.taps[myTap].ms / 1000).toFixed(3)}초 늦게 닿았습니다`}</p></div>`
       : order.open ? `<button class="btn primary huge" ${x.busy ? 'disabled' : ''} data-act="tap">지금 누르기</button>` : `<div class="panel center">순서 점검이 멈췄습니다</div>`;
-    return `${secret}${tap}${!secret && !tap ? '<div class="panel center"><p class="big">연결 점검</p><p class="hint">공용 화면의 안내를 따라 주세요</p></div>' : ''}`;
+    const sense = senseHtml(pub, x);
+    // 지금 눌러야 하는 것을 맨 위에 둔다: 순서 점검 버튼 → 아직 답하지 않은 소리·진동 점검 → 나머지
+    const needTap = !!order && order.open && myTap < 0;
+    const needSense = !!sense && !(pub.check.sense.got && pub.check.sense.got[x.me]);
+    const parts = [needTap ? tap : '', needSense ? sense : '', secret, needTap ? '' : tap, needSense ? '' : sense];
+    return parts.join('') || '<div class="panel center"><p class="big">시작 전 점검</p><p class="hint">공용 화면의 안내를 따라 주세요</p></div>';
   }
   if (pub.phase === 'setup' || pub.phase === 'rules') {
     const meta = pub.setup && pub.setup.gameId ? GAMES.get(pub.setup.gameId).meta : null;
@@ -111,6 +119,26 @@ function phaseHtml(pub, priv, x, mine) {
   return '';
 }
 
+/** 시작 전 점검의 소리·진동 칸. 경고를 직접 울려 보고, 들리는지와 진동이 오는지를 공용 화면에 알린다. */
+function senseHtml(pub, x) {
+  const sense = pub.check && pub.check.sense;
+  if (!sense) return '';
+  const canVibrate = typeof navigator.vibrate === 'function';
+  const mine = sense.got && sense.got[x.me];
+  const answer = (label, s, v, cls = '') => `<button class="btn ${cls}" ${x.busy ? 'disabled' : ''} data-act="sense" data-s="${s ? 1 : 0}" data-v="${v === null ? '' : v ? 1 : 0}">${label}</button>`;
+  const answers = canVibrate
+    ? `${answer('소리·진동 다 됨', true, true, 'primary')}${answer('소리만 됨', true, false)}${answer('진동만 됨', false, true)}${answer('둘 다 안 됨', false, false)}`
+    : `${answer('소리 들림', true, null, 'primary')}${answer('소리 안 들림', false, null)}`;
+  const sent = mine ? `<p class="tag ok">보냈습니다 · 소리 ${mine.s ? '들림' : '안 들림'}${mine.v === null ? '' : ` · 진동 ${mine.v ? '옴' : '안 옴'}`}</p><p class="hint center">볼륨을 바꾼 뒤 다시 누르면 결과가 바뀝니다</p>` : '';
+  return `<div class="panel center sense-box"><p class="big">소리·진동 점검</p>
+    <button class="btn warn wide" data-act="ring">경고 울려 보기</button>
+    <p class="hint">게임 중 내 차례의 제한시간이 5초 남으면 이렇게 알려 줍니다. 경고음이 <b>나에게 들릴 만큼만</b> 폰의 볼륨을 맞춰 주세요.</p>
+    ${canVibrate
+    ? '<p class="hint">소리가 안 나면 볼륨(미디어 볼륨)을 올려 주세요. 진동이 안 오면 폰의 진동 설정과 무음·방해 금지 모드를 확인해 주세요.</p>'
+    : '<p class="hint"><b>이 폰의 브라우저는 진동을 쓸 수 없습니다</b>(아이폰은 모두 그렇습니다). 소리와 화면 깜빡임으로 알려 드립니다.</p><p class="hint">소리가 안 나면 볼륨을 올려 주세요. 아이폰은 무음 모드에서 소리가 안 날 수 있습니다.</p>'}
+    <div class="sense-answers">${answers}</div>${sent}</div>`;
+}
+
 /** 공개 정보와 개인 정보는 따로 도착하므로 잠깐 어긋날 수 있다. 그 사이에는 기다린다. */
 function safe(fn) {
   try { return fn(); } catch (err) { console.warn('화면 그리기 대기', err); return `<div class="panel center"><p class="hint">화면을 맞추는 중…</p></div>`; }
@@ -121,12 +149,13 @@ function showAck() {
   if (!ack || ack.key === ui.toastKey) return;
   ui.toastKey = ack.key;
   if (!ack.msg && ack.ok) return;
-  const toast = { ok: ack.ok, msg: ack.msg || '처리하지 못했습니다' };
+  const toast = { ok: ack.ok && !ack.bad, msg: ack.msg || '처리하지 못했습니다' };   // 오답처럼 받아들였지만 나쁜 소식은 붉게
   ui.toast = toast;
   setTimeout(() => { if (ui.toast === toast) { ui.toast = null; render(); } }, 3500);
 }
 
 app.addEventListener('click', (ev) => {
+  primeSound();                                                       // 브라우저는 화면을 누른 뒤에만 소리를 내게 한다
   const send = ev.target.closest('[data-send]');
   if (send) {
     if (send.disabled || session.busy) return;
@@ -145,6 +174,11 @@ app.addEventListener('click', (ev) => {
   const kind = act.getAttribute('data-act');
   if (kind === 'ready') { const mine = session.pub.roster.find((r) => r.id === session.uid); session.send('ready', { on: !(mine && mine.ready) }); }
   if (kind === 'tap') session.send('tap', {});
+  if (kind === 'ring') demoAlert();                                   // 경고를 시험 삼아 울린다(깜빡임, 진동, 소리)
+  if (kind === 'sense') {
+    const v = act.getAttribute('data-v');
+    session.send('sense', { s: act.getAttribute('data-s') === '1', v: v === '' ? null : v === '1', w: ui.awake });
+  }
   if (kind === 'rejoin') session.register(session.name || '참가자').catch((err) => { ui.toast = { ok: false, msg: err.message }; render(); });
   if (kind === 'copy' && navigator.clipboard) navigator.clipboard.writeText(location.href).catch(() => {});
   render();
@@ -173,5 +207,5 @@ app.addEventListener('submit', async (ev) => {
 
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') render(); });
 startTicker(app, screenNow, () => render());
-keepAwake();
+keepAwake((on) => { if (ui.awake !== on) { ui.awake = on; render(); } });
 boot();

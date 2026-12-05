@@ -1,6 +1,6 @@
 // 결! 합! 화면. 그림 코드 세 자리는 모양(원·삼각형·사각형), 도형 색(파랑·빨강·노랑), 배경(흰·회색·검정)이다.
 
-import { esc, attr, timer } from '../ui/dom.js';
+import { esc, attr, timer, urgent } from '../ui/dom.js';
 
 const FG = ['#2f6df6', '#e5383b', '#f4c20d'];
 const BG = ['#ffffff', '#9aa0a6', '#15171c'];
@@ -79,5 +79,8 @@ export function phoneHtml(v, pv, x) {
     board = boardHtml(v.tiles, { pick: true, sel });
     controls = `<button class="btn primary wide" ${sel.length === 3 && !x.busy ? '' : 'disabled'} data-send='${attr({ t: 'name', b: v.bi, cards: sel })}'>${sel.length === 3 ? `${sel.slice().sort((a, b) => a - b).join('·')} 확정` : `그림 세 장을 고르세요 (${sel.length}/3)`}</button>`;
   }
-  return `${head}${board}${controls}${sideHtml(v, x)}`;
+  // 마감 5초 전 경고. 제한시간이 짧은 단계(세 장 고르기 5초)는 내내 울리지 않게 제한시간의 절반 전부터만 켠다.
+  const limit = v.phase === 'name' ? v.nameMs : v.turnMs;
+  const warn = mine ? urgent(v.deadline, Math.min(5000, (limit || 10000) / 2)) : '';
+  return `${head}${warn}${board}${controls}${sideHtml(v, x)}`;
 }

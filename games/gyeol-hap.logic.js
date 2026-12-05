@@ -172,6 +172,7 @@ export function publicView(st) {
   return {
     phase: st.phase, mode: st.mode, boardNo: st.bi + 1, mainBoards: st.cfg.mainBoards, bi: st.bi,
     pids: st.pids, names: st.names, turn: st.turn, deadline: st.deadline, boardEnd: st.boardEnd, gapUntil: st.gapUntil,
+    turnMs: st.cfg.turnMs, nameMs: st.cfg.nameMs,
     tiles: st.board.tiles, found: st.found,                 // 남은 합의 개수와 정답은 판이 닫힐 때까지 숨긴다
     passes: st.passes, passLimit: st.cfg.passLimit, score: st.score, log: st.log, last: st.last,
     winner: st.winner, byLot: st.byLot,

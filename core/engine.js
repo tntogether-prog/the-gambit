@@ -207,7 +207,7 @@ export class HostEngine {
 
   ack(uid, key, result) {
     const list = this.s.acks[uid] || (this.s.acks[uid] = []);
-    list.push({ k: key, ok: !!result.ok, m: result.error || result.note || '' });
+    list.push({ k: key, ok: !!result.ok, m: result.error || result.note || '', ...(result.bad ? { b: 1 } : {}) });   // b: 받아들였지만 나쁜 소식(오답)
     while (list.length > this.cfg.ackKeep) list.shift();
   }
 
@@ -227,6 +227,13 @@ export class HostEngine {
       if (order.taps.some((t) => t.uid === uid)) return fail('이미 눌렀습니다');
       order.taps.push({ uid, at: ctx.now });
       return ok();
+    }
+    if (type === 'sense') {                                         // 시작 전 점검: 내 폰에서 경고음이 들리는지, 진동이 오는지, 화면 꺼짐 방지가 되는지
+      const sense = s.phase === 'check' && s.check && s.check.sense;
+      if (!sense) return fail('소리·진동 점검 중이 아닙니다');
+      const p = payload || {};
+      sense.got[uid] = { s: !!p.s, v: typeof p.v === 'boolean' ? p.v : null, w: !!p.w };   // v가 null이면 진동 기능이 없는 폰(아이폰 등)
+      return ok('점검 결과를 보냈습니다');
     }
     if (type === 'g') return this.gameAction(uid, payload, ctx);
     return fail('알 수 없는 입력입니다');
@@ -302,7 +309,13 @@ export class HostEngine {
     const s = this.s;
     const rng = rngOf(s, 'rng');
     switch (type) {
-      case 'check.open': if (s.phase !== 'lobby') return fail('대기실에서만 열 수 있습니다'); s.phase = 'check'; s.check = { secret: null, order: null, rounds: 0 }; return ok();
+      case 'check.open': if (s.phase !== 'lobby') return fail('대기실에서만 열 수 있습니다'); s.phase = 'check'; s.check = { secret: null, order: null, sense: null, rounds: 0 }; return ok();
+      case 'check.sense': {                                       // 소리·진동 점검을 시작하거나 처음부터 다시 한다
+        if (s.phase !== 'check') return fail('점검 화면이 아닙니다');
+        s.check.sense = { n: ((s.check.sense && s.check.sense.n) || 0) + 1, got: {} };
+        s.sensed = true;                                           // 이 방에서 소리·진동 점검을 한 번이라도 했다(대기실 안내를 끄는 데 쓴다)
+        return ok();
+      }
       case 'check.secret': {
         if (s.phase !== 'check') return fail('점검 화면이 아닙니다');
         const codes = {};
@@ -393,11 +406,12 @@ export class HostEngine {
     const logic = this.logic();
     const order = s.check && s.check.order;
     return {
-      phase: s.phase, code: s.code, paused: !!s.paused, pausedAt: s.paused ? s.paused.at : null,
+      phase: s.phase, code: s.code, paused: !!s.paused, pausedAt: s.paused ? s.paused.at : null, sensed: !!s.sensed,
       roster: this.activeIds().map((id) => ({ id, name: s.roster[id].name, ready: !!s.roster[id].ready })),
       check: s.check && {
         secret: s.check.secret && { shown: s.check.secret.shown, codes: s.check.secret.shown ? s.check.secret.codes : null },
         order: order && { open: order.open, n: order.n, taps: order.taps.map((t) => ({ id: t.uid, ms: t.at - order.taps[0].at })) },
+        sense: s.check.sense ? { n: s.check.sense.n, got: s.check.sense.got } : null,
       },
       setup: s.setup,
       game: g && { id: g.id, gid: g.gid, players: g.players, view: logic.publicView(g.st) },

@@ -1,5 +1,5 @@
 // 연습 상대 화면. 혼자 시험할 때 쓴다.
-// 이 창 하나가 폰 여러 대인 것처럼 방에 들어가서, 준비 표시와 연결 점검에 응답하고 게임에서는 사람과 비슷한 속도로 입력한다.
+// 이 창 하나가 폰 여러 대인 것처럼 방에 들어가서, 준비 표시와 시작 전 점검에 응답하고 게임에서는 사람과 비슷한 속도로 입력한다.
 // 각 연습 상대는 참가자와 똑같은 길(익명 로그인 → 입장 → 입력함에 쓰기)로 붙으므로 공용 화면에서는 진짜 폰과 구별되지 않는다.
 // 숨겨야 하는 정보(낸 숫자 등)는 이 화면에 보여 주지 않는다.
 
@@ -110,7 +110,7 @@ function html() {
     return `<li><span class="who">${esc(b.name)}</span>${state}<span class="note">${esc(b.error || (b.left ? '' : b.bot ? b.bot.note : ''))}</span></li>`;
   }).join('');
   const pub = (bots.find((b) => b.session && b.session.pub) || {}).session;
-  const phase = pub ? ({ lobby: '대기실', check: '연결 점검', setup: '게임 고르는 중', rules: '규칙 안내', play: '게임 진행 중', result: '결과 화면' }[pub.pub.phase] || '') : '';
+  const phase = pub ? ({ lobby: '대기실', check: '시작 전 점검', setup: '게임 고르는 중', rules: '규칙 안내', play: '게임 진행 중', result: '결과 화면' }[pub.pub.phase] || '') : '';
   return `<header class="topbar"><span class="who">연습 상대 ${bots.filter((b) => b.bot).length}명</span><span class="room">방 <b class="code">${esc(ui.code)}</b></span><span class="grow"></span><span class="pill quiet">${esc(phase)}</span></header>
     <main class="bots">
       <p class="hint">공용 화면에서 평소처럼 게임을 고르고 시작하면 됩니다. 이 창은 닫지 말고 따로 띄워 두세요. 창이 다른 창에 완전히 가려지거나 최소화되면 브라우저가 이 창을 느리게 돌릴 수 있습니다.</p>

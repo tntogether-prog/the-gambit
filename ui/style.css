@@ -89,6 +89,8 @@ body.urgent.is-paused::after { display: none; }
 .game-card.sel { border-color: var(--blue); background: color-mix(in srgb, var(--blue) 18%, var(--panel)); } .game-card p { color: var(--dim); font-size: .85em; }
 .rules-body { display: flex; flex-direction: column; gap: .7em; }
 body.host .rules-body.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16em, auto); gap: 1.4em; align-items: start; }
+body.host .rules-body.split .rule-list { font-size: .92em; gap: .38em; }   /* 규칙이 일곱 줄이어도 노트북 화면(1366×768)에 참가자 줄까지 한 번에 보이게 */
+.rules-left { display: flex; flex-direction: column; gap: .7em; min-width: 0; }
 .rule-list { display: flex; flex-direction: column; gap: .45em; counter-reset: r; }
 .rule-list li { counter-increment: r; padding-left: 1.9em; position: relative; }
 .rule-list li::before { content: counter(r); position: absolute; left: 0; top: .1em; width: 1.4em; height: 1.4em; border-radius: 50%; background: var(--panel2); color: var(--amber); font-size: .8em; font-weight: 800; display: grid; place-items: center; }
@@ -225,8 +227,21 @@ section.game.g-cols { display: grid; }
 body.host .codes, body.host .taps { display: block; columns: 2; column-gap: .6em; }
 body.host .codes li, body.host .taps li { break-inside: avoid; margin-bottom: .3em; padding: .2em .6em; }
 
+/* 시작 전 점검: 위에 소리·진동(가로로 넓게), 아래에 비밀 채널과 순서 */
+section.check { display: grid; grid-template-columns: 1fr 1fr; gap: 1em; align-items: start; }
+section.check > .panel:first-child { grid-column: 1 / -1; }
+.steps { display: flex; flex-direction: column; gap: .3em; counter-reset: s; }
+.steps li { counter-increment: s; padding-left: 1.7em; position: relative; }
+.steps li::before { content: counter(s); position: absolute; left: 0; top: .15em; width: 1.35em; height: 1.35em; border-radius: 50%; background: var(--panel2); color: var(--amber); font-size: .78em; font-weight: 800; display: grid; place-items: center; }
+.sense-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(13.5em, 1fr)); gap: .3em; }
+.sense-list li { display: flex; align-items: center; gap: .3em; padding: .22em .55em; background: var(--panel2); border-radius: .5em; }
+.sense-list .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sense-answers { display: grid; grid-template-columns: 1fr 1fr; gap: .5em; width: 100%; }
+.sense-box .hint { text-align: left; }
+.lobby-tip { padding: .5em .8em; border: 1px dashed var(--line); border-radius: var(--r); }
+
 @media (max-width: 760px) {
-  .g-cols, .g-cols.even { grid-template-columns: 1fr; }
+  .g-cols, .g-cols.even, section.check { grid-template-columns: 1fr; }
   body.host .rules-body.split { display: flex; }          /* 공용 화면을 폰으로 열었을 때: 규칙과 예시를 위아래로 */
   body.host .topbar .url { display: none; }               /* 좁은 화면에서는 주소를 감추고 방 코드만 보인다 */
   .controls .btn { white-space: nowrap; padding-left: .8em; padding-right: .8em; } .controls .wide { display: none; }

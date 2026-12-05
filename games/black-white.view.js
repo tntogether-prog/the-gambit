@@ -90,7 +90,7 @@ export function phoneHtml(v, pv, x) {
   const sel = x.local.n ?? null;
   const tiles = pv.tiles.map((n) => `<button class="bw-pick ${n % 2 === 0 ? 'black' : 'white'} ${n === sel ? 'sel' : ''}" ${mine ? '' : 'disabled'} data-ui='${attr({ n })}'>${n}</button>`).join('');
   const waitText = pv.myLead !== null ? `내가 낸 타일 <b>${pv.myLead}</b> · 상대를 기다리는 중` : '상대 차례입니다';
-  return `${head}
+  return `${head}${mine ? urgent(v.deadline) : ''}
     <div class="bw-hand">${tiles}</div>
     ${mine ? `<button class="btn primary wide" ${sel === null || !pv.tiles.includes(sel) || x.busy ? 'disabled' : ''} data-send='${attr({ t: 'play', s: v.set, r: v.round, n: sel })}'>${sel === null ? '타일을 고르세요' : `${sel} 내기`}</button>` : `<div class="panel center"><p>${waitText}</p></div>`}
     <p class="hint center">내가 낸 숫자: ${pv.played.filter((p) => p.set === v.set).map((p) => p.n).join(' · ') || '없음'}</p>${logHtml(v)}`;

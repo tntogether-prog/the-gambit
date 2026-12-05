@@ -92,7 +92,7 @@ function html() {
     `<span class="pill quiet">${transportName(CONFIG)}</span>`,
     speech.supported ? `<button class="pill ${speech.on ? 'ok' : 'quiet'} as-btn" data-act="voice" title="공용 화면의 음성 안내를 켜거나 끕니다">음성 안내 ${speech.on ? '켜짐' : '꺼짐'}</button>` : `<span class="pill quiet" title="이 브라우저는 읽어 주기 기능이 없습니다">음성 안내 불가</span>`,
     `<span class="pill quiet" title="올린 판 표시">버전 ${BUILD}</span>`,
-    ui.awake ? '' : `<span class="pill quiet" title="이 브라우저는 화면 꺼짐 방지를 쓸 수 없습니다">화면 꺼짐 주의</span>`,
+    ui.awake ? '' : `<span class="pill hot" title="화면 꺼짐 방지가 걸리지 않았습니다. 이 기기의 화면이 꺼지면 게임 진행이 멈추니, 기기 설정에서 화면 자동 꺼짐을 꺼 두세요.">화면 꺼짐 주의</span>`,
   ].join('');
   const bar = `<header class="topbar"><span class="brand">바보 중에 젤 똑똑이</span><span class="room">방 코드 <b class="code">${esc(code)}</b></span><span class="url">${esc(joinUrl())}</span><span class="grow"></span>${status}</header>`;
   const overlay = engine.yielded ? `<div class="overlay"><div class="panel center"><h2>이 창은 멈췄습니다</h2><p>같은 방의 공용 화면이 다른 창에서 열렸습니다.</p><a class="btn primary" href="?room=${esc(code)}">이 창에서 다시 맡기</a></div></div>` : '';
@@ -113,12 +113,50 @@ function rosterHtml(pub, { kick = false, pickable = null } = {}) {
   }).join('')}</ul>`;
 }
 
+/** 소리·진동 점검 칸. 폰이 보낸 결과를 사람별로 보여 준다. */
+function senseHtml(pub) {
+  const sense = pub.check.sense;
+  if (!sense) {
+    return `<p>게임 중 자기 차례의 제한시간이 5초 남으면 그 사람 폰이 화면을 붉게 깜빡이면서 작은 경고음과 진동으로 알려 줍니다. 시작하기 전에 각자 폰에서 맞춰 봅니다.</p>
+      ${btn('소리·진동 점검 시작', 'check.sense', {}, 'primary')}`;
+  }
+  const got = sense.got || {};
+  const done = pub.roster.filter((r) => got[r.id]);
+  const count = (fn) => done.filter((r) => fn(got[r.id])).length;
+  const rows = pub.roster.map((r) => {
+    const g = got[r.id];
+    const tags = !g ? '<span class="tag quiet">확인 전</span>'
+      : `<span class="tag ${g.s ? 'ok' : 'bad'}">소리 ${g.s ? '○' : '✕'}</span><span class="tag ${g.v ? 'ok' : g.v === null ? 'quiet' : 'bad'}">진동 ${g.v ? '○' : g.v === null ? '없음' : '✕'}</span>${g.w ? '' : '<span class="tag hot">화면</span>'}`;
+    return `<li><span class="who">${esc(r.name)}</span>${tags}</li>`;
+  }).join('');
+  return `<ol class="steps">
+      <li>폰에서 <b>경고 울려 보기</b>를 누릅니다.</li>
+      <li>경고음이 <b>본인에게 들릴 만큼만</b> 폰의 볼륨을 맞춥니다.</li>
+      <li>진동이 오는지 확인합니다. <b>아이폰은 브라우저에서 진동이 되지 않아</b> 소리와 화면 깜빡임으로만 알립니다.</li>
+      <li>폰에서 결과를 누릅니다.</li>
+    </ol>
+    <p><b>확인 ${done.length} / ${pub.roster.length}명</b> · 소리 안 들림(✕) ${count((g) => !g.s)}명 · 진동 안 옴(✕) ${count((g) => g.v === false)}명 · 진동 없는 폰 ${count((g) => g.v === null)}명 · 화면 꺼짐 방지 안 됨(<span class="tag hot">화면</span>) ${count((g) => !g.w)}명</p>
+    <ul class="sense-list">${rows}</ul>
+    ${btn('처음부터 다시', 'check.sense', {})}`;
+}
+
+/** 게임 중의 "대신 진행" 버튼. 게임 화면이 forceInfo를 내놓으면 지금 하는 일의 이름으로 보여 주고, 할 일이 없으면 눌리지 않게 한다. */
+function forceBtn(view, pub) {
+  if (!view.forceInfo) return btn('대신 진행', 'game.force', {});
+  const info = pub.paused ? null : view.forceInfo(pub.game.view);
+  if (!info) return btn('대신 진행', 'game.force', {}, '', true);
+  return info.confirm ? sure(info.label, 'force', 'game.force', {}) : btn(info.label, 'game.force', {});
+}
+
+const SENSE_SPEECH = '소리와 진동을 점검합니다. 각자 폰에서 경고 울려 보기를 눌러 주세요. 경고음이 본인에게 들릴 만큼만 볼륨을 맞추고, 진동이 오는지 확인해 주세요. 아이폰은 진동이 되지 않아 소리와 화면 깜빡임으로만 알립니다. 확인했으면 폰에서 결과를 눌러 주세요.';
+
 function phaseHtml(pub, x) {
   const online = pub.roster.filter((r) => ui.online[r.id]).length;
   if (pub.phase === 'lobby') {
     return `<section class="lobby"><div class="join-box"><p>폰으로 들어오세요</p><p class="code xl">${esc(code)}</p><p class="url">${esc(joinUrl())}</p></div>
-      <h2>참가자 ${pub.roster.length}명 <small>(접속 ${online}명)</small></h2>${rosterHtml(pub, { kick: true })}</section>
-      <footer class="controls"><a class="btn ghost left" href="bots.html?room=${esc(code)}" target="_blank" rel="noopener" title="혼자 시험할 때 쓰는 연습 상대를 새 창에서 들여보냅니다">연습 상대<span class="wide"> (혼자 시험용)</span></a>${btn('연결 점검', 'check.open', {}, '', !pub.roster.length)}${btn('게임 고르기', 'setup.open', {}, 'primary', !pub.roster.length)}</footer>`;
+      <h2>참가자 ${pub.roster.length}명 <small>(접속 ${online}명)</small></h2>${rosterHtml(pub, { kick: true })}
+      ${pub.roster.length && !pub.sensed ? '<p class="hint lobby-tip">게임을 시작하기 전에 <b>시작 전 점검</b>에서 각자 폰의 경고음 볼륨과 진동을 맞춰 주세요.</p>' : ''}</section>
+      <footer class="controls"><a class="btn ghost left" href="bots.html?room=${esc(code)}" target="_blank" rel="noopener" title="혼자 시험할 때 쓰는 연습 상대를 새 창에서 들여보냅니다">연습 상대<span class="wide"> (혼자 시험용)</span></a>${btn('시작 전 점검', 'check.open', {}, '', !pub.roster.length)}${btn('게임 고르기', 'setup.open', {}, 'primary', !pub.roster.length)}</footer>`;
   }
   if (pub.phase === 'check') {
     const secret = pub.check.secret, order = pub.check.order;
@@ -129,7 +167,7 @@ function phaseHtml(pub, x) {
       : `<p>${order.open ? '지금 폰의 버튼을 누르세요!' : '멈췄습니다.'} ${order.taps.length} / ${pub.roster.length}명</p>
         <ol class="taps">${order.taps.map((t, i) => `<li><span class="rank">${i + 1}</span><span class="who">${esc(nameOf(t.id))}</span><span class="note">${i === 0 ? '기준' : `+${(t.ms / 1000).toFixed(3)}초`}</span></li>`).join('')}</ol>
         ${btn('다시 하기', 'check.order', {}, 'primary')}${order.open ? btn('멈춤', 'check.orderStop', {}) : ''}`;
-    return `<section class="check g-cols even"><div class="panel"><h2>비밀 채널 점검</h2>${secretBox}</div><div class="panel"><h2>순서 점검</h2>${orderBox}</div></section>
+    return `<section class="check"><div class="panel"><h2>소리·진동 점검</h2>${senseHtml(pub)}</div><div class="panel"><h2>비밀 채널 점검</h2>${secretBox}</div><div class="panel"><h2>순서 점검</h2>${orderBox}</div></section>
       <footer class="controls">${btn('대기실로', 'check.close', {})}</footer>`;
   }
   if (pub.phase === 'setup') {
@@ -145,14 +183,18 @@ function phaseHtml(pub, x) {
   }
   if (pub.phase === 'rules') {
     const meta = GAMES.get(pub.setup.gameId).meta;
-    return `<section class="rules"><h2>${esc(meta.name)}</h2><p class="big">${esc(meta.summary)}</p><div class="rules-body ${VIEWS[meta.id].rulesHtml ? 'split' : ''}"><ol class="rule-list">${meta.rules.map((r) => `<li>${esc(r)}</li>`).join('')}</ol>${VIEWS[meta.id].rulesHtml ? VIEWS[meta.id].rulesHtml() : ''}</div>
-      <p class="hint">참가자 ${pub.setup.picked.length}명: ${esc(pub.setup.picked.map(nameOf).join(', '))}</p></section>
+    const example = VIEWS[meta.id].rulesHtml ? VIEWS[meta.id].rulesHtml() : '';
+    const list = `<ol class="rule-list">${meta.rules.map((r) => `<li>${esc(r)}</li>`).join('')}</ol>`;
+    const who = `<p class="hint">참가자 ${pub.setup.picked.length}명: ${esc(pub.setup.picked.map(nameOf).join(', '))}</p>`;
+    // 예시가 있는 게임은 규칙과 참가자 줄을 왼쪽에, 예시를 오른쪽에 둔다(노트북 화면에서 한 번에 보이게)
+    const body = example ? `<div class="rules-body split"><div class="rules-left">${list}${who}</div>${example}</div>` : `<div class="rules-body">${list}</div>${who}`;
+    return `<section class="rules"><h2>${esc(meta.name)}</h2><p class="big">${esc(meta.summary)}</p>${body}</section>
       <footer class="controls">${btn('뒤로', 'rules.back', {})}${btn('게임 시작', 'rules.start', {}, 'primary')}</footer>`;
   }
   if (pub.phase === 'play') {
     const view = VIEWS[pub.game.id];
     return `<section class="game g-${pub.game.id}">${view.publicHtml(pub.game.view, x)}</section>
-      <footer class="controls">${pub.paused ? btn('재개', 'game.resume', {}, 'primary') : btn('일시정지', 'game.pause', {})}${btn('대신 진행', 'game.force', {})}${sure('게임 중단', 'abort', 'game.abort', {})}</footer>`;
+      <footer class="controls">${pub.paused ? btn('재개', 'game.resume', {}, 'primary') : btn('일시정지', 'game.pause', {})}${forceBtn(view, pub)}${sure('게임 중단', 'abort', 'game.abort', {})}</footer>`;
   }
   if (pub.phase === 'result') {
     const view = VIEWS[pub.game.id];
@@ -178,7 +220,7 @@ app.addEventListener('click', (ev) => {
   const { type, payload } = JSON.parse(el.getAttribute('data-cmd'));
   const result = engine.command(type, payload || {});
   if (!result.ok) toast(result.error || '실행하지 못했습니다');
-  else render();
+  else { if (type === 'check.sense') say(SENSE_SPEECH); render(); }
 });
 
 startTicker(app, screenNow, () => render());

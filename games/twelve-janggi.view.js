@@ -1,6 +1,6 @@
 // 십이장기 화면. 폰에서는 항상 내 진영이 아래에 오도록 판을 돌려 그린다.
 
-import { esc, attr, timer } from '../ui/dom.js';
+import { esc, attr, timer, urgent } from '../ui/dom.js';
 import { legalMoves, COLS, ROWS } from './twelve-janggi.logic.js';
 
 const LABEL = { K: '왕', J: '장', S: '상', P: '자', H: '후' };
@@ -74,7 +74,7 @@ export function phoneHtml(v, pv, x) {
   };
   const pickAttr = (t) => (myTurn && !x.busy ? `data-ui='${attr({ k: 'drop', piece: t })}' ${drop === t ? 'data-sel="1"' : ''}` : '');
   const tip = !myTurn ? '상대가 두는 중입니다' : from !== null || drop !== null ? '옮길 칸(밝게 표시)을 누르세요' : '옮길 말이나 내려놓을 포로를 누르세요';
-  return `<p class="status">${statusText(v, x)}</p>
+  return `<p class="status">${statusText(v, x)}</p>${myTurn ? urgent(v.deadline) : ''}
     ${handHtml(v, 1 - me, me)}
     ${boardHtml(v, me, cellAttr)}
     ${handHtml(v, me, me, pickAttr)}

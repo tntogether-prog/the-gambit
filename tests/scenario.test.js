@@ -242,6 +242,45 @@ test('점검: 비밀 번호는 본인 폰에만 가고, 순서 점검은 서버�
   assert.deepEqual(w.mismatches(), []);
 });
 
+test('점검: 소리·진동 점검은 폰마다 보낸 결과가 공용 화면에 모이고, 다시 시작하면 비워진다', async () => {
+  const w = await openEvening(203, 5);
+  const [a, b, c, d] = w.phones;
+  assert.equal(w.pub.sensed, false);
+  a.session.send('sense', { s: true, v: true, w: true });                 // 대기실에서는 받지 않는다
+  await w.idle(2000);
+  assert.deepEqual([a.session.lastAck.ok, a.session.lastAck.msg], [false, '소리·진동 점검 중이 아닙니다']);
+  w.cmd('check.open');
+  await w.idle(1000);
+  assert.equal(w.pub.check.sense, null);
+  a.session.send('sense', { s: true, v: true, w: true });                 // 점검 화면이어도 시작 전에는 받지 않는다
+  await w.idle(2000);
+  assert.equal(a.session.lastAck.ok, false);
+  assert.equal(w.cmd('check.sense').ok, true);
+  await w.idle(1000);
+  assert.deepEqual(w.pub.check.sense, { n: 1, got: {} });
+  assert.equal(w.pub.sensed, true);
+  a.session.send('sense', { s: true, v: true, w: true });                 // 안드로이드 폰: 소리와 진동 모두 됨
+  b.session.send('sense', { s: true, v: null, w: true });                 // 아이폰: 진동 기능이 없다
+  c.session.send('sense', { s: false, v: false, w: false });              // 둘 다 안 되고 화면 꺼짐 방지도 안 걸림
+  d.session.send('sense', { s: 'yes', v: 'maybe' });                      // 엉뚱한 값은 참/거짓과 "없음"으로 정리된다
+  await w.idle(3000);
+  assert.deepEqual(w.pub.check.sense.got, {
+    [a.uid]: { s: true, v: true, w: true }, [b.uid]: { s: true, v: null, w: true },
+    [c.uid]: { s: false, v: false, w: false }, [d.uid]: { s: true, v: null, w: false },
+  });
+  c.session.send('sense', { s: true, v: false, w: true });                // 볼륨을 올린 뒤 다시 보내면 바뀐다
+  await w.idle(2000);
+  assert.deepEqual(w.pub.check.sense.got[c.uid], { s: true, v: false, w: true });
+  assert.deepEqual(w.mismatches(), []);
+  assert.equal(w.cmd('check.sense').ok, true);                            // 처음부터 다시
+  await w.idle(1000);
+  assert.deepEqual(w.pub.check.sense, { n: 2, got: {} });
+  w.cmd('check.close');
+  await w.idle(1000);
+  assert.equal(w.pub.sensed, true, '한 번 점검한 방은 대기실 안내가 꺼진다');
+  assert.equal(w.cmd('check.sense').ok, false, '대기실에서는 시작할 수 없다');
+});
+
 // ───────────────────────── 순서와 마감 ─────────────────────────
 test('제출 순서: 늦게 닿은 입력이 서버 시각으로는 더 이르면 그쪽이 득점한다', async () => {
   const w = await openEvening(303, 3);

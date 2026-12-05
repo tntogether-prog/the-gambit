@@ -1,9 +1,10 @@
 // 네모 세기 (매뉴얼 01) 규칙.
 // 합이 목표 숫자가 되는 직사각형의 총개수를 먼저 맞히는 게임. 첫 정답에 문제를 닫는다.
-// 결정 사항 반영: 숫자 입력 제출, 오답은 30초 잠금, 정답 2회면 통과, 통과 단위가 절반(홀수면 올림)이면 종료, 통과 순서가 순위.
+// 결정 사항 반영: 숫자 입력 제출, 기회는 문제마다 한 번(모두 틀리면 정답을 공개하고 다음 문제), 정답 2회면 통과,
+// 통과 단위가 절반(홀수면 올림)이면 종료, 통과 순서가 순위, 문제는 30개.
 
 import { BOARDS } from './square-count.boards.js';
-import { makeQuestion, planFor } from './square-count.gen.js';
+import { makeQuestion, planFor, SPECIALS } from './square-count.gen.js';
 import { rngOf } from '../core/rng.js';
 import { ceilHalf } from '../core/util.js';
 
@@ -13,25 +14,29 @@ export const meta = {
   summary: '숫자판에서 합이 목표 숫자가 되는 직사각형을 빠짐없이 세어 총개수를 가장 먼저 맞히세요.',
   rules: [
     '숫자판과 목표 숫자가 동시에 공개되고 문제마다 5분이 주어집니다.',
-    '한 칸, 정사각형, 서로 겹치는 직사각형도 경계가 다르면 각각 셉니다. 빈칸은 0입니다.',
-    '문제는 매번 새로 만들어집니다. 3×3 판에서 시작해 뒤로 갈수록 커지고, 사이사이 계단 모양 덩어리 세 개로 된 큰 판이 나옵니다. 칸이 없는 곳을 지나는 직사각형은 세지 않습니다. 목표 숫자가 0이면 빈칸으로만 된 직사각형을 셉니다.',
-    '총개수를 숫자로 입력해 제출합니다. 가장 먼저 맞힌 쪽이 정답 1회를 얻고 그 문제는 닫힙니다.',
-    '틀리면 30초 동안 다시 낼 수 없습니다.',
-    '정답 2회를 얻으면 통과합니다. 참가 단위의 절반(홀수면 올림)이 통과하면 끝나고, 통과한 순서가 순위입니다.',
-    '문제는 모두 24개입니다. 24문제를 다 쓰고도 통과 자리가 남으면 한 문제를 맞힌 쪽이 빨리 맞힌 순서로 그 자리를 채웁니다. 한 문제도 못 맞힌 쪽은 통과하지 못합니다.',
+    '한 칸, 정사각형, 서로 겹치는 직사각형도 경계가 다르면 각각 셉니다. 빈칸은 0이고, 칸이 없는 곳을 지나는 직사각형은 세지 않습니다.',
+    '문제는 매번 새로 만들어집니다. 3×3 판에서 시작해 커지고, 사이사이 방송에 나온 유형(음수 판, 숫자 묶음 판, 덩어리 판)이 나옵니다.',
+    '총개수를 입력해 제출합니다. 가장 먼저 맞힌 사람이 정답 1회를 얻고 그 문제는 닫힙니다.',
+    '기회는 문제마다 한 번입니다. 틀리면 그 문제에는 다시 낼 수 없고, 모두 틀리면 정답을 공개하고 넘어갑니다.',
+    '정답 2회면 통과입니다. 절반(홀수면 올림)이 통과하면 끝나고, 통과한 순서가 순위입니다.',
+    '문제는 모두 30개 준비되어 있습니다. 다 쓰고도 자리가 남으면 한 문제를 맞힌 사람이 빨리 맞힌 순서로 채웁니다. 한 문제도 못 맞히면 통과하지 못합니다.',
   ],
 };
 
+// attempts: 한 문제에 답을 낼 수 있는 횟수. 1이면 틀린 사람은 그 문제에 다시 못 내고, 통과하지 않은 사람이 모두 틀리면 문제를 닫는다(사용자 결정 12/05).
+//           0이면 횟수 제한 없이 틀릴 때마다 lockMs 동안 잠근다(예전 방식).
 // gapMs: 문제 사이 시간(결과 공개 + 카운트다운). countMs: 그 가운데 마지막 카운트다운(3, 2, 1) 시간. 첫 문제 앞에는 카운트다운만 한다.
+// mainCount: 준비하는 문제 수. 규칙 안내 문구(위 rules)의 "30개"와 맞춰야 한다.
 // source: 'gen'이면 문제를 매번 새로 만들고(square-count.gen.js), 'manual'이면 매뉴얼 부록 판을 1번부터 순서대로 낸다.
-// ramp: 판 크기 단계가 끝나는 문제 번호 목록. bigEvery: 몇 번째 문제마다 큰 판을 낼지(0이면 큰 판 없음).
-//       둘 다 비워 두면 인원에 맞춰 정한다(square-count.gen.js의 planFor). 인원이 적으면 단계가 짧아져 큰 판까지 빨리 간다.
-// bigStyle: 큰 판의 모양. 'chunks'는 계단 모양 덩어리 세 개, 'rect'는 네모난 판.
-const DEFAULTS = { qMs: 300000, lockMs: 30000, need: 2, gapMs: 7000, countMs: 3000, mainCount: 24, passCount: null, source: 'gen', ramp: null, bigEvery: null, bigStyle: 'chunks' };
+// ramp: 판 크기 단계가 끝나는 문제 번호 목록. specialEvery: 몇 번째 문제마다 방송 유형 판을 낼지(0이면 내지 않음).
+//       둘 다 비워 두면 인원에 맞춰 정한다(square-count.gen.js의 planFor). 인원이 적으면 단계가 짧아진다.
+// specials: 방송 유형 판이 나오는 순서. 비워 두면 음수 판 → 숫자 묶음 판 → 덩어리 판(square-count.gen.js의 SPECIALS).
+const DEFAULTS = { qMs: 300000, attempts: 1, lockMs: 30000, need: 2, gapMs: 7000, countMs: 3000, mainCount: 30, passCount: null, source: 'gen', ramp: null, specialEvery: null, specials: null };
 
 /** 규칙 안내에 보여 줄 예시 문제(매뉴얼 부록 1번 판). 본게임에는 나오지 않는다. */
 export const EXAMPLE = { grid: BOARDS[0].grid, target: BOARDS[0].target };
 const ok = (note) => ({ ok: true, note });
+const wrong = (note) => ({ ok: true, note, bad: true });   // 입력은 받아들였지만 틀렸다(폰에 붉은 알림으로 뜬다)
 const fail = (error) => ({ ok: false, error });
 
 /**
@@ -64,11 +69,12 @@ export function createState({ players, config = {}, seed = 1, now }) {
   const plan = planFor(goal * cfg.need);              // 게임이 끝나는 데 필요한 최소 문제 수에 맞춘 출제 계획
   const st = {
     cfg: {
-      qMs: cfg.qMs, lockMs: cfg.lockMs, need: cfg.need, gapMs: cfg.gapMs, countMs: Math.min(cfg.countMs, cfg.gapMs),
+      qMs: cfg.qMs, attempts: Number.isInteger(cfg.attempts) && cfg.attempts > 0 ? cfg.attempts : 0, lockMs: cfg.lockMs,
+      need: cfg.need, gapMs: cfg.gapMs, countMs: Math.min(cfg.countMs, cfg.gapMs),
       source: cfg.source === 'manual' ? 'manual' : 'gen',
       ramp: Array.isArray(cfg.ramp) ? cfg.ramp : plan.ramp,
-      bigEvery: Number.isInteger(cfg.bigEvery) ? cfg.bigEvery : plan.bigEvery,
-      bigStyle: cfg.bigStyle === 'rect' ? 'rect' : 'chunks',
+      specialEvery: Number.isInteger(cfg.specialEvery) ? cfg.specialEvery : plan.specialEvery,
+      specials: Array.isArray(cfg.specials) ? cfg.specials : SPECIALS,
       mainCount: cfg.source === 'manual' ? Math.min(cfg.mainCount, BOARDS.length) : cfg.mainCount,
     },
     units, who: Object.fromEntries(units.flatMap((u) => u.members.map((id) => [id, u.id]))),
@@ -76,7 +82,7 @@ export function createState({ players, config = {}, seed = 1, now }) {
     qi: -1, q: null, phase: 'gap', gapUntil: null,
     score: Object.fromEntries(units.map((u) => [u.id, 0])),
     tsum: Object.fromEntries(units.map((u) => [u.id, 0])),
-    passed: [], fills: [], lock: {}, tries: {}, last: null, rng: seed >>> 0,
+    passed: [], fills: [], lock: {}, used: {}, tries: {}, last: null, rng: seed >>> 0,
   };
   st.gapUntil = now + st.cfg.countMs;                 // 첫 문제 앞: 3, 2, 1 카운트다운
   return st;
@@ -85,18 +91,20 @@ export function createState({ players, config = {}, seed = 1, now }) {
 function openNext(st, now) {
   st.qi++;
   st.lock = {};
+  st.used = {};
   if (st.qi >= st.cfg.mainCount) return finishByExhaustion(st);
   const board = st.cfg.source === 'manual' ? BOARDS[st.qi]
-    : makeQuestion(rngOf(st), st.qi + 1, { ramp: st.cfg.ramp || undefined, bigEvery: st.cfg.bigEvery ?? undefined, bigStyle: st.cfg.bigStyle || 'rect' });   // 예전 판에서 저장된 방은 예전 방식으로 이어 간다
+    : makeQuestion(rngOf(st), st.qi + 1, { ramp: st.cfg.ramp || undefined, specialEvery: st.cfg.specialEvery ?? st.cfg.bigEvery ?? undefined, specials: st.cfg.specials || undefined });   // bigEvery: 예전 판에서 저장된 방
   const rects = solve(board.grid, board.target);
   st.q = { n: board.n, grid: board.grid, target: board.target, openAt: now, deadline: now + st.cfg.qMs, answer: rects.length, rects };
   st.phase = 'q';
   st.gapUntil = null;
 }
 
-function closeQuestion(st, now, winner, by) {
+/** why: 문제가 닫힌 까닭. 'correct' 정답, 'time' 시간 초과, 'allwrong' 모두 오답, 'skip' 공용 화면에서 넘김. */
+function closeQuestion(st, now, winner, by, why) {
   const q = st.q;
-  st.last = { qi: st.qi, n: q.n, grid: q.grid, target: q.target, answer: q.answer, rects: q.rects, winner, by, ms: winner ? now - q.openAt : null };
+  st.last = { qi: st.qi, n: q.n, grid: q.grid, target: q.target, answer: q.answer, rects: q.rects, winner, by, why, ms: winner ? now - q.openAt : null };
   st.q = null;
   if (st.passed.length >= st.goal) { st.phase = 'over'; return; }
   st.phase = 'gap';
@@ -116,11 +124,16 @@ function finishByExhaustion(st) {
   st.phase = 'over';
 }
 
+/** 이 문제에 더 낼 수 없는 단위인지(기회를 다 썼는지). 횟수 제한이 없는 설정이면 늘 false. */
+const isOut = (st, unit) => st.cfg.attempts > 0 && ((st.used || {})[unit] || 0) >= st.cfg.attempts;
+
 export function applyAction(st, pid, a, ctx) {
   if (a.t === 'force') {
-    if (st.phase !== 'gap') return fail('지금은 대신 진행할 일이 없습니다');
-    openNext(st, ctx.now);
-    return ok();
+    // 공용 화면의 "대신 진행". 문제 사이에는 바로 다음 문제를 열고, 문제 도중에는 그 문제를 득점 없이 닫는다
+    // (모두 틀렸는데 자리를 비운 사람 하나 때문에 5분을 기다리는 일을 막으려는 것이다).
+    if (st.phase === 'gap') { openNext(st, ctx.now); return ok(); }
+    if (st.phase === 'q') { closeQuestion(st, ctx.now, null, null, 'skip'); return ok('문제를 넘겼습니다'); }
+    return fail('지금은 대신 진행할 일이 없습니다');
   }
   if (a.t !== 'answer') return fail('알 수 없는 입력입니다');
   const unit = st.who[pid];
@@ -129,19 +142,30 @@ export function applyAction(st, pid, a, ctx) {
   if (a.q !== st.qi) return fail('지난 문제에 낸 답입니다');
   if (st.passed.includes(unit)) return fail('이미 통과했습니다');
   if (ctx.now >= st.q.deadline) return fail('제한시간이 끝났습니다');
+  if (isOut(st, unit)) return fail('이 문제에는 이미 답을 냈습니다');
   if ((st.lock[unit] || 0) > ctx.now) return fail(`오답 잠금 중입니다 (${Math.ceil((st.lock[unit] - ctx.now) / 1000)}초 남음)`);
   if (!Number.isInteger(a.n) || a.n < 0 || a.n > 9999) return fail('0 이상의 정수를 입력해 주세요');
 
   if (a.n !== st.q.answer) {
-    st.lock[unit] = ctx.now + st.cfg.lockMs;
     st.tries[pid] = { qi: st.qi, n: a.n, ok: false };
-    return ok(`오답입니다. ${Math.round(st.cfg.lockMs / 1000)}초 뒤에 다시 낼 수 있습니다`);
+    if (!st.cfg.attempts) {                                          // 예전 방식: 잠갔다가 다시 받는다
+      st.lock[unit] = ctx.now + st.cfg.lockMs;
+      return wrong(`오답입니다. ${Math.round(st.cfg.lockMs / 1000)}초 뒤에 다시 낼 수 있습니다`);
+    }
+    st.used = st.used || {};
+    st.used[unit] = (st.used[unit] || 0) + 1;
+    if (st.units.every((u) => st.passed.includes(u.id) || isOut(st, u.id))) {   // 통과하지 않은 사람이 모두 기회를 썼다
+      closeQuestion(st, ctx.now, null, null, 'allwrong');
+      return wrong('오답입니다. 모두 틀려서 정답을 공개합니다');
+    }
+    const left = st.cfg.attempts - st.used[unit];
+    return wrong(left > 0 ? `오답입니다. 이 문제에 ${left}번 더 낼 수 있습니다` : '오답입니다. 이 문제에는 다시 낼 수 없습니다');
   }
   st.tries[pid] = { qi: st.qi, n: a.n, ok: true };
   st.score[unit]++;
   st.tsum[unit] += ctx.now - st.q.openAt;
   if (st.score[unit] >= st.cfg.need) st.passed.push(unit);
-  closeQuestion(st, ctx.now, unit, pid);
+  closeQuestion(st, ctx.now, unit, pid, 'correct');
   return ok('정답입니다');
 }
 
@@ -152,7 +176,7 @@ export function timers(st) {
 }
 
 export function onTimer(st, id, ctx) {
-  if (st.phase === 'q' && id === 'q' + st.qi) closeQuestion(st, ctx.now, null, null);   // 5분 안에 정답 없음: 득점 없이 닫는다
+  if (st.phase === 'q' && id === 'q' + st.qi) closeQuestion(st, ctx.now, null, null, 'time');   // 5분 안에 정답 없음: 득점 없이 닫는다
   else if (st.phase === 'gap' && id === 'gap' + st.qi) openNext(st, ctx.now);
 }
 
@@ -169,13 +193,15 @@ export function publicView(st) {
     gapUntil: st.gapUntil, countMs: st.cfg.countMs,
     units: st.units.map((u) => ({ id: u.id, name: u.name, members: u.members, score: st.score[u.id], pass: st.passed.indexOf(u.id) + 1, fill: st.fills.indexOf(u.id) + 1 })),
     locks: st.lock,
+    attempts: st.cfg.attempts || 0,
+    out: st.phase === 'q' ? st.units.filter((u) => isOut(st, u.id)).map((u) => u.id) : [],   // 이 문제에 틀려서 더 낼 수 없는 쪽(낸 숫자는 숨긴다)
     last: st.last,
   };
 }
 
 export function playerView(st, pid) {
   const unit = st.who[pid];
-  return { unit, lockUntil: st.lock[unit] || 0, passed: st.passed.includes(unit), lastTry: st.tries[pid] || null };
+  return { unit, lockUntil: st.lock[unit] || 0, out: st.phase === 'q' && isOut(st, unit), passed: st.passed.includes(unit), lastTry: st.tries[pid] || null };
 }
 
 export const isOver = (st) => st.phase === 'over';

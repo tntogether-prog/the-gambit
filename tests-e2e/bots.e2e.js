@@ -1,5 +1,5 @@
 // 연습 상대 화면 시험. 로컬 시험 서버를 띄우고 크롬에서 공용 화면 1개, 연습 상대 화면 1개(연습 상대 9명), 사람 역할 폰 1개를 연다.
-// 사람 역할 폰은 아무것도 누르지 않는다. 연습 상대만으로 준비 표시 → 연결 점검 → 게임 5개가 끝까지 진행되는지 본다.
+// 사람 역할 폰은 아무것도 누르지 않는다. 연습 상대만으로 준비 표시 → 시작 전 점검 → 게임 5개가 끝까지 진행되는지 본다.
 //   node tests-e2e/bots.e2e.js        SHOTS=폴더 CHROME=크롬경로 로 바꿀 수 있다
 
 import assert from 'node:assert/strict';
@@ -63,8 +63,13 @@ await host.waitForFunction((n) => document.querySelectorAll('.roster .tag.ok').l
 log(`방 ${code}: 사람 역할 폰 1대 + 연습 상대 ${BOTS}명 입장, 연습 상대 전원 준비 표시`);
 await shot(host, 'host-lobby'); await shot(botsPage, 'bots-lobby');
 
-// ───── 연결 점검: 순서 점검에 연습 상대가 응답한다 ─────
-await hostClick('연결 점검');
+// ───── 시작 전 점검: 소리·진동 점검과 순서 점검에 연습 상대가 응답한다 ─────
+await hostClick('시작 전 점검');
+await hostClick('소리·진동 점검 시작');
+await host.waitForFunction((n) => document.querySelector('.check').textContent.includes(`확인 ${n} / ${n + 1}명`), BOTS);   // 사람 역할 폰은 누르지 않는다
+await phone.waitForSelector('button:has-text("경고 울려 보기")');
+log(`소리·진동 점검: 연습 상대 ${BOTS}명 응답`);
+await shot(host, 'host-check-sense');
 await hostClick('순서 점검 시작');
 await host.waitForFunction((n) => document.querySelectorAll('.taps li').length === n, BOTS);
 log(`순서 점검: 연습 상대 ${BOTS}명 응답`);

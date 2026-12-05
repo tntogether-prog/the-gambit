@@ -93,7 +93,7 @@ export class PlayerSession {
       if (!item) continue;
       this.pending.delete(ack.k);
       if (item.cancel) item.cancel();
-      this.lastAck = { key: ack.k, ok: ack.ok, msg: ack.m, type: item.type };
+      this.lastAck = { key: ack.k, ok: ack.ok, msg: ack.m, type: item.type, bad: !!ack.b };
     }
   }
 

@@ -10,7 +10,7 @@ import { SQUARE_ANSWERS, GYEOL_ANSWERS } from './fixtures/manual-answers.js';
 import { BOARDS as SQ_BOARDS } from '../games/square-count.boards.js';
 import { BOARDS as GH_BOARDS } from '../games/gyeol-hap.boards.js';
 import * as sq from '../games/square-count.logic.js';
-import { makeQuestion, sumCounts, bigIndex, planFor, staircase, STAGES, BIG } from '../games/square-count.gen.js';
+import { makeQuestion, sumCounts, specialIndex, planFor, STAGES, SPECIALS, SPECIAL } from '../games/square-count.gen.js';
 import * as h13 from '../games/heavy13.logic.js';
 import * as bw from '../games/black-white.logic.js';
 import * as gh from '../games/gyeol-hap.logic.js';
@@ -81,19 +81,57 @@ test('네모 세기: 28판의 정답이 매뉴얼 정답지와 같다', () => {
   }
 });
 
+test('네모 세기 방송 문제 검산: 방송에 나온 판을 넣으면 방송 정답(6개, 8개, 114개)이 나온다', () => {
+  const _ = null;
+  const names = (grid, target) => sq.solve(grid, target).map(([a, b]) => (a === b ? a : `${a}–${b}`));
+  // 숫자 묶음 판: 목표 20, 방송 정답 6개. 21이 적힌 칸은 묶음을 잇기만 하고 어떤 정답에도 들어가지 못한다.
+  const blocks = [
+    [1, 8, 6, _, 7, 3, 1],
+    [3, 5, 2, _, 4, 5, 8],
+    [7, 4, 9, 21, 9, 2, 6],
+    [_, _, _, _, _, _, 21],
+    [_, _, _, _, 9, 4, 7],
+    [_, _, _, _, 2, 5, 3],
+    [_, _, _, _, 6, 8, 1],
+  ];
+  assert.deepEqual(names(blocks, 20).sort(), ['A3–C3', 'B2–C3', 'E1–E3', 'E2–F3', 'E5–F6', 'E5–G5']);
+  assert.equal(sumCounts(blocks).get(20), 6);
+  // 음수 판: 목표 0. 방송은 7개로 처리했다가 제작사가 8개가 맞다고 인정했다. 빠졌던 하나가 가운데 2×2(5, −2, −7, 4)다.
+  const neg = [[1, -6, 6, -1], [3, 5, -2, 2], [3, -7, 4, -8]];
+  assert.equal(names(neg, 0).length, 8);
+  assert.ok(names(neg, 0).includes('B2–C3'));
+  assert.equal(sumCounts(neg).get(0), 8);
+  // 덩어리 판: 목표 0, 방송 정답 114개. 숫자 없는 칸 덩어리 셋이 넷째 줄에서 1이 적힌 칸 두 개로 이어진다.
+  const blobs = [
+    [_, _, _, _, _, 0, _, 0, _, _, _],
+    [0, 0, _, _, 0, 0, _, 0, 0, _, _],
+    [0, 0, 0, _, 0, 0, _, 0, 0, 0, _],
+    [0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0],
+    [0, 0, _, _, 0, 0, _, _, _, _, _],
+    [_, _, _, _, 0, _, _, _, _, _, _],
+  ];
+  assert.equal(sq.solve(blobs, 0).length, 114);
+  assert.equal(sumCounts(blobs).get(0), 114);
+  // 방송의 규칙 설명 예시: 목표 10, 화면에 보여 준 직사각형 4개
+  assert.deepEqual(names([[10, 0], [0, 4], [6, 0]], 10), ['A1', 'A1–B1', 'A1–A2', 'A2–B3']);
+});
+
 test('네모 세기: 매뉴얼 손계산 사례', () => {
   assert.equal(sq.solve([[1, 0], [2, 1]], 1).length, 4);                 // 연습판: 정답 4개
   const sixteen = people(16);
   const units = [[0, 1, 2], [3, 4, 5], [6, 7, 8]].map((g) => g.map((i) => sixteen[i].id)).concat(sixteen.slice(9).map((p) => [p.id]));
   assert.equal(sq.createState({ players: sixteen, config: { units }, now: T0 }).goal, 5);   // 3인 팀 3개 + 개인 7명 = 10단위, 5단위 통과
   assert.equal(sq.createState({ players: people(17), now: T0 }).goal, 9);                    // 홀수면 올림
+  assert.equal(sq.createState({ players: people(20), now: T0 }).goal, 10);
   assert.equal(sq.createState({ players: people(7), now: T0 }).goal, 4);
 });
 
-test('네모 세기: 오답 잠금, 첫 정답에 닫힘, 시간 초과, 통과와 순위', () => {
+test('네모 세기: 기회는 문제마다 한 번. 틀리면 그 문제에 다시 못 내고, 모두 틀리면 정답을 공개하고 넘어간다', () => {
   const box = { st: sq.createState({ players: people(4), now: T0 }) };
   const ans = () => box.st.q.answer;
+  const send = (pid, n, at) => act(sq, box, pid, { t: 'answer', q: box.st.qi, n }, at);
   assert.equal(box.st.goal, 2);
+  assert.equal(box.st.cfg.attempts, 1);
   // 시작하면 문제가 바로 나오지 않고 3초 카운트다운부터 한다
   assert.equal(box.st.phase, 'gap');
   assert.equal(box.st.q, null);
@@ -102,46 +140,96 @@ test('네모 세기: 오답 잠금, 첫 정답에 닫힘, 시간 초과, 통과�
   assert.deepEqual(sq.timers(box.st), [{ id: 'gap-1', at: T0 + 3000 }]);
   tick(sq, box, 'gap-1', box.st.gapUntil);
   assert.equal(box.st.phase, 'q');
-  assert.equal(box.st.qi, 0);
   const Q0 = box.st.q.openAt;
   assert.equal(Q0, T0 + 3000);
-  assert.equal(act(sq, box, 'P1', { t: 'answer', q: 0, n: ans() + 1 }, Q0 + 1000).ok, true);        // 오답도 접수는 된다
-  assert.equal(act(sq, box, 'P1', { t: 'answer', q: 0, n: ans() }, Q0 + 20000).ok, false);          // 30초 잠금 중
-  assert.equal(act(sq, box, 'P1', { t: 'answer', q: 0, n: ans() }, Q0 + 31001).ok, true);           // 잠금이 풀린 뒤 정답
+
+  // 1번 문제: P1이 틀린다 → 그 문제에는 다시 못 낸다. 공개 정보에는 누가 틀렸는지만 있고 낸 숫자는 없다
+  const wrong = send('P1', ans() + 1, Q0 + 1000);
+  assert.deepEqual([wrong.ok, wrong.note], [true, '오답입니다. 이 문제에는 다시 낼 수 없습니다']);
+  assert.equal(sq.playerView(box.st, 'P1').out, true);
+  assert.deepEqual(sq.publicView(box.st).out, ['u1']);
+  assert.ok(!JSON.stringify(sq.publicView(box.st)).includes(`"n":${ans() + 1}`), '틀린 숫자는 공개 정보에 없다');
+  assert.deepEqual([send('P1', ans(), Q0 + 60000).ok, send('P1', ans(), Q0 + 60000).error], [false, '이 문제에는 이미 답을 냈습니다']);
+  assert.equal(box.st.phase, 'q', '한 명이 틀려도 문제는 열려 있다');
+  // P2가 맞힌다 → 문제가 닫히고 7초(결과 4초 + 카운트다운 3초) 뒤 다음 문제
+  assert.equal(send('P2', ans(), Q0 + 61000).note, '정답입니다');
   assert.equal(box.st.phase, 'gap');
-  assert.equal(box.st.gapUntil, Q0 + 31001 + 7000);                                                 // 결과 4초 + 카운트다운 3초
-  assert.equal(box.st.score.u1, 1);
-  assert.equal(act(sq, box, 'P2', { t: 'answer', q: 0, n: box.st.last.answer }, Q0 + 31002).ok, false);   // 이미 닫힌 문제
-  tick(sq, box, sq.timers(box.st)[0].id, box.st.gapUntil);
+  assert.equal(box.st.gapUntil, Q0 + 61000 + 7000);
+  assert.deepEqual([box.st.last.winner, box.st.last.why, box.st.score.u2], ['u2', 'correct', 1]);
+  assert.equal(act(sq, box, 'P3', { t: 'answer', q: 0, n: box.st.last.answer }, Q0 + 61001).ok, false);   // 이미 닫힌 문제
+  tick(sq, box, 'gap0', box.st.gapUntil);
+
+  // 2번 문제: 새 문제에서는 P1도 다시 낼 수 있다. 네 명이 모두 틀리면 마지막 오답에서 바로 닫히고 정답이 공개된다
   assert.equal(box.st.qi, 1);
-  const open = box.st.q.openAt;
-  tick(sq, box, 'q1', box.st.q.deadline);                                // 5분 동안 정답 없음
-  assert.equal(box.st.last.winner, null);
-  assert.equal(box.st.q, null);
+  assert.equal(sq.playerView(box.st, 'P1').out, false);
+  const Q1 = box.st.q.openAt;
+  const answer1 = ans();
+  for (const [i, pid] of ['P1', 'P2', 'P3'].entries()) assert.equal(send(pid, answer1 + 2, Q1 + 1000 * (i + 1)).ok, true);
+  assert.equal(box.st.phase, 'q');
+  assert.deepEqual(sq.publicView(box.st).out, ['u1', 'u2', 'u3']);
+  assert.equal(send('P4', answer1 + 5, Q1 + 9000).note, '오답입니다. 모두 틀려서 정답을 공개합니다');
+  assert.equal(box.st.phase, 'gap');
+  assert.deepEqual([box.st.last.winner, box.st.last.why, box.st.last.answer], [null, 'allwrong', answer1]);
+  assert.equal(box.st.gapUntil, Q1 + 9000 + 7000);
+  assert.deepEqual(sq.publicView(box.st).out, [], '문제가 닫히면 오답 표시도 사라진다');
   tick(sq, box, 'gap1', box.st.gapUntil);
-  assert.equal(act(sq, box, 'P1', { t: 'answer', q: 2, n: ans() }, box.st.q.openAt + 5).ok, true);  // 정답 2회 → 통과
-  assert.deepEqual(box.st.passed, ['u1']);
-  assert.equal(open + 300000 + 7000, box.st.last.ms === 5 ? box.st.gapUntil - 7000 - 5 : NaN);
+
+  // 3번 문제: 5분 동안 정답이 없으면 시간 초과로 닫힌다
+  tick(sq, box, 'q2', box.st.q.deadline);
+  assert.deepEqual([box.st.last.winner, box.st.last.why], [null, 'time']);
   tick(sq, box, 'gap2', box.st.gapUntil);
-  assert.equal(act(sq, box, 'P1', { t: 'answer', q: 3, n: ans() }, box.st.q.openAt + 5).ok, false); // 통과자는 빠진다
-  for (const q of [3, 4]) {
-    assert.equal(act(sq, box, 'P3', { t: 'answer', q, n: ans() }, box.st.q.openAt + 9).ok, true);
-    if (!sq.isOver(box.st)) tick(sq, box, 'gap' + q, box.st.gapUntil);
+
+  // 4번 문제: P2가 두 번째 정답 → 통과. 통과한 사람은 "모두 틀림"을 셀 때 빠진다
+  assert.equal(send('P2', ans(), box.st.q.openAt + 5).ok, true);
+  assert.deepEqual(box.st.passed, ['u2']);
+  tick(sq, box, 'gap3', box.st.gapUntil);
+  assert.equal(send('P2', ans(), box.st.q.openAt + 5).error, '이미 통과했습니다');
+  const Q4 = box.st.q.openAt;
+  send('P1', ans() + 1, Q4 + 100); send('P3', ans() + 1, Q4 + 200);
+  assert.equal(box.st.phase, 'q');
+  send('P4', ans() + 1, Q4 + 300);                                       // 통과하지 않은 세 명이 모두 틀렸다
+  assert.equal(box.st.last.why, 'allwrong');
+  tick(sq, box, 'gap4', box.st.gapUntil);
+
+  // 6번 문제: 공용 화면에서 넘기면 득점 없이 닫힌다(문제 사이에 누르면 바로 다음 문제를 연다)
+  assert.equal(act(sq, box, '@host', { t: 'force' }, box.st.q.openAt + 1000).ok, true);
+  assert.deepEqual([box.st.phase, box.st.last.why, box.st.last.winner], ['gap', 'skip', null]);
+  assert.equal(act(sq, box, '@host', { t: 'force' }, box.st.gapUntil - 5000).ok, true);
+  assert.deepEqual([box.st.phase, box.st.qi], ['q', 6]);
+
+  // 두 번째 통과자가 나오면 끝난다. 통과한 순서가 순위다
+  for (let k = 0; k < 2; k++) {
+    assert.equal(send('P3', ans(), box.st.q.openAt + 9).ok, true);
+    if (!sq.isOver(box.st)) tick(sq, box, 'gap' + box.st.qi, box.st.gapUntil);
   }
   assert.ok(sq.isOver(box.st));
   const res = sq.getResult(box.st);
-  assert.deepEqual(res.rankings.map((r) => [r.rank, r.ids[0]]), [[1, 'P1'], [2, 'P3']]);            // 통과 순서가 순위
+  assert.deepEqual(res.rankings.map((r) => [r.rank, r.ids[0]]), [[1, 'P2'], [2, 'P3']]);
   assert.equal(res.unranked.length, 2);
 });
 
-test('네모 세기: 24문제를 다 쓰면 한 문제를 맞힌 쪽이 빨리 맞힌 순서로 남은 자리를 채우고, 한 문제도 못 맞힌 쪽은 통과하지 못한다', () => {
+test('네모 세기: 설정으로 예전 방식(횟수 제한 없이 오답 30초 잠금)으로 되돌릴 수 있다', () => {
+  const box = { st: sq.createState({ players: people(2), config: { attempts: 0 }, now: T0 }) };
+  tick(sq, box, 'gap-1', box.st.gapUntil);
+  const Q0 = box.st.q.openAt, answer = box.st.q.answer;
+  assert.equal(act(sq, box, 'P1', { t: 'answer', q: 0, n: answer + 1 }, Q0 + 1000).note, '오답입니다. 30초 뒤에 다시 낼 수 있습니다');
+  assert.equal(sq.playerView(box.st, 'P1').out, false);
+  assert.equal(sq.playerView(box.st, 'P1').lockUntil, Q0 + 31000);
+  assert.equal(act(sq, box, 'P1', { t: 'answer', q: 0, n: answer }, Q0 + 20000).ok, false);          // 잠금 중
+  assert.equal(act(sq, box, 'P2', { t: 'answer', q: 0, n: answer + 1 }, Q0 + 21000).ok, true);       // 둘 다 틀려도 문제는 닫히지 않는다
+  assert.equal(box.st.phase, 'q');
+  assert.equal(act(sq, box, 'P1', { t: 'answer', q: 0, n: answer }, Q0 + 31001).note, '정답입니다');  // 잠금이 풀린 뒤 정답
+});
+
+test('네모 세기: 30문제를 다 쓰면 한 문제를 맞힌 쪽이 빨리 맞힌 순서로 남은 자리를 채우고, 한 문제도 못 맞힌 쪽은 통과하지 못한다', () => {
   const box = { st: sq.createState({ players: people(6), now: T0 }) };
   tick(sq, box, 'gap-1', box.st.gapUntil);                                                          // 첫 문제 앞 카운트다운
   act(sq, box, 'P2', { t: 'answer', q: 0, n: box.st.q.answer }, box.st.q.openAt + 4000);
   tick(sq, box, 'gap0', box.st.gapUntil);
   act(sq, box, 'P5', { t: 'answer', q: 1, n: box.st.q.answer }, box.st.q.openAt + 1000);            // P5가 더 빨리 맞혔다
   while (!sq.isOver(box.st)) { const t = nextTimer(sq, box.st); tick(sq, box, t.id, t.at); }
-  assert.equal(box.st.qi, 24);
+  assert.equal(box.st.qi, 30);
+  assert.equal(sq.publicView(box.st).total, 30);
   assert.deepEqual(box.st.passed, []);
   assert.equal(box.st.goal, 3);
   assert.deepEqual(box.st.fills, ['u5', 'u2'], '자리는 3개지만 한 문제라도 맞힌 쪽은 둘뿐이다');
@@ -160,84 +248,136 @@ test('네모 세기: 24문제를 다 쓰면 한 문제를 맞힌 쪽이 빨리 �
   assert.deepEqual(many.st.fills, ['u2', 'u3'], '3초, 6초, 9초 가운데 빠른 둘');
 });
 
-test('네모 세기 출제 계획: 인원이 적으면 단계가 짧아져 큰 판까지 빨리 간다', () => {
-  assert.deepEqual(planFor(18), { ramp: [3, 8, 13], bigEvery: 6 });        // 17명 개인전: 통과 9명 × 정답 2회
-  assert.deepEqual(planFor(10), { ramp: [2, 5, 8], bigEvery: 4 });         // 10단위(방송과 같은 구성)
-  assert.deepEqual(planFor(6), { ramp: [1, 3, 5], bigEvery: 3 });          // 6단위
-  assert.deepEqual(planFor(2), { ramp: [1, 2, 3], bigEvery: 3 });          // 2명: 3×3, 4×4, 큰 판
+test('네모 세기 출제 계획: 인원이 적으면 단계가 짧아져 방송 유형 판까지 빨리 간다', () => {
+  assert.deepEqual(planFor(20), { ramp: [3, 9, 15], specialEvery: 6 });    // 20명: 통과 10명 × 정답 2회
+  assert.deepEqual(planFor(18), { ramp: [3, 8, 13], specialEvery: 6 });    // 17명: 통과 9명 × 정답 2회
+  assert.deepEqual(planFor(10), { ramp: [2, 5, 8], specialEvery: 3 });     // 10명
+  assert.deepEqual(planFor(6), { ramp: [1, 3, 5], specialEvery: 2 });      // 6명
+  assert.deepEqual(planFor(2), { ramp: [1, 2, 3], specialEvery: 2 });      // 2명: 3×3, 방송 유형 판, 4×5 …
   for (let m = 1; m <= 40; m++) {
-    const { ramp, bigEvery } = planFor(m);
+    const { ramp, specialEvery } = planFor(m);
     assert.ok(ramp[0] >= 1 && ramp[1] > ramp[0] && ramp[2] > ramp[1], '단계마다 적어도 한 문제');
-    assert.ok(bigEvery >= 3 && bigEvery <= m + 3, '큰 판이 연달아 나오지 않는다');
+    assert.ok(specialEvery >= 2, '방송 유형 판이 연달아 나오지 않고, 첫 문제는 늘 3×3 보통 판이다');
+    if (m >= 6) assert.ok(specialEvery * 3 <= m, '게임이 가장 빨리 끝나도 세 유형이 한 번씩 나온다');
     assert.ok(ramp[2] <= Math.max(3, m), '마지막 단계(5×6)는 최소 문제 수 안에서 시작한다');
   }
   // 게임을 만들 때 인원에 맞는 계획이 상태에 들어가고, 설정으로 고정할 수도 있다
   assert.deepEqual(sq.createState({ players: people(2), now: T0 }).cfg.ramp, [1, 2, 3]);
-  assert.equal(sq.createState({ players: people(2), now: T0 }).cfg.bigEvery, 3);
+  assert.equal(sq.createState({ players: people(2), now: T0 }).cfg.specialEvery, 2);
   assert.deepEqual(sq.createState({ players: people(17), now: T0 }).cfg.ramp, [3, 8, 13]);
-  assert.equal(sq.createState({ players: people(17), now: T0 }).cfg.bigEvery, 6);
-  const fixed = sq.createState({ players: people(2), config: { bigEvery: 0, ramp: [5, 9, 12], bigStyle: 'rect' }, now: T0 }).cfg;
-  assert.deepEqual([fixed.bigEvery, fixed.ramp, fixed.bigStyle], [0, [5, 9, 12], 'rect']);
+  assert.equal(sq.createState({ players: people(17), now: T0 }).cfg.specialEvery, 6);
+  assert.deepEqual(sq.createState({ players: people(17), now: T0 }).cfg.specials, SPECIALS);
+  const fixed = sq.createState({ players: people(2), config: { specialEvery: 0, ramp: [5, 9, 12], specials: ['blobs'] }, now: T0 }).cfg;
+  assert.deepEqual([fixed.specialEvery, fixed.ramp, fixed.specials], [0, [5, 9, 12], ['blobs']]);
+  // 방송 유형 판 차례: 주기의 배수 번째 문제
+  assert.deepEqual([5, 6, 7, 12, 18, 24, 30].map((no) => specialIndex(no, 6)), [-1, 0, -1, 1, 2, 3, 4]);
+  assert.equal(specialIndex(6, 0), -1);
 });
 
-test('네모 세기 문제 생성: 3×3에서 시작해 커지고, 정답 개수가 구간 범위 안이며, 큰 판은 정해진 차례에만 나온다', () => {
-  const seen = { num: 0, trap: 0, big: 0 };
+test('네모 세기 문제 생성: 3×3에서 시작해 커지고, 정해진 차례에 방송 유형 판(음수 → 숫자 묶음 → 덩어리)이 나온다', () => {
+  const seen = { num: 0, trap: 0, neg: 0, blocks: 0, blobs: 0 };
   let slowest = 0;
   for (let seed = 1; seed <= runs(4000); seed++) {
     const rng = makeRng(seed * 7919);
     const plan = planFor([2, 6, 10, 18][seed % 4]);
-    for (let no = 1; no <= 24; no++) {
+    for (let no = 1; no <= 30; no++) {
       const t0 = performance.now();
       const q = makeQuestion(rng, no, plan);
       slowest = Math.max(slowest, performance.now() - t0);
       const answer = sq.solve(q.grid, q.target).length;
       const cells = q.grid.flat();
       assert.equal(q.n, no);
-      assert.ok(cells.every((v) => v === null || (Number.isInteger(v) && v >= 0 && v <= 5)), '칸 값은 0~5 또는 판 밖');
+      assert.ok(cells.every((v) => v === null || Number.isInteger(v)), '칸 값은 정수 또는 판 밖');
       assert.ok(Number.isInteger(q.target) && q.target >= 0);
       assert.equal(answer, sumCounts(q.grid).get(q.target) || 0, '빠른 계산과 전수 계산이 같아야 한다');
       seen[q.kind]++;
-      if (no % plan.bigEvery === 0) {
-        const spec = BIG[bigIndex(no, plan.bigEvery)];
-        assert.equal(q.kind, 'big');
-        assert.deepEqual([q.grid.length, q.grid[0].length], [spec.k, 2 * spec.k + 3]);
-        assert.equal(cells.filter((v) => v !== null).length, 3 * spec.k * (spec.k + 1) / 2, '계단 덩어리 세 개의 칸 수');
-        assert.equal(chunksOf(q.grid).length, 3, '덩어리는 서로 닿지 않는다');
-        assert.ok(q.target <= 2, '큰 판의 목표 숫자는 0~2');
-        assert.ok(answer >= spec.min && answer <= spec.max, `${no}번 큰 판 정답 ${answer}개`);
+      const slot = specialIndex(no, plan.specialEvery);
+      if (slot >= 0) {
+        const kind = SPECIALS[slot % 3];
+        const spec = SPECIAL[kind][Math.min(SPECIAL[kind].length - 1, Math.floor(slot / 3))];
+        assert.equal(q.kind, kind, `${no}번은 ${slot + 1}번째 방송 유형 판`);
+        assert.ok(answer >= spec.min && answer <= spec.max, `${no}번 ${kind} 판 정답 ${answer}개 (범위 ${spec.min}~${spec.max})`);
+        if (kind === 'neg') checkNeg(q, spec);
+        if (kind === 'blocks') checkBlocks(q);
+        if (kind === 'blobs') checkBlobs(q, spec);
       } else {
         const at = plan.ramp.findIndex((end) => no <= end);
         const stage = STAGES[at === -1 ? STAGES.length - 1 : at];
         assert.deepEqual([q.grid.length, q.grid[0].length], [stage.rows, stage.cols]);
-        assert.ok(cells.every((v) => v !== null), '보통 판에는 판 밖 칸이 없다');
+        assert.ok(cells.every((v) => v !== null && v >= 0 && v <= 5), '보통 판은 0~5이고 판 밖 칸이 없다');
         assert.ok(q.target >= 1, '보통 판의 목표 숫자는 1 이상');
         if (q.kind === 'trap') { assert.equal(answer, 0); assert.ok(no > 1, '첫 문제는 함정이 아니다'); }
-        else assert.ok(answer >= stage.min && answer <= stage.max, `${no}번 정답 ${answer}개`);
+        else { assert.equal(q.kind, 'num'); assert.ok(answer >= stage.min && answer <= stage.max, `${no}번 정답 ${answer}개`); }
       }
     }
   }
-  assert.ok(seen.trap > 0 && seen.big > 0 && seen.num > seen.trap * 4);
+  assert.ok(seen.trap > 0 && seen.neg > 0 && seen.blocks > 0 && seen.blobs > 0 && seen.num > seen.trap * 4);
   assert.ok(slowest < 400, `문제 하나를 만드는 데 ${Math.round(slowest)}ms`);
 });
 
-/** 판에서 서로 붙어 있는 칸끼리 묶은 덩어리 목록. */
+/** 음수 판: 칸이 모두 차 있고 −8~8(0 제외), 목표 0. */
+function checkNeg(q, spec) {
+  assert.deepEqual([q.grid.length, q.grid[0].length], [spec.rows, spec.cols]);
+  assert.ok(q.grid.flat().every((v) => v !== null && v !== 0 && Math.abs(v) <= 8), '음수 판의 칸은 −8~8(0 제외)');
+  assert.ok(q.grid.flat().some((v) => v < 0) && q.grid.flat().some((v) => v > 0));
+  assert.equal(q.target, 0);
+}
+
+/** 숫자 묶음 판: 7×7 자리에 1~9가 한 번씩 든 3×3 묶음 셋, 묶음을 잇는 '목표 + 1' 칸 둘. */
+function checkBlocks(q) {
+  assert.deepEqual([q.grid.length, q.grid[0].length], [7, 7]);
+  assert.ok(q.target >= 15 && q.target <= 24, `목표 ${q.target}`);
+  const links = [];
+  q.grid.forEach((row, r) => row.forEach((v, c) => { if (v === q.target + 1) links.push([r, c]); }));
+  assert.equal(links.length, 2, "잇는 칸은 둘이고 '목표 + 1'이 적혀 있다");
+  const digits = q.grid.map((row) => row.map((v) => (v === q.target + 1 ? null : v)));
+  const groups = chunksOf(digits);
+  assert.deepEqual(groups.map((g) => g.length), [9, 9, 9], '잇는 칸을 빼면 아홉 칸짜리 묶음 셋');
+  for (const g of groups) {
+    assert.deepEqual(g.map(([r, c]) => digits[r][c]).sort(), [1, 2, 3, 4, 5, 6, 7, 8, 9], '묶음마다 1~9가 한 번씩');
+    const rs = g.map(([r]) => r), cs = g.map(([, c]) => c);
+    assert.deepEqual([Math.max(...rs) - Math.min(...rs), Math.max(...cs) - Math.min(...cs)], [2, 2], '묶음은 3×3');
+  }
+  assert.equal(chunksOf(q.grid).length, 1, '잇는 칸까지 치면 판 전체가 하나로 이어진다');
+  assert.equal(sq.solve(q.grid, q.target).length, sq.solve(digits, q.target).length, '잇는 칸은 어떤 정답에도 들어가지 않는다');
+}
+
+/** 덩어리 판: 숫자 없는 칸 덩어리 셋이 한 줄에서 1이 적힌 칸 둘로 이어진다. 목표 0. */
+function checkBlobs(q, spec) {
+  assert.ok(q.grid.length <= spec.rows && q.grid.length >= 2);
+  assert.equal(q.grid[0].length, spec.width + 2);
+  assert.equal(q.target, 0);
+  const ones = [];
+  q.grid.forEach((row, r) => row.forEach((v, c) => { assert.ok(v === null || v === 0 || v === 1); if (v === 1) ones.push([r, c]); }));
+  assert.equal(ones.length, 2, '1이 적힌 칸은 둘');
+  assert.equal(ones[0][0], ones[1][0], '두 칸은 같은 줄에 있다');
+  for (const [r, c] of ones) assert.ok(q.grid.every((row, y) => y === r || row[c] === null), '잇는 칸의 위아래에는 칸이 없다');
+  const blank = q.grid.map((row) => row.map((v) => (v === 1 ? null : v)));
+  const groups = chunksOf(blank);
+  assert.equal(groups.length, 3, '1이 적힌 칸을 빼면 덩어리 셋');
+  assert.ok(groups.every((g) => g.length >= 2));
+  assert.equal(chunksOf(q.grid).length, 1, '1이 적힌 칸까지 치면 판 전체가 하나로 이어진다');
+  assert.ok(q.grid.every((row) => row.some((v) => v !== null)), '칸이 하나도 없는 줄은 없다');
+}
+
+/** 판에서 서로 붙어 있는 칸끼리 묶은 덩어리 목록. 덩어리마다 [줄, 칸] 좌표 목록. */
 function chunksOf(grid) {
   const R = grid.length, C = grid[0].length;
   const seen = new Set();
   const out = [];
   for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
     if (grid[r][c] === null || seen.has(r * C + c)) continue;
-    const stack = [[r, c]]; let size = 0;
+    const stack = [[r, c]]; const group = [];
     seen.add(r * C + c);
     while (stack.length) {
-      const [y, x] = stack.pop(); size++;
+      const [y, x] = stack.pop(); group.push([y, x]);
       for (const [dy, dx] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const ny = y + dy, nx = x + dx;
         if (ny < 0 || nx < 0 || ny >= R || nx >= C || grid[ny][nx] === null || seen.has(ny * C + nx)) continue;
         seen.add(ny * C + nx); stack.push([ny, nx]);
       }
     }
-    out.push(size);
+    out.push(group);
   }
   return out;
 }
@@ -254,14 +394,6 @@ test('네모 세기: 칸이 없는 곳을 지나는 직사각형은 세지 않�
   const small = [[1, _], [1, 1]];
   assert.deepEqual(sq.solve(small, 2), [['A1', 'A2'], ['A2', 'B2']]);
   assert.deepEqual(sq.solve(small, 3), []);
-  // 계단 모양 만들기: 직각이 놓이는 모서리 네 가지
-  assert.deepEqual(staircase(3, 0), [[true, false, false], [true, true, false], [true, true, true]]);
-  assert.deepEqual(staircase(3, 1), [[false, false, true], [false, true, true], [true, true, true]]);
-  assert.deepEqual(staircase(3, 2), [[true, true, true], [true, true, false], [true, false, false]]);
-  assert.deepEqual(staircase(3, 3), [[true, true, true], [false, true, true], [false, false, true]]);
-  // 한 변이 k인 계단 안의 직사각형 수: 4는 35개, 5는 70개 (큰 판의 정답 범위를 잡은 근거)
-  const count = (k) => sumCounts(staircase(k, 0).map((row) => row.map((on) => (on ? 0 : null)))).get(0);
-  assert.deepEqual([count(4), count(5)], [35, 70]);
 });
 
 test('네모 세기 문제 생성: 게임마다 문제가 다르고, 같은 씨앗이면 같은 문제가 나온다(새로고침 복구)', () => {
@@ -274,10 +406,12 @@ test('네모 세기 문제 생성: 게임마다 문제가 다르고, 같은 씨�
     assert.deepEqual([a.st.q.grid.length, a.st.q.grid[0].length], [3, 3]);          // 2×2 예시 판은 본게임에 나오지 않는다
     assert.ok(a.st.q.answer >= 1, '첫 문제는 정답이 1개 이상');
     firstBoards.add(JSON.stringify([a.st.q.grid, a.st.q.target]));
-    // 문제를 연 뒤 상태를 저장했다가 되살려도(공용 화면 새로고침) 다음 문제가 같아야 한다
+    // 문제를 연 뒤 상태를 저장했다가 되살려도(공용 화면 새로고침) 다음 문제들이 같아야 한다. 2명이면 2번과 4번이 방송 유형 판이다
     const saved = { st: JSON.parse(JSON.stringify(a.st)) };
-    for (const box of [a, saved]) { tick(sq, box, 'q0', box.st.q.deadline); tick(sq, box, 'gap0', box.st.gapUntil); }
-    assert.deepEqual(a.st.q, saved.st.q);
+    for (let k = 0; k < 3; k++) {
+      for (const box of [a, saved]) { tick(sq, box, 'q' + k, box.st.q.deadline); tick(sq, box, 'gap' + k, box.st.gapUntil); }
+      assert.deepEqual(a.st.q, saved.st.q);
+    }
   }
   assert.ok(firstBoards.size >= 190, `200게임의 첫 문제 가운데 서로 다른 것이 ${firstBoards.size}개`);
 });
@@ -288,7 +422,7 @@ test('네모 세기: 예시 문제는 2×2 판이고 정답은 4개, 매뉴얼 �
   const box = { st: sq.createState({ players: people(2), config: { source: 'manual' }, now: T0 }) };
   tick(sq, box, 'gap-1', box.st.gapUntil);
   assert.deepEqual(box.st.q.grid, SQ_BOARDS[0].grid);
-  assert.equal(box.st.cfg.mainCount, 24);
+  assert.equal(box.st.cfg.mainCount, 28, '매뉴얼 판은 28개뿐이다');
 });
 
 // ───────────────────────── 무거운 13 ─────────────────────────
@@ -397,6 +531,49 @@ test('무거운 13: 자리를 비운 사람 몫의 받침대 고르기 (합 → 
   assert.equal(act(h13, box, '@host', { t: 'force' }, T0 + 200000).ok, true);
   assert.deepEqual(box.st.ped.B, [6], '파랑 9 + 6 = 15 → 넘쳐서 새 바위만 남는다');
   assert.equal(box.st.pen[s[0]], 2);
+});
+
+test('무거운 13: 놓는 차례는 30초. 넘기면 보류 없이 바로 놓이고, 무지개는 합이 가장 큰 받침대에 놓인다', () => {
+  const box = h13State(4);
+  const s = box.st.seats;
+  box.st.lead = s[0];
+  Object.assign(box.st.ped, { R: [1], G: [2, 2], B: [5, 3] });                               // 합 1 · 4 · 8
+  assert.equal(box.st.cfg.placeMs, 30000);
+  // s0: 3·무지개, s1: 6·빨강, s2: 5·초록, s3: 4·파랑 → 놓는 순서 s0(무지개), s1, s2, s3
+  act(h13, box, s[0], { t: 'submit', r: 1, n: 3, c: 'W' }, T0 + 1000);
+  act(h13, box, s[1], { t: 'submit', r: 1, n: 6, c: 'R' }, T0 + 1000);
+  act(h13, box, s[2], { t: 'submit', r: 1, n: 5, c: 'G' }, T0 + 1000);
+  act(h13, box, s[3], { t: 'submit', r: 1, n: 4, c: 'B' }, T0 + 2000);                       // 마지막 사람이 낸 순간 놓는 차례가 시작된다
+  assert.deepEqual([box.st.phase, box.st.cur, box.st.deadline], ['place', s[0], T0 + 2000 + 30000]);
+  assert.equal(h13.publicView(box.st).deadline, T0 + 32000, '놓는 차례의 마감이 공개 정보에 있다');
+  const first = h13.timers(box.st);
+  assert.deepEqual(first.map((t) => t.at), [T0 + 32000]);
+  // s0이 30초를 넘긴다 → 무지개가 합이 가장 큰 파랑(8)에 놓인다. 다음 차례의 마감이 새로 걸린다
+  tick(h13, box, first[0].id, T0 + 32000);
+  assert.deepEqual(box.st.ped.B, [5, 3, 3]);
+  assert.deepEqual(box.st.log[0], { id: s[0], n: 3, c: 'W', to: 'B', sum: 11, pen: 0, late: true });
+  assert.deepEqual([box.st.cur, box.st.deadline], [s[1], T0 + 62000]);
+  assert.notEqual(h13.timers(box.st)[0].id, first[0].id, '차례마다 타이머 이름이 다르다');
+  // s1은 보류한다 → s2 차례. 보류는 제때 누른 것이므로 자동 처리 표시가 없다
+  assert.equal(act(h13, box, s[1], { t: 'hold', r: 1 }, T0 + 40000).ok, true);
+  assert.deepEqual([box.st.cur, box.st.deadline], [s[2], T0 + 70000]);
+  // s2가 마감을 넘겨 보낸 입력은 거절되고, 타이머가 초록에 바로 놓는다(보류하지 않는다)
+  assert.equal(act(h13, box, s[2], { t: 'hold', r: 1 }, T0 + 70000).error, '제한시간이 끝났습니다');
+  tick(h13, box, h13.timers(box.st)[0].id, T0 + 70000);
+  assert.deepEqual(box.st.ped.G, [2, 2, 5]);
+  assert.equal(box.st.log[box.st.log.length - 1].late, true);
+  assert.deepEqual(box.st.held, [s[1]], '시간을 넘긴 사람은 보류 목록에 들어가지 않는다');
+  // s3이 제때 놓으면 보류했던 s1의 6이 빨강에 놓이고 라운드가 끝난다(무지개가 아닌 보류는 차례 없이 바로 놓인다)
+  assert.equal(act(h13, box, s[3], { t: 'place', r: 1 }, T0 + 75000).ok, true);
+  assert.deepEqual([box.st.round, box.st.phase], [2, 'submit']);
+  assert.deepEqual(box.st.ped, { R: [1, 6], G: [2, 2, 5], B: [4] });                         // 파랑 5·3·3·4 = 15 → 넘쳐서 4만 남고 s3 벌점 3
+  assert.equal(box.st.pen[s[3]], 3);
+  assert.equal(box.st.deadline, T0 + 75000 + 180000, '다음 라운드는 다시 3분');
+  // 아무도 누르지 않아도 타이머만으로 14라운드가 끝까지 간다
+  let guard = 0;
+  while (!h13.isOver(box.st)) { const t = nextTimer(h13, box.st); assert.ok(t && guard++ < 400, '타이머가 끊기지 않아야 한다'); tick(h13, box, t.id, t.at); }
+  assert.equal(box.st.round, 14);
+  assert.equal(box.st.deadline, null);
 });
 
 test('무거운 13: 무작위 자동 플레이(전체 3,000판), 받침대 합은 늘 13 미만이고 카드와 벌점이 맞아떨어진다', () => {

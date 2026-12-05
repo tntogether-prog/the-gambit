@@ -13,12 +13,14 @@ export const meta = {
     '3분 안에 내지 않으면 자동으로 나갑니다. 남은 숫자 중 가장 큰 수가, 합이 가장 큰 받침대의 색으로 나갑니다(합이 같으면 바위가 많은 쪽, 그다음 내 색 칩이 많이 남은 쪽, 그다음 왼쪽).',
     '무지개를 낸 사람부터, 나머지는 큰 숫자부터 차례로 그 색 받침대에 바위를 놓습니다. 같은 순위는 선부터 시계 방향입니다. 무지개는 놓을 받침대를 고릅니다.',
     '자기 차례에 라운드당 한 번 보류할 수 있습니다. 보류한 사람들은 나머지가 다 놓은 뒤 보류한 역순으로 놓습니다.',
+    '놓는 차례는 30초입니다. 넘기면 보류 없이 바로 놓입니다. 무지개는 합이 가장 큰 받침대에 놓입니다(같으면 바위가 많은 쪽, 그다음 왼쪽).',
     '놓은 뒤 합이 13 이상이면 놓은 사람이 먼저 있던 바위 개수만큼 벌점을 받고, 받침대에는 새 바위만 남습니다. 마지막으로 벌점을 받은 사람이 다음 선입니다.',
     '14라운드 뒤 벌점이 적은 순서로 순위를 정합니다. 벌점이 같으면 더 최근에 받은 사람이 아래입니다. 7명이면 6·7위, 4~6명이면 꼴찌 1명이 탈락합니다.',
   ],
 };
 
-const DEFAULTS = { subMs: 180000, rounds: 14, bust: 13, refillEvery: 7 };
+// subMs: 숫자와 색 칩을 내는 시간(3분). placeMs: 바위를 놓는 차례 하나의 시간(30초, 사용자 결정 12/05). 넘기면 보류 없이 바로 놓인다.
+const DEFAULTS = { subMs: 180000, placeMs: 30000, rounds: 14, bust: 13, refillEvery: 7 };
 export const COLORS = ['R', 'G', 'B'];
 const ok = (note) => ({ ok: true, note });
 const fail = (error) => ({ ok: false, error });
@@ -30,14 +32,14 @@ export function createState({ players, config = {}, seed = 1, now }) {
   const rng = rngOf(st);
   const seats = rng.shuffle(players.map((p) => p.id));                 // 좌석 공개 추첨
   Object.assign(st, {
-    cfg: { subMs: cfg.subMs, rounds: cfg.rounds, bust: cfg.bust, refillEvery: cfg.refillEvery },
+    cfg: { subMs: cfg.subMs, placeMs: cfg.placeMs, rounds: cfg.rounds, bust: cfg.bust, refillEvery: cfg.refillEvery },
     seats, names: Object.fromEntries(players.map((p) => [p.id, p.name])),
     lead: rng.pick(seats),                                              // 단독 개최의 첫 선은 추첨
     round: 1, phase: 'submit', deadline: now + cfg.subMs,
     hand: Object.fromEntries(seats.map((id) => [id, fullHand()])),
     sub: {}, ped: { R: [], G: [], B: [] },
     pen: Object.fromEntries(seats.map((id) => [id, 0])), penAt: Object.fromEntries(seats.map((id) => [id, 0])), penSeq: 0,
-    queue: [], held: [], heldUsed: {}, cur: null, curKind: null, log: [], roundPen: null, prev: null, lots: null,
+    queue: [], held: [], heldUsed: {}, cur: null, curKind: null, turnNo: 0, log: [], roundPen: null, prev: null, lots: null,
   });
   return st;
 }
@@ -63,17 +65,18 @@ function lockRound(st, now) {
 }
 
 function advance(st, now) {
+  const turn = (id, kind) => { st.cur = id; st.curKind = kind; st.turnNo = (st.turnNo || 0) + 1; st.deadline = st.cfg.placeMs ? now + st.cfg.placeMs : null; };
   for (;;) {
-    if (st.queue.length) { st.cur = st.queue[0]; st.curKind = 'normal'; return; }      // 놓을지 보류할지 본인이 정한다
+    if (st.queue.length) return turn(st.queue[0], 'normal');                           // 놓을지 보류할지 본인이 정한다
     if (!st.held.length) return endRound(st, now);
     const id = st.held[st.held.length - 1];                                            // 보류한 역순
-    if (st.sub[id].c === 'W') { st.cur = id; st.curKind = 'held'; return; }           // 무지개는 실제로 놓을 때 받침대를 고른다
+    if (st.sub[id].c === 'W') return turn(id, 'held');                                 // 무지개는 실제로 놓을 때 받침대를 고른다
     st.held.pop();
     place(st, id, st.sub[id].c);
   }
 }
 
-function place(st, id, to) {
+function place(st, id, to, late = false) {
   const n = st.sub[id].n;
   const before = st.ped[to].length;
   const sum = st.ped[to].reduce((a, x) => a + x, 0) + n;
@@ -85,7 +88,7 @@ function place(st, id, to) {
     st.penAt[id] = ++st.penSeq;
     st.roundPen = id;
   } else st.ped[to].push(n);
-  st.log.push({ id, n, c: st.sub[id].c, to, sum, pen, ...(st.sub[id].auto ? { auto: true } : {}) });
+  st.log.push({ id, n, c: st.sub[id].c, to, sum, pen, ...(st.sub[id].auto ? { auto: true } : {}), ...(late ? { late: true } : {}) });
 }
 
 function endRound(st, now) {
@@ -96,6 +99,7 @@ function endRound(st, now) {
     const rng = rngOf(st);
     st.lots = Object.fromEntries(st.seats.map((id) => [id, rng.next()]));              // 탈락 경계 동률에만 쓰는 추첨값
     st.phase = 'over';
+    st.deadline = null;
     return;
   }
   if (st.round % st.cfg.refillEvery === 0) for (const id of st.seats) st.hand[id] = fullHand();   // 손패와 색 칩만 복구
@@ -128,7 +132,7 @@ function autoPair(st, pid) {
 export function applyAction(st, pid, a, ctx) {
   if (a.t === 'force') {
     if (st.phase !== 'place' || !st.cur) return fail('지금은 대신 진행할 일이 없습니다');
-    return doPlace(st, st.cur, st.sub[st.cur].c === 'W' ? pickPed(st, COLORS) : st.sub[st.cur].c, ctx.now);   // 보류 없이 즉시 놓는다. 무지개는 합이 가장 큰 받침대로
+    return autoPlace(st, ctx.now);
   }
   if (!st.seats.includes(pid)) return fail('이 게임의 참가자가 아닙니다');
   if (a.r !== st.round) return fail('지난 라운드의 입력입니다');
@@ -143,6 +147,7 @@ export function applyAction(st, pid, a, ctx) {
     return ok('제출했습니다');
   }
   if (st.phase !== 'place' || st.cur !== pid) return fail('내 차례가 아닙니다');
+  if (st.deadline && ctx.now >= st.deadline) return fail('제한시간이 끝났습니다');
   if (a.t === 'hold') {
     if (st.curKind !== 'normal') return fail('이미 보류한 뒤입니다');
     if (st.heldUsed[pid]) return fail('보류는 라운드에 한 번입니다');
@@ -161,18 +166,29 @@ export function applyAction(st, pid, a, ctx) {
   return fail('알 수 없는 입력입니다');
 }
 
-function doPlace(st, id, to, now) {
+function doPlace(st, id, to, now, late = false) {
   if (st.curKind === 'normal') st.queue.shift(); else st.held.pop();
-  place(st, id, to);
+  place(st, id, to, late);
   advance(st, now);
   return ok();
 }
 
+/** 차례인 사람 몫을 보류 없이 바로 놓는다(30초를 넘겼거나 공용 화면에서 대신 진행을 눌렀을 때). 무지개는 합이 가장 큰 받침대로. */
+function autoPlace(st, now) {
+  const chip = st.sub[st.cur].c;
+  return doPlace(st, st.cur, chip === 'W' ? pickPed(st, COLORS) : chip, now, true);
+}
+
+const placeTimer = (st) => `pl${st.round}.${st.turnNo || 0}`;
+
 export function timers(st) {
-  return st.phase === 'submit' ? [{ id: 'sub' + st.round, at: st.deadline }] : [];
+  if (st.phase === 'submit') return [{ id: 'sub' + st.round, at: st.deadline }];
+  if (st.phase === 'place' && st.cur && st.deadline) return [{ id: placeTimer(st), at: st.deadline }];
+  return [];
 }
 
 export function onTimer(st, id, ctx) {
+  if (st.phase === 'place') { if (st.cur && id === placeTimer(st)) autoPlace(st, ctx.now); return; }   // 놓는 차례 시간 초과
   if (st.phase !== 'submit' || id !== 'sub' + st.round) return;
   for (const pid of st.seats) if (!st.sub[pid]) st.sub[pid] = autoPair(st, pid);
   lockRound(st, ctx.now);
