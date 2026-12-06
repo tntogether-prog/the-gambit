@@ -5,16 +5,20 @@ import assert from 'node:assert/strict';
 import { clone, ceilHalf } from '../core/util.js';
 import { makeRng } from '../core/rng.js';
 import { GAMES } from '../core/registry.js';
-import { BOTS, junkAction } from '../core/bots.js';
-import { SQUARE_ANSWERS, GYEOL_ANSWERS } from './fixtures/manual-answers.js';
+import { BOTS, junkAction, FS_POOL } from '../core/bots.js';
+import { SQUARE_ANSWERS, GYEOL_ANSWERS, HEXAGON_ANSWERS } from './fixtures/manual-answers.js';
 import { BOARDS as SQ_BOARDS } from '../games/square-count.boards.js';
 import { BOARDS as GH_BOARDS } from '../games/gyeol-hap.boards.js';
+import { BOARDS as HX_BOARDS } from '../games/hexagon.boards.js';
 import * as sq from '../games/square-count.logic.js';
 import { makeQuestion, kindBoard, levelBoard, sumCounts, kindIndex, levelIndex, planFor, STAGES, KINDS, LEVELS, LEVEL_RISE, LEVEL_LOOP, howOnes, howSparse, howBlobs, howSame } from '../games/square-count.gen.js';
 import * as h13 from '../games/heavy13.logic.js';
 import * as bw from '../games/black-white.logic.js';
 import * as gh from '../games/gyeol-hap.logic.js';
 import * as tj from '../games/twelve-janggi.logic.js';
+import * as hx from '../games/hexagon.logic.js';
+import * as b2 from '../games/black-white-2.logic.js';
+import * as fs from '../games/formula-signal.logic.js';
 
 const T0 = 1_800_000_000_000;
 // 무작위 판 수. 기본은 빠른 확인용이고, GAMBIT_SCALE=1 로 돌리면 본문에 적힌 판 수(네모 세기 1만 판 등)를 전부 돈다.
@@ -1151,6 +1155,458 @@ test('십이장기: 무작위 자동 플레이(전체 5,000판), 말 여덟 개�
     assert.ok(st.winner === 0 || st.winner === 1);
     assert.equal(result.eliminated[0], st.pids[1 - st.winner]);
   }
+});
+
+// ───────────────────────── 헥사곤 ─────────────────────────
+const hxCells = (letters) => letters.split('').map((ch) => hx.LETTERS.indexOf(ch));
+
+test('헥사곤: 한 줄로 붙은 세 칸은 27줄이고, 16판의 정답 줄이 매뉴얼 정답지와 같다', () => {
+  assert.equal(hx.CELLS.length, 19);
+  assert.equal(hx.LINES.length, 27);
+  assert.equal(new Set(hx.LINES.map((l) => l.join('-'))).size, 27);
+  assert.equal(HX_BOARDS.length, 16);
+  for (const board of HX_BOARDS) {
+    const want = HEXAGON_ANSWERS.find((a) => a.n === board.n);
+    assert.equal(board.nums.length, 19, `판 ${board.n}`);
+    const got = hx.findLines(board.nums, board.target).map((l) => l.join('-')).sort();
+    assert.equal(got.length, want.count, `판 ${board.n}`);
+    assert.deepEqual(got, want.lines.map((w) => hxCells(w).sort((a, b) => a - b).join('-')).sort(), `판 ${board.n}`);
+  }
+});
+
+test('헥사곤: 매뉴얼 손계산 사례 (A·B·C 2+4+3=9 → +1, 거꾸로 다시 부르면 −1)', () => {
+  const box = { st: hx.createState({ players: people(2), seed: 3, now: T0 }) };
+  const [A, B] = box.st.pids;
+  assert.deepEqual(box.st.board.nums.slice(0, 3), [2, 4, 3]);              // 1번 판 A·B·C
+  assert.equal(box.st.board.target, 9);
+  // 외우는 30초: 숫자는 나가고 목표는 나가지 않는다. 버저는 받지 않는다
+  let pub = hx.publicView(box.st);
+  assert.equal(pub.phase, 'memo');
+  assert.equal(pub.nums.length, 19);
+  assert.equal(pub.target, null);
+  assert.equal(act(hx, box, A, { t: 'buzz', b: 0 }, T0 + 1000).ok, false);
+  tick(hx, box, 'memo0', T0 + 30000);
+  // 숫자를 가린 뒤: 목표가 나가고 숫자는 나가지 않는다
+  pub = hx.publicView(box.st);
+  assert.equal(pub.phase, 'open');
+  assert.equal(pub.nums, null);
+  assert.equal(pub.target, 9);
+  assert.ok(!('lines' in pub) && !('found' in pub));
+  let now = T0 + 31000;
+  assert.equal(act(hx, box, A, { t: 'buzz', b: 0 }, now).ok, true);
+  assert.equal(act(hx, box, B, { t: 'buzz', b: 0 }, now + 10).ok, false);  // 먼저 누른 사람만
+  assert.equal(act(hx, box, B, { t: 'name', b: 0, cells: hxCells('ABC') }, now + 20).ok, false);
+  assert.equal(act(hx, box, A, { t: 'name', b: 0, cells: hxCells('ABC') }, now + 2000).ok, true);
+  assert.equal(box.st.score[A], 1);
+  now += 5000;
+  act(hx, box, B, { t: 'buzz', b: 0 }, now);
+  const dup = act(hx, box, B, { t: 'name', b: 0, cells: hxCells('CBA') }, now + 1000);   // 거꾸로 불러도 같은 줄
+  assert.deepEqual([dup.ok, dup.bad], [true, true]);
+  assert.equal(box.st.score[B], -1);
+  assert.deepEqual(hx.publicView(box.st).call, { id: B, kind: 'dup', delta: -1, key: '0-1-2' });
+});
+
+test('헥사곤: 합이 다름, 한 줄이 아님, 10초 초과는 −1. 정답이 모두 나오면 판을 닫고 정답 줄을 공개한다', () => {
+  const box = { st: hx.createState({ players: people(2), seed: 3, now: T0 }) };
+  const [A, B] = box.st.pids;
+  tick(hx, box, 'memo0', T0 + 30000);
+  let now = T0 + 30000;
+  const call = (pid, letters) => { now += 1000; act(hx, box, pid, { t: 'buzz', b: box.st.bi }, now); now += 1000; return act(hx, box, pid, { t: 'name', b: box.st.bi, cells: hxCells(letters) }, now); };
+  assert.equal(call(A, 'DEF').bad, true);                                 // 4+8+9=21: 합이 다름
+  assert.equal(box.st.log.at(-1).kind, 'wrong');
+  assert.equal(call(A, 'ACE').bad, true);                                 // 한 줄이 아님
+  assert.equal(box.st.log.at(-1).kind, 'noline');
+  assert.equal(act(hx, box, A, { t: 'name', b: 0, cells: [0, 0, 1] }, now + 1).ok, false);   // 버저 없이 답할 수 없다
+  act(hx, box, B, { t: 'buzz', b: 0 }, now += 1000);
+  assert.equal(act(hx, box, B, { t: 'name', b: 0, cells: [0, 0, 1] }, now + 1).ok, false);   // 같은 칸 두 번은 받지 않는다(점수 변화 없음)
+  tick(hx, box, hx.timers(box.st)[0].id, box.st.deadline);                // 10초 초과
+  assert.equal(box.st.log.at(-1).kind, 'late');
+  assert.deepEqual([box.st.score[A], box.st.score[B]], [-2, -1]);
+  assert.equal(box.st.phase, 'open');
+  // 버저를 누를 때마다 90초 침묵 시계가 다시 돈다
+  assert.equal(box.st.silenceUntil, now + 90000);
+  for (const letters of ['ABC', 'JOS', 'NOP']) assert.equal(call(B, letters).bad, undefined);
+  assert.equal(box.st.phase, 'open');
+  assert.equal(hx.publicView(box.st).last, null);                         // 판이 열려 있는 동안에는 정답 줄이 나가지 않는다
+  call(A, 'OKG');                                                         // 네 번째(마지막) 정답
+  assert.equal(box.st.phase, 'gap');
+  const pub = hx.publicView(box.st);
+  assert.equal(pub.last.why, 'all');
+  assert.equal(pub.last.lines.length, 4);
+  assert.deepEqual([box.st.score[A], box.st.score[B]], [-1, 2]);
+  // 다음 판은 6초 뒤, 또는 공용 화면의 대신 진행으로 바로
+  assert.equal(act(hx, box, '@host', { t: 'force' }, now + 1000).ok, true);
+  assert.deepEqual([box.st.bi, box.st.phase, box.st.board.n], [1, 'memo', 2]);
+  assert.equal(act(hx, box, '@host', { t: 'force' }, now + 2000).ok, false);
+  assert.equal(act(hx, box, A, { t: 'buzz', b: 0 }, now + 2000).ok, false);   // 지난 판의 입력
+});
+
+test('헥사곤: 90초 침묵과 5분 상한으로 판을 닫고, 10판 동점이면 연장 두 판, 그래도 동점이면 한 판 승부', () => {
+  const box = { st: hx.createState({ players: people(2), seed: 5, now: T0 }) };
+  const [A, B] = box.st.pids;
+  const open = () => tick(hx, box, 'memo' + box.st.bi, box.st.memoUntil);
+  const quiet = () => { const t = hx.timers(box.st).find((x) => x.id.startsWith('quiet')); tick(hx, box, t.id, t.at); };
+  const next = () => tick(hx, box, 'gap' + box.st.bi, box.st.gapUntil);
+  open();
+  assert.deepEqual(hx.timers(box.st).map((t) => t.at - box.st.silenceUntil + 90000), [90000, 300000]);
+  // 오답으로 90초를 계속 미뤄도 숫자를 가린 뒤 5분이면 닫힌다
+  let now = box.st.silenceUntil - 90000;
+  const end = box.st.boardEnd;
+  while (now + 80000 < end) { now += 80000; act(hx, box, A, { t: 'buzz', b: 0 }, now); act(hx, box, A, { t: 'name', b: 0, cells: hxCells('ACE') }, now + 1000); }
+  assert.equal(box.st.phase, 'open');
+  tick(hx, box, 'board0', end);
+  assert.equal(box.st.last.why, 'time');
+  const minus = box.st.score[A];
+  assert.ok(minus < 0);
+  next();
+  // 2~10판은 침묵으로 닫는다. B가 10판에서 같은 만큼 틀려 동점을 만든다
+  for (let i = 1; i < 9; i++) { open(); quiet(); assert.equal(box.st.last.why, 'silence'); next(); }
+  open();
+  now = box.st.silenceUntil - 90000;
+  for (let k = 0; k < -minus; k++) { now += 2000; act(hx, box, B, { t: 'buzz', b: 9 }, now); act(hx, box, B, { t: 'name', b: 9, cells: hxCells('ACE') }, now + 500); }
+  assert.equal(box.st.score[A], box.st.score[B]);
+  quiet();
+  assert.deepEqual([box.st.mode, hx.isOver(box.st)], ['ext', false]);    // 동점: 연장
+  next(); open(); quiet(); next(); open(); quiet();
+  assert.equal(box.st.mode, 'sudden');                                    // 연장 두 판도 동점
+  next(); open();
+  assert.equal(box.st.bi, 12);
+  act(hx, box, B, { t: 'buzz', b: 12 }, box.st.silenceUntil - 80000);
+  act(hx, box, B, { t: 'name', b: 12, cells: hxCells('ACE') }, box.st.deadline - 5);   // 한 판 승부에서 오답: 즉시 패배
+  assert.ok(hx.isOver(box.st));
+  assert.equal(box.st.winner, A);
+  assert.equal(hx.getResult(box.st).eliminated[0], B);
+  assert.equal(hx.publicView(box.st).last.lines.length, box.st.lines.length);
+});
+
+test('헥사곤: 한 판 승부에서 양쪽 다 90초 침묵이면 추첨하고, 정답이면 바로 이긴다', () => {
+  const sudden = (seed) => {
+    const box = { st: hx.createState({ players: people(2), seed, now: T0 }) };
+    for (let i = 0; i < 12; i++) {
+      tick(hx, box, 'memo' + box.st.bi, box.st.memoUntil);
+      const t = hx.timers(box.st).find((x) => x.id.startsWith('quiet')); tick(hx, box, t.id, t.at);
+      tick(hx, box, 'gap' + box.st.bi, box.st.gapUntil);
+    }
+    tick(hx, box, 'memo' + box.st.bi, box.st.memoUntil);
+    assert.equal(box.st.mode, 'sudden');
+    return box;
+  };
+  const a = sudden(7);
+  const t = hx.timers(a.st).find((x) => x.id.startsWith('quiet')); tick(hx, a, t.id, t.at);
+  assert.ok(hx.isOver(a.st) && a.st.byLot);
+  assert.match(hx.getResult(a.st).rankings[0].label, /추첨/);
+  const b = sudden(8);
+  const pid = b.st.pids[1];
+  act(hx, b, pid, { t: 'buzz', b: 12 }, b.st.silenceUntil - 80000);
+  act(hx, b, pid, { t: 'name', b: 12, cells: b.st.lines[0].split('-').map(Number) }, b.st.deadline - 5);
+  assert.ok(hx.isOver(b.st));
+  assert.deepEqual([b.st.winner, b.st.byLot], [pid, false]);
+});
+
+test('헥사곤: 무작위 자동 플레이(전체 3,000판), 숫자와 정답 줄은 정해진 때에만 공개 정보에 있다', () => {
+  for (let seed = 1; seed <= runs(3000); seed++) {
+    const { st, result } = playOut(hx, 2, seed, { check: (s, pub) => {
+      assert.ok(!('lines' in pub) && !('found' in pub) && !('board' in pub));
+      assert.equal(pub.nums !== null, s.phase === 'memo');
+      assert.equal(pub.target !== null, s.phase === 'open' || s.phase === 'name');
+      assert.equal(pub.last !== null && pub.last !== undefined, (s.phase === 'gap' || s.phase === 'over') && !!s.last);
+      assert.ok(s.found.every((k) => s.lines.includes(k)) && new Set(s.found).size === s.found.length);
+    } });
+    assert.ok(st.bi + 1 >= 10 && st.bi + 1 <= 13);
+    assert.equal(result.eliminated.length, 1);
+    if (!st.byLot && st.mode !== 'sudden') assert.ok(st.score[st.winner] > st.score[result.eliminated[0]]);
+  }
+});
+
+// ───────────────────────── 흑과 백 II ─────────────────────────
+/** 흑과 백 II 한 판을 연다. 첫 선은 A(P1)로 정해 둔다. */
+function b2Open(seed = 1) {
+  const box = { st: b2.createState({ players: people(2), seed, now: T0 }) };
+  const chooser = box.st.chooser;
+  act(b2, box, chooser, { t: 'first', who: chooser === 'P1' ? 'me' : 'you' }, T0 + 1);
+  let now = T0 + 1;
+  /** 한 회: 선이 lead를, 후가 follow를 낸다. 숫자는 P1, P2 기준이 아니라 선·후 기준이다. */
+  const round = (ln, fn) => {
+    const { set, round: r, lead } = box.st;
+    const follow = box.st.pids.find((id) => id !== lead);
+    const a = act(b2, box, lead, { t: 'play', s: set, r, n: ln }, ++now);
+    const b = act(b2, box, follow, { t: 'play', s: set, r, n: fn }, ++now);
+    return [a, b];
+  };
+  /** P1이 a를, P2가 b를 내는 한 회(누가 선이든). */
+  const duel = (a, b) => (box.st.lead === 'P1' ? round(a, b) : round(b, a));
+  return { box, round, duel, tick: () => ++now };
+}
+
+test('흑과 백 II: 매뉴얼 손계산 사례 (잔액 80에서 1 → 60~79·검정, 백 10 > 흑 9), 9회 뒤 점수가 높은 쪽이 승리', () => {
+  assert.deepEqual([0, 9, 10, 99].map(b2.colorOf), ['B', 'B', 'W', 'W']);
+  assert.deepEqual([0, 19, 20, 79, 80, 99].map(b2.bandOf), [0, 0, 1, 3, 4, 4]);       // 0과 19는 같은 범위로 보인다
+  const { box, duel } = b2Open(1);
+  const [A, B] = ['P1', 'P2'];
+  assert.equal(box.st.lead, A);
+  assert.deepEqual(box.st.left, { P1: 99, P2: 99 });
+  // A가 19를 내면 80이 남는다(범위 80~99). 이어서 선으로 1을 내면 79, 범위가 60~79로 바뀌고 색은 검정이다. B가 고르기 전에 표시가 바뀐다
+  duel(19, 0);
+  assert.deepEqual([box.st.left[A], b2.publicView(box.st).band[A], box.st.lead], [80, 4, A]);
+  act(b2, box, A, { t: 'play', s: 1, r: 2, n: 1 }, T0 + 100);
+  let pub = b2.publicView(box.st);
+  assert.deepEqual([pub.phase, pub.leadColor, pub.band[A], pub.band[B]], ['follow', 'B', 3, 4]);
+  assert.ok(!JSON.stringify(pub).includes('"ln"') && !('left' in pub) && !('leadBid' in pub));   // 숫자는 나가지 않는다
+  assert.equal(b2.playerView(box.st, A).myLead, 1);
+  assert.equal(b2.playerView(box.st, B).myLead, null);
+  act(b2, box, B, { t: 'play', s: 1, r: 2, n: 0 }, T0 + 101);                             // 1 > 0: A 2점
+  // A 10, B 9 → 백 10이 흑 9를 이긴다. A +1, A가 다음 선
+  duel(10, 9);
+  pub = b2.publicView(box.st);
+  assert.deepEqual([pub.log.at(-1).lc, pub.log.at(-1).fc, pub.log.at(-1).win, box.st.score[A], box.st.lead], ['W', 'B', A, 3, A]);
+  // 같은 수는 점수 없이 직전 선을 유지한다. 같은 수를 여러 번 내도 된다
+  duel(5, 5); duel(5, 5);
+  assert.deepEqual([box.st.score[A], box.st.score[B], box.st.lead, box.st.round], [3, 0, A, 6]);
+  // 남은 포인트보다 큰 수, 음수, 소수는 받지 않는다
+  assert.equal(act(b2, box, A, { t: 'play', s: 1, r: 6, n: box.st.left[A] + 1 }, T0 + 200).ok, false);
+  assert.equal(act(b2, box, A, { t: 'play', s: 1, r: 6, n: -1 }, T0 + 200).ok, false);
+  assert.equal(act(b2, box, A, { t: 'play', s: 1, r: 6, n: 2.5 }, T0 + 200).ok, false);
+  assert.equal(act(b2, box, B, { t: 'play', s: 1, r: 6, n: 1 }, T0 + 200).ok, false);     // 후는 선이 낸 뒤에만
+  // 6회는 A가, 7~9회는 B가 이긴다. 아무도 5점에 닿지 못했으므로 9회까지 하고 4대3으로 A 승리
+  duel(1, 0);
+  duel(0, 20); duel(0, 20); duel(0, 20);
+  assert.ok(b2.isOver(box.st));
+  assert.equal(box.st.winner, A);
+  assert.match(b2.getResult(box.st).note, /4:3/);
+  assert.ok('ln' in b2.publicView(box.st).log[0]);                                         // 끝난 뒤에는 숫자를 공개한다
+});
+
+test('흑과 백 II: 5점에 닿으면 바로 승리, 9회 동점이면 남은 포인트를 버리고 33포인트로 세 번 연장', () => {
+  const quick = b2Open(2);
+  for (let i = 0; i < 5; i++) quick.duel(3, 0);                                            // A 5연승
+  assert.ok(b2.isOver(quick.box.st));
+  assert.deepEqual([quick.box.st.winner, quick.box.st.round, quick.box.st.left.P1], ['P1', 5, 84]);
+
+  // 매뉴얼 사례: 9회 뒤 4대4면 남은 포인트를 양쪽 모두 버리고 새 33대33으로 세 번 연장한다
+  const tie = b2Open(4);
+  for (let i = 0; i < 4; i++) tie.duel(10, 0);                                             // A 4점
+  for (let i = 0; i < 4; i++) tie.duel(0, 17);                                             // B 4점
+  assert.deepEqual([tie.box.st.left.P1, tie.box.st.left.P2], [59, 31]);                    // 9회 직전 4대4
+  tie.duel(7, 7);                                                                          // 9회 무승부 → 4대4
+  const st = tie.box.st;
+  assert.equal(b2.isOver(st), false);
+  assert.deepEqual([st.set, st.round, st.rounds, st.sudden], [2, 1, 3, false]);
+  assert.deepEqual(st.left, { P1: 33, P2: 33 });                                           // 남은 52와 24는 버린다
+  assert.deepEqual(st.score, { P1: 0, P2: 0 });
+  assert.deepEqual(st.sets, [{ P1: 4, P2: 4 }]);
+  assert.equal(st.lead, 'P2');                                                             // 선은 평소 규칙대로 이어진다(마지막으로 이긴 B, 9회는 비겨서 유지)
+  assert.equal(b2.publicView(st).need, 2);
+  assert.equal(act(b2, tie.box, 'P2', { t: 'play', s: 2, r: 1, n: 34 }, T0 + 500).ok, false);   // 새 예산은 33
+  tie.duel(0, 33); tie.duel(1, 0); tie.duel(1, 0);                                         // 연장: B가 33을 다 써서 1점, 이어서 A가 두 번 이겨 2점으로 승리
+  assert.ok(b2.isOver(tie.box.st));
+  assert.equal(tie.box.st.winner, 'P1');
+});
+
+test('흑과 백 II: 30초 미제출은 0, 연장 두 세트도 비기면 한 번씩 겨루고 세 번 내내 같으면 추첨', () => {
+  const box = { st: b2.createState({ players: people(2), seed: 9, now: T0 }) };
+  // 아무도 누르지 않는다: 첫 선 추첨, 매 회 0대0 무승부
+  tick(b2, box, 'choose', box.st.deadline);
+  assert.equal(box.st.firstByLot, true);
+  const firstLead = box.st.lead;
+  let steps = 0;
+  const pass = () => { const t = b2.timers(box.st)[0]; tick(b2, box, t.id, t.at); steps++; };
+  for (let i = 0; i < 18; i++) pass();                                                     // 본 세트 9회
+  assert.deepEqual([box.st.set, box.st.left.P1, box.st.lead], [2, 33, firstLead]);         // 0만 냈으므로 99가 남았지만 버리고 33
+  for (let i = 0; i < 12; i++) pass();                                                     // 연장 두 세트(3회씩)
+  assert.deepEqual([box.st.set, box.st.sudden, box.st.rounds], [4, true, 3]);
+  assert.equal(b2.publicView(box.st).need, 1);
+  for (let i = 0; i < 4; i++) pass();                                                      // 한 번 승부 두 번 무승부
+  assert.equal(b2.isOver(box.st), false);
+  pass(); pass();                                                                          // 세 번째도 무승부 → 추첨
+  assert.ok(b2.isOver(box.st) && box.st.byLot);
+  assert.equal(b2.getResult(box.st).rankings[0].label, '추첨 승');
+  assert.equal(steps, 36);
+
+  // 한 번 승부에서는 높은 수를 낸 쪽이 바로 이긴다
+  const s = { st: b2.createState({ players: people(2), seed: 10, now: T0 }) };
+  tick(b2, s, 'choose', s.st.deadline);
+  for (let i = 0; i < 30; i++) { const t = b2.timers(s.st)[0]; tick(b2, s, t.id, t.at); }
+  assert.equal(s.st.sudden, true);
+  const lead = s.st.lead, follow = s.st.pids.find((id) => id !== lead);
+  act(b2, s, lead, { t: 'play', s: 4, r: 1, n: 3 }, s.st.deadline - 10);
+  act(b2, s, follow, { t: 'play', s: 4, r: 1, n: 4 }, s.st.deadline - 9);
+  assert.deepEqual([b2.isOver(s.st), s.st.winner, s.st.byLot], [true, follow, false]);
+});
+
+test('흑과 백 II: 무작위 자동 플레이(전체 5,000판), 낸 수의 합은 예산을 넘지 않고 숫자는 끝날 때까지 공개 정보에 없다', () => {
+  for (let seed = 1; seed <= runs(5000); seed++) {
+    const { st, result } = playOut(b2, 2, seed, { check: (s, pub) => {
+      for (const id of s.pids) {
+        assert.ok(Number.isInteger(s.left[id]) && s.left[id] >= 0);
+        const spent = s.log.filter((e) => e.set === s.set).reduce((sum, e) => sum + (e.lead === id ? e.ln : e.fn), 0) + (s.phase === 'follow' && s.lead === id ? s.leadBid : 0);
+        assert.equal(spent + s.left[id], s.set === 1 ? 99 : 33);
+        assert.equal(pub.band[id], Math.min(4, Math.floor(s.left[id] / 20)));
+      }
+      if (s.phase !== 'over') assert.ok(!/"(ln|fn|left|leadBid)"/.test(JSON.stringify(pub)));
+    } });
+    assert.equal(result.eliminated.length, 1);
+    assert.ok(st.set >= 1 && st.set <= 4);
+    if (!st.byLot) assert.ok(st.score[st.winner] > st.score[result.eliminated[0]]);
+  }
+});
+
+// ───────────────────────── 수식 신호등 ─────────────────────────
+test('수식 신호등: 예비식 13개와 방송 우승 수식은 규칙에 맞는 아홉 칸 식이다', () => {
+  assert.equal(fs.SPARES.length, 13);
+  assert.equal(new Set(fs.SPARES).size, 13);
+  for (const f of fs.SPARES) assert.deepEqual([f.length, fs.checkFormula(f).ok], [9, true], f);
+  assert.deepEqual(fs.checkFormula('47=2^5+15'), { ok: true, values: [47, 47] });       // 방송 우승 수식: 2^5 = 32를 먼저 계산한다
+  for (const f of FS_POOL) assert.equal(fs.checkFormula(f).ok, true, f);                // 가상 참가자가 쓰는 식
+});
+
+test('수식 신호등: 비밀식 검사 (0으로 시작하는 수, 연달아 쓴 기호, 나누어떨어지지 않는 나눗셈, 0 나누기, 0의 0제곱, 10000 초과, 계산 순서)', () => {
+  const why = (f) => { const r = fs.checkFormula(f); return r.ok ? 'ok' : r.error; };
+  assert.equal(why('12+3=10+5'), 'ok');
+  assert.match(why('02+3=10-5'), /0으로 시작/);                          // 매뉴얼 사례: 양변이 5여도 첫 수가 0으로 시작해 거절
+  assert.equal(fs.isGuess('02+3=10-5'), true);                           // 추측으로는 낼 수 있다
+  assert.match(why('12+3=15'), /아홉 칸/);
+  assert.match(why('123456789'), /등호/);
+  assert.match(why('1++2=3+00'), /연달아|처음과 끝/);
+  assert.match(why('=12+3=15+'), /처음과 끝/);
+  assert.match(why('-1+2=1+0+'), /처음과 끝/);                           // 음수 부호는 없다
+  assert.match(why('12+3=10+6'), /값이 다릅니다 \(15, 16\)/);
+  assert.match(why('7/2+0=7/2'), /나누어떨어지지/);                      // 7÷2는 정수가 아니다(사용자 결정 12/04: 나누어떨어질 때만)
+  assert.match(why('5/0+1=5/0'), /0으로 나눌/);
+  assert.match(why('0^0+1=1+1'), /0의 0제곱/);
+  assert.match(why('9^9=9^9+0'), /10000/);
+  assert.match(why('999*99=99'), /10000/);                               // 999×99 = 98901
+  assert.match(why('100*100=0'), /값이 다릅니다 \(10000, 0\)/);           // 정확히 10000은 넘은 것이 아니다
+  // 계산 순서: ^는 오른쪽부터, 그다음 ×÷, 그다음 +−를 왼쪽부터
+  assert.deepEqual(fs.checkFormula('2^3^2=512').values, [512, 512]);      // 2^(3^2)
+  assert.deepEqual(fs.checkFormula('2+3*4=7*2').values, [14, 14]);
+  assert.deepEqual(fs.checkFormula('8/4/2=9-8').values, [1, 1]);          // (8÷4)÷2
+  assert.deepEqual(fs.checkFormula('9-5-3=7-6').values, [1, 1]);          // (9−5)−3
+  assert.deepEqual(fs.checkFormula('1-2=3-4+0').values, [-1, -1]);        // 계산 결과가 음수인 것은 된다
+  assert.deepEqual(fs.checkFormula('4+4=2*4=8').values, [8, 8, 8]);       // 등호가 둘이면 세 값이 모두 같아야 한다
+  assert.match(why('4+4=2*4=9'), /값이 다릅니다/);
+  assert.equal(fs.isGuess('12+3=10+'), false);
+  assert.equal(fs.isGuess('12+3=10+x'), false);
+});
+
+test('수식 신호등: 색 판정 매뉴얼 사례 (초록을 먼저 지우고, 남은 글자 수만큼만 노랑)', () => {
+  assert.equal(fs.judge('12+3=10+5', '111111111'), 'GRRRRGRRR');         // 정답의 1은 1번과 6번 칸에만 있다
+  assert.equal(fs.judge('12+3=10+5', '12+3=10+5'), 'GGGGGGGGG');
+  assert.equal(fs.judge('12+3=10+5', '21+3=10+5'), 'YYGGGGGGG');
+  assert.equal(fs.judge('12+3=10+5', '+++++++++'), 'RRGRRRRGR');         // +는 두 개뿐이고 둘 다 초록으로 썼으므로 나머지는 빨강
+  assert.equal(fs.judge('12+3=10+5', '1+1+1+1+1'), 'GYYRRRRGR');         // 1번 칸 1과 8번 칸 +는 초록. 남은 +와 1은 하나씩뿐이라 왼쪽의 2번·3번 칸만 노랑이고 그 뒤는 빨강
+});
+
+/** 수식 신호등 한 판을 열고 두 사람의 비밀식을 잠근다. */
+function fsOpen(a = '12+3=10+5', b = '14-2=15-3', seed = 1) {
+  const box = { st: fs.createState({ players: people(2), seed, now: T0 }) };
+  let now = T0;
+  const lock = (pid, f) => act(fs, box, pid, { t: 'secret', m: box.st.match, f }, ++now);
+  const guess = (pid, g) => act(fs, box, pid, { t: 'guess', m: box.st.match, r: box.st.round, g }, ++now);
+  if (a) lock('P1', a);
+  if (b) lock('P2', b);
+  return { box, lock, guess };
+}
+
+test('수식 신호등: 비밀식은 한 번 잠그면 못 바꾸고, 둘 다 잠그면 바로 1차례. 색 힌트는 둘 다 낸 뒤에 각자에게만 간다', () => {
+  const box = { st: fs.createState({ players: people(2), seed: 1, now: T0 }) };
+  assert.deepEqual(fs.timers(box.st), [{ id: 's1', at: T0 + 300000 }]);
+  assert.equal(act(fs, box, 'P1', { t: 'secret', m: 1, f: '02+3=10-5' }, T0 + 1).ok, false);
+  assert.equal(act(fs, box, 'P1', { t: 'guess', m: 1, r: 0, g: '111111111' }, T0 + 1).ok, false);
+  assert.equal(act(fs, box, 'P1', { t: 'secret', m: 1, f: '12+3=10+5' }, T0 + 2).ok, true);
+  assert.equal(act(fs, box, 'P1', { t: 'secret', m: 1, f: '14-2=15-3' }, T0 + 3).ok, false);     // 다시 잠글 수 없다
+  let pub = fs.publicView(box.st);
+  assert.deepEqual([pub.phase, pub.done.P1, pub.done.P2], ['secret', true, false]);
+  assert.ok(!JSON.stringify(pub).includes('12+3'));                                              // 비밀식은 공개 정보에 없다
+  assert.equal(fs.playerView(box.st, 'P1').secret, '12+3=10+5');
+  assert.equal(fs.playerView(box.st, 'P2').secret, null);
+  act(fs, box, 'P2', { t: 'secret', m: 1, f: '14-2=15-3' }, T0 + 4);
+  assert.deepEqual([box.st.phase, box.st.round, box.st.deadline], ['guess', 1, T0 + 4 + 300000]);
+  // P1이 먼저 내도 P2가 낼 때까지 색은 나오지 않는다
+  assert.equal(act(fs, box, 'P1', { t: 'guess', m: 1, r: 1, g: '12+3' }, T0 + 5).ok, false);     // 아홉 칸이 아니다
+  assert.equal(act(fs, box, 'P1', { t: 'guess', m: 1, r: 1, g: '111111111' }, T0 + 6).ok, true);
+  assert.equal(act(fs, box, 'P1', { t: 'guess', m: 1, r: 1, g: '222222222' }, T0 + 7).ok, false);  // 한 차례에 한 번
+  assert.deepEqual([fs.playerView(box.st, 'P1').guess, fs.playerView(box.st, 'P1').hist.length], ['111111111', 0]);
+  pub = fs.publicView(box.st);
+  assert.deepEqual([pub.done.P1, pub.done.P2], [true, false]);
+  assert.ok(!JSON.stringify(pub).includes('111111111') && !('hist' in pub) && !('secret' in pub));
+  act(fs, box, 'P2', { t: 'guess', m: 1, r: 1, g: '02+3=10-5' }, T0 + 8);                        // 추측은 참인 식이 아니어도 된다
+  assert.equal(box.st.round, 2);
+  assert.deepEqual(fs.playerView(box.st, 'P1').hist, [{ r: 1, g: '111111111', fb: fs.judge('14-2=15-3', '111111111') }]);
+  assert.deepEqual(fs.playerView(box.st, 'P2').hist, [{ r: 1, g: '02+3=10-5', fb: fs.judge('12+3=10+5', '02+3=10-5') }]);
+  assert.equal(fs.playerView(box.st, 'P2').hist[0].fb, 'RGGGGGGRG');
+  assert.ok(!('hist' in fs.publicView(box.st)));
+  // 맞히면 그 차례에 승리하고, 끝난 뒤에는 모두 공개한다
+  act(fs, box, 'P1', { t: 'guess', m: 1, r: 2, g: '14-2=15-3' }, T0 + 9);
+  act(fs, box, 'P2', { t: 'guess', m: 1, r: 2, g: '12+3=10+6' }, T0 + 10);
+  assert.ok(fs.isOver(box.st));
+  assert.deepEqual([box.st.winner, box.st.why], ['P1', 'solved']);
+  pub = fs.publicView(box.st);
+  assert.deepEqual(pub.secret, { P1: '12+3=10+5', P2: '14-2=15-3' });
+  assert.equal(pub.hist.P2.length, 2);
+  assert.equal(fs.getResult(box.st).rankings[0].label, '2차례에 맞힘');
+});
+
+test('수식 신호등: 5분 안에 비밀식을 못 내면 예비식, 추측을 못 내면 그 차례 색 힌트 없음, 같은 차례에 둘 다 맞히면 새 식으로 다시', () => {
+  const { box, guess } = fsOpen('12+3=10+5', null);
+  tick(fs, box, 's1', box.st.deadline);                                   // P2는 비밀식을 내지 못했다
+  assert.ok(fs.SPARES.includes(box.st.secret.P2));
+  assert.deepEqual([box.st.spare.P1, box.st.spare.P2, box.st.phase, box.st.round], [false, true, 'guess', 1]);
+  assert.equal(fs.playerView(box.st, 'P2').spare, true);
+  // 1차례: P1만 낸다. 마감이 되면 P2는 색 힌트 없이 넘어간다
+  guess('P1', '111111111');
+  tick(fs, box, 'g1.1', box.st.deadline);
+  assert.equal(box.st.round, 2);
+  assert.deepEqual(box.st.hist.P2, [{ r: 1, g: null, fb: null }]);
+  assert.equal(box.st.hist.P1[0].fb.length, 9);
+  // 2차례: 둘 다 맞힌다 → 새 식으로 다시
+  const spare = box.st.secret.P2;
+  guess('P1', spare); guess('P2', '12+3=10+5');
+  assert.equal(fs.isOver(box.st), false);
+  assert.deepEqual([box.st.match, box.st.phase, box.st.round], [2, 'secret', 0]);
+  assert.deepEqual(box.st.secret, { P1: null, P2: null });
+  assert.deepEqual(fs.publicView(box.st).last, { match: 1, round: 2, secret: { P1: '12+3=10+5', P2: spare } });
+  assert.equal(act(fs, box, 'P1', { t: 'secret', m: 1, f: '12+3=10+5' }, T0 + 99).ok, false);    // 지난 판 번호의 입력
+  // 새 판에서 둘 다 못 내면 서로 다른 예비식을 받고, 이미 쓴 예비식은 다시 나오지 않는다
+  tick(fs, box, 's2', box.st.deadline);
+  assert.equal(new Set([spare, box.st.secret.P1, box.st.secret.P2]).size, 3);
+  // 공용 화면의 대신 진행: 지금 차례를 바로 닫는다
+  assert.equal(act(fs, box, '@host', { t: 'force' }, T0 + 1000).ok, true);
+  assert.equal(box.st.round, 2);
+});
+
+test('수식 신호등: 12차례 뒤에는 최고 초록 수, 같으면 초록+노랑 수, 그래도 같으면 추첨', () => {
+  // 최고 초록 수로 갈림
+  const a = fsOpen('12+3=10+5', '14-2=15-3');
+  for (let r = 1; r <= 12; r++) { a.guess('P1', r === 5 ? '14-2=15-9' : '000000000'); a.guess('P2', '999999999'); }
+  assert.ok(fs.isOver(a.box.st));
+  assert.deepEqual([a.box.st.winner, a.box.st.why, a.box.st.best.P1.g, a.box.st.best.P2.g], ['P1', 'green', 8, 0]);
+  assert.equal(fs.getResult(a.box.st).rankings[0].label, '최고 초록 8개');
+  // 초록 수가 같으면 초록+노랑
+  const b = fsOpen('12+3=10+5', '14-2=15-3');
+  for (let r = 1; r <= 12; r++) { b.guess('P1', '1+=999999'); b.guess('P2', '1+3999999'); }   // P1: 초록 1(1), 노랑 1(=)·+는 없음 → 초록+노랑 2 / P2: 초록 1(1), 노랑 +와 3 → 3
+  assert.deepEqual([b.box.st.best.P1, b.box.st.best.P2], [{ g: 1, gy: 2 }, { g: 1, gy: 3 }]);
+  assert.deepEqual([b.box.st.winner, b.box.st.why], ['P2', 'both']);
+  // 아무도 내지 않으면 12차례 뒤 추첨
+  const c = fsOpen('12+3=10+5', '14-2=15-3');
+  for (let r = 1; r <= 12; r++) tick(fs, c.box, `g1.${r}`, c.box.st.deadline);
+  assert.deepEqual([fs.isOver(c.box.st), c.box.st.why, c.box.st.byLot], [true, 'lot', true]);
+});
+
+test('수식 신호등: 무작위 자동 플레이(전체 2,000판), 비밀식과 추측은 끝날 때까지 공개 정보에 없다', () => {
+  let rematches = 0, solved = 0;
+  for (let seed = 1; seed <= runs(2000); seed++) {
+    const { st, result } = playOut(fs, 2, seed, { check: (s, pub) => {
+      if (s.phase === 'over') return;
+      assert.ok(!('secret' in pub) && !('hist' in pub) && !('best' in pub) && !('cur' in pub));
+      for (const id of s.pids) if (s.secret[id]) assert.equal(fs.checkFormula(s.secret[id]).ok, true);
+      for (const id of s.pids) for (const h of s.hist[id]) assert.equal(h.fb, h.g ? fs.judge(s.secret[s.pids.find((p) => p !== id)], h.g) : null);
+    } });
+    assert.equal(result.eliminated.length, 1);
+    assert.ok(st.round >= 1 && st.round <= 12);
+    rematches += st.match - 1;
+    if (st.why === 'solved') solved++;
+  }
+  assert.ok(solved > 0, '맞혀서 끝난 판이 있어야 한다');
 });
 
 // ───────────────────────── 공통 ─────────────────────────

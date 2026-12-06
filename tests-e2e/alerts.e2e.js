@@ -118,7 +118,7 @@ assert.equal(await host.$('.lobby-tip'), null, '점검을 한 번 하면 대기�
 
 // ───── 흑과 백: 첫 선 지정 ─────
 await host.click('button:has-text("게임 고르기")');
-await host.click('.game-card:has-text("흑과 백")');
+await host.click('.game-card:has(h3:text-is("흑과 백"))');
 await host.click('button:has-text("규칙 안내로")');
 await host.click('button:has-text("게임 시작")');
 await host.waitForFunction(() => window.__engine.s.phase === 'play');

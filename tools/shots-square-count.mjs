@@ -46,7 +46,7 @@ for (let i = 0; i < PEOPLE; i++) {
   phones.push(page);
 }
 await host.click('button:has-text("게임 고르기")');
-await host.click('.game-card:has-text("네모 세기")');
+await host.click('.game-card:has(h3:text-is("네모 세기"))');
 await host.click('button:has-text("규칙 안내로")');
 await host.waitForSelector('.rule-list');
 await sleep(300);

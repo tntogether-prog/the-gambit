@@ -1,0 +1,183 @@
+// 새로 넣은 게임의 화면을 장면별로 캡처한다. 눈으로 확인하는 용도.
+// 로컬 시험 서버를 띄우고 크롬에서 공용 화면 1개와 폰 여러 대를 열어, 화면의 버튼을 실제로 눌러 가며 장면을 만든다.
+//   node tools/shots-games.mjs <출력폴더> [게임 id, 쉼표로 여러 개. 생략하면 전부] [공용화면 가로x세로=1366x768]
+import { readFile, mkdir } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+import { startRelay } from '../server/relay.js';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const OUT = process.argv[2] || 'shots-games';
+const ONLY = (process.argv[3] || '').split(',').filter(Boolean);
+const [HW, HH] = (process.argv[4] || '1366x768').split('x').map(Number);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+await mkdir(OUT, { recursive: true });
+const config = await readFile(`${ROOT}config.js`, 'utf8');
+const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
+const base = `http://127.0.0.1:${relay.port}`;
+const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
+const errors = [];
+const watch = (page, tag) => { page.on('pageerror', (e) => errors.push(`${tag}: ${e.message}`)); page.on('console', (m) => { if (m.type() === 'error') errors.push(`${tag} console: ${m.text()}`); }); };
+const NAMES = ['가온', '나래', '다온', '라온', '마루', '바다'];
+
+/** 방 하나를 열고 폰 n대를 넣은 뒤 게임을 시작한다. */
+async function open(title, n) {
+  const host = await (await browser.newContext({ viewport: { width: HW, height: HH }, deviceScaleFactor: 2 })).newPage();
+  watch(host, '공용');
+  await host.goto(`${base}/host.html?new=1`);
+  await host.waitForSelector('.code.xl');
+  const code = (await host.textContent('.code.xl')).trim();
+  const phones = [];
+  for (let i = 0; i < n; i++) {
+    const vp = i === 0 ? { width: 390, height: 844 } : { width: 360, height: 640 };
+    const page = await (await browser.newContext({ viewport: vp, isMobile: true, hasTouch: true, deviceScaleFactor: 2 })).newPage();
+    watch(page, `폰${i + 1}`);
+    await page.goto(`${base}/play.html?room=${code}`);
+    await page.fill('input[name=name]', NAMES[i]);
+    await page.click('button:has-text("참가하기")');
+    await page.waitForSelector('text=대기실');
+    phones.push(page);
+  }
+  await host.click('button:has-text("게임 고르기")');
+  await host.click(`.game-card:has(h3:text-is("${title}"))`);
+  await host.click('button:has-text("규칙 안내로")');
+  await host.waitForSelector('.rule-list');
+  await sleep(300);
+  return { host, phones };
+}
+const st = (host) => host.evaluate(() => window.__engine.s.game.st);
+const until = (host, fn, arg) => host.waitForFunction(fn, arg, { timeout: 60000 });
+/** 엔진의 다음 타이머가 곧 울리도록 게임 안의 마감 시각을 앞당긴다(규칙 숫자는 건드리지 않고 기다리는 시간만 줄인다). */
+const hurry = (host, ms) => host.evaluate((d) => { const e = window.__engine; e.s.game.st && e.game.logic.shiftTime(e.s.game.st, -d); e.touch && e.touch(); }, ms);
+const overflow = (page) => page.evaluate(() => ({ x: document.documentElement.scrollWidth - window.innerWidth, y: document.documentElement.scrollHeight - window.innerHeight }));
+
+async function snap(tag, name, { host, phones }, which = [0, 1]) {
+  await sleep(350);
+  const over = [await overflow(host)];
+  await host.screenshot({ path: `${OUT}/${tag}-${name}-host.png` });
+  for (const i of which) { over.push(await overflow(phones[i])); await phones[i].screenshot({ path: `${OUT}/${tag}-${name}-phone${i + 1}.png`, fullPage: true }); }
+  console.log(`${tag} ${name}: 가로 넘침 ${over.map((o) => o.x).join('/')} · 세로 넘침 ${over.map((o) => o.y).join('/')} (공용/폰 순서)`);
+}
+
+const SCENES = {
+  async hexagon() {
+    const room = await open('헥사곤', 2);
+    const { host, phones } = room;
+    await snap('hexagon', '0-rules', room, [0]);
+    await host.click('button:has-text("게임 시작")');
+    await until(host, () => window.__engine.s.phase === 'play');
+    await snap('hexagon', '1-memo', room);
+    await until(host, () => window.__engine.s.game.st.phase === 'open');
+    await snap('hexagon', '2-open', room);
+    // 폰1이 버저를 누르고 정답 줄을 고른다
+    const s = await st(host);
+    const first = s.lines[0].split('-').map(Number);
+    await phones[0].click('.hx-buzz');
+    await phones[0].waitForSelector('button.hx-cell');
+    for (const i of first.slice(0, 2)) await phones[0].click(`button.hx-cell[data-cell="${i}"]`);
+    await snap('hexagon', '3-name', room);
+    await phones[0].click(`button.hx-cell[data-cell="${first[2]}"]`);
+    await phones[0].click('button:has-text("확정")');
+    await until(host, () => window.__engine.s.game.st.phase === 'open');
+    await snap('hexagon', '4-hit', room);
+    // 폰2가 버저를 누르고 틀린 줄을 고른다
+    await phones[1].click('.hx-buzz');
+    await phones[1].waitForSelector('button.hx-cell');
+    const wrong = [[3, 4, 5], [0, 1, 2], [7, 8, 9]].find((l) => !s.lines.includes(l.join('-')));
+    for (const i of wrong) await phones[1].click(`button.hx-cell[data-cell="${i}"]`);
+    await phones[1].click('button:has-text("확정")');
+    await until(host, () => window.__engine.s.game.st.phase === 'open');
+    await snap('hexagon', '5-wrong', room);
+    // 남은 정답을 모두 맞혀 판을 닫는다
+    for (const key of s.lines.slice(1)) {
+      await phones[0].click('.hx-buzz');
+      await phones[0].waitForSelector('button.hx-cell');
+      for (const i of key.split('-')) await phones[0].click(`button.hx-cell[data-cell="${i}"]`);
+      await phones[0].click('button:has-text("확정")');
+      await until(host, () => ['open', 'gap'].includes(window.__engine.s.game.st.phase));
+    }
+    await until(host, () => window.__engine.s.game.st.phase === 'gap');
+    await snap('hexagon', '6-closed', room);
+  },
+
+  async 'black-white-2'() {
+    const room = await open('흑과 백 II', 2);
+    const { host, phones } = room;
+    const tag = 'black-white-2';
+    await snap(tag, '0-rules', room, [0]);
+    await host.click('button:has-text("게임 시작")');
+    await until(host, () => window.__engine.s.phase === 'play');
+    await snap(tag, '1-choose', room);
+    const uid = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
+    const phoneOf = (id) => phones[uid.indexOf(id)];
+    const type = async (page, n) => { for (const d of String(n)) await page.click(`.key:text-is("${d}")`); };
+    const bid = async (n, shotName = null) => {
+      const s = await st(host);
+      const actor = s.phase === 'lead' ? s.lead : s.pids.find((id) => id !== s.lead);
+      const page = phoneOf(actor);
+      await page.waitForSelector('.keypad');
+      await type(page, n);
+      if (shotName) await snap(tag, shotName, room);
+      await page.click('.sq-entry button:has-text("내기")');
+      await until(host, ([ph, r]) => { const g = window.__engine.s.game.st; return g.phase !== ph || g.round !== r; }, [s.phase, s.round]);
+    };
+    const s0 = await st(host);
+    await phoneOf(s0.chooser).click('button:has-text("내가 먼저")');
+    await until(host, () => window.__engine.s.game.st.phase === 'lead');
+    await bid(15, '2-lead-typing');
+    await snap(tag, '3-follow', room);
+    await bid(7);
+    await snap(tag, '4-after-round', room);
+    for (const n of [3, 12, 30, 0, 9, 21]) await bid(n);
+    await snap(tag, '5-midgame', room);
+    // 끝까지: 선은 1, 후는 0을 내서 누군가 5점에 닿게 한다
+    for (let i = 0; i < 12 && (await st(host)).phase !== 'over'; i++) await bid((await st(host)).phase === 'lead' ? 1 : 0).catch(() => {});
+    await host.waitForSelector('.result');
+    await snap(tag, '6-result', room);
+  },
+
+  async 'formula-signal'() {
+    const room = await open('수식 신호등', 2);
+    const { host, phones } = room;
+    const tag = 'formula-signal';
+    await snap(tag, '0-rules', room, [0]);
+    await host.click('button:has-text("게임 시작")');
+    await until(host, () => window.__engine.s.phase === 'play');
+    const KEY = { '-': '−', '*': '×', '/': '÷' };
+    const type = async (page, text) => { for (const ch of text) await page.click(`.fs-keys .key:text-is("${KEY[ch] || ch}")`); };
+    await type(phones[0], '12+3=10+5');
+    await type(phones[1], '02+3=10-5');                                    // 0으로 시작하는 수: 잠글 수 없다는 안내가 보인다
+    await snap(tag, '1-secret', room);
+    await phones[0].click('button:has-text("이 식으로 잠그기")');
+    await phones[1].click('.key:has-text("지움")');
+    await type(phones[1], '18/3=24/4');
+    await phones[0].waitForSelector('text=비밀식을 잠갔습니다');
+    await snap(tag, '2-secret-locked', room);
+    await phones[1].click('button:has-text("이 식으로 잠그기")');
+    await until(host, () => window.__engine.s.game.st.phase === 'guess');
+    const guess = async (i, text, wait = true) => {
+      const round = (await st(host)).round;
+      await phones[i].waitForSelector('.fs-keys');
+      await type(phones[i], text);
+      await phones[i].click('button:has-text("이 추측 내기")');
+      if (wait && i === 1) await until(host, (r) => { const g = window.__engine.s.game.st; return g.phase !== 'guess' || g.round !== r; }, round);
+    };
+    await guess(0, '12+3=45-6'); await snap(tag, '3-guess-waiting', room);
+    await guess(1, '111111111');
+    await guess(0, '18/2=27/3'); await guess(1, '10+2=15-3');
+    await type(phones[0], '18/3=');
+    await snap(tag, '4-guess-round3', room);
+    await type(phones[0], '24/4');
+    await phones[0].click('button:has-text("이 추측 내기")');
+    await guess(1, '12+3=10+6');
+    await host.waitForSelector('.result');
+    await snap(tag, '5-result', room);
+  },
+};
+
+for (const [id, scene] of Object.entries(SCENES)) {
+  if (ONLY.length && !ONLY.includes(id)) continue;
+  await scene();
+}
+console.log(errors.length ? `브라우저 오류:\n${errors.join('\n')}` : '브라우저 오류 없음');
+await browser.close(); await relay.close();

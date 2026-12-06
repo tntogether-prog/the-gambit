@@ -1,5 +1,5 @@
 // 실사용 기준 백테스트. 실제 모임처럼 공용 화면 1대와 폰 17대를 가상으로 붙이고,
-// 지연, 폰 시계 차이, 화면 잠금(끊김), 새로고침, 공용 화면 재시작, 중복 터치를 섞어 게임 5개를 끝까지 돌린다.
+// 지연, 폰 시계 차이, 화면 잠금(끊김), 새로고침, 공용 화면 재시작, 중복 터치를 섞어 만든 게임을 모두(지금 8개) 끝까지 돌린다.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -130,7 +130,7 @@ async function playGame(w, id, uids, { chaos = true, capMs = 8 * 3600e3 } = {}) 
 }
 
 // ───────────────────────── 한 저녁 통째로 ─────────────────────────
-test(`실사용: 17명이 게임 5개를 연달아 한다 (저녁 ${EVENINGS}번, 끊김·새로고침·재시작 포함)`, async () => {
+test(`실사용: 17명이 게임 8개를 연달아 한다 (저녁 ${EVENINGS}번, 끊김·새로고침·재시작 포함)`, async () => {
   const total = { sleeps: 0, phoneReloads: 0, hostReloads: 0, hostBlips: 0, dupes: 0, junk: 0, pauses: 0, lateJoin: 0, sent: 0, events: 0 };
   const firstSeed = Number(process.env.GAMBIT_SEED || 1);
   for (let seed = firstSeed; seed < firstSeed + EVENINGS; seed++) {
@@ -146,7 +146,7 @@ async function evening(seed, total) {
     assert.equal(new Set(w.pub.roster.map((r) => r.name)).size, 17, '같은 닉네임은 번호를 붙여 구분해야 합니다');
     assert.deepEqual(w.mismatches(), []);
     const ids = () => w.rng.shuffle(w.pub.roster.map((r) => r.id).filter((id) => w.phone(id)));
-    const plan = [['square-count', 17], ['heavy13', 7], ['black-white', 2], ['gyeol-hap', 2], ['twelve-janggi', 2]];
+    const plan = [['square-count', 17], ['heavy13', 7], ['black-white', 2], ['gyeol-hap', 2], ['twelve-janggi', 2], ['hexagon', 2], ['black-white-2', 2], ['formula-signal', 2]];
     for (const [id, n] of plan) {
       const uids = ids().slice(0, n);
       const { result, stats } = await playGame(w, id, uids);

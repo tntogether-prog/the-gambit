@@ -59,6 +59,12 @@ const PLANS = {
     if (v.phase === 'follow') return v.lead !== me ? { key: `f${v.set}:${v.round}`, range: sec(3, 9), keepDeadline: true } : null;
     return null;
   },
+  'black-white-2'(v, pv, me) {
+    if (v.phase === 'choose') return v.chooser === me ? { key: 'choose', range: sec(2, 5), keepDeadline: true } : null;
+    if (v.phase === 'lead') return v.lead === me ? { key: `l${v.set}:${v.round}`, range: sec(3, 10), keepDeadline: true } : null;
+    if (v.phase === 'follow') return v.lead !== me ? { key: `f${v.set}:${v.round}`, range: sec(3, 10), keepDeadline: true } : null;
+    return null;
+  },
   'gyeol-hap'(v, pv, me) {
     if (v.turn !== me) return null;
     if (v.phase === 'turn') return { key: `t${v.bi}:${v.found.length}:${v.log.length}:${JSON.stringify(v.passes)}`, range: sec(1.5, 6), keepDeadline: true };
@@ -68,10 +74,22 @@ const PLANS = {
   'twelve-janggi'(v, pv, me) {
     return v.phase === 'play' && v.turn === pv.side ? { key: `m${v.game}:${v.moves}`, range: sec(2, 7), keepDeadline: true } : null;
   },
+  'formula-signal'(v, pv, me) {
+    // 식을 떠올리고 누르는 시간(제가 정한 값)
+    if (v.phase === 'secret') return pv.secret ? null : { key: `s${v.match}`, range: sec(10, 40), keepDeadline: true };
+    if (v.phase === 'guess') return pv.guess ? null : { key: `g${v.match}:${v.round}`, range: sec(10, 45), keepDeadline: true };
+    return null;
+  },
+  hexagon(v, pv, me) {
+    // 버저: 기억을 더듬는 시간(제가 정한 값). 상대나 내가 답할 때마다 새로 생각한다.
+    if (v.phase === 'open') return { key: `b${v.bi}:${v.silenceUntil}`, range: sec(4, 22) };
+    if (v.phase === 'name' && v.turn === me) return { key: `n${v.bi}:${v.deadline}`, range: sec(1.5, 5), keepDeadline: true };
+    return null;
+  },
 };
 
 /** 화면에 보여 줄 "방금 한 일". 숨겨야 하는 내용(낸 숫자 등)은 적지 않는다. */
-const LABELS = { ready: '준비 완료를 누름', answer: '답을 냄', submit: '카드를 냄', place: '돌을 놓음', hold: '보류함', first: '첫 선을 정함', play: '타일을 냄', hap: '합 선언', gyeol: '결 선언', pass: '넘김', name: '세 장을 지목', move: '말을 옮김', drop: '말을 내려놓음' };
+const LABELS = { ready: '준비 완료를 누름', answer: '답을 냄', submit: '카드를 냄', place: '돌을 놓음', hold: '보류함', first: '첫 선을 정함', play: '타일을 냄', hap: '합 선언', gyeol: '결 선언', pass: '넘김', name: '세 장을 지목', move: '말을 옮김', drop: '말을 내려놓음', buzz: '버저를 누름', 'hexagon:name': '세 칸을 고름', 'black-white-2:play': '수를 냄', secret: '비밀식을 잠금', guess: '추측을 냄' };
 
 function squareAnswer(v, rng) {
   const answer = solve(v.q.grid, v.q.target).length;
@@ -88,6 +106,7 @@ export class PracticeBot {
     this.at = 0;            // 누를 시각(서버 시각)
     this.note = '연결 중';  // 화면에 보여 줄 상태
     this.sent = 0;
+    this.memo = {};         // 게임 도중 적어 두는 것(헥사곤에서 이미 나온 줄)
   }
 
   /** 새 일이면 누를 시각을 정하고, 그 시각이 됐는지 알려 준다. */
@@ -148,10 +167,10 @@ export class PracticeBot {
     if (!plan) { this.key = null; this.say('차례를 기다리는 중'); return false; }
     if (!this.due(`${g.gid}:${plan.key}`, now, plan, v.deadline || null)) { this.say('생각하는 중'); return false; }
     this.key = null;                                                  // 같은 일을 다시 정하게 되면 새로 생각한다
-    const action = g.id !== 'square-count' ? BOTS[g.id](v, pv, s.uid, this.rng, now) : v.q ? squareAnswer(v, this.rng) : { t: 'ready', q: v.qNo - 1 };
+    const action = g.id !== 'square-count' ? BOTS[g.id](v, pv, s.uid, this.rng, now, this.memo) : v.q ? squareAnswer(v, this.rng) : { t: 'ready', q: v.qNo - 1 };
     if (!action) { this.say('망설이는 중'); return false; }
     s.sendGame(action);
-    return this.acted(LABELS[action.t] || '입력을 보냄');
+    return this.acted(LABELS[`${g.id}:${action.t}`] || LABELS[action.t] || '입력을 보냄');
   }
 
   acted(what) { this.sent++; this.say(`${what} (${this.sent}번째 입력)`); return true; }

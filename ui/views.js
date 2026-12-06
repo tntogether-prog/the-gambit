@@ -5,6 +5,9 @@ import * as heavy13 from '../games/heavy13.view.js';
 import * as blackWhite from '../games/black-white.view.js';
 import * as gyeolHap from '../games/gyeol-hap.view.js';
 import * as twelveJanggi from '../games/twelve-janggi.view.js';
+import * as hexagon from '../games/hexagon.view.js';
+import * as blackWhite2 from '../games/black-white-2.view.js';
+import * as formulaSignal from '../games/formula-signal.view.js';
 
 export const VIEWS = {
   'square-count': squareCount,
@@ -12,4 +15,7 @@ export const VIEWS = {
   'black-white': blackWhite,
   'gyeol-hap': gyeolHap,
   'twelve-janggi': twelveJanggi,
+  hexagon,
+  'black-white-2': blackWhite2,
+  'formula-signal': formulaSignal,
 };

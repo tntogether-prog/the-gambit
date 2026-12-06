@@ -47,3 +47,23 @@ export const GYEOL_ANSWERS = [
   {"n": 15, "count": 4, "sets": [[1, 3, 7], [1, 4, 5], [2, 3, 4], [4, 6, 8]]},
   {"n": 16, "count": 2, "sets": [[1, 4, 8], [3, 6, 7]]},
 ];
+
+// 헥사곤 16판의 딜러 정답지(매뉴얼 부록). 글자 세 개가 한 줄이다.
+export const HEXAGON_ANSWERS = [
+  {"n": 1, "count": 4, "lines": ["ABC", "JOS", "NOP", "OKG"]},
+  {"n": 2, "count": 2, "lines": ["JOS", "MNO"]},
+  {"n": 3, "count": 2, "lines": ["JKL", "JFC"]},
+  {"n": 4, "count": 2, "lines": ["DIN", "QNJ"]},
+  {"n": 5, "count": 3, "lines": ["INR", "JFC", "MNO"]},
+  {"n": 6, "count": 2, "lines": ["FKP", "JFC"]},
+  {"n": 7, "count": 2, "lines": ["NOP", "QNJ"]},
+  {"n": 8, "count": 3, "lines": ["AEJ", "JOS", "QNJ"]},
+  {"n": 9, "count": 4, "lines": ["CGL", "DIN", "JFC", "NJF"]},
+  {"n": 10, "count": 3, "lines": ["HIJ", "HDA", "MIE"]},
+  {"n": 11, "count": 2, "lines": ["FKP", "MIE"]},
+  {"n": 12, "count": 5, "lines": ["AEJ", "HMQ", "IEB", "JOS", "QNJ"]},
+  {"n": 13, "count": 3, "lines": ["CGL", "INR", "ROK"]},
+  {"n": 14, "count": 2, "lines": ["INR", "SPL"]},
+  {"n": 15, "count": 3, "lines": ["CGL", "NOP", "ROK"]},
+  {"n": 16, "count": 2, "lines": ["JKL", "OKG"]},
+];

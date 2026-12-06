@@ -1,5 +1,5 @@
 // 연습 상대 화면 시험. 로컬 시험 서버를 띄우고 크롬에서 공용 화면 1개, 연습 상대 화면 1개(연습 상대 9명), 사람 역할 폰 1개를 연다.
-// 사람 역할 폰은 아무것도 누르지 않는다. 연습 상대만으로 준비 표시 → 시작 전 점검 → 게임 5개가 끝까지 진행되는지 본다.
+// 사람 역할 폰은 아무것도 누르지 않는다. 연습 상대만으로 준비 표시 → 시작 전 점검 → 만든 게임 모두(지금 8개)가 끝까지 진행되는지 본다.
 //   node tests-e2e/bots.e2e.js        SHOTS=폴더 CHROME=크롬경로 로 바꿀 수 있다
 
 import assert from 'node:assert/strict';
@@ -13,10 +13,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const started = Date.now();
 const log = (...a) => console.log(`[${((Date.now() - started) / 1000).toFixed(1).padStart(6)}초]`, ...a);
 
-// 문제 사이 쉬는 시간만 줄인다. 나머지 규칙 숫자는 그대로다.
+// 문제 사이 쉬는 시간을 줄인다. 헥사곤은 외우는 시간 30초를 1.2초로, 판 수 10판을 3판으로 줄인다. 나머지 규칙 숫자는 그대로다.
 const original = await readFile(new URL('../config.js', import.meta.url), 'utf8');
-const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 1500, countMs: 700').replaceAll('gapMs: 6000', 'gapMs: 900');
-assert.ok(config.includes('gapMs: 1500, countMs: 700') && config.includes('gapMs: 900'), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
+const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 1500, countMs: 700').replaceAll('gapMs: 6000', 'gapMs: 900')
+  .replace('hexagon: { memoMs: 30000,', 'hexagon: { mainBoards: 3, memoMs: 1200,');
+assert.ok(config.includes('gapMs: 1500, countMs: 700') && config.includes('gapMs: 900') && config.includes('mainBoards: 3, memoMs: 1200,'), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
 const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
 const base = `http://127.0.0.1:${relay.port}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
@@ -75,10 +76,10 @@ await host.waitForFunction((n) => document.querySelectorAll('.taps li').length =
 log(`순서 점검: 연습 상대 ${BOTS}명 응답`);
 await hostClick('대기실로');
 
-// ───── 게임 5개 ─────
+// ───── 게임 8개 ─────
 async function playGame(title, pick, capSec) {
   await hostClick('게임 고르기');
-  await host.click(`.game-card:has-text("${title}")`);
+  await host.click(`.game-card:has(h3:text-is("${title}"))`);
   await hostClick('비우기');
   for (const name of pick) await host.click(`.roster .pick:has(.who:text-is("${name}"))`);
   await hostClick('규칙 안내로');
@@ -113,6 +114,12 @@ const r4 = await playGame('결! 합!', [1, 2].map(bot), 240);
 assert.equal(r4.eliminated.length, 1);
 const r5 = await playGame('십이장기', [3, 4].map(bot), 240);
 assert.equal(r5.eliminated.length, 1);
+const r6 = await playGame('헥사곤', [5, 6].map(bot), 240);
+assert.equal(r6.eliminated.length, 1);
+const r7 = await playGame('흑과 백 II', [7, 8].map(bot), 120);
+assert.equal(r7.eliminated.length, 1);
+const r8 = await playGame('수식 신호등', [9, 1].map(bot), 240);
+assert.equal(r8.eliminated.length, 1);
 
 // ───── 빠르기 바꾸기, 한 명 더, 모두 내보내기 ─────
 await botsPage.selectOption('select[data-act=speed]', 'normal');

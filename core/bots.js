@@ -4,8 +4,13 @@
 import { solve } from '../games/square-count.logic.js';
 import { findSets } from '../games/gyeol-hap.logic.js';
 import { legalMoves } from '../games/twelve-janggi.logic.js';
+import { findLines, LINES as HX_LINES } from '../games/hexagon.logic.js';
+import { BOARDS as HX_BOARDS } from '../games/hexagon.boards.js';
+import { SPARES as FS_SPARES, SYMBOLS as FS_SYMBOLS, judge as fsJudge } from '../games/formula-signal.logic.js';
 
 const COLORS = ['R', 'G', 'B'];
+/** 수식 신호등에서 가상 참가자가 아는 식. 비밀식도 여기서 고르고, 추측도 여기서 색 힌트에 맞는 것을 고른다. */
+export const FS_POOL = [...FS_SPARES, '47=2^5+15', '3*4=2*6+0', '2^3=4+4+0', '100-10=90', '9-8=7-6+0', '1234=1234', '16*2=40-8', '4+4=2*4=8'];
 
 export const BOTS = {
   'square-count'(pub, priv, me, rng, now) {
@@ -43,6 +48,17 @@ export const BOTS = {
     return { t: 'play', s: pub.set, r: pub.round, n: rng.pick(priv.tiles) };
   },
 
+  // 흑과 백 II: 남은 회 수로 나눈 몫의 두 배까지에서 아무 수나 낸다(가끔 한꺼번에 많이 쓴다).
+  'black-white-2'(pub, priv, me, rng) {
+    if (!priv) return null;
+    if (pub.phase === 'choose') return pub.chooser === me ? { t: 'first', who: rng.pick(['me', 'you']) } : null;
+    const actor = pub.phase === 'lead' ? pub.lead : pub.pids.find((id) => id !== pub.lead);
+    if ((pub.phase !== 'lead' && pub.phase !== 'follow') || actor !== me) return null;
+    const roundsLeft = Math.max(1, pub.rounds - pub.round + 1);
+    const cap = rng.next() < 0.1 ? priv.left : Math.min(priv.left, Math.ceil((priv.left / roundsLeft) * 2));
+    return { t: 'play', s: pub.set, r: pub.round, n: rng.int(cap + 1) };
+  },
+
   'gyeol-hap'(pub, priv, me, rng) {
     if (pub.turn !== me) return null;
     const left = findSets(pub.tiles).filter((s) => !pub.found.includes(s.join('-')));
@@ -66,6 +82,39 @@ export const BOTS = {
     const move = kingTake && rng.next() < 0.9 ? kingTake : rng.pick(moves);
     return { ...move, g: pub.game, m: pub.moves };
   },
+
+  // 수식 신호등: 아는 식 가운데 지금까지 받은 색 힌트와 어긋나지 않는 것을 낸다. 가끔 엉뚱한 아홉 칸을 내거나 시간을 흘려보낸다.
+  'formula-signal'(pub, priv, me, rng) {
+    if (!priv) return null;
+    if (pub.phase === 'secret') {
+      if (priv.secret || rng.next() < 0.4) return null;
+      return { t: 'secret', m: pub.match, f: rng.next() < 0.12 ? '02+3=10-5' : rng.pick(FS_POOL) };   // 가끔 0으로 시작하는 수를 넣는다(거절된다)
+    }
+    if (pub.phase !== 'guess' || priv.guess || rng.next() < 0.45) return null;
+    const fits = FS_POOL.filter((f) => priv.hist.every((h) => !h.g || fsJudge(f, h.g) === h.fb));
+    const junk = () => Array.from({ length: 9 }, () => rng.pick([...FS_SYMBOLS])).join('');
+    return { t: 'guess', m: pub.match, r: pub.round, g: fits.length && rng.next() < 0.75 ? rng.pick(fits) : junk() };
+  },
+
+  // 헥사곤: 숫자는 가려져 있으므로, 사람이 외운 것을 흉내 내려고 판 번호로 숫자를 되찾는다.
+  // 이미 나온 줄의 목록은 화면에 없어서 봇도 모른다. 그래서 자동 시험에서는 이미 나온 줄을 다시 부르기도 한다.
+  // 연습 상대는 memo(자기만 쓰는 메모)를 넘겨 준다. 그러면 방금 나온 답을 볼 때마다 적어 두고, 적어 둔 줄은 다시 부르지 않는다.
+  hexagon(pub, priv, me, rng, now, memo = null) {
+    let said = [];
+    if (memo) {
+      if (!memo.hx || memo.hx.bi !== pub.bi) memo.hx = { bi: pub.bi, said: [] };
+      said = memo.hx.said;
+      if (pub.call && pub.call.key && !said.includes(pub.call.key)) said.push(pub.call.key);
+    }
+    if (pub.phase === 'open') return rng.next() < 0.6 ? { t: 'buzz', b: pub.bi } : null;
+    if (pub.phase !== 'name' || pub.turn !== me) return null;
+    const board = HX_BOARDS.find((b) => b.n === pub.n);
+    const good = findLines(board.nums, board.target).filter((l) => !said.includes(l.join('-')));
+    const roll = rng.next();
+    if (roll < 0.08) return null;                                            // 10초를 넘긴다
+    const cells = roll < 0.7 && good.length ? rng.pick(good) : roll < 0.92 ? rng.pick(HX_LINES) : rng.shuffle([...Array(19).keys()]).slice(0, 3);
+    return { t: 'name', b: pub.bi, cells: rng.shuffle(cells) };
+  },
 };
 
 /** 규칙에 어긋나거나 때늦은 입력. 거절되어야 한다. */
@@ -73,6 +122,8 @@ export function junkAction(rng) {
   return rng.pick([
     { t: 'answer', q: -1, n: 3 }, { t: 'answer', q: 999, n: 1 }, { t: 'submit', r: 999, n: 1, c: 'R' }, { t: 'place', r: 0 },
     { t: 'play', s: 0, r: 0, n: 5 }, { t: 'name', b: -5, cards: [1, 2, 3] }, { t: 'move', g: 0, m: -1, from: 0, to: 3 },
+    { t: 'secret', m: 1, f: '1+1=3+0+0' }, { t: 'secret', m: 1, f: '12+3=15' }, { t: 'guess', m: 1, r: 99, g: '111111111' }, { t: 'guess', m: 1, r: 1, g: '12+3' },
+    { t: 'play', s: 1, r: 1, n: -3 }, { t: 'play', s: 1, r: 1, n: 1.5 }, { t: 'play', s: 1, r: 1, n: 500 }, { t: 'buzz', b: -1 }, { t: 'name', b: -5, cells: [0, 1, 2] },
     { t: 'nope' }, {},
   ]);
 }

@@ -1,5 +1,5 @@
 // 실제 브라우저 시험. 로컬 시험 서버를 띄우고 크롬에서 공용 화면 1개(iPad 크기)와 폰 화면 여러 개를 열어
-// 화면의 버튼을 실제로 눌러 가며 입장 → 점검 → 게임 5개를 끝까지 진행한다. 도중에 폰 끊김, 새로고침, 공용 화면 새로고침을 넣는다.
+// 화면의 버튼을 실제로 눌러 가며 입장 → 점검 → 만든 게임 모두(지금 8개)를 끝까지 진행한다. 도중에 폰 끊김, 새로고침, 공용 화면 새로고침을 넣는다.
 //   npm install            (playwright-core 설치)
 //   node tests-e2e/evening.e2e.js          PHONES=17 SHOTS=폴더 CHROME=크롬경로 HOST_VP=1366x768 로 바꿀 수 있다
 
@@ -18,8 +18,10 @@ const log = (...a) => console.log(`[${((Date.now() - started) / 1000).toFixed(1)
 // 시험이 오래 걸리지 않도록 문제 사이 쉬는 시간만 줄인 설정을 내준다. 나머지 규칙 숫자는 그대로다.
 // 네모 세기의 문제 사이는 6초로 둔다. 폰들이 "준비 완료"를 눌러서 그보다 일찍 넘어가는 것을 확인하려는 것이다.
 const original = await readFile(new URL('../config.js', import.meta.url), 'utf8');
-const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 6000, countMs: 700').replaceAll("gapMs: 6000 }", "gapMs: 900 }");
-assert.ok(config.includes('gapMs: 6000, countMs: 700') && config.includes('gapMs: 900 }'), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
+// 헥사곤은 외우는 시간 30초를 1.2초로, 판 수 10판을 3판으로 줄인다(열 판의 흐름은 tests/의 규칙 시험과 가상 저녁 시험이 본다).
+const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 6000, countMs: 700').replaceAll("gapMs: 6000 }", "gapMs: 900 }")
+  .replace('hexagon: { memoMs: 30000,', 'hexagon: { mainBoards: 3, memoMs: 1200,');
+assert.ok(config.includes('gapMs: 6000, countMs: 700') && config.includes('gapMs: 900 }') && config.includes('mainBoards: 3, memoMs: 1200,'), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
 const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
 const base = `http://127.0.0.1:${relay.port}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
@@ -177,12 +179,50 @@ async function uiStep() {
     const pool = all('.tj-cell[data-ui]').filter((c) => c.querySelector('.tj-piece.mine')).concat(all('.tj-slot[data-ui]'));
     return click(any(pool)) ? '말 선택' : null;
   }
+  if (g.id === 'hexagon') {
+    // 이미 나온 줄은 화면에 목록으로 남지 않으므로, 방금 나온 답을 볼 때마다 이 폰에 적어 둔다
+    const mem = window.__hx && window.__hx.bi === v.bi ? window.__hx : (window.__hx = { bi: v.bi, said: [] });
+    if (v.call && v.call.key && !mem.said.includes(v.call.key)) mem.said.push(v.call.key);
+    if (v.phase === 'open') return click(document.querySelector('.hx-buzz')) ? '버저' : null;
+    if (v.phase !== 'name' || v.turn !== s.uid) return null;
+    const { findLines } = await import('/games/hexagon.logic.js');
+    const { BOARDS } = await import('/games/hexagon.boards.js');
+    const board = BOARDS.find((b) => b.n === v.n);
+    const left = findLines(board.nums, board.target).filter((l) => !mem.said.includes(l.join('-')));
+    const cell = (i) => document.querySelector(`button.hx-cell[data-cell="${i}"]`);
+    for (const i of left[0] || [0, 1, 2]) if (cell(i) && !cell(i).classList.contains('sel')) return click(cell(i)) ? '칸 선택' : null;
+    return click(byText('.btn', '확정')) ? '세 칸 확정' : null;
+  }
+  if (g.id === 'black-white-2') {
+    if (v.phase === 'choose') return v.chooser === s.uid && click(byText('.btn', Math.random() < 0.5 ? '내가 먼저' : '상대가 먼저')) ? '첫 선 지정' : null;
+    const actor = v.phase === 'lead' ? v.lead : v.pids.find((id) => id !== v.lead);
+    if (actor !== s.uid || (v.phase !== 'lead' && v.phase !== 'follow')) return null;
+    const share = Math.ceil((pv.left / Math.max(1, v.rounds - v.round + 1)) * 2);        // 남은 회 수로 나눈 몫의 두 배까지
+    const n = Math.min(pv.left, Math.floor(Math.random() * (share + 1)));
+    click(byText('.key', '지움'));
+    for (const d of String(n)) click(all('.key').find((k) => k.textContent.trim() === d));
+    return click(byText('.sq-entry .btn', '내기')) ? '수 제출' : null;
+  }
+  if (g.id === 'formula-signal') {
+    const KEY = { '-': '−', '*': '×', '/': '÷' };
+    const type = (text) => { click(byText('.fs-keys .key', '지움')); for (const ch of text) click(all('.fs-keys .key').find((k) => k.textContent.trim() === (KEY[ch] || ch))); };
+    const first = v.pids[0] === s.uid;
+    if (v.phase === 'secret') {
+      if (pv.secret) return null;
+      type(first ? '12+3=10+5' : '18/3=24/4');
+      return click(byText('.btn', '이 식으로 잠그기')) ? '비밀식 잠금' : null;
+    }
+    if (v.phase !== 'guess' || pv.guess) return null;
+    // 첫째 사람은 2차례에 맞히고 둘째 사람은 계속 틀린다(같은 차례에 둘 다 맞히면 새 식으로 다시 하게 된다)
+    type(first ? (v.round === 1 ? '111111111' : '18/3=24/4') : '12+3=10+6');
+    return click(byText('.btn', '이 추측 내기')) ? '추측 제출' : null;
+  }
   return null;
 }
 
 async function startGame(title, players) {
   await hostClick('게임 고르기');
-  await host.click(`.game-card:has-text("${title}")`);
+  await host.click(`.game-card:has(h3:text-is("${title}"))`);
   await hostClick('비우기');
   for (const p of players) await host.click(`.roster .pick:has(.who:text-is("${names[p.i]}"))`);
   await shot(host, `host-setup-${title}`);
@@ -257,7 +297,7 @@ async function reloadHost() {
   assert.equal(await host.evaluate(() => window.__engine.recovered), true);
 }
 
-// ───── 게임 5개 ─────
+// ───── 게임 8개 ─────
 let pending = [];
 const bg = (promise) => pending.push(promise.catch((e) => errors.push(`끼워 넣은 상황 실패: ${e.message}`)));
 let skipped = false;
@@ -311,6 +351,14 @@ assert.equal(r4.eliminated.length, 1);
 const r5 = await playThrough('십이장기', pair(11, 12), { chaos: async (k) => { if (k === 6) bg(sleepPhone(phones[11 % N], 1500)); } });
 await Promise.all(pending); pending = [];
 assert.equal(r5.eliminated.length, 1);
+const r6 = await playThrough('헥사곤', pair(13, 14), { capSec: 150, chaos: async (k) => { if (k === 25) { await reloadHost(); log('  공용 화면 새로고침 → 같은 판에서 이어짐'); } } });
+assert.equal(r6.eliminated.length, 1);
+const r7 = await playThrough('흑과 백 II', pair(15, 16), { chaos: async (k) => { if (k === 8) bg(reloadPhone(phones[15 % N])); } });
+await Promise.all(pending); pending = [];
+assert.equal(r7.eliminated.length, 1);
+const r8 = await playThrough('수식 신호등', pair(1, 2), { shotAt: 6, chaos: async (k) => { if (k === 4) bg(sleepPhone(phones[2 % N], 1200)); } });
+await Promise.all(pending); pending = [];
+assert.equal(r8.rankings[0].label, '2차례에 맞힘', '첫째 사람이 2차례에 상대의 식을 맞혀야 한다');
 
 await settle('마지막 확인');
 assert.deepEqual(errors, [], '브라우저 오류가 없어야 한다');

@@ -38,5 +38,8 @@ export const CONFIG = {
     'black-white': { turnMs: 30000, chooseMs: 30000 },                                        // 타일 선택 30초, 첫 선 지정 30초(지나면 추첨)
     'gyeol-hap': { turnMs: 10000, nameMs: 5000, boardMs: 300000, passLimit: 6, gapMs: 6000 },
     'twelve-janggi': { turnMs: 90000 },                                      // 한 수 90초
+    'black-white-2': { turnMs: 30000, chooseMs: 30000 },                                      // 수 내기 30초(지나면 0), 첫 선 지정 30초(지나면 추첨)
+    'formula-signal': { secretMs: 300000, guessMs: 300000 },                                   // 비밀식 정하기 5분, 추측 한 차례 5분
+    hexagon: { memoMs: 30000, nameMs: 10000, silenceMs: 90000, boardMs: 300000, gapMs: 6000 },   // 외우기 30초, 버저 뒤 10초, 버저 없이 90초면 닫음, 한 판 최장 5분
   },
 };
