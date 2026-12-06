@@ -9,6 +9,8 @@ import { BOARDS as HX_BOARDS } from '../games/hexagon.boards.js';
 import { SPARES as FS_SPARES, SYMBOLS as FS_SYMBOLS, judge as fsJudge } from '../games/formula-signal.logic.js';
 import { N as WB_N, legalMoves as wbMoves, edgeOf as wbEdge, neighbor as wbNeighbor } from '../games/wall-baduk.logic.js';
 import { POINTS as NM_POINTS, legalMoves as nmMoves, millsAfter as nmMills, boardAfter as nmAfter, removable as nmRemovable } from '../games/nine-mens-morris.logic.js';
+import { RANKS as SH_RANKS, SNIPE_MIN as SH_MIN, evaluate as shEvaluate } from '../games/sniper-holdem.logic.js';
+import { allMoves as ftMoves, moved as ftMoved, hitOf as ftHit } from '../games/formula-tower.logic.js';
 
 const COLORS = ['R', 'G', 'B'];
 /** 수식 신호등에서 가상 참가자가 아는 식. 비밀식도 여기서 고르고, 추측도 여기서 색 힌트에 맞는 것을 고른다. */
@@ -168,6 +170,68 @@ export const BOTS = {
     return { t: 'raise', ...base, n: 1 + rng.int(Math.min(room, priv.see <= 4 ? 5 : 2)) };
   },
 
+  // 저격 홀덤: 내 족보가 높을수록 덜 포기하고 더 건다. 저격은 절반쯤 지나가고, 할 때는 대개 공용 카드에 있는 숫자의 페어나 트리플을 부른다.
+  // 남는 칩은 0개인 사람에게 1개씩 준 뒤 나머지를 아무에게나 준다. 가끔 시간을 넘긴다(베팅은 포기, 저격은 지나감, 나누기는 고르게).
+  'sniper-holdem'(pub, priv, me, rng) {
+    if (!priv || pub.cur !== me) return null;
+    const base = { h: pub.hand, k: pub.k };
+    if (pub.phase === 'bet') {
+      if (rng.next() < 0.2) return null;
+      const s = SH_RANKS.indexOf(shEvaluate([...pub.board, ...priv.hole]).rank);   // 지금까지 열린 카드로 본 내 족보의 높이
+      const need = pub.high - pub.bet[me];                             // 맞추려면 더 내야 하는 칩
+      const room = pub.cap - pub.high;                                 // 더 걸 수 있는 칩
+      if (rng.next() < (s === 0 ? (need > 4 ? 0.55 : 0.2) : s === 1 ? 0.1 : 0.02)) return { t: 'fold', ...base };
+      if (pub.opened && (room < 1 || rng.next() < 0.6)) return { t: 'call', ...base };
+      return { t: 'raise', ...base, n: 1 + rng.int(Math.min(room, s >= 2 ? 8 : 3)) };
+    }
+    if (pub.phase === 'snipe') {
+      if (rng.next() < 0.15) return null;
+      if (rng.next() < 0.45) return { t: 'pass', ...base };
+      const roll = rng.next();
+      const rank = roll < 0.35 ? 'pair' : roll < 0.6 ? 'triple' : roll < 0.75 ? 'twopair' : roll < 0.9 ? 'straight' : rng.pick(SH_RANKS);
+      const onBoard = pub.board.filter((n) => n >= SH_MIN[rank]);
+      const num = onBoard.length && rng.next() < 0.8 ? rng.pick(onBoard) : SH_MIN[rank] + rng.int(11 - SH_MIN[rank]);
+      return { t: 'snipe', ...base, rank, num };
+    }
+    if (pub.phase === 'give') {
+      if (rng.next() < 0.2) return null;
+      const g = Object.fromEntries(pub.give.to.map((id) => [id, pub.give.must.includes(id) ? 1 : 0]));
+      for (let left = pub.give.left - pub.give.must.length; left > 0; left--) g[rng.pick(pub.give.to)]++;
+      return { t: 'give', ...base, g };
+    }
+    return null;
+  },
+
+  // 수식의 탑: 지금 모양에서 목표 탑을 만드는 가장 짧은 수순을 찾아 그 횟수를 부르고, 보여 줄 때는 그 수순대로 옮긴다.
+  // 자동 시험에서는 두 번 안쪽의 수순만 찾고(연습 상대는 세 번까지), 가끔 못 찾은 채로 부르거나 한 번 적게 불러서 실패하고, 가끔은 한 번 더 긴 수순을 불러 남이 낮춰 가져갈 틈을 준다. 낮춰 부를 수 없으면 대개 부르지 않겠다고 한다.
+  'formula-tower'(pub, priv, me, rng, now, memo = null) {
+    if (!priv || !priv.playing) return null;
+    const depth = memo ? 3 : 2;
+    const best = () => { for (let n = 1; n <= depth; n++) if (ftPath(pub.towers, pub.target, n)) return n; return 0; };
+    if (pub.phase === 'bid') {
+      if (!pub.askers.includes(me) || rng.next() < (memo ? 0.15 : 0.6)) return null;
+      const n = best();
+      if (!n) return rng.next() < 0.05 ? { t: 'bid', q: pub.no, n: depth + 1 + rng.int(2) } : null;
+      if (n < depth && rng.next() < 0.15 && ftPath(pub.towers, pub.target, n + 1)) return { t: 'bid', q: pub.no, n: n + 1 };   // 가끔 더 긴 길을 먼저 본다(남이 낮춰 가져갈 틈)
+      return { t: 'bid', q: pub.no, n: n > 1 && rng.next() < 0.06 ? n - 1 : n };
+    }
+    if (pub.phase === 'under') {
+      if (!pub.askers.includes(me) || pub.bids.some((b) => b.by === me) || pub.passed.includes(me) || rng.next() < 0.4) return null;
+      const low = pub.bids[pub.bids.length - 1].n;
+      const n = best();
+      if (n && n < low) return { t: 'bid', q: pub.no, n };
+      return rng.next() < 0.04 ? { t: 'bid', q: pub.no, n: low - 1 } : { t: 'pass', q: pub.no };
+    }
+    if (pub.phase === 'demo' && pub.demo.by === me) {
+      if (rng.next() < 0.25) return null;
+      const left = pub.demo.n - pub.demo.moves.length;
+      const path = left <= depth ? ftPath(pub.towers, pub.target, left) : null;
+      if (!path && left <= depth && rng.next() < 0.4) return { t: 'quit', q: pub.no };
+      return { t: 'move', q: pub.no, i: pub.demo.moves.length, ...(path ? path[0] : rng.pick(ftMoves(pub.towers))) };
+    }
+    return null;
+  },
+
   // 나인 멘스 모리스: 밀을 만들 수 있으면 대개 만들고, 놓는 단계에서는 상대의 밀을 대개 막는다. 나머지는 무작위. 가끔 90초를 넘겨 그 판을 진다.
   'nine-mens-morris'(pub, priv, me, rng) {
     if (!priv || pub.phase !== 'play' || pub.pids[pub.cur] !== me) return null;
@@ -251,6 +315,22 @@ export const BOTS = {
   },
 };
 
+/** 수식의 탑: 지금 모양에서 정확히 n번 옮겨 목표 탑을 만드는 수순(없으면 null). 같은 것을 여러 번 묻기 때문에 답을 적어 둔다. */
+const FT_SEEN = new Map();
+function ftPath(towers, target, n) {
+  const key = `${JSON.stringify(towers)}|${target.value}|${target.height}|${n}`;
+  if (FT_SEEN.has(key)) return FT_SEEN.get(key);
+  const search = (t, left) => {
+    if (left === 0) return ftHit(t, target) >= 0 ? [] : null;
+    for (const m of ftMoves(t)) { const rest = search(ftMoved(t, m), left - 1); if (rest) return [m, ...rest]; }
+    return null;
+  };
+  const path = search(towers, n);
+  if (FT_SEEN.size > 400) FT_SEEN.clear();
+  FT_SEEN.set(key, path);
+  return path;
+}
+
 /** 규칙에 어긋나거나 때늦은 입력. 거절되어야 한다. */
 /** 벽바둑: 벽을 넘지 않고 걸어서, me의 말이 다른 사람의 말보다 먼저 닿는 칸 수에서 남들 중 가장 많은 사람의 칸 수를 뺀 값. */
 function wbReach(b, me) {
@@ -308,6 +388,8 @@ export function junkAction(rng) {
     { t: 'place', s: -1, k: 0, c: 3 }, { t: 'place', s: 1, k: -1, c: 3 }, { t: 'move', s: 1, k: -1, p: 0, path: [1], wall: 1 }, { t: 'move', s: 2, k: -1, p: 0, path: [], wall: 0 },
     { t: 'place', m: -1, nums: [0, 1, 2, 3, 4, 5, 6] }, { t: 'place', m: 1, nums: [9, 9, 9, 9, 9, 9, 9] }, { t: 'place', m: 1, nums: [0, 1, 2, 3, 7, 9, 9] }, { t: 'pick', m: -1, r: 0, i: 0 }, { t: 'pick', m: 1, r: 0, i: 7 },
     { t: 'raise', h: -1, k: 0, n: 1 }, { t: 'raise', h: 1, k: 0, n: 0 }, { t: 'raise', h: 1, k: 0, n: 999 }, { t: 'call', h: -1, k: 0 }, { t: 'fold', h: -1, k: 0 }, { t: 'fold', h: 1, k: -1 },
+    { t: 'snipe', h: -1, k: 0, rank: 'pair', num: 3 }, { t: 'snipe', h: 1, k: -1, rank: 'four', num: 11 }, { t: 'give', h: -1, k: 0, g: {} }, { t: 'give', h: 1, k: -1, g: { P1: 999 } },
+    { t: 'bid', q: -1, n: 2 }, { t: 'bid', q: 1, n: 0 }, { t: 'bid', q: 1, n: 99 }, { t: 'move', q: 1, i: -1, from: 0, k: 1, flip: false, to: 1 }, { t: 'quit', q: -1 },
     { t: 'place', g: -1, n: 0, to: 'A1' }, { t: 'place', g: 1, n: 0, to: 'D4' }, { t: 'place', g: 1, n: -1, to: 'A1' }, { t: 'move', g: 1, n: -1, from: 'A1', to: 'D1' }, { t: 'move', g: 1, n: 0, from: 'A1', to: 'D1', take: 'G7' },
     { t: 'nope' }, {},
   ]);

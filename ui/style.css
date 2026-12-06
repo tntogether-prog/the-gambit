@@ -419,6 +419,32 @@ body.host .nm-board { width: min(100%, calc(100dvh - 15.2 * var(--u))); font-siz
 body.phone .nm-board { width: min(100%, 21.5em); } body.phone .nm-status { font-size: 1em; margin: .1em 0 .3em; } body.phone .nm-status .timer.xl { font-size: 1.25em; } body.phone .nm-players { font-size: .88em; }
 .final.g-nine-mens-morris { font-size: .85em; } body.host .final.g-nine-mens-morris .nm-board { width: min(100%, calc(100dvh - 24 * var(--u))); font-size: 1em; }
 
+/* 저격 홀덤 */
+.sh-card { display: inline-grid; place-items: center; width: 1.55em; height: 2.1em; font-style: normal; font-weight: 800; font-variant-numeric: tabular-nums; border-radius: .2em; border: .07em solid #8a93a5; background: #f3f5f8; color: #0c0e13; box-shadow: 0 .08em .25em #0009; }
+.sh-card.back { background: repeating-linear-gradient(45deg, #2a3350 0 .2em, #1e2640 .2em .4em); color: #8a93a5; } .sh-card.dim { opacity: .3; }
+.sh-card.won { outline: .1em solid var(--amber); outline-offset: .05em; }
+.sh-table { display: flex; align-items: center; justify-content: center; gap: 1.4em; padding: .3em 0 .7em; }
+.sh-board { display: flex; gap: .3em; font-size: 2.6em; } body.host .sh-board { font-size: 4em; }
+.sh-pot { display: flex; flex-direction: column; align-items: center; gap: .1em; min-width: 5em; text-align: center; word-break: keep-all; } .sh-pot > b { font-size: 2.4em; line-height: 1; color: var(--amber); font-variant-numeric: tabular-nums; } body.host .sh-pot > b { font-size: 3.6em; }
+.sh-seats { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: .5em; }
+.sh-seat { min-width: 0; background: var(--panel); border: 2px solid var(--line); border-radius: var(--r); padding: .5em .35em; display: flex; flex-direction: column; align-items: center; gap: .3em; text-align: center; }
+.sh-seat.cur { border-color: var(--amber); } .sh-seat.safe { border-color: color-mix(in srgb, var(--mint) 60%, transparent); } .sh-seat.out { border-color: var(--red); } .sh-seat.fold .who, .sh-seat.fold .sh-what { color: var(--dim); }
+.sh-seat .who { max-width: 100%; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .sh-seat.me .who::after { content: " (나)"; color: var(--dim); font-weight: 400; }
+.sh-hole { display: flex; gap: .18em; font-size: 1.7em; min-height: 2.1em; } body.host .sh-hole { font-size: 2em; } .sh-what { min-height: 1.5em; font-size: .92em; } .sh-gain { color: var(--amber); }
+.sh-stack b { font-size: 1.5em; font-variant-numeric: tabular-nums; }
+.sh-acts { display: flex; flex-direction: column; gap: .22em; font-size: .88em; } .sh-acts li { padding: .2em .7em; background: var(--panel); border-radius: .5em; } .sh-acts .sh-sep { background: none; color: var(--dim); padding: .1em .7em; } .sh-acts .sh-shot { border: 1px solid var(--red); } .sh-acts .sh-gift { border: 1px solid color-mix(in srgb, var(--mint) 60%, transparent); }
+.sh-cols { grid-template-columns: minmax(0, 5fr) minmax(0, 2fr); }
+.sh-mine { display: flex; align-items: center; gap: .6em; padding: .45em .7em; background: var(--panel); border: 2px solid var(--blue); border-radius: var(--r); } .sh-mine .sh-hole { font-size: 2em; } .sh-best { flex: 1; text-align: right; } .sh-best b { display: block; font-size: 1.25em; color: var(--amber); }
+.sh-ctl { display: flex; flex-direction: column; gap: .45em; margin-top: .2em; }
+.sh-raise { display: grid; grid-template-columns: 1fr 1fr 1.1fr 1fr 1fr 1.7fr; align-items: center; gap: .3em; } .sh-raise output, .sh-give-row output { min-width: 1.7em; text-align: center; font-size: 1.5em; font-weight: 800; font-variant-numeric: tabular-nums; } .sh-raise .btn { padding: .45em .2em; white-space: nowrap; }
+.sh-go { display: grid; grid-template-columns: 1fr 1.7fr; gap: .4em; } .sh-go .btn { padding: .7em .3em; }
+.sh-ranks { display: grid; grid-template-columns: repeat(4, 1fr); gap: .3em; } .sh-nums { display: grid; grid-template-columns: repeat(5, 1fr); gap: .3em; } .sh-ranks .btn, .sh-nums .btn { padding: .5em .1em; white-space: nowrap; } .sh-ranks .btn.sel, .sh-nums .btn.sel { border-color: var(--amber); background: #3a2c0c; }
+.sh-give-row { display: flex; align-items: center; gap: .3em; } .sh-give-row .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .sh-give-row .btn { min-width: 2.4em; padding: .4em .45em; }
+body.phone .sh-status { font-size: 1em; margin: .1em 0 .2em; } body.phone .sh-status .timer.xl { font-size: 1.25em; } body.phone .sh-table { gap: .7em; padding: 0 0 .2em; } body.phone .sh-board { font-size: 2em; } body.phone .sh-pot { min-width: 0; } body.phone .sh-pot > b { font-size: 1.9em; }
+body.phone .sh-seats { grid-template-columns: 1fr; gap: .25em; font-size: .92em; }
+body.phone .sh-seat { flex-direction: row; padding: .25em .6em; gap: .5em; text-align: left; } body.phone .sh-seat .who { flex: 1; } body.phone .sh-hole { font-size: 1em; min-height: 0; } body.phone .sh-what { min-height: 0; } body.phone .sh-stack { min-width: 4.2em; text-align: right; } body.phone .sh-stack b { font-size: 1.15em; }
+.final.g-sniper-holdem { font-size: .85em; } body.host .final .sh-board { font-size: 2.6em; } .final .sh-cols { grid-template-columns: 1fr; }
+
 /* 십이장기 */
 .tj-wrap { display: flex; flex-direction: column; align-items: center; gap: .5em; }
 .tj-side { display: flex; align-items: center; gap: 1em; }

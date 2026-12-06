@@ -44,7 +44,7 @@ function startGame(w, id, uids) {
   assert.equal(w.cmd('rules.start').ok, true);
 }
 
-const PLAN = [['square-count', 9, 180], ['heavy13', 7, 90], ['black-white', 2, 45], ['gyeol-hap', 2, 45], ['twelve-janggi', 2, 180], ['hexagon', 2, 120], ['black-white-2', 2, 45], ['formula-signal', 2, 180], ['time-auction', 4, 60], ['russian-roulette', 6, 150], ['piggy-bank', 4, 150], ['wall-baduk', 3, 120], ['gradation', 3, 150], ['indian-poker', 2, 120], ['nine-mens-morris', 2, 150]];
+const PLAN = [['square-count', 9, 180], ['heavy13', 7, 90], ['black-white', 2, 45], ['gyeol-hap', 2, 45], ['twelve-janggi', 2, 180], ['hexagon', 2, 120], ['black-white-2', 2, 45], ['formula-signal', 2, 180], ['time-auction', 4, 60], ['russian-roulette', 6, 150], ['piggy-bank', 4, 150], ['wall-baduk', 3, 120], ['gradation', 3, 150], ['indian-poker', 2, 120], ['nine-mens-morris', 2, 150], ['sniper-holdem', 5, 200]];
 
 /** 대기실 준비 → 시작 전 점검 → 게임 15개. 게임마다 걸린 가상 시간을 돌려준다. */
 async function evening(seed, speedId) {

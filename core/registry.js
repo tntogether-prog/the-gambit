@@ -15,6 +15,8 @@ import * as wallBaduk from '../games/wall-baduk.logic.js';
 import * as gradation from '../games/gradation.logic.js';
 import * as indianPoker from '../games/indian-poker.logic.js';
 import * as nineMensMorris from '../games/nine-mens-morris.logic.js';
+import * as sniperHoldem from '../games/sniper-holdem.logic.js';
+import * as formulaTower from '../games/formula-tower.logic.js';
 
-export const GAME_LIST = [squareCount, heavy13, blackWhite, gyeolHap, twelveJanggi, hexagon, blackWhite2, formulaSignal, timeAuction, russianRoulette, piggyBank, wallBaduk, gradation, indianPoker, nineMensMorris];
+export const GAME_LIST = [squareCount, heavy13, blackWhite, gyeolHap, twelveJanggi, hexagon, blackWhite2, formulaSignal, timeAuction, russianRoulette, piggyBank, wallBaduk, gradation, indianPoker, nineMensMorris, sniperHoldem, formulaTower];
 export const GAMES = new Map(GAME_LIST.map((g) => [g.meta.id, g]));
