@@ -145,6 +145,9 @@ assert.equal(r14.eliminated.length, 1);
 const r15 = await playGame('나인 멘스 모리스', [8, 9].map(bot), 420);
 assert.equal(r15.rankings.length, 2);
 assert.equal(r15.eliminated.length, 1);
+const r16 = await playGame('레이저 장기', [1, 2].map(bot), 300);
+assert.equal(r16.rankings.length, 2);
+assert.equal(r16.eliminated.length, 1);
 assert.equal(r9.eliminated.length, 1);
 
 // ───── 빠르기 바꾸기, 한 명 더, 모두 내보내기 ─────

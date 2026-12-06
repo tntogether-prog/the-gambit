@@ -721,6 +721,85 @@ const SCENES = {
     await host.waitForSelector('.result');
     await snap(tag, '10-result', room, [phoneOf(0), phoneOf(1)]);
   },
+  async 'laser-janggi'() {
+    const room = await open('레이저 장기', 2);
+    const { host, phones } = room;
+    const tag = 'laser-janggi';
+    await snap(tag, '0-rules', room, [0]);
+    await host.click('button:has-text("게임 시작")');
+    await until(host, () => window.__engine.s.phase === 'play');
+    const uids = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
+    const keyOf = (g) => `${g.gameNo}:${g.ply}:${g.phase}`;
+    const moved = (prev) => until(host, (p) => { const e = window.__engine.s; if (e.phase !== 'play') return true; const g = e.game.st; return `${g.gameNo}:${g.ply}:${g.phase}` !== p; }, prev);
+    /** 폰 번호: side(0 검은 편, 1 흰 편)의 사람이 든 폰 */
+    let g = await st(host);
+    const phoneOf = (side) => uids.indexOf(g.pids[side]);
+    const tap = async (side, name) => { await phones[phoneOf(side)].click(`.lj-c[data-cell="${name}"]`); await sleep(120); };
+    const confirm = async (side) => { const now = await st(host); await phones[phoneOf(side)].click('.lj-go'); await moved(keyOf(now)); };
+    /** 장면을 만들려고 판을 정해 놓는다(규칙 숫자는 건드리지 않는다). list: ['A1', 주인, 종류, 방향] 묶음들. */
+    const setPos = async (list, extra = {}) => {
+      await host.evaluate(async ([l, x]) => {
+        const lj = await import('/games/laser-janggi.logic.js');
+        const e = window.__engine, s = e.s.game.st;
+        const cells = Array(64).fill(null);
+        for (const [name, o, t, d = 0] of l) cells[lj.cellOf(name)] = { o, t, d };
+        Object.assign(s, { cells, last: null }, x);
+        e.dirty = true; e.pump();
+      }, [list, extra]);
+      await sleep(400);
+    };
+    const L = g.lead, O = 1 - L;
+    const mine = (side, black, white) => (side === 0 ? black : white);     // 흰 편은 180도 돌린 자리
+
+    // 첫 수: 선이 사각 기사를 골라 시계 방향으로 돌린다
+    await snap(tag, '1-start', room, [phoneOf(L), phoneOf(O)]);
+    await tap(L, mine(L, 'A3', 'H6'));
+    await snap(tag, '2-pick', room, [phoneOf(L)]);
+    await phones[phoneOf(L)].click('.lj-rot [data-rot="cw"]');
+    await snap(tag, '3-turn-ready', room, [phoneOf(L)]);
+    await confirm(L);
+    await snap(tag, '4-after-turn', room, [phoneOf(O), phoneOf(L)]);
+    // 둘째 수: 상대가 삼각 기사를 대각선으로 한 칸 옮긴다
+    await tap(O, mine(O, 'A6', 'H3'));
+    await tap(O, mine(O, 'B7', 'G2'));
+    await snap(tag, '5-move-ready', room, [phoneOf(O)]);
+    await confirm(O);
+    await snap(tag, '6-after-move', room, [phoneOf(L), phoneOf(O)]);
+
+    // 분기 말을 옮겨 빛을 둘로 나눈다: 지나간 가지는 흰 삼각의 거울 없는 면에 맞고, 꺾인 가지는 거울 두 개를 거쳐 되돌아온다
+    const mid = [['A1', 0, 'L', 1], ['H8', 1, 'L', 3], ['B4', 0, 'K'], ['G5', 1, 'K'], ['C2', 0, 'S', 0], ['A8', 1, 'S', 1],
+      ['D6', 0, 'T', 1], ['B6', 0, 'T', 0], ['A3', 0, 'Q', 1], ['C5', 0, 'T', 0], ['F1', 1, 'T', 0], ['G6', 1, 'Q', 3], ['E4', 1, 'T', 2], ['H3', 1, 'T', 2], ['F7', 1, 'Q', 2]];
+    await setPos(mid, { cur: 0, ply: 24 });
+    await tap(0, 'C2');
+    await tap(0, 'D1');
+    await snap(tag, '7-split-ready', room, [phoneOf(0)]);
+    await confirm(0);
+    await snap(tag, '8-split-hit', room, [phoneOf(1), phoneOf(0)]);
+
+    // 두 왕이 한꺼번에 맞으면 선을 바꿔 한 번 다시 한다
+    const both = [['A1', 0, 'L', 1], ['H8', 1, 'L', 3], ['D5', 0, 'K'], ['G1', 1, 'K'], ['D2', 0, 'S', 0], ['A8', 1, 'S', 1],
+      ['B6', 0, 'T', 0], ['A3', 0, 'Q', 1], ['F6', 1, 'T', 2], ['H3', 1, 'T', 2], ['F7', 1, 'Q', 2]];
+    await setPos(both, { cur: 0, ply: 40 });
+    await tap(0, 'D2');
+    await tap(0, 'D1');
+    await confirm(0);
+    await snap(tag, '9-both-kings', room, [phoneOf(0), phoneOf(1)]);
+    g = await st(host);
+    await hurry(host, 12000);
+    await moved(keyOf(g));
+    g = await st(host);
+    await snap(tag, '10-again', room, [phoneOf(g.lead), phoneOf(1 - g.lead)]);
+
+    // 흰 편이 삼각 기사를 올려 검은 왕을 맞힌다
+    const fin = [['A1', 0, 'L', 1], ['H8', 1, 'L', 3], ['E3', 0, 'K'], ['G5', 1, 'K'], ['H1', 0, 'S', 1], ['A8', 1, 'S', 1],
+      ['B6', 0, 'T', 0], ['A3', 0, 'Q', 1], ['C4', 0, 'T', 1], ['E7', 1, 'T', 1], ['H3', 1, 'T', 2], ['F6', 1, 'Q', 2]];
+    await setPos(fin, { cur: 1, ply: 31 });
+    await tap(1, 'E7');
+    await tap(1, 'E8');
+    await confirm(1);
+    await host.waitForSelector('.result');
+    await snap(tag, '11-result', room, [phoneOf(1), phoneOf(0)]);
+  },
 };
 
 for (const [id, scene] of Object.entries(SCENES)) {

@@ -146,7 +146,7 @@ async function evening(seed, total) {
     assert.equal(new Set(w.pub.roster.map((r) => r.name)).size, 17, '같은 닉네임은 번호를 붙여 구분해야 합니다');
     assert.deepEqual(w.mismatches(), []);
     const ids = () => w.rng.shuffle(w.pub.roster.map((r) => r.id).filter((id) => w.phone(id)));
-    const plan = [['square-count', 17], ['heavy13', 7], ['black-white', 2], ['gyeol-hap', 2], ['twelve-janggi', 2], ['hexagon', 2], ['black-white-2', 2], ['formula-signal', 2], ['time-auction', 6], ['russian-roulette', 6], ['piggy-bank', 4], ['wall-baduk', 3], ['gradation', 3], ['indian-poker', 2], ['nine-mens-morris', 2]];
+    const plan = [['square-count', 17], ['heavy13', 7], ['black-white', 2], ['gyeol-hap', 2], ['twelve-janggi', 2], ['hexagon', 2], ['black-white-2', 2], ['formula-signal', 2], ['time-auction', 6], ['russian-roulette', 6], ['piggy-bank', 4], ['wall-baduk', 3], ['gradation', 3], ['indian-poker', 2], ['nine-mens-morris', 2], ['laser-janggi', 2]];
     for (const [id, n] of plan) {
       const uids = ids().slice(0, n);
       const { result, stats } = await playGame(w, id, uids);

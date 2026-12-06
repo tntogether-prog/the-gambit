@@ -8,6 +8,7 @@ import { findLines, LINES as HX_LINES } from '../games/hexagon.logic.js';
 import { BOARDS as HX_BOARDS } from '../games/hexagon.boards.js';
 import { SPARES as FS_SPARES, SYMBOLS as FS_SYMBOLS, judge as fsJudge } from '../games/formula-signal.logic.js';
 import { N as WB_N, legalMoves as wbMoves, edgeOf as wbEdge, neighbor as wbNeighbor } from '../games/wall-baduk.logic.js';
+import { legalActions as ljActions, tryAction as ljTry } from '../games/laser-janggi.logic.js';
 import { POINTS as NM_POINTS, legalMoves as nmMoves, millsAfter as nmMills, boardAfter as nmAfter, removable as nmRemovable } from '../games/nine-mens-morris.logic.js';
 
 const COLORS = ['R', 'G', 'B'];
@@ -184,6 +185,21 @@ export const BOTS = {
     return a;
   },
 
+  // 레이저 장기: 둘 수 있는 수를 모두 쏘아 보고 고른다. 상대 왕만 맞는 수가 있으면 대개 그 수를 두고, 내 왕이 맞는 수는 대개 피한다.
+  // 내 기사는 잃지 않고 상대 기사만 없애는 수를 조금 더 좋아한다. 가끔 아무 수나 두고(자기 왕을 맞히기도 한다), 드물게 60초를 넘겨 진다.
+  'laser-janggi'(pub, priv, me, rng) {
+    if (!priv || pub.phase !== 'play' || pub.pids[pub.cur] !== me) return null;
+    if (rng.next() < 0.04) return null;
+    const side = pub.cur;
+    const tried = ljActions(pub.cells, side).map((a) => ({ a, r: ljTry(pub.cells, side, a) }));
+    const kill = tried.filter((x) => x.r.beam.kings.length === 1 && x.r.beam.kings[0] !== side);
+    const safe = tried.filter((x) => !x.r.beam.kings.includes(side));
+    const gain = safe.filter((x) => x.r.removed.length && x.r.removed.every((p) => p.o !== side));
+    const roll = rng.next();
+    const pick = kill.length && roll < 0.9 ? rng.pick(kill) : roll > 0.96 || !safe.length ? rng.pick(tried) : gain.length && roll < 0.6 ? rng.pick(gain) : rng.pick(safe);
+    return { ...pick.a, g: pub.gameNo, n: pub.ply };
+  },
+
   // 돼지 저금통: 컵 안은 봇도 볼 수 없다. 연습 상대는 memo에 "넣었다고 알려진 것"을 컵 번호별로 더해 두고(OBSERVE) 그것으로 답하고 의심한다.
   // 가끔 틀리게 기억한 답을 하고, 맞는 답을 섣불리 의심하기도 한다. 자동 시험(memo 없음)에서는 답과 의심을 무작위로 한다.
   'piggy-bank'(pub, priv, me, rng, now, memo = null) {
@@ -309,6 +325,7 @@ export function junkAction(rng) {
     { t: 'place', m: -1, nums: [0, 1, 2, 3, 4, 5, 6] }, { t: 'place', m: 1, nums: [9, 9, 9, 9, 9, 9, 9] }, { t: 'place', m: 1, nums: [0, 1, 2, 3, 7, 9, 9] }, { t: 'pick', m: -1, r: 0, i: 0 }, { t: 'pick', m: 1, r: 0, i: 7 },
     { t: 'raise', h: -1, k: 0, n: 1 }, { t: 'raise', h: 1, k: 0, n: 0 }, { t: 'raise', h: 1, k: 0, n: 999 }, { t: 'call', h: -1, k: 0 }, { t: 'fold', h: -1, k: 0 }, { t: 'fold', h: 1, k: -1 },
     { t: 'place', g: -1, n: 0, to: 'A1' }, { t: 'place', g: 1, n: 0, to: 'D4' }, { t: 'place', g: 1, n: -1, to: 'A1' }, { t: 'move', g: 1, n: -1, from: 'A1', to: 'D1' }, { t: 'move', g: 1, n: 0, from: 'A1', to: 'D1', take: 'G7' },
+    { t: 'move', g: 1, n: 0, from: 'A1', to: 'B2' }, { t: 'move', g: 1, n: 0, from: 'C3', to: 'C4' }, { t: 'turn', g: 1, n: 0, at: 'A4', cw: true }, { t: 'turn', g: 1, n: 0, at: 'H5', cw: true }, { t: 'turn', g: -1, n: 0, at: 'A1', cw: true }, { t: 'turn', g: 1, n: 0, at: 'Z9' },
     { t: 'nope' }, {},
   ]);
 }

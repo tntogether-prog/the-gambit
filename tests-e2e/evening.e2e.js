@@ -368,6 +368,26 @@ async function uiStep() {
     if (m.from !== null && !document.querySelector('.nm-pt.sel, .nm-pt.leaving')) return click(pt(m.from)) ? '말 선택' : null;
     return click(pt(m.to)) ? '점 선택' : null;
   }
+  if (g.id === 'laser-janggi') {
+    // 내 차례: 말을 누르고, 갈 칸을 누르거나 돌릴 방향을 고른 뒤, 맨 아래 버튼으로 둔다.
+    // 둘 수는 규칙 파일로 미리 쏘아 보고 정한다(상대 왕만 맞는 수가 있으면 대개 그 수를, 내 왕이 맞는 수는 대개 피한다)
+    if (v.phase !== 'play' || v.pids[v.cur] !== s.uid) return null;
+    const go = document.querySelector('.lj-go');
+    if (go && !go.disabled) return click(go) ? '두기' : null;
+    const lj = await import('/games/laser-janggi.logic.js');
+    const key = `${g.gid}:${v.gameNo}:${v.ply}`;
+    if (!window.__lj || window.__lj.key !== key) {                       // 새로고침하면 고르던 것이 지워지므로 새로 정한다
+      const tried = lj.legalActions(v.cells, v.cur).map((a) => ({ a, r: lj.tryAction(v.cells, v.cur, a) }));
+      const kill = tried.filter((x) => x.r.beam.kings.length === 1 && x.r.beam.kings[0] !== v.cur);
+      const safe = tried.filter((x) => !x.r.beam.kings.includes(v.cur));
+      window.__lj = { key, a: (kill.length && Math.random() < 0.9 ? any(kill) : safe.length && Math.random() < 0.97 ? any(safe) : any(tried)).a };
+    }
+    const a = window.__lj.a;
+    const cell = (name) => document.querySelector(`.lj-c[data-cell="${name}"]`);
+    if (!document.querySelector('.lj-c.sel, .lj-c.leaving')) return click(cell(a.t === 'move' ? a.from : a.at)) ? '말 선택' : null;
+    if (a.t === 'move') return click(cell(a.to)) ? '칸 선택' : null;
+    return click(document.querySelector(`.lj-rot [data-rot="${a.cw ? 'cw' : 'ccw'}"]`)) ? '돌릴 방향' : null;
+  }
   return null;
 }
 
@@ -736,6 +756,44 @@ if (N >= 6) {
   assert.ok(forcedNm && turnReloadNm, '시간 초과 처리와 차례인 폰 새로고침을 한 번씩은 해 봤어야 한다');
   assert.ok(seenNm.moved, '옮기는 단계까지 갔어야 한다');
   log(`  나인 멘스 모리스: ${r15.note}, 밀로 말을 뗀 적 ${seenNm.takes ? '있음' : '없음'}, 세 개로 날아다닌 적 ${seenNm.flew ? '있음' : '없음'}`);
+}
+
+// 레이저 장기: 말을 옮기거나 돌리면 빛이 나간다. 폰마다 내 편이 아래에 오는지, 빛이 그려지는지, 새로고침과 공용 화면의 시간 초과 처리(차례인 사람이 짐)를 본다
+{
+  const two = pair(5, 13);
+  const seenLj = { beam: false, removed: false, flip: false };
+  let forcedLj = false, turnReloadLj = false;
+  const r16 = await playThrough('레이저 장기', two, { capSec: 300, shotAt: 30, chaos: async (k) => {
+    const st = await host.evaluate(() => { const g = window.__engine.s.game; if (!g || g.id !== 'laser-janggi') return null; const s = g.st; return { phase: s.phase, ply: s.ply, cur: s.cur === null ? null : s.pids[s.cur], removed: !!s.last && s.last.removed.length > 0 }; }).catch(() => null);
+    if (!st) return;
+    if (st.removed) seenLj.removed = true;
+    if (!seenLj.flip && st.phase === 'play') {                           // 검은 편 폰은 A8이, 흰 편 폰은 H1이 왼쪽 위에 온다(내 발사대가 왼쪽 아래)
+      const corners = await Promise.all(two.map((p) => p.page.evaluate(() => { const s = window.__session; const c = document.querySelector('.lj-c'); return s.priv && s.priv.view && c ? [s.priv.view.side, c.getAttribute('data-cell')] : null; }).catch(() => null)));
+      if (corners.every(Boolean)) { for (const [side, first] of corners) assert.equal(first, side ? 'H1' : 'A8', '폰의 판은 내 편이 아래에 와야 한다'); seenLj.flip = true; }
+    }
+    if (!seenLj.beam && st.phase === 'play' && st.ply > 0) seenLj.beam = (await host.$('.lj-beam .core')) !== null && (await two[0].page.$('.lj-beam .core, .lj-c.sel, .lj-c.leaving')) !== null;
+    if (k === 15) { await reloadHost(); log('  공용 화면 새로고침 → 같은 판에서 이어짐'); }
+    if (k >= 25 && !turnReloadLj && st.phase === 'play' && st.cur) {
+      const p = two.find((x) => x.uid === st.cur);
+      turnReloadLj = true;
+      await reloadPhone(p);
+      await p.page.waitForSelector('.lj-board .lj-c');
+      log('  차례인 폰 새로고침 → 같은 차례에서 다시 고름');
+    }
+    if (!forcedLj && st.phase === 'play' && st.ply >= 40 && await host.$('button:has-text("시간 초과로 처리")')) {
+      forcedLj = true;
+      await host.click('button:has-text("시간 초과로 처리")');
+      assert.equal(await host.evaluate(() => window.__engine.s.phase), 'play', '한 번 눌러서는 처리되지 않는다');
+      await host.click('button:has-text("한 번 더 누르면 실행")').catch(() => {});   // 그 사이 폰이 눌러서 판이 끝났으면 버튼이 없다
+      await host.waitForFunction(() => window.__engine.s.phase !== 'play');
+      log('  공용 화면에서 시간 초과로 처리 → 차례였던 사람이 짐');
+    }
+  } });
+  assert.equal(r16.rankings.length, 2);
+  assert.equal(r16.eliminated.length, 1);
+  assert.ok(/^승리 \(/.test(r16.rankings[0].label), r16.rankings[0].label);
+  assert.ok(seenLj.flip && seenLj.beam, '폰의 판 방향과 빛 그림을 한 번씩은 봤어야 한다');
+  log(`  레이저 장기: ${r16.rankings[0].label}, ${r16.note}, 빛에 맞아 사라진 말 ${seenLj.removed ? '있음' : '없음'}, 시간 초과 처리 ${forcedLj ? '함' : '하기 전에 끝남'}, 차례인 폰 새로고침 ${turnReloadLj ? '함' : '하기 전에 끝남'}`);
 }
 
 await settle('마지막 확인');

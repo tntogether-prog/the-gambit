@@ -419,6 +419,44 @@ body.host .nm-board { width: min(100%, calc(100dvh - 15.2 * var(--u))); font-siz
 body.phone .nm-board { width: min(100%, 21.5em); } body.phone .nm-status { font-size: 1em; margin: .1em 0 .3em; } body.phone .nm-status .timer.xl { font-size: 1.25em; } body.phone .nm-players { font-size: .88em; }
 .final.g-nine-mens-morris { font-size: .85em; } body.host .final.g-nine-mens-morris .nm-board { width: min(100%, calc(100dvh - 24 * var(--u))); font-size: 1em; }
 
+/* 레이저 장기 */
+.lj-wrap { display: grid; grid-template-columns: 1.1em minmax(0, 1fr); grid-template-rows: auto 1.2em; width: min(100%, 24em); margin: 0 auto; }
+.lj-rows { display: grid; grid-template-rows: repeat(8, 1fr); } .lj-colnames { grid-column: 2; display: grid; grid-template-columns: repeat(8, 1fr); }
+.lj-rows small, .lj-colnames small { display: grid; place-items: center; font-size: .68em; font-weight: 700; color: var(--dim); line-height: 1; }
+.lj-board { position: relative; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); grid-template-rows: repeat(8, minmax(0, 1fr)); gap: 1px; aspect-ratio: 1; background: #4b5870; border: .16em solid #4b5870; border-radius: .35em; overflow: hidden; }
+.lj-c { position: relative; display: grid; place-items: center; min-width: 0; min-height: 0; padding: 0; margin: 0; border: 0; background: #2b3547; font: inherit; color: inherit; }
+.lj-c.dark { background: #232c3c; } button.lj-c { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.lj-p { display: block; width: 88%; height: 88%; overflow: visible; } .lj-c > .lj-p { position: absolute; left: 6%; top: 6%; }
+.lj-p .b { stroke-width: 5; stroke-linejoin: round; } .lj-p.o0 .b { fill: #0c0f15; stroke: #9aa5b9; } .lj-p.o1 .b { fill: #f4f0e6; stroke: #7d7460; }
+.lj-p .m { fill: none; stroke: #2fd0ff; stroke-width: 12; stroke-linecap: round; } .lj-p .m.s { stroke: #c7a6ff; stroke-width: 8; }
+.lj-p .ray { fill: none; stroke: #ff4d3d; stroke-width: 9; stroke-linecap: round; }
+.lj-p text { font-size: 40px; font-weight: 800; text-anchor: middle; dominant-baseline: middle; } .lj-p.o0 text { fill: #f4f0e6; } .lj-p.o1 text { fill: #0c0f15; }
+.lj-beam { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.lj-beam .glow { fill: none; stroke: #ff3b30; stroke-opacity: .4; stroke-width: .3; stroke-linecap: round; stroke-linejoin: round; }
+.lj-beam .core { fill: none; stroke: #ffe3de; stroke-width: .075; stroke-linecap: round; stroke-linejoin: round; }
+.lj-beam .burst { fill: #ff3b30; fill-opacity: .5; stroke: #fff; stroke-width: .05; } .lj-beam .burst.king { fill-opacity: .4; stroke-width: .08; }
+.lj-c.to { box-shadow: inset 0 0 0 .14em var(--blue); } .lj-c.from::after { content: ''; width: 24%; aspect-ratio: 1; border-radius: 50%; background: var(--blue); opacity: .85; }
+.lj-c.gone .lj-p { opacity: .4; } .lj-c.gone::after { content: '✕'; position: absolute; color: #ff3b30; font-weight: 800; font-size: 1.5em; line-height: 1; text-shadow: 0 0 .15em #000; }
+.lj-c.struck { box-shadow: inset 0 0 0 .18em var(--red); }
+.lj-c.mine { box-shadow: inset 0 0 0 .1em color-mix(in srgb, var(--mint) 55%, transparent); }
+.lj-c.sel, .lj-c.ghost { box-shadow: inset 0 0 0 .18em var(--amber); } .lj-c.leaving .lj-p { opacity: .25; }
+.lj-c.go::after { content: ''; width: 32%; aspect-ratio: 1; border-radius: 50%; background: var(--mint); opacity: .9; }
+.lj-players { display: flex; flex-direction: column; gap: .35em; margin: .5em 0; }
+.lj-players li { display: flex; flex-direction: column; gap: .05em; padding: .4em .7em; background: var(--panel); border: 2px solid var(--line); border-radius: var(--r); }
+.lj-players li.cur { border-color: var(--amber); } .lj-players li.me { outline: 1px solid var(--blue); }
+.lj-players .who { font-weight: 700; display: flex; align-items: center; gap: .35em; flex-wrap: wrap; } .lj-players .who .hint { font-weight: 400; }
+.lj-dot { display: inline-block; width: .85em; aspect-ratio: 1; border-radius: 50%; } .lj-dot.o0 { background: #0c0f15; border: .1em solid #9aa5b9; } .lj-dot.o1 { background: #f4f0e6; border: .1em solid #7d7460; }
+.lj-count { color: var(--dim); font-size: .9em; } .lj-count b { color: var(--ink); }
+.lj-last { padding: .35em .6em; background: var(--panel); border-radius: .5em; font-size: .92em; }
+.lj-legend { display: flex; flex-direction: column; gap: .3em; font-size: .82em; color: var(--dim); margin-top: .5em; } .lj-legend li { display: grid; grid-template-columns: 2em minmax(0, 1fr); gap: .6em; align-items: center; } .lj-legend .lj-p { width: 2em; height: 2em; } .lj-legend b { color: var(--ink); }
+.lj-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.lj-hint { margin: -.25em 0; min-height: 1.5em; } .lj-rot { display: grid; grid-template-columns: 1fr 1fr auto; gap: .4em; margin: 0 0 -.3em; } .lj-rot.one .btn:first-child { grid-column: span 2; } .lj-rot .btn { min-height: 2.5em; padding: .3em .5em; white-space: nowrap; } .lj-rot .btn.on { border-color: var(--amber); color: var(--amber); }
+.lj-example { min-width: 0; } .lj-example .lj-wrap { width: min(100%, 17em); } body.host .lj-example { width: 19.5em; max-width: 100%; }
+.lj-names { display: flex; flex-wrap: wrap; gap: .2em .9em; font-size: .85em; } .lj-names li { display: inline-flex; align-items: center; gap: .35em; white-space: nowrap; } .lj-names .lj-p { width: 1.5em; height: 1.5em; }
+body.host .lj-wrap { width: min(100%, calc(100dvh - 17.1 * var(--u))); } body.host .lj-legend { font-size: .78em; gap: .2em; } body.host .lj-example .lj-wrap { width: min(100%, 12.5em); } body.host .lj-example { gap: .4em; padding: .7em .9em; }
+body.phone .lj-wrap { width: min(100%, 23em); } body.phone .lj-status { font-size: 1em; margin: .1em 0 -.2em; flex-wrap: nowrap; white-space: nowrap; } body.phone .lj-status .timer.xl { font-size: 1.25em; } body.phone .lj-players { font-size: .88em; }
+.final.g-laser-janggi { font-size: .85em; } body.host .final.g-laser-janggi .lj-wrap { width: min(100%, calc(100dvh - 24 * var(--u))); } .final.g-laser-janggi .lj-legend, .spectate.g-laser-janggi .lj-legend { display: none; }
+
 /* 십이장기 */
 .tj-wrap { display: flex; flex-direction: column; align-items: center; gap: .5em; }
 .tj-side { display: flex; align-items: center; gap: 1em; }
