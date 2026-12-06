@@ -20,6 +20,7 @@ import * as hx from '../games/hexagon.logic.js';
 import * as b2 from '../games/black-white-2.logic.js';
 import * as fs from '../games/formula-signal.logic.js';
 import * as ta from '../games/time-auction.logic.js';
+import * as rr from '../games/russian-roulette.logic.js';
 
 const T0 = 1_800_000_000_000;
 // 무작위 판 수. 기본은 빠른 확인용이고, GAMBIT_SCALE=1 로 돌리면 본문에 적힌 판 수(네모 세기 1만 판 등)를 전부 돈다.
@@ -1798,6 +1799,164 @@ test('시간 경매: 무작위 자동 플레이(전체 3,000판), 표식은 19�
     piece += result.rewards.length;
   }
   assert.ok(ties > 0, '유찰이 한 번은 나와야 한다');
+});
+
+// ───────────────────────── 러시안 룰렛 ─────────────────────────
+/** 러시안 룰렛 한 판을 연다. go(행동)은 지금 차례인 사람이 행동하게 하고, 결과를 보여 주는 시간을 넘긴다. */
+function rrOpen(config = {}) {
+  const box = { st: rr.createState({ players: people(6), config, seed: 9, now: T0 }) };
+  let now = T0;
+  const api = {
+    box,
+    go(action) {
+      const who = box.st.cur;
+      now += 1000;
+      const r = act(rr, box, who, { ...action, k: box.st.no }, now);
+      assert.equal(r.ok, true, r.error);
+      api.pass();
+      return who;
+    },
+    /** 결과를 보여 주는 시간이 지나 다음 차례(또는 종료)로 넘어간다. */
+    pass() { if (box.st.phase === 'show') { now = box.st.deadline; tick(rr, box, 's' + box.st.no, now); } },
+    /** 지금 차례가 45초를 넘긴다. */
+    late() { now = box.st.deadline; tick(rr, box, 't' + box.st.no, now); },
+    now: () => now,
+  };
+  return api;
+}
+const rrBlacks = (st) => st.cards.filter((c) => c === 'B').length;
+
+test('러시안 룰렛: 매뉴얼 손계산 (직전 적립 합계 5에 내가 3을 내면 8로 권한 1회, 넘친 2는 사라지고 합계는 0, 내 크레딧은 3 줄어든다)', () => {
+  const g = rrOpen();
+  const st0 = g.box.st;
+  assert.deepEqual([st0.cards.length, rrBlacks(st0), Object.values(st0.bal)], [6, 2, [16, 16, 16, 16, 16, 16]]);
+  g.go({ t: 'save', n: 3, pair: 0 });
+  g.go({ t: 'save', n: 2, pair: 0 });
+  assert.equal(g.box.st.pot, 5);
+  const before = g.box.st.cards.slice();
+  const me = g.box.st.cur;
+  const r = act(rr, g.box, me, { t: 'save', k: g.box.st.no, n: 3, pair: 2 }, g.now() + 1000);
+  assert.equal(r.ok, true);
+  assert.deepEqual([g.box.st.pot, g.box.st.bal[me], g.box.st.swaps], [0, 13, 1]);
+  // 카드 3과 4(쌍 2)가 서로 바뀌고, 낸 사람만 결과를 본다
+  assert.deepEqual([g.box.st.cards[2], g.box.st.cards[3]], [before[3], before[2]]);
+  assert.deepEqual(rr.playerView(g.box.st, me).mine, { no: 3, kind: 'save', n: 3, hit: true, pair: 2, colors: [before[3], before[2]] });
+  assert.equal(rrBlacks(g.box.st), 2);
+  // 남에게는 "봉투"로만 보인다. 합계, 크레딧, 바뀐 칸은 공개 정보에 없다
+  const pub = rr.publicView(g.box.st);
+  assert.deepEqual(pub.shown, { kind: 'env', by: me, auto: false, pair: null, colors: null, n: null });
+  assert.ok(pub.cards === null && !('pot' in pub) && !('bal' in pub) && !JSON.stringify(pub).includes('"hit"'));
+  // 합계가 차지 않은 적립: 낸 사람은 "아직"만 알고, 남에게는 똑같이 봉투다
+  g.pass();
+  const other = g.go({ t: 'save', n: 1, pair: 4 });
+  assert.deepEqual(rr.playerView(g.box.st, other).mine, { no: 4, kind: 'save', n: 1, hit: false, pair: 4, colors: null });
+  assert.deepEqual(g.box.st.recent.map((e) => [e.kind, e.pair, e.n]), [['env', null, null], ['env', null, null], ['env', null, null], ['env', null, null]]);
+});
+
+test('러시안 룰렛: 매뉴얼 손계산 (화살표가 자리 5이고 검정이 카드 2와 6이면 카드 1~6은 자리 5·6·1·2·3·4에 대응하고 자리 6과 4가 탈락)', () => {
+  const g = rrOpen();
+  const st = g.box.st;
+  st.arrow = 4;                                                          // 자리 5
+  st.cards = ['W', 'B', 'W', 'W', 'W', 'B'];                             // 검정은 카드 2와 6
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map((i) => rr.seatOfCard(st, i) + 1), [5, 6, 1, 2, 3, 4]);
+  assert.deepEqual(rr.losers(st), [st.seats[5], st.seats[3]]);
+  st.phase = 'over';
+  const res = rr.getResult(st);
+  assert.deepEqual(res.eliminated.slice().sort(), [st.seats[3], st.seats[5]].sort());
+  assert.deepEqual(res.rankings.map((r) => r.rank), [1, 1, 1, 1, 5, 5]);
+  assert.deepEqual([res.rewards[0].ids.length, res.rewards[0].amount, res.rewards[0].unit], [4, 1, '피스']);
+  assert.ok(res.rankings.find((r) => r.ids[0] === st.seats[5]).label.includes('카드 2'));
+  // 화살표를 두 자리 돌리면(4크레딧) 카드가 통째로 두 자리 넘어간다
+  st.phase = 'turn';
+  const who = st.cur;
+  assert.equal(act(rr, g.box, who, { t: 'turn', k: g.box.st.no, by: 2 }, T0 + 500).ok, true);
+  assert.deepEqual([g.box.st.arrow, g.box.st.bal[who]], [0, 12]);
+  assert.deepEqual(rr.losers(g.box.st), [g.box.st.seats[1], g.box.st.seats[5]]);
+  assert.equal(rrBlacks(g.box.st), 2);
+});
+
+test('러시안 룰렛: 매뉴얼 손계산 (두 명이 이미 0이고 내가 1이면 공개 조사 1을 마치고 다음 사람 없이 끝난다)', () => {
+  const g = rrOpen();
+  const st = g.box.st;
+  const me = st.cur;
+  const [a, b] = st.seats.filter((id) => id !== me);
+  st.bal[a] = 0; st.bal[b] = 0; st.bal[me] = 1;
+  assert.equal(act(rr, g.box, me, { t: 'peek', k: 1, open: false, pair: 3 }, T0 + 500).ok, false);   // 혼자 보기는 2크레딧
+  assert.equal(act(rr, g.box, me, { t: 'turn', k: 1, by: 1 }, T0 + 500).ok, false);                 // 화살표는 3크레딧
+  assert.equal(act(rr, g.box, me, { t: 'peek', k: 1, open: true, pair: 3 }, T0 + 1000).ok, true);
+  assert.deepEqual([g.box.st.bal[me], g.box.st.phase, g.box.st.ending], [0, 'show', true]);
+  const pub = rr.publicView(g.box.st);
+  assert.deepEqual([pub.shown.kind, pub.shown.pair, pub.shown.colors, pub.ending], ['pub', 3, [st.cards[3], st.cards[4]], true]);   // 모두에게 보이는 조사는 색이 공개 정보에 들어간다
+  g.pass();
+  assert.ok(rr.isOver(g.box.st));
+  assert.equal(g.box.st.no, 1);                                         // 다음 사람의 차례는 열리지 않았다
+  const end = rr.publicView(g.box.st);
+  assert.deepEqual([end.cards, end.out.length], [g.box.st.cards, 2]);
+});
+
+test('러시안 룰렛: 자리 순서대로 돌고 한 바퀴 뒤에는 한 자리 뒤에서 시작, 45초를 넘기면 칸 1·2 공개 조사, 크레딧 0은 건너뛴다', () => {
+  const g = rrOpen();
+  const seats = g.box.st.seats;
+  const order = [];
+  for (let i = 0; i < 14; i++) { order.push(seats.indexOf(g.box.st.cur) + 1); g.late(); g.pass(); }
+  assert.deepEqual(order, [1, 2, 3, 4, 5, 6, 2, 3, 4, 5, 6, 1, 3, 4]);
+  // 시간 초과는 칸 1·2(쌍 0)를 모두에게 보이는 조사이고 1크레딧이다
+  assert.deepEqual(g.box.st.recent.map((e) => [e.kind, e.pair, e.auto]).slice(-1), [['pub', 0, true]]);
+  assert.equal(g.box.st.bal[seats[0]], 14);                              // 자리 1은 두 번 넘겼다
+  assert.equal(g.box.st.bal[seats[2]], 13);                              // 자리 3은 세 번
+  // 다음 차례(자리 5)의 크레딧을 0으로 만들면 건너뛰고 자리 6으로 간다. 건너뛴 사람은 공개 정보에 표시된다
+  assert.equal(seats.indexOf(g.box.st.cur) + 1, 5);
+  g.box.st.bal[seats[5]] = 0;
+  g.late(); g.pass();
+  assert.equal(seats.indexOf(g.box.st.cur) + 1, 1);
+  assert.deepEqual(rr.publicView(g.box.st).seats.filter((s) => s.skipped).map((s) => s.seat), [6]);
+  // 남의 차례, 지난 차례 번호, 없는 칸은 거절
+  const cur = g.box.st.cur, no = g.box.st.no;
+  assert.equal(act(rr, g.box, seats[3], { t: 'peek', k: no, open: true, pair: 0 }, g.now() + 100).ok, false);
+  assert.equal(act(rr, g.box, cur, { t: 'peek', k: no - 1, open: true, pair: 0 }, g.now() + 100).ok, false);
+  assert.equal(act(rr, g.box, cur, { t: 'peek', k: no, open: true, pair: 6 }, g.now() + 100).ok, false);
+  assert.equal(act(rr, g.box, cur, { t: 'save', k: no, n: 4, pair: 0 }, g.now() + 100).ok, false);
+  // 혼자 보기: 2크레딧, 본 사람 폰에만 색이 가고, 그 사람의 다음 차례가 오면 사라진다
+  const balBefore = g.box.st.bal[cur];
+  const cards = g.box.st.cards.slice();
+  g.go({ t: 'peek', open: false, pair: 5 });
+  assert.equal(g.box.st.bal[cur], balBefore - 2);
+  assert.deepEqual(rr.playerView(g.box.st, cur).mine.colors, [cards[5], cards[0]]);   // 칸 6과 1도 이웃
+  assert.equal(rr.playerView(g.box.st, seats[3]).mine, null);
+  while (g.box.st.cur !== cur) { g.late(); g.pass(); }
+  assert.equal(rr.playerView(g.box.st, cur).mine, null);
+  // 공용 화면의 대신 진행: 차례 중에는 시간 초과와 같고, 결과를 보여 주는 동안에는 바로 다음 차례
+  assert.equal(act(rr, g.box, '@host', { t: 'force' }, g.now() + 100).ok, true);
+  assert.deepEqual([g.box.st.phase, g.box.st.shown.auto], ['show', true]);
+  assert.equal(act(rr, g.box, '@host', { t: 'force' }, g.now() + 200).ok, true);
+  assert.equal(g.box.st.phase, 'turn');
+});
+
+test('러시안 룰렛: 무작위 자동 플레이(전체 3,000판), 검정은 늘 2장이고 카드 색은 공개 조사 직후와 끝난 뒤에만 공개 정보에 있다', () => {
+  let swaps = 0, turns = 0;
+  for (let seed = 1; seed <= runs(3000); seed++) {
+    let spent = 0;
+    const { st, result } = playOut(rr, 6, seed, { check: (s, pub) => {
+      assert.equal(rrBlacks(s), 2);
+      const left = Object.values(s.bal).reduce((a, b) => a + b, 0);
+      assert.ok(left <= 96 - spent || left === 96, '크레딧은 줄기만 한다');
+      spent = 96 - left;
+      assert.ok(Object.values(s.bal).every((b) => b >= 0) && s.pot >= 0 && s.pot < 6);
+      const zero = Object.values(s.bal).filter((b) => b === 0).length;
+      assert.ok(zero <= 3);
+      if (s.phase === 'turn') assert.ok(zero < 3 && s.bal[s.cur] > 0, '세 번째 0이 나오면 다음 차례는 없고, 0인 사람에게는 차례가 가지 않는다');
+      if (s.phase === 'over') return;
+      assert.equal(pub.cards, null);
+      assert.ok(!('bal' in pub) && !('pot' in pub) && !('mine' in pub));
+      if (pub.shown && pub.shown.kind !== 'pub') assert.equal(pub.shown.colors, null);
+    } });
+    assert.equal(result.eliminated.length, 2);
+    assert.deepEqual(result.eliminated.slice().sort(), rr.losers(st).slice().sort());
+    assert.equal(result.rewards[0].ids.length, 4);
+    assert.equal(Object.values(st.bal).filter((b) => b === 0).length, 3);
+    swaps += st.swaps; turns += st.no;
+  }
+  assert.ok(swaps > 0, '카드 바꾸기가 한 번은 나와야 한다');
 });
 
 // ───────────────────────── 공통 ─────────────────────────

@@ -9,6 +9,7 @@ import * as hexagon from '../games/hexagon.logic.js';
 import * as blackWhite2 from '../games/black-white-2.logic.js';
 import * as formulaSignal from '../games/formula-signal.logic.js';
 import * as timeAuction from '../games/time-auction.logic.js';
+import * as russianRoulette from '../games/russian-roulette.logic.js';
 
-export const GAME_LIST = [squareCount, heavy13, blackWhite, gyeolHap, twelveJanggi, hexagon, blackWhite2, formulaSignal, timeAuction];
+export const GAME_LIST = [squareCount, heavy13, blackWhite, gyeolHap, twelveJanggi, hexagon, blackWhite2, formulaSignal, timeAuction, russianRoulette];
 export const GAMES = new Map(GAME_LIST.map((g) => [g.meta.id, g]));

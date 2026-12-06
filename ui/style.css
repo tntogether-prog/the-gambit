@@ -248,6 +248,31 @@ body.is-holding .ta-hold:not(:disabled) { transform: scale(.98); box-shadow: ins
 .ta-final td.win { color: #1c1300; background: var(--amber); font-weight: 700; } .ta-final .bad { color: var(--red); } .ta-final tfoot td, .ta-final tfoot th { border-bottom: 0; padding-top: .3em; }
 .final.g-time-auction { font-size: .76em; }
 
+/* 러시안 룰렛: 둥근 판. 카드는 지금 대응하는 자리 앞에 놓인다 */
+.rr-ring { position: relative; width: min(100%, 25em); aspect-ratio: 1; margin: 0 auto; }
+body.host .rr-ring { width: min(100%, 25em, 100dvh - 15em); }
+.rr-ring::before { content: ""; position: absolute; inset: 20%; border: 2px dashed var(--line); border-radius: 50%; }
+.rr-seat, .rr-card { position: absolute; transform: translate(-50%, -50%); }
+.rr-seat { width: 30%; padding: .25em .3em; text-align: center; background: var(--panel); border: 2px solid var(--line); border-radius: .6em; line-height: 1.2; display: flex; flex-direction: column; }
+.rr-seat small { color: var(--dim); font-size: .7em; } .rr-seat b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rr-seat.cur { border-color: var(--amber); } .rr-seat.me { outline: 2px solid var(--blue); outline-offset: 2px; } .rr-seat small.zero { color: var(--red); }
+.rr-seat.out { border-color: var(--red); } .rr-seat.out b { color: var(--red); }
+.rr-card { width: 13%; aspect-ratio: 3 / 4; display: grid; place-items: center; font-weight: 800; background: #46506a; border: 2px solid #8a93a5; border-radius: .35em; color: #e3e7ee; font-variant-numeric: tabular-nums; }   /* 가려진 카드는 중간 밝기로 두어 검정·흰색과 헷갈리지 않게 한다 */
+.rr-card.c-B { background: #000; border-color: #f2f4f8; color: #f2f4f8; } .rr-card.c-W { background: #f2f4f8; border-color: #f2f4f8; color: #151a24; }
+.rr-card.m-B { border-style: dashed; border-color: #f2f4f8; background: #000; color: #f2f4f8; } .rr-card.m-W { border-style: dashed; border-color: #151a24; background: #f2f4f8; color: #151a24; }
+.rr-card.sel { box-shadow: 0 0 0 3px var(--amber); }
+.rr-arrow { position: absolute; inset: 39.5%; background: var(--amber); clip-path: polygon(50% 0, 90% 48%, 62% 48%, 62% 100%, 38% 100%, 38% 48%, 10% 48%); }   /* 가운데에서 카드 1 쪽을 가리키는 화살표 */
+.rr-status { min-height: 3.2em; align-items: flex-start; } .rr-bal { margin-left: auto; color: var(--amber); }
+.rr-recent ol { display: flex; flex-direction: column; gap: .15em; font-size: .9em; } .rr-recent li { display: flex; gap: .6em; } .rr-recent .who { flex: none; width: 5.5em; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rr-cost { margin-top: .6em; }
+.rr-acts { display: grid; grid-template-columns: repeat(6, 1fr); gap: .3em; margin: .4em 0 .3em; } .rr-act { grid-column: span 2; display: flex; justify-content: center; align-items: baseline; gap: .35em; padding: .5em .1em; line-height: 1.2; font-size: .92em; white-space: nowrap; } .rr-act:nth-child(n+4) { grid-column: span 3; }
+.rr-act small { color: var(--amber); font-weight: 700; } .rr-acts .btn.sel, .rr-pairs .btn.sel { border-color: var(--amber); background: #3a2c0c; }
+.rr-pairs { display: grid; grid-template-columns: repeat(6, 1fr); gap: .3em; margin: .15em 0 .45em; } .rr-pairs.three { grid-template-columns: repeat(3, 1fr); } .rr-pairs .btn { padding: .35em 0; font-variant-numeric: tabular-nums; }
+.rr-row { display: flex; align-items: center; gap: .6em; margin: .15em 0; } .rr-row .rr-pairs { flex: 1; margin: 0; } .rr-lab { margin: .3em 0 0; }
+.rr-mine { margin: .5em 0; border-color: var(--blue); }
+body.phone .rr-ring { width: min(100%, 17.5em); font-size: .85em; } body.phone .rr-ring.mini { width: min(100%, 15em); }
+.final.g-russian-roulette { font-size: .85em; } .final.g-russian-roulette .rr-ring { width: min(100%, 22em, 100dvh - 19em); }
+
 /* 결! 합! */
 .gh-board { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6em; width: min(100%, 34em); margin: 0 auto; }
 .gh-tile { position: relative; padding: 0; border: 3px solid transparent; border-radius: .9em; background: none; cursor: default; display: block; }

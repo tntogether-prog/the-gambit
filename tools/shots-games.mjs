@@ -243,6 +243,81 @@ const SCENES = {
     await six.host.waitForSelector('.result');
     await snap(tag, '9-playoff-result', six);
   },
+  async 'russian-roulette'() {
+    const room = await open('러시안 룰렛', 6);
+    const { host, phones } = room;
+    const tag = 'russian-roulette';
+    await snap(tag, '0-rules', room, [0]);
+    await host.click('button:has-text("게임 시작")');
+    await until(host, () => window.__engine.s.phase === 'play');
+    const uids = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
+    /** 지금 차례인 사람의 폰 번호(0부터). 게임이 끝났으면 -1. */
+    const cur = async () => {
+      await until(host, () => window.__engine.s.phase !== 'play' || window.__engine.s.game.st.phase === 'turn');
+      if (await host.evaluate(() => window.__engine.s.phase !== 'play')) return -1;
+      const i = uids.indexOf((await st(host)).cur);
+      await phones[i].waitForSelector('.rr-acts');
+      return i;
+    };
+    const other = (i) => (i === 0 ? 1 : 0);
+    const pick = async (i, act, pair, n) => {
+      await phones[i].click(`.rr-act:has-text("${act}")`);
+      if (pair) await phones[i].click(`.rr-pairs:not(.three) .btn:text-is("${pair}")`);
+      if (n) await phones[i].click(`.rr-pairs.three .btn:text-is("${n}")`);
+    };
+    const go = async (i) => {
+      const no = (await st(host)).no;
+      await phones[i].click('.btn.primary.wide');
+      await until(host, (k) => window.__engine.s.phase !== 'play' || window.__engine.s.game.st.no !== k || window.__engine.s.game.st.phase !== 'turn', no);
+    };
+    // 1번째 차례: 혼자 보기
+    const a = await cur();
+    await snap(tag, '1-turn', room, [a, other(a)]);
+    await pick(a, '혼자 보기', '2·3');
+    await snap(tag, '2-choose', room, [a]);
+    await go(a);
+    await snap(tag, '3-envelope', room, [a, other(a)]);
+    // 2번째 차례: 공개 조사
+    const b = await cur();
+    await pick(b, '공개 조사', '4·5');
+    await go(b);
+    await snap(tag, '4-public-peek', room, [b, a]);
+    // 3·4번째 차례: 적립 3 + 3 = 6이 되어 두 번째 사람이 카드 두 장을 바꾼다
+    const c = await cur();
+    await pick(c, '적립', '1·2', 3);
+    if (c !== 0) await snap(tag, '5-save-choose', room, [c]);              // 고를 것이 가장 많은 장면이라 작은 폰(360×640)에서 찍는다
+    await go(c);
+    const d = await cur();
+    await pick(d, '적립', '6·1', 3);
+    if (c === 0) await snap(tag, '5-save-choose', room, [d]);
+    await go(d);
+    await snap(tag, '6-swap', room, [d, c]);
+    // 5번째 차례: 화살표 두 자리
+    const e = await cur();
+    await pick(e, '화살표 두 자리');
+    await go(e);
+    await snap(tag, '7-arrow', room, [e, other(e)]);
+    // 남은 차례는 결과를 보여 주는 시간만 줄여서 빨리 돌린다(규칙 숫자는 그대로). 두 명이 0이 되면 다시 6초로 돌려 놓고 마지막 장면을 찍는다
+    await host.evaluate(() => { window.__engine.s.game.st.cfg.showMs = 300; });
+    let slow = false;
+    for (;;) {
+      const i = await cur();
+      if (i < 0) break;
+      const s = await st(host);
+      const zeros = uids.map((u, k) => (s.bal[u] === 0 ? k : -1)).filter((k) => k >= 0);
+      if (!slow && zeros.length >= 2) {
+        slow = true;
+        await host.evaluate(() => { window.__engine.s.game.st.cfg.showMs = 6000; });
+        await snap(tag, '8-two-out-of-credit', room, [zeros[0], i]);
+      }
+      const bal = s.bal[uids[i]];
+      if (bal >= 4) await pick(i, '화살표 두 자리'); else if (bal >= 3) await pick(i, '화살표 한 자리'); else if (bal >= 2) await pick(i, '혼자 보기', '3·4'); else await pick(i, '공개 조사', '5·6');
+      await go(i);
+      if (await host.evaluate(() => window.__engine.s.phase === 'play' && window.__engine.s.game.st.ending)) await snap(tag, '9-ending', room, [i, other(i)]);
+    }
+    await host.waitForSelector('.result');
+    await snap(tag, '10-result', room);
+  },
 };
 
 for (const [id, scene] of Object.entries(SCENES)) {

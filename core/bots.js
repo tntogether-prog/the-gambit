@@ -96,6 +96,19 @@ export const BOTS = {
     return { t: 'guess', m: pub.match, r: pub.round, g: fits.length && rng.next() < 0.75 ? rng.pick(fits) : junk() };
   },
 
+  // 러시안 룰렛: 내 차례에 크레딧이 되는 행동 가운데 아무거나 한다. 가끔 45초를 넘긴다.
+  'russian-roulette'(pub, priv, me, rng) {
+    if (!priv || pub.phase !== 'turn' || pub.cur !== me) return null;
+    if (rng.next() < 0.06) return null;
+    const pair = rng.int(6);
+    const options = [{ t: 'peek', k: pub.no, open: true, pair }];
+    if (priv.bal >= 2) options.push({ t: 'peek', k: pub.no, open: false, pair });
+    for (const n of [1, 2, 3]) if (priv.bal >= n) options.push({ t: 'save', k: pub.no, n, pair });
+    if (priv.bal >= 3) options.push({ t: 'turn', k: pub.no, by: 1 });
+    if (priv.bal >= 4) options.push({ t: 'turn', k: pub.no, by: 2 });
+    return rng.pick(options);
+  },
+
   // 시간 경매: 예고 때 버튼을 누르고, 신호 뒤에는 조금 버티다가 뗀다. 자기 남은 시간은 봇도 모른다.
   // 연습 상대는 memo에 "이번 경매에 낄지"를 적어 두고 그대로 한다. 자동 시험에서는 그때그때 정하고, 가끔 예고 중에 마음을 바꿔 뗀다.
   'time-auction'(pub, priv, me, rng, now, memo = null) {
@@ -138,6 +151,7 @@ export function junkAction(rng) {
     { t: 'secret', m: 1, f: '1+1=3+0+0' }, { t: 'secret', m: 1, f: '12+3=15' }, { t: 'guess', m: 1, r: 99, g: '111111111' }, { t: 'guess', m: 1, r: 1, g: '12+3' },
     { t: 'play', s: 1, r: 1, n: -3 }, { t: 'play', s: 1, r: 1, n: 1.5 }, { t: 'play', s: 1, r: 1, n: 500 }, { t: 'buzz', b: -1 }, { t: 'name', b: -5, cells: [0, 1, 2] },
     { t: 'down', r: -1 }, { t: 'up', r: 999 }, { t: 'down' },
+    { t: 'peek', k: -1, open: true, pair: 0 }, { t: 'peek', k: 1, open: true, pair: 9 }, { t: 'save', k: 1, n: 9, pair: 0 }, { t: 'turn', k: 1, by: 5 },
     { t: 'nope' }, {},
   ]);
 }

@@ -1,5 +1,5 @@
 // 실제 브라우저 시험. 로컬 시험 서버를 띄우고 크롬에서 공용 화면 1개(iPad 크기)와 폰 화면 여러 개를 열어
-// 화면의 버튼을 실제로 눌러 가며 입장 → 점검 → 만든 게임 모두(지금 9개)를 끝까지 진행한다. 도중에 폰 끊김, 새로고침, 공용 화면 새로고침을 넣는다.
+// 화면의 버튼을 실제로 눌러 가며 입장 → 점검 → 만든 게임 모두(지금 10개)를 끝까지 진행한다. 도중에 폰 끊김, 새로고침, 공용 화면 새로고침을 넣는다.
 //   npm install            (playwright-core 설치)
 //   node tests-e2e/evening.e2e.js          PHONES=17 SHOTS=폴더 CHROME=크롬경로 HOST_VP=1366x768 로 바꿀 수 있다
 
@@ -19,11 +19,12 @@ const log = (...a) => console.log(`[${((Date.now() - started) / 1000).toFixed(1)
 // 네모 세기의 문제 사이는 6초로 둔다. 폰들이 "준비 완료"를 눌러서 그보다 일찍 넘어가는 것을 확인하려는 것이다.
 const original = await readFile(new URL('../config.js', import.meta.url), 'utf8');
 // 헥사곤은 외우는 시간 30초를 1.2초로, 판 수 10판을 3판으로 줄인다(열 판의 흐름은 tests/의 규칙 시험과 가상 저녁 시험이 본다).
-// 시간 경매는 예고 5초를 1.5초로, 경매 19번을 5번으로 줄인다.
+// 시간 경매는 예고 5초를 1.5초로, 경매 19번을 5번으로 줄인다. 러시안 룰렛은 행동 뒤에 결과를 보여 주는 6초를 0.5초로 줄인다.
 const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 6000, countMs: 700').replaceAll("gapMs: 6000 }", "gapMs: 900 }")
   .replace('hexagon: { memoMs: 30000,', 'hexagon: { mainBoards: 3, memoMs: 1200,')
-  .replace("'time-auction': { readyMs: 5000,", "'time-auction': { rounds: 5, readyMs: 1500,");
-assert.ok(config.includes('gapMs: 6000, countMs: 700') && config.includes('gapMs: 900 }') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,'), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
+  .replace("'time-auction': { readyMs: 5000,", "'time-auction': { rounds: 5, readyMs: 1500,")
+  .replace("'russian-roulette': { turnMs: 45000, showMs: 6000 }", "'russian-roulette': { turnMs: 45000, showMs: 500 }");
+assert.ok(config.includes('gapMs: 6000, countMs: 700') && config.includes('gapMs: 900 }') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }'), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
 const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
 const base = `http://127.0.0.1:${relay.port}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
@@ -235,6 +236,17 @@ async function uiStep() {
     }
     return null;
   }
+  if (g.id === 'russian-roulette') {
+    // 내 차례: 행동을 고르고, 두 칸(과 적립할 크레딧)을 고른 뒤, 맨 아래 실행 버튼을 누른다
+    if (v.phase !== 'turn' || v.cur !== s.uid) return null;
+    const go = document.querySelector('.btn.primary.wide[data-send]');
+    if (go && !go.disabled) return click(go) ? '행동 실행' : null;
+    if (!document.querySelector('.rr-act.sel')) return click(any(all('.rr-act').filter((e) => !e.disabled))) ? '행동 선택' : null;
+    for (const group of all('.rr-pairs')) {
+      if (!group.querySelector('.sel')) return click(any([...group.querySelectorAll('.btn')].filter((e) => !e.disabled))) ? '칸·크레딧 선택' : null;
+    }
+    return null;
+  }
   return null;
 }
 
@@ -315,7 +327,7 @@ async function reloadHost() {
   assert.equal(await host.evaluate(() => window.__engine.recovered), true);
 }
 
-// ───── 게임 9개 ─────
+// ───── 게임 10개 ─────
 let pending = [];
 const bg = (promise) => pending.push(promise.catch((e) => errors.push(`끼워 넣은 상황 실패: ${e.message}`)));
 let skipped = false;
@@ -394,6 +406,32 @@ assert.equal(r9.rankings.length, six.length);
 assert.equal(r9.eliminated.length, 1);
 assert.ok(lostSeen, '누르던 폰을 새로고침하는 상황을 한 번은 넣었어야 한다');
 assert.ok(r9.rankings.some((r) => !r.label.startsWith('표식 0개')), '한 명은 표식을 얻었어야 한다');
+// 러시안 룰렛: 여섯 명이 차례로 행동한다. 공용 화면의 "차례 넘기기"가 칸 1·2 공개 조사로 처리되는지, 고르던 폰과 공용 화면을 새로고침해도 이어지는지 본다
+if (N >= 6) {
+  const ring = phones.slice(N - 6);
+  let forced = false, turnReload = false;
+  const r10 = await playThrough('러시안 룰렛', ring, { capSec: 180, shotAt: 9, chaos: async (k) => {
+    if (k === 30) { await reloadHost(); log('  공용 화면 새로고침 → 같은 차례에서 이어짐'); }
+    if (k >= 14 && !forced && await host.$('button:has-text("차례 넘기기")')) {
+      forced = true;
+      await host.click('button:has-text("차례 넘기기")');
+      await host.click('button:has-text("한 번 더 누르면 실행")');
+      await host.waitForFunction(() => { const st = window.__engine.s.game.st; return st.recent.some((e) => e.auto); });
+      const auto = await host.evaluate(() => window.__engine.s.game.st.recent.find((e) => e.auto));
+      assert.deepEqual([auto.kind, auto.pair], ['pub', 0], '넘긴 차례는 칸 1·2 공개 조사가 되어야 한다');
+      log('  공용 화면에서 차례 넘기기 → 칸 1·2 공개 조사로 처리');
+    }
+    if (k >= 40 && !turnReload) {
+      const cur = await host.evaluate(() => { const st = window.__engine.s.game && window.__engine.s.game.st; return st && st.phase === 'turn' ? st.cur : null; }).catch(() => null);
+      const p = cur && ring.find((x) => x.uid === cur);
+      if (p) { turnReload = true; await reloadPhone(p); log('  차례인 폰 새로고침 → 같은 차례에서 다시 고름'); }
+    }
+  } });
+  assert.equal(r10.rankings.length, 6);
+  assert.equal(r10.eliminated.length, 2, '검정 카드 두 장에 대응한 두 명이 탈락해야 한다');
+  assert.equal(r10.rewards.length, 1);
+  assert.ok(forced, '차례 넘기기를 한 번은 해 봤어야 한다');
+}
 
 await settle('마지막 확인');
 assert.deepEqual(errors, [], '브라우저 오류가 없어야 한다');

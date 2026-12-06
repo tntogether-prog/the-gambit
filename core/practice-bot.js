@@ -80,6 +80,9 @@ const PLANS = {
     if (v.phase === 'guess') return pv.guess ? null : { key: `g${v.match}:${v.round}`, range: sec(10, 45), keepDeadline: true };
     return null;
   },
+  'russian-roulette'(v, pv, me) {
+    return v.phase === 'turn' && v.cur === me ? { key: `t${v.no}`, range: sec(3, 12), keepDeadline: true } : null;
+  },
   'time-auction'(v, pv, me) {
     // 예고 때 누르고, 신호 뒤에는 몇 초 버티다가 뗀다(버티는 시간은 제가 정한 값). 누르고 떼는 것은 사람의 폰과 같은 입력이다.
     if (!pv.inPlayoff) return null;
@@ -96,7 +99,7 @@ const PLANS = {
 };
 
 /** 화면에 보여 줄 "방금 한 일". 숨겨야 하는 내용(낸 숫자 등)은 적지 않는다. */
-const LABELS = { ready: '준비 완료를 누름', answer: '답을 냄', submit: '카드를 냄', place: '돌을 놓음', hold: '보류함', first: '첫 선을 정함', play: '타일을 냄', hap: '합 선언', gyeol: '결 선언', pass: '넘김', name: '세 장을 지목', move: '말을 옮김', drop: '말을 내려놓음', buzz: '버저를 누름', 'hexagon:name': '세 칸을 고름', 'black-white-2:play': '수를 냄', secret: '비밀식을 잠금', guess: '추측을 냄', down: '버튼을 누름', up: '버튼에서 손을 뗌' };
+const LABELS = { ready: '준비 완료를 누름', answer: '답을 냄', submit: '카드를 냄', place: '돌을 놓음', hold: '보류함', first: '첫 선을 정함', play: '타일을 냄', hap: '합 선언', gyeol: '결 선언', pass: '넘김', name: '세 장을 지목', move: '말을 옮김', drop: '말을 내려놓음', buzz: '버저를 누름', 'hexagon:name': '세 칸을 고름', 'black-white-2:play': '수를 냄', secret: '비밀식을 잠금', guess: '추측을 냄', down: '버튼을 누름', up: '버튼에서 손을 뗌', peek: '행동을 함', save: '행동을 함', turn: '화살표를 돌림' };
 
 function squareAnswer(v, rng) {
   const answer = solve(v.q.grid, v.q.target).length;
