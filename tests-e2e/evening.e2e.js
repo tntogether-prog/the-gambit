@@ -295,7 +295,7 @@ async function uiStep() {
     return null;
   }
   if (g.id === 'wall-baduk') {
-    // 내 차례: 빈칸을 골라 말을 놓는다. 옮길 때는 말을 고르고, 밝게 표시된 칸으로 한두 걸음 간 뒤, 벽을 세울 쪽을 고르고 맨 아래 버튼을 누른다
+    // 내 차례: 빈칸을 골라 말을 놓는다. 옮길 때는 말을 고르고, 밝게 표시된 칸으로 한두 걸음 간 뒤(가끔은 제자리에서), 벽을 세울 쪽을 고르고 맨 아래 버튼을 누른다
     if (v.cur !== s.uid) return null;
     const go = document.querySelector('.btn.primary.wide[data-send]');
     if (go && !go.disabled) return click(go) ? (v.phase === 'place' ? '말 놓기' : '수 두기') : null;
@@ -309,7 +309,11 @@ async function uiStep() {
       if (ticket && Math.random() < 0.12) return click(ticket) ? '철거권 켜기' : null;
       return click(any(mine)) ? '말 선택' : null;
     }
-    if (!walked) return steps.length ? (click(any(steps)) ? '걸음' : null) : (click(any(mine)) ? '말 선택' : null);   // 갈 곳이 없는 말이면 다른 말을 고른다
+    if (!walked) {
+      const open = all('.wb-dirs .btn').filter((e) => !e.disabled);
+      if (open.length && (!steps.length || Math.random() < 0.2)) return click(any(open)) ? '제자리 벽' : null;   // 옮기지 않고 벽만 세운다
+      return steps.length ? (click(any(steps)) ? '걸음' : null) : (click(any(mine)) ? '말 선택' : null);         // 갈 곳도 세울 변도 없는 말이면 다른 말을 고른다
+    }
     if (steps.length && Math.random() < 0.35) return click(any(steps)) ? '걸음' : null;
     if (!document.querySelector('.wb-dirs .btn.warn')) return click(any(all('.wb-dirs .btn').filter((e) => !e.disabled))) ? '벽 방향' : null;
     return null;
@@ -582,11 +586,11 @@ if (N >= 6) {
 // 벽바둑: 세 명이 두 말씩 놓고 겨룬 뒤(3인전), 1위를 뺀 두 명이 네 말씩으로 다시 겨룬다. 차례 넘기기, 새로고침, 철거권을 본다
 {
   const three = phones.slice(0, Math.min(3, N));
-  const seenWb = { stages: new Set(), broke: false, rest: false };
+  const seenWb = { stages: new Set(), broke: false, rest: false, stay: false };
   let forcedWb = false, moveReload = false;
   const r12 = await playThrough('벽바둑', three, { capSec: 300, shotAt: 30, chaos: async (k) => {
-    const st = await host.evaluate(() => { const g = window.__engine.s.game; return g && g.id === 'wall-baduk' ? { phase: g.st.phase, stage: g.st.stage, cur: g.st.cur, used: Object.values(g.st.tickets).some((t) => !t) && g.st.stage === 1, rest: g.st.skipped.some((x) => x.why === 'rest') } : null; }).catch(() => null);
-    if (st) { seenWb.stages.add(st.stage); if (st.used) seenWb.broke = true; if (st.rest) seenWb.rest = true; }
+    const st = await host.evaluate(() => { const g = window.__engine.s.game; return g && g.id === 'wall-baduk' ? { phase: g.st.phase, stage: g.st.stage, cur: g.st.cur, used: Object.values(g.st.tickets).some((t) => !t) && g.st.stage === 1, rest: g.st.skipped.some((x) => x.why === 'rest'), stay: !!(g.st.last && g.st.last.cells && g.st.last.cells.length === 1 && !g.st.last.auto) } : null; }).catch(() => null);
+    if (st) { seenWb.stages.add(st.stage); if (st.used) seenWb.broke = true; if (st.rest) seenWb.rest = true; if (st.stay) seenWb.stay = true; }
     if (k === 20) { await reloadHost(); log('  공용 화면 새로고침 → 같은 차례에서 이어짐'); }
     if (k >= 40 && !forcedWb && st && st.phase === 'move' && await host.$('button:has-text("차례 넘기기")')) {
       forcedWb = true;
@@ -608,7 +612,8 @@ if (N >= 6) {
     assert.ok(/3인전 1위/.test(r12.rankings[0].label));
   }
   assert.ok(forcedWb, '차례 넘기기를 한 번은 해 봤어야 한다');
-  log(`  벽바둑: 철거권 사용 ${seenWb.broke ? '있음' : '없음'}, 갇혀서 쉰 차례 ${seenWb.rest ? '있음' : '없음'}`);
+  assert.ok(seenWb.stay, '폰에서 제자리 벽 세우기를 한 번은 해 봤어야 한다');
+  log(`  벽바둑: 제자리에서 벽만 세운 수 있음, 철거권 사용 ${seenWb.broke ? '있음' : '없음'}, 갇혀서 쉰 차례 ${seenWb.rest ? '있음' : '없음'}`);
 }
 
 // 그라데이션: 세 명 가운데 두 명씩 숫자를 배치하고 통을 하나씩 내서 겨룬다. 이어서 두 대국을 이긴 사람이 나올 때까지 간다. 차례 넘기기와 새로고침을 본다
@@ -620,12 +625,16 @@ if (N >= 6) {
     const st = await host.evaluate(() => { const g = window.__engine.s.game; return g && g.id === 'gradation' ? { phase: g.st.phase, matchNo: g.st.matchNo, cur: g.st.phase === 'lead' ? g.st.lead : g.st.phase === 'follow' ? g.st.pair.find((id) => id !== g.st.lead) : null, draws: g.st.history.filter((h) => !h.win).length, placed: g.st.pair.filter((id) => g.st.nums[id]) } : null; }).catch(() => null);
     if (st) { seenGr.matches = Math.max(seenGr.matches, st.matchNo); seenGr.draws = Math.max(seenGr.draws, st.draws); }
     if (k === 25) { await reloadHost(); log('  공용 화면 새로고침 → 같은 대국에서 이어짐'); }
-    if (!placeReload && st && st.phase === 'place' && st.placed.length === 1) {   // 배치를 마친 폰을 새로고침해도 배치가 남아 있다
-      const p = three.find((x) => x.uid === st.placed[0]);
-      placeReload = true;
-      await reloadPhone(p);
-      assert.equal(await p.page.evaluate(() => window.__session.priv.view.nums.length), 7, '새로고침 뒤에도 내 배치가 보여야 한다');
-      log('  배치를 마친 폰 새로고침 → 배치가 그대로 보임');
+    // 배치를 마친 폰을 새로고침해도 배치가 남아 있다. 두 사람이 같은 순간에 배치를 마치면 한 명만 마친 때를 볼 수 없으므로, 그때는 대국이 시작된 직후에 본다
+    const placedOne = !!st && st.phase === 'place' && st.placed.length === 1;
+    if (!placeReload && st && (placedOne || st.cur)) {
+      const p = three.find((x) => x.uid === (placedOne ? st.placed[0] : st.cur));
+      if (p) {
+        placeReload = true;
+        await reloadPhone(p);
+        assert.equal(await p.page.evaluate(() => window.__session.priv.view.nums.length), 7, '새로고침 뒤에도 내 배치가 보여야 한다');
+        log(`  배치를 마친 폰 새로고침(${placedOne ? '상대가 아직 배치하는 중' : '대국이 시작된 직후'}) → 배치가 그대로 보임`);
+      }
     }
     if (k >= 35 && !forcedGr && st && (st.phase === 'lead' || st.phase === 'follow') && await host.$('button:has-text("차례 넘기기")')) {
       forcedGr = true;

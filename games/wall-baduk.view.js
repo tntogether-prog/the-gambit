@@ -56,7 +56,7 @@ function lastHtml(v) {
   const l = v.last;
   const lines = [];
   if (l && l.place !== undefined) lines.push(`<b>${esc(nameOf(v, l.by))}</b>: ${cellName(l.place)}에 말을 놓음${l.auto ? ' <span class="tag">시간 초과</span>' : ''}`);
-  if (l && l.cells) lines.push(`<b>${esc(nameOf(v, l.by))}</b>: ${l.cells.map(cellName).join(' → ')}, ${DIR_NAMES[l.wall]}에 벽${l.broke !== null ? ' <span class="tag ok">철거권 사용</span>' : ''}${l.auto ? ' <span class="tag">시간 초과</span>' : ''}`);
+  if (l && l.cells) lines.push(`<b>${esc(nameOf(v, l.by))}</b>: ${l.cells.length > 1 ? l.cells.map(cellName).join(' → ') : `${cellName(l.cells[0])} 제자리`}, ${DIR_NAMES[l.wall]}에 벽${l.broke !== null ? ' <span class="tag ok">철거권 사용</span>' : ''}${l.auto ? ' <span class="tag">시간 초과</span>' : ''}`);
   for (const s of v.skipped || []) lines.push(`<b>${esc(nameOf(v, s.id))}</b>: ${s.why === 'rest' ? '혼자 갇혀서 쉽니다' : '둘 수 있는 수가 없어 넘어갑니다'}`);
   return lines.length ? `<div class="panel wb-last">${lines.map((t) => `<p>${t}</p>`).join('')}</div>` : '';
 }
@@ -84,7 +84,7 @@ function statusText(v, x, short = false) {
     return `<span>3인전 1위 <b>${a}</b>. <b>${b}</b>(선)와 <b>${c}</b>의 재대결까지</span>${timer(v.deadline, x.now)}`;
   }
   if (v.phase === 'place') return `<span>${who(v.cur)} 차례 · 말 놓기 ${v.placeNo + 1} / ${v.seq.length}</span>${timer(v.deadline, x.now, 'xl')}`;
-  return `<span>${who(v.cur)} 차례 · ${short ? '옮기고 벽 세우기' : '말 하나를 옮기고 벽 세우기'}</span>${timer(v.deadline, x.now, 'xl')}`;
+  return `<span>${who(v.cur)} 차례 · ${short ? '옮기고 벽 세우기' : '말 하나를 옮기고(제자리도 됨) 벽 세우기'}</span>${timer(v.deadline, x.now, 'xl')}`;
 }
 
 export function publicHtml(v, x) {
@@ -154,7 +154,7 @@ function moveHtml(v, pv, x) {
     if (!s) break;
     pos = s.to; broke = s.broke; path.push(d);
   }
-  const wallOk = (d) => { const e = edgeOf(pos, d); return path.length > 0 && e >= 0 && (v.walls[e] === null || e === broke); };
+  const wallOk = (d) => { const e = edgeOf(pos, d); return sel >= 0 && e >= 0 && (v.walls[e] === null || e === broke); };   // 걸음이 없어도 된다(제자리에서 벽만)
   const wall = Number.isInteger(L.wall) && wallOk(L.wall) ? L.wall : -1;
   const cellAttr = (i) => {
     if (x.busy) return '';
@@ -165,11 +165,11 @@ function moveHtml(v, pv, x) {
     }
     return '';
   };
-  const tip = sel < 0 ? '옮길 내 말을 누르세요' : !path.length ? '갈 칸(밝게 표시)을 누르세요' : wall < 0 ? `벽을 세울 쪽을 고르세요${path.length < 2 ? '. 한 걸음 더 가려면 칸을 누르세요' : ''}` : '맞으면 아래 버튼을 누르세요';
+  const tip = sel < 0 ? '옮길 내 말을 누르세요' : wall >= 0 ? '맞으면 아래 버튼을 누르세요' : !path.length ? '갈 칸(밝게 표시)을 누르세요. 제자리에 두려면 벽 쪽만 고르세요' : `벽을 세울 쪽을 고르세요${path.length < 2 ? '. 한 걸음 더 가려면 칸을 누르세요' : ''}`;
   const dirs = [3, 0, 2, 1].map((d) => `<button class="btn ${wall === d ? 'warn' : ''}" ${wallOk(d) && !x.busy ? '' : 'disabled'} data-ui='${attr({ k: 'wall', d })}'>${DIR_NAMES[d]}</button>`).join('');
   const cells = [];
   if (sel >= 0) { let c = v.pieces[sel].c; cells.push(c); for (const d of path) { c = neighbor(c, d); cells.push(c); } }
-  const label = wall >= 0 ? `${cells.map(cellName).join(' → ')}, ${DIR_NAMES[wall]}에 벽 세우기` : '말, 갈 칸, 벽을 차례로 고르세요';
+  const label = wall >= 0 ? `${path.length ? cells.map(cellName).join(' → ') : `${cellName(cells[0])} 제자리`}, ${DIR_NAMES[wall]}에 벽 세우기` : '말, 갈 칸, 벽을 차례로 고르세요';
   const send = { t: 'move', s: v.stage, k: v.turnNo, p: sel, path, wall, brk: broke !== null };
   return `${urgent(v.deadline)}${boardHtml(v, x, { cellAttr, moving: sel >= 0 ? { p: sel, at: pos } : null, pre: wall >= 0 ? edgeOf(pos, wall) : -1, gone: broke === null ? -1 : broke })}
     <p class="hint center wb-tip">${armed ? (broke === null ? '철거권: 벽 너머 칸도 갈 수 있습니다. 지나간 벽 하나가 지워집니다' : '철거권: 흐리게 보이는 벽이 지워집니다') : tip}</p>

@@ -462,6 +462,16 @@ const SCENES = {
     g = await st(host);
     await snap(tag, '4-after-move', room, [uids.indexOf(g.cur), i]);
 
+    // 둘째 수: 말을 옮기지 않고 제자리에서 벽만 세운다(말을 누른 뒤 벽 쪽만 고른다)
+    i = uids.indexOf(g.cur);
+    await phones[i].click(cellSel(g.pieces.find((q) => q.o === g.cur).c));
+    await snap(tag, '4b-stay-pick', room, [i]);
+    await phones[i].click('.wb-dirs .btn:not([disabled])');
+    await snap(tag, '4c-stay-wall', room, [i]);
+    await submit(i, g);
+    g = await st(host);
+    await snap(tag, '4d-after-stay', room, [uids.indexOf(g.cur), i]);
+
     // 이어서 가상 참가자의 판단으로 끝까지 둔다. 도중에 철거권을 쓰는 모습, 갇혀서 쉬는 모습, 3인전 결과, 재대결을 찍는다
     const done = { ticket: false, rest: false, mid: false, between: false, duelPlace: false, duelMid: false };
     while (await playing()) {
