@@ -10,7 +10,7 @@ import { SQUARE_ANSWERS, GYEOL_ANSWERS } from './fixtures/manual-answers.js';
 import { BOARDS as SQ_BOARDS } from '../games/square-count.boards.js';
 import { BOARDS as GH_BOARDS } from '../games/gyeol-hap.boards.js';
 import * as sq from '../games/square-count.logic.js';
-import { makeQuestion, kindBoard, sumCounts, kindIndex, levelIndex, planFor, STAGES, KINDS, LEVELS, TOP_LEVEL, howOnes, howSparse, howBlobs, howSame } from '../games/square-count.gen.js';
+import { makeQuestion, kindBoard, levelBoard, sumCounts, kindIndex, levelIndex, planFor, STAGES, KINDS, LEVELS, LEVEL_RISE, LEVEL_LOOP, howOnes, howSparse, howBlobs, howSame } from '../games/square-count.gen.js';
 import * as h13 from '../games/heavy13.logic.js';
 import * as bw from '../games/black-white.logic.js';
 import * as gh from '../games/gyeol-hap.logic.js';
@@ -339,7 +339,9 @@ test('네모 세기 문제 생성: 몸풀기 뒤에는 1 가득 → 곱셈 → �
       const idx = kindIndex(no, plan.ramp);
       if (idx >= 0) {
         const kind = KINDS[idx % KINDS.length];
-        assert.equal(levelIndex(kind, idx), Math.min(TOP_LEVEL, LEVELS[kind].length, Math.floor(idx / KINDS.length) + 1) - 1, '단계는 한 바퀴마다 하나씩 오르되 TOP_LEVEL을 넘지 않는다');
+        const round = Math.floor(idx / KINDS.length);
+        const want = round < 3 ? round : [1, 0, 1, 2, 1, 3, 1, 0, 1, 2][(idx - 15) % 10];
+        assert.equal(levelIndex(kind, idx), Math.min(LEVELS[kind].length - 1, want), '세 바퀴는 0, 1, 2단계로 오르고 그 뒤로는 섞는다');
         checkKindBoard(q, kind, LEVELS[kind][levelIndex(kind, idx)], answer, `${no}번(${kind}, 씨앗 ${seed})`);
       } else {
         const stage = STAGES[no <= plan.ramp[0] ? 0 : 1];
@@ -356,22 +358,51 @@ test('네모 세기 문제 생성: 몸풀기 뒤에는 1 가득 → 곱셈 → �
   assert.ok(slowest < 400, `문제 하나를 만드는 데 ${Math.round(slowest)}ms`);
 });
 
-test('네모 세기 문제 생성: 지금은 1단계 크기로만 내고, 표에 남겨 둔 더 큰 단계도 풀이가 맞는 판을 만든다', () => {
-  assert.equal(TOP_LEVEL, 1, '사용자 결정 12/06: 한 바퀴마다 판을 키우지 않는다');
-  const top = Math.max(...KINDS.map((k) => LEVELS[k].length));
+test('네모 세기 단계 순서: 0단계부터 한 바퀴에 한 단계씩 2단계까지 오른 뒤, 1단계를 가장 많이·3단계를 가장 적게 섞는다', () => {
+  // 사용자 결정 12/06: "0단계부터 시작해서 3단계까지", "1단계를 많이, 0단계와 2단계를 그다음으로, 3단계를 가장 적게"
+  const levels = (count) => Array.from({ length: count }, (_, idx) => levelIndex(KINDS[idx % KINDS.length], idx));
+  const tally = (list) => [0, 1, 2, 3].map((level) => list.filter((x) => x === level).length);
+  assert.equal(LEVEL_RISE, 3);
+  assert.deepEqual(levels(15), [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2], '처음 세 바퀴');
+  // 17명: 몸풀기 6문제 뒤 7~30번이 구조가 있는 판 24개다
+  assert.deepEqual(levels(24).slice(15), [1, 0, 1, 2, 1, 3, 1, 0, 1], '22~30번');
+  assert.deepEqual(tally(levels(24)), [7, 10, 6, 1], '7~30번: 0단계 7, 1단계 10, 2단계 6, 3단계 1');
+  // 섞는 구간 한 바퀴(열 문제): 1단계가 가장 많고, 0단계와 2단계가 그다음으로 같고, 3단계가 가장 적다
+  const [l0, l1, l2, l3] = tally(LEVEL_LOOP);
+  assert.ok(l1 > l0 && l0 === l2 && l2 > l3 && l3 >= 1, `섞는 구간의 단계 수 ${[l0, l1, l2, l3]}`);
+  assert.ok(LEVEL_LOOP.every((level, i) => level < 3 || LEVEL_LOOP[(i + 1) % LEVEL_LOOP.length] < 3), '3단계가 연달아 나오지 않는다');
+  // 섞는 구간은 끝없이 되풀이되고, 그 유형에 없는 단계는 달라고 하지 않는다(다섯 유형이 순서대로 돌 때)
+  for (let idx = 15; idx < 200; idx++) {
+    const kind = KINDS[idx % KINDS.length];
+    assert.equal(levelIndex(kind, idx), LEVEL_LOOP[(idx - 15) % LEVEL_LOOP.length], `${idx}번째(${kind})`);
+  }
+  // 유형을 줄여도(설정의 kinds) 같은 규칙이다: 유형 수만큼이 한 바퀴
+  assert.deepEqual([0, 1, 2, 3, 4, 8].map((idx) => levelIndex('blobs', idx, 1)), [0, 1, 2, 1, 0, 3]);
+  assert.equal(levelIndex('neg', 8, 1), LEVELS.neg.length - 1, '그 유형에 없는 단계면 가장 높은 단계');
+});
+
+test('네모 세기 문제 생성: 모든 유형의 모든 단계(0단계 포함)가 크기와 정답 범위에 맞고 풀이가 맞는 판을 만든다', () => {
+  for (const kind of KINDS) assert.ok(LEVELS[kind].length >= 3, `${kind}: 0, 1, 2단계가 있다`);
   for (let seed = 1; seed <= runs(400); seed++) {
     const rng = makeRng(seed * 104729);
-    for (let idx = 0; idx < KINDS.length * (top + 1); idx++) {
-      const kind = KINDS[idx % KINDS.length];
-      // 기본값: 몇 바퀴를 돌아도 첫 단계의 크기와 정답 범위
-      const now = kindBoard(rng, idx);
-      checkKindBoard(now, kind, LEVELS[kind][0], sq.solve(now.grid, now.target).length, `${idx}번째(${kind}, 씨앗 ${seed})`);
-      // 단계를 끝까지 열면 전처럼 한 바퀴마다 커진다
-      const spec = LEVELS[kind][Math.min(LEVELS[kind].length - 1, Math.floor(idx / KINDS.length))];
-      assert.equal(LEVELS[kind][levelIndex(kind, idx, KINDS.length, top)], spec);
-      const big = kindBoard(rng, idx, KINDS, top);
-      checkKindBoard(big, kind, spec, sq.solve(big.grid, big.target).length, `${idx}번째(${kind}, 단계를 연 것, 씨앗 ${seed})`);
+    for (const kind of KINDS) {
+      for (let level = 0; level < LEVELS[kind].length; level++) {
+        const q = levelBoard(rng, kind, level);
+        checkKindBoard(q, kind, LEVELS[kind][level], sq.solve(q.grid, q.target).length, `${kind} ${level}단계(씨앗 ${seed})`);
+      }
     }
+    // 순서대로 낼 때에도 그 자리의 단계에 맞는 판이 나온다(섞는 구간 한 바퀴까지)
+    for (let idx = 0; idx < 25; idx++) {
+      const kind = KINDS[idx % KINDS.length];
+      const q = kindBoard(rng, idx);
+      checkKindBoard(q, kind, LEVELS[kind][levelIndex(kind, idx)], sq.solve(q.grid, q.target).length, `${idx}번째(${kind}, 씨앗 ${seed})`);
+    }
+  }
+  // 0단계는 1단계보다 판이 작거나(같은 숫자 묶음 판은 판이 같아서) 정답이 적다
+  for (const kind of KINDS) {
+    const [easy, base] = LEVELS[kind];
+    assert.ok(easy.max < base.max, `${kind}: 0단계의 정답 상한이 1단계보다 낮다`);
+    if (easy.rows) assert.ok(easy.rows * (easy.cols || easy.width) < base.rows * (base.cols || base.width), `${kind}: 0단계 판이 더 작다`);
   }
 });
 

@@ -1,27 +1,31 @@
 // 네모 세기 문제를 혼자 풀어 보는 화면(try.html). 방이나 서버와는 연결되지 않는다.
 // 게임에서 몸풀기 뒤에 나오는 순서 그대로(1 가득 → 곱셈 → 음수 → 덩어리 → 같은 숫자 묶음) 문제를 연속으로 낸다.
-// 다섯 문제가 한 묶음이다(사용자 요청 12/06: 유형을 하나씩 고르지 않고 연속으로). 판 크기는 게임과 같은 단계를 따른다.
-// 지금은 게임이 1단계 크기로만 내므로(square-count.gen.js의 TOP_LEVEL) 묶음을 넘겨도 같은 크기의 새 문제가 나오고, 단계 표시도 하지 않는다.
+// 다섯 문제가 한 묶음이다(사용자 요청 12/06: 유형을 하나씩 고르지 않고 연속으로). 판 크기는 게임과 같은 단계 순서를 따른다
+// (square-count.gen.js의 levelIndex: 처음 세 묶음은 0단계, 1단계, 2단계이고 그 뒤로는 0~3단계가 섞여 나온다).
 // 푸는 데 걸린 시간을 재서 기록으로 남긴다. 난이도를 가늠하는 용도다. 기록은 이 기기에 저장해서 새로고침해도 남는다.
 
 import { esc, BUILD } from './dom.js';
 import { makeRng } from '../core/rng.js';
-import { kindBoard, levelIndex, KINDS, LEVELS, TOP_LEVEL } from '../games/square-count.gen.js';
+import { kindBoard, levelIndex, KINDS } from '../games/square-count.gen.js';
 import { solve } from '../games/square-count.logic.js';
 import { gridHtml, solutionHtml } from '../games/square-count.view.js';
 
 const NAMES = { ones: '1 가득 판', sparse: '곱셈 판', neg: '음수 판', blobs: '덩어리 판', same: '같은 숫자 묶음 판' };
 const SET = KINDS.length;                                                  // 한 묶음의 문제 수(유형마다 한 문제)
-const TOP = Math.min(TOP_LEVEL, Math.max(...KINDS.map((k) => LEVELS[k].length)));   // 가장 높은 단계. 이 묶음부터는 더 어려워지지 않는다(1이면 처음부터 끝까지 같은 크기)
-const STORE = 'gambit.try.v2';
+const STORE = 'gambit.try.v3';                                             // v3: 0단계가 생기고 단계 순서가 바뀌어서, 전 순서로 푼 기록과 섞이지 않게 새로 시작한다
 const clock = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 /** 숫자 뒤에 붙는 조사. 2, 4, 5, 9로 끝나는 수는 받침 없이 읽히므로 '가', 나머지는 '이'. */
 const iGa = (n) => ([2, 4, 5, 9].includes(Math.abs(n) % 10) ? '가' : '이');
 
-/** no번째(0부터) 문제의 유형과 단계. 게임에서 구조가 있는 판이 나오는 순서와 같다. */
+/** no번째(0부터) 문제의 유형과 단계(0단계부터). 게임에서 구조가 있는 판이 나오는 순서와 같다. */
 const kindOf = (no) => KINDS[no % SET];
 const levelOf = (no) => levelIndex(kindOf(no), no);
-const title = (no) => (TOP > 1 ? `${NAMES[kindOf(no)]} ${levelOf(no) + 1}단계` : NAMES[kindOf(no)]);
+const title = (no) => `${NAMES[kindOf(no)]} ${levelOf(no)}단계`;
+/** set번째(0부터) 묶음에 나오는 단계를 한마디로: 다섯 문제가 모두 같은 단계면 "1단계", 아니면 "여러 단계 섞임". */
+const setLevels = (set) => {
+  const levels = [...new Set(KINDS.map((_, k) => levelOf(set * SET + k)))];
+  return levels.length === 1 ? `${levels[0]}단계` : '여러 단계 섞임';
+};
 
 const app = document.getElementById('app');
 // stage: 'start' 첫 화면, 'q' 문제를 푸는 중이거나 방금 끝낸 문제의 풀이를 보는 중. no: 지금 문제의 번호(0부터).
@@ -79,7 +83,7 @@ function startHtml() {
   return `<main class="phone try">
     <h2>네모 세기 풀어 보기</h2>
     <section class="panel try-start">
-      <p>실제 게임에서 몸풀기 뒤에 나오는 문제를 순서대로 냅니다. 다섯 문제(1 가득, 곱셈, 음수, 덩어리, 같은 숫자 묶음)가 한 묶음이고, 묶음을 마치면 ${TOP > 1 ? '한 단계 어려운' : '같은 크기의 새'} 다섯 문제를 이어서 풀 수 있습니다.</p>
+      <p>실제 게임에서 몸풀기 뒤에 나오는 문제를 순서대로 냅니다. 다섯 문제(1 가득, 곱셈, 음수, 덩어리, 같은 숫자 묶음)가 한 묶음이고, 묶음을 마치면 다음 다섯 문제를 이어서 풀 수 있습니다. 단계도 게임과 같은 순서입니다. 처음 세 묶음은 0단계, 1단계, 2단계이고, 그 뒤로는 0~3단계가 섞여 나옵니다.</p>
       <p class="hint">시간은 문제가 뜨는 순간부터 맞히거나 "풀이 보기"를 누를 때까지 자동으로 잽니다. 풀이를 읽는 시간은 재지 않습니다.</p>
       ${resume
     ? `<button class="btn primary" data-act="resume">이어서 풀기 (${state.no + 1}번 문제부터)</button><button class="btn" data-act="reset">기록 지우고 처음부터</button>`
@@ -100,12 +104,11 @@ function questionHtml() {
   const solution = state.done
     ? `<div class="panel sq-last"><h4>목표 숫자 ${q.target} · ${q.how && q.how.length ? '풀이' : `합이 ${q.target}${iGa(q.target)} 되는 직사각형`}</h4>${solutionHtml({ how: q.how || null, kind: q.kind, answer: state.answer, rects: state.rects, target: q.target }, 40)}</div>`
     : '';
-  // 묶음의 마지막 문제를 끝내면 다음 묶음으로 넘어가는 버튼이 나온다. 가장 높은 단계를 지난 뒤에는 같은 단계가 되풀이된다.
-  const harder = Math.floor((state.no + 1) / SET) < TOP;
+  // 묶음의 마지막 문제를 끝내면 다음 묶음으로 넘어가는 버튼이 나온다. 버튼에 다음 묶음의 단계를 적는다.
   const next = !state.done ? ''
     : inSet < SET ? '<button class="btn primary try-next" data-act="next">다음 문제</button>'
       : `<div class="panel try-setend"><p><b>다섯 문제를 마쳤습니다.</b> 아래의 "기록 복사"를 누르면 지금까지 푼 문제 전체가 한 번에 복사됩니다.</p>
-          <button class="btn primary try-next" data-act="next">다음 5문제${TOP > 1 ? ` (${harder ? '한 단계 어렵게' : '같은 단계'})` : ''}</button></div>`;
+          <button class="btn primary try-next" data-act="next">다음 5문제 (${setLevels(Math.floor((state.no + 1) / SET))})</button></div>`;
   return `<main class="phone try">
     <div class="try-bar"><b>문제 ${inSet} / ${SET}</b><span>${title(state.no)}</span><span class="hint">전체 ${state.no + 1}번째</span></div>
     <div class="sq-phone">

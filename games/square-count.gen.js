@@ -4,14 +4,14 @@
 // 그래서 숫자가 빽빽한 판(더해 보는 수밖에 없는 판)은 앞쪽 몸풀기로만 쓰고, 그 뒤로는 아래의 "구조가 있는 판"을 돌아가며 낸다.
 //
 // 몸풀기: 3×3, 4×4 숫자판. 매뉴얼 부록 28판을 잰 값을 따른다(숫자 0~5, 빈칸 약 28%, 정답이 0개인 함정은 약 9문제에 1개).
-// 구조가 있는 판(KINDS 순서로 돈다. 판 크기는 LEVELS의 단계를 따르는데, 지금은 TOP_LEVEL이 1이라 몇 바퀴를 돌아도 첫 단계 크기다):
+// 구조가 있는 판(KINDS 순서로 돈다. 판 크기는 LEVELS의 단계를 따르고, 어느 문제에 몇 단계를 낼지는 levelIndex가 정한다):
 //   'ones'   1 가득 판. 1로 찬 판에 구멍(칸이 없는 곳)이 몇 개 있다. 목표 T = 넓이가 T인 직사각형.
 //            풀이: 넓이가 T가 되는 모양(세로×가로)마다 놓을 자리 수를 곱셈으로 구하고, 구멍을 덮는 자리를 뺀다.
 //   'sparse' 곱셈 판. 넓은 빈칸에 숫자가 몇 개 있다. 풀이: 합이 목표가 되는 숫자 묶음마다,
 //            다른 숫자를 건드리지 않고 왼쪽·오른쪽·위·아래로 늘릴 수 있는 가짓수를 곱한다. 이 곱셈이 딱 맞아떨어지는 판만 낸다.
-//   'neg'    음수 판. 3×4(뒤에는 4×4)에 −8~8, 목표 0. 방송에 나온 유형이고 작아서 남겨 두었다(곱셈 풀이는 없다).
+//   'neg'    음수 판. 3×3, 3×4, 4×4에 −8~8, 목표 0. 방송에 나온 유형이고 작아서 남겨 두었다(곱셈 풀이는 없다).
 //   'blobs'  덩어리 판. 숫자 없는 칸 덩어리 세 개가 길목으로 이어지고 목표는 0이다. 풀이: 덩어리마다 따로 세어 더한다
-//            (꽉 찬 a×b 안의 직사각형은 a(a+1)/2 × b(b+1)/2개). 처음에는 방송처럼 길목이 1이 적힌 칸 하나로 막혀 있고,
+//            (꽉 찬 a×b 안의 직사각형은 a(a+1)/2 × b(b+1)/2개). 0단계와 1단계는 방송처럼 길목이 1이 적힌 칸 하나로 막혀 있고,
 //            다음부터는 길목이 두 칸이 되어 한 칸만 1로 막힌다. 뚫린 칸으로는 한 줄짜리 직사각형만 지나가므로
 //            (왼쪽으로 늘릴 수 있는 가짓수) × (오른쪽으로 늘릴 수 있는 가짓수)를 더한다.
 //   'same'   같은 숫자 묶음 판. 3×3 묶음 세 개가 ㄱ자로 놓이고 묶음마다 한 가지 숫자로 차 있다. 묶음 사이는 1이 세 칸 깔린 길목이다.
@@ -34,39 +34,47 @@ export const STAGES = [
 export const KINDS = ['ones', 'sparse', 'neg', 'blobs', 'same'];
 
 /**
- * 유형별 크기와 정답 개수 범위. 배열의 첫째가 1단계, 둘째가 2단계다. 한 바퀴 돌 때마다 한 단계 올라가고 마지막 단계는 계속 되풀이된다.
- * 다만 TOP_LEVEL보다 높은 단계는 내지 않는다(아래).
+ * 유형별 크기와 정답 개수 범위. 배열의 첫째가 0단계(가장 쉬움), 둘째가 1단계, 그다음이 2단계, 3단계다.
+ * 어느 문제에 몇 단계를 낼지는 아래의 levelIndex가 정한다.
+ * 0단계는 사용자가 직접 풀어 본 뒤(12/06) "1단계도 빡세다"고 해서 새로 넣은 것이다. 같은 숫자 묶음 판은 판 모양이 하나뿐이라 0단계도 7×7이고 정답만 적다.
  */
 export const LEVELS = {
   ones: [
+    { rows: 3, cols: 4, holes: 1, targets: [2, 3, 4], min: 6, max: 15 },
     { rows: 4, cols: 5, holes: 1, targets: [4, 6], min: 10, max: 30 },
     { rows: 5, cols: 6, holes: 2, targets: [6, 8], min: 15, max: 40 },
     { rows: 6, cols: 7, holes: 2, targets: [8, 12], min: 20, max: 60 },
   ],
   sparse: [
+    { rows: 3, cols: 5, nums: 2, targets: [1, 2, 3], min: 15, max: 27 },
     { rows: 4, cols: 6, nums: 3, targets: [2, 3], min: 25, max: 70 },
     { rows: 5, cols: 7, nums: 4, targets: [2, 3, 4], min: 50, max: 130 },
     { rows: 6, cols: 8, nums: 5, targets: [3, 4, 5], min: 90, max: 240 },
   ],
-  neg: [{ rows: 3, cols: 4, min: 5, max: 8 }, { rows: 4, cols: 4, min: 7, max: 11 }],
+  neg: [{ rows: 3, cols: 3, min: 3, max: 5 }, { rows: 3, cols: 4, min: 5, max: 8 }, { rows: 4, cols: 4, min: 7, max: 11 }],
   blobs: [
-    { rows: 5, width: 8, open: false, min: 60, max: 100 },      // width: 세 덩어리의 너비 합(길목 2칸은 따로)
+    { rows: 4, width: 6, open: false, min: 20, max: 50 },       // width: 세 덩어리의 너비 합(길목 2칸은 따로)
+    { rows: 5, width: 8, open: false, min: 60, max: 100 },
     { rows: 5, width: 8, open: true, min: 80, max: 130 },
     { rows: 6, width: 9, open: true, min: 120, max: 180 },
   ],
-  same: [{ min: 10, max: 20 }, { min: 18, max: 32 }],
+  same: [{ min: 10, max: 13 }, { min: 10, max: 20 }, { min: 18, max: 32 }],
 };
 
 /**
- * 몇 단계까지 낼지. 1이면 몇 바퀴를 돌아도 유형마다 1단계 크기로만 낸다.
- * 사용자 결정 12/06: 직접 풀어 보니 1단계도 꽤 어려워서, 한 바퀴마다 판을 키우던 것을 없앴다.
- * 2, 3단계의 크기는 LEVELS에 그대로 남겨 두었다. 다시 키우려면 이 숫자를 2나 3으로 올린다.
+ * 단계 순서(사용자 결정 12/06). 처음 LEVEL_RISE바퀴는 0단계 → 1단계 → 2단계로 한 바퀴에 한 단계씩 올라간다.
+ * 그 뒤로는 LEVEL_LOOP를 되풀이한다. 끝까지 3단계만 나오면 뒤에 남은 사람들이 풀 수 없어서,
+ * 1단계를 가장 많이, 0단계와 2단계를 그다음으로, 3단계를 가장 적게 섞었다(열 문제에 1단계 5, 0단계 2, 2단계 2, 3단계 1).
+ * 다섯 유형이 순서대로 돌기 때문에 3단계 자리는 1 가득 판에 온다.
  */
-export const TOP_LEVEL = 1;
+export const LEVEL_RISE = 3;
+export const LEVEL_LOOP = [1, 0, 1, 2, 1, 3, 1, 0, 1, 2];
 
-/** idx번째(0부터) 구조가 있는 판의 단계(0부터). kinds는 한 바퀴에 도는 유형 수, top은 낼 수 있는 가장 높은 단계(1부터). */
-export function levelIndex(kind, idx, kinds = KINDS.length, top = TOP_LEVEL) {
-  return Math.min(Math.min(LEVELS[kind].length, Math.max(1, top)) - 1, Math.floor(idx / kinds));
+/** idx번째(0부터) 구조가 있는 판의 단계(0부터). kinds는 한 바퀴에 도는 유형 수. 그 유형에 없는 단계면 그 유형의 가장 높은 단계를 낸다. */
+export function levelIndex(kind, idx, kinds = KINDS.length) {
+  const rise = LEVEL_RISE * kinds;
+  const want = idx < rise ? Math.floor(idx / kinds) : LEVEL_LOOP[(idx - rise) % LEVEL_LOOP.length];
+  return Math.min(LEVELS[kind].length - 1, want);
 }
 
 const BLANK_RATE = 0.28;        // 매뉴얼 28판의 빈칸 비율
@@ -75,7 +83,8 @@ const TRAP_RATE = 3 / 28;       // 매뉴얼 28판 가운데 정답 0개인 판�
 /**
  * 인원에 맞춘 출제 계획. minQuestions = 통과 인원 × 통과에 필요한 정답 수.
  * ramp: 몸풀기 단계가 끝나는 문제 번호 [3×3의 끝, 4×4의 끝]. 그 뒤로는 구조가 있는 판만 나온다.
- * 예) 17명(최소 18문제): 3×3 1~3번, 4×4 4~6번, 7번부터 1 가득 → 곱셈 → 음수 → 덩어리 → 같은 숫자 묶음 순으로 되풀이.
+ * 예) 17명(최소 18문제): 3×3 1~3번, 4×4 4~6번, 7번부터 1 가득 → 곱셈 → 음수 → 덩어리 → 같은 숫자 묶음 순으로 되풀이
+ *     (7~11번 0단계, 12~16번 1단계, 17~21번 2단계, 22번부터는 LEVEL_LOOP대로 섞는다).
  *     6명(최소 6문제): 3×3 1번, 4×4 2번, 3번부터. 2명: 3×3 1번, 2번부터.
  */
 export function planFor(minQuestions) {
@@ -466,11 +475,16 @@ function sameBoard(rng, spec) {
 
 const MAKERS = { ones: onesBoard, sparse: sparseBoard, neg: negBoard, blobs: blobsBoard, same: sameBoard };
 
-/** idx번째(0부터) 구조가 있는 판을 만든다. order는 유형이 나오는 순서, top은 낼 수 있는 가장 높은 단계다. */
-export function kindBoard(rng, idx, order = KINDS, top = TOP_LEVEL) {
+/** kind 유형의 level단계(0부터) 판을 만든다. 그 유형에 없는 단계면 가장 가까운 단계로 만든다. */
+export function levelBoard(rng, kind, level) {
+  return MAKERS[kind](rng, LEVELS[kind][Math.max(0, Math.min(LEVELS[kind].length - 1, level))]);
+}
+
+/** idx번째(0부터) 구조가 있는 판을 만든다. order는 유형이 나오는 순서다. */
+export function kindBoard(rng, idx, order = KINDS) {
   const kinds = order.filter((k) => MAKERS[k]);
   const kind = kinds[idx % kinds.length];
-  return MAKERS[kind](rng, LEVELS[kind][levelIndex(kind, idx, kinds.length, top)]);
+  return levelBoard(rng, kind, levelIndex(kind, idx, kinds.length));
 }
 
 /**

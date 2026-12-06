@@ -1,4 +1,4 @@
-// 혼자 풀어 보는 화면(try.html)을 실제 브라우저로 확인한다: "시작"을 누르고 묶음 둘 이상을 연속으로 풀면서
+// 혼자 풀어 보는 화면(try.html)을 실제 브라우저로 확인한다: "시작"을 누르고 묶음 다섯 개(0단계, 1단계, 2단계, 섞인 묶음 둘)를 연속으로 풀면서
 // 유형과 단계가 게임 순서대로 나오는지, 오답·정답·풀이 보기·다음 문제·기록 복사, 새로고침 뒤 이어서 풀기를 눌러 본다.
 //   node tests-e2e/try.e2e.js        SHOTS=폴더 CHROME=크롬경로 로 바꿀 수 있다
 
@@ -6,12 +6,14 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startRelay } from '../server/relay.js';
-import { KINDS, LEVELS, TOP_LEVEL, levelIndex } from '../games/square-count.gen.js';
+import { KINDS, LEVEL_RISE, levelIndex } from '../games/square-count.gen.js';
 
 const SHOTS = process.env.SHOTS || null;
 const SET = KINDS.length;
-const TOP = Math.min(TOP_LEVEL, Math.max(...KINDS.map((k) => LEVELS[k].length)));   // 게임이 내는 가장 높은 단계(1이면 묶음을 넘겨도 같은 크기)
-const SETS = Math.max(2, TOP);                                             // 가장 높은 단계까지 한 번씩, 적어도 두 묶음을 돌아본다
+const SETS = LEVEL_RISE + 2;                                               // 한 단계씩 오르는 묶음 셋과, 단계가 섞이는 묶음 둘(3단계가 여기에서 처음 나온다)
+const levelOf = (no) => levelIndex(KINDS[no % SET], no);
+/** 묶음에 나오는 단계를 버튼에 적는 말: 다섯 문제가 같은 단계면 "1단계", 아니면 "여러 단계 섞임". */
+const setLevels = (set) => { const levels = [...new Set(KINDS.map((_, k) => levelOf(set * SET + k)))]; return levels.length === 1 ? `${levels[0]}단계` : '여러 단계 섞임'; };
 const relay = await startRelay({ port: 0, quiet: true });
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
 const errors = [];
@@ -35,20 +37,22 @@ try {
     await page.click('button:has-text("시작")');
 
     let solved = 0;
+    const seen = new Set();                                                 // 지나온 단계
     for (let no = 0; no < SET * SETS; no++) {
       await page.waitForSelector('.sq-grid');
       const s = await state();
       const kind = KINDS[no % SET];
-      const level = levelIndex(kind, no);
-      const top = no >= SET * (TOP - 1) && no < SET * TOP;                  // 가장 높은 단계가 처음 나오는 묶음(캡처는 이 묶음만 찍는다)
+      const level = levelOf(no);
+      const first = no < SET;                                               // 첫 묶음(0단계). 캡처는 이 묶음과 3단계 문제만 찍는다
+      const snap = first || level === 3;
+      seen.add(level);
       assert.deepEqual([s.stage, s.no, s.kind, s.done], ['q', no, kind, null], `${no + 1}번 문제는 ${kind}`);
-      assert.match(await page.textContent('.try-bar'), new RegExp(`문제 ${(no % SET) + 1} / ${SET}.*${TOP > 1 ? `${level + 1}단계` : ''}.*전체 ${no + 1}번째`), '몇 번째 문제인지(단계가 여럿이면 단계도) 보인다');
-      if (TOP === 1) assert.doesNotMatch(await page.textContent('.try-bar'), /단계/, '단계가 하나뿐이면 단계를 적지 않는다');
+      assert.match(await page.textContent('.try-bar'), new RegExp(`문제 ${(no % SET) + 1} / ${SET}.* ${level}단계.*전체 ${no + 1}번째`), '몇 번째 문제이고 몇 단계인지 보인다');
       assert.equal(await page.locator('.sq-grid .sq-c').count() > 0, true, '판이 그려진다');
       // 판과 입력 칸이 한 화면에 들어오는지(스크롤 없이 답을 낼 수 있어야 한다)
       const fits = await page.evaluate(() => document.querySelector('.try-entry').getBoundingClientRect().bottom <= window.innerHeight);
-      assert.equal(fits, true, `${tag} ${kind} ${level + 1}단계: 판과 입력 칸이 한 화면에 들어와야 한다`);
-      if (top) await shot(`${kind}-${level + 1}-문제`);
+      assert.equal(fits, true, `${tag} ${kind} ${level}단계: 판과 입력 칸이 한 화면에 들어와야 한다`);
+      if (snap) await shot(`${kind}-${level}단계-문제`);
       // 틀린 답 → 오답 안내, 문제는 그대로 열려 있고 다음 문제 버튼은 없다
       await page.fill('input[name=n]', String(s.answer + 1));
       await page.click('button:has-text("확인")');
@@ -72,16 +76,18 @@ try {
       }
       assert.equal((await state()).log, solved, '기록이 한 줄씩 늘어난다');
       assert.equal(await page.isDisabled('input[name=n]'), true, '끝난 문제에는 더 낼 수 없다');
-      // 풀이를 읽는 동안에는 시계가 멈춰 있다
-      const shown = await page.textContent('[data-up]');
-      await page.waitForTimeout(1200);
-      assert.equal(await page.textContent('[data-up]'), shown, '끝난 문제의 시계는 멈춘다');
-      if (top) await shot(`${kind}-${level + 1}-풀이`);
+      // 풀이를 읽는 동안에는 시계가 멈춰 있다(첫 묶음에서만 기다려 본다)
+      if (first) {
+        const shown = await page.textContent('[data-up]');
+        await page.waitForTimeout(1200);
+        assert.equal(await page.textContent('[data-up]'), shown, '끝난 문제의 시계는 멈춘다');
+      }
+      if (snap) await shot(`${kind}-${level}단계-풀이`);
       const lastOfSet = no % SET === SET - 1;
       if (lastOfSet) {
-        // 묶음의 끝: 마쳤다는 안내와 다음 묶음 버튼. 단계가 여럿이면 "한 단계 어렵게"였다가 마지막 단계를 지나면 "같은 단계"로 바뀐다
+        // 묶음의 끝: 마쳤다는 안내와 다음 묶음 버튼. 버튼에 다음 묶음의 단계가 적힌다("1단계", "2단계", 그 뒤로는 "여러 단계 섞임")
         assert.match(await page.textContent('.try-setend'), /다섯 문제를 마쳤습니다/);
-        assert.match(await page.textContent('[data-act=next]'), TOP === 1 ? /^다음 5문제$/ : Math.floor((no + 1) / SET) < TOP ? /다음 5문제 \(한 단계 어렵게\)/ : /다음 5문제 \(같은 단계\)/);
+        assert.equal((await page.textContent('[data-act=next]')).trim(), `다음 5문제 (${setLevels((no + 1) / SET)})`);
         if (no === SET - 1) await shot('묶음 끝');
       } else {
         assert.match(await page.textContent('[data-act=next]'), /^다음 문제$/);
@@ -94,7 +100,8 @@ try {
     await page.waitForFunction(() => /복사했습니다/.test(document.body.textContent) || document.querySelector('.try-copy'));
     const lines = await page.evaluate(() => window.__try.log);
     assert.equal(lines.length, solved);
-    assert.ok(lines.every((line, i) => new RegExp(`^${i + 1}번 · [^·]+${TOP > 1 ? ' \\d단계' : ' 판'} · \\d+×\\d+ · 목표 \\d+ · 정답 \\d+개 · \\d+:\\d\\d · `).test(line)), '기록 줄의 모양');
+    assert.ok(lines.every((line, i) => new RegExp(`^${i + 1}번 · [^·]+ 판 ${levelOf(i)}단계 · \\d+×\\d+ · 목표 \\d+ · 정답 \\d+개 · \\d+:\\d\\d · `).test(line)), '기록 줄의 모양(유형과 단계)');
+    assert.deepEqual([...seen].sort(), [0, 1, 2, 3], '0단계부터 3단계까지 모두 나왔다');
     assert.equal(await page.evaluate(() => window.__try.copyText.split('\n').length), solved, '복사되는 글은 전체 기록이다');
     await shot('기록');
 
