@@ -109,6 +109,39 @@ export const BOTS = {
     return rng.pick(options);
   },
 
+  // 돼지 저금통: 컵 안은 봇도 볼 수 없다. 연습 상대는 memo에 "넣었다고 알려진 것"을 컵 번호별로 더해 두고(OBSERVE) 그것으로 답하고 의심한다.
+  // 가끔 틀리게 기억한 답을 하고, 맞는 답을 섣불리 의심하기도 한다. 자동 시험(memo 없음)에서는 답과 의심을 무작위로 한다.
+  'piggy-bank'(pub, priv, me, rng, now, memo = null) {
+    if (!priv) return null;
+    const know = memo ? OBSERVE['piggy-bank'](pub, memo) : null;
+    const held = (cup) => (know && know.cups[cup]) || { b: 1, w: 1 };
+    const k = pub.color === 'B' ? 'b' : 'w';
+    const ticket = () => (!priv.ticket && pub.players.filter((p) => p.ticket).length < 3 && rng.next() < (memo ? 0.05 : 0.02) ? { t: 'ticket' } : null);
+    if (pub.phase === 'put') {
+      if (pub.cur !== me) return ticket();
+      if (rng.next() < 0.3) return null;
+      const total = 1 + rng.int(5), b = rng.int(total + 1);
+      return { t: 'put', k: pub.no, b, w: total - b, to: rng.pick(pub.players.filter((p) => p.id !== me)).id };
+    }
+    if (pub.phase === 'answer') {
+      if (pub.ann.to !== me) return ticket();
+      if (rng.next() < 0.3) return null;
+      const n = know ? (rng.next() < 0.75 ? held(pub.ann.cup)[k] : Math.max(0, held(pub.ann.cup)[k] + rng.pick([-1, 1, 2]))) : 1 + rng.int(8);
+      return { t: 'answer', k: pub.no, n };
+    }
+    if (pub.phase === 'doubt') {
+      if (pub.ann.to === me) return null;
+      const chance = !know ? 0.1 : held(pub.ann.cup)[k] !== pub.ans.n ? 0.5 : 0.01;
+      return rng.next() < chance ? { t: 'doubt', k: pub.no } : null;
+    }
+    if (pub.phase === 'guess' && pub.rs.cand === me) {
+      if (rng.next() < 0.5) return null;
+      if (rng.next() < 0.4) return { t: 'skip', r: pub.resets };
+      return { t: 'guess', r: pub.resets, g: Object.fromEntries(pub.rs.cups.map((n) => [n, [held(n).b, held(n).w]])) };
+    }
+    return null;
+  },
+
   // 시간 경매: 예고 때 버튼을 누르고, 신호 뒤에는 조금 버티다가 뗀다. 자기 남은 시간은 봇도 모른다.
   // 연습 상대는 memo에 "이번 경매에 낄지"를 적어 두고 그대로 한다. 자동 시험에서는 그때그때 정하고, 가끔 예고 중에 마음을 바꿔 뗀다.
   'time-auction'(pub, priv, me, rng, now, memo = null) {
@@ -144,6 +177,23 @@ export const BOTS = {
 };
 
 /** 규칙에 어긋나거나 때늦은 입력. 거절되어야 한다. */
+/**
+ * 연습 상대가 자기 차례가 아닐 때도 화면에 나온 것을 memo에 적어 두는 곳(사람이 듣고 외우는 것을 흉내 낸다).
+ * 돼지 저금통: 차례마다 "어느 컵에 무엇을 몇 개 넣었다"가 한 번 알려진다. 컵 번호별로 더해 둔다. 리셋되면 지운다.
+ */
+export const OBSERVE = {
+  'piggy-bank'(pub, memo) {
+    if (!memo.pb || memo.pb.resets !== pub.resets) memo.pb = { resets: pub.resets, cups: {}, seen: 0 };
+    const know = memo.pb;
+    if (pub.ann && know.seen !== pub.no) {
+      know.seen = pub.no;
+      const c = know.cups[pub.ann.cup] || (know.cups[pub.ann.cup] = { b: 1, w: 1 });
+      c.b += pub.ann.b; c.w += pub.ann.w;
+    }
+    return know;
+  },
+};
+
 export function junkAction(rng) {
   return rng.pick([
     { t: 'answer', q: -1, n: 3 }, { t: 'answer', q: 999, n: 1 }, { t: 'submit', r: 999, n: 1, c: 'R' }, { t: 'place', r: 0 },
@@ -152,6 +202,7 @@ export function junkAction(rng) {
     { t: 'play', s: 1, r: 1, n: -3 }, { t: 'play', s: 1, r: 1, n: 1.5 }, { t: 'play', s: 1, r: 1, n: 500 }, { t: 'buzz', b: -1 }, { t: 'name', b: -5, cells: [0, 1, 2] },
     { t: 'down', r: -1 }, { t: 'up', r: 999 }, { t: 'down' },
     { t: 'peek', k: -1, open: true, pair: 0 }, { t: 'peek', k: 1, open: true, pair: 9 }, { t: 'save', k: 1, n: 9, pair: 0 }, { t: 'turn', k: 1, by: 5 },
+    { t: 'put', k: -1, b: 1, w: 1, to: 'P1' }, { t: 'put', k: 1, b: 9, w: 0, to: 'P1' }, { t: 'put', k: 1, b: 0, w: 0, to: 'P1' }, { t: 'doubt', k: -1 }, { t: 'guess', r: -1, g: {} }, { t: 'skip', r: -1 },
     { t: 'nope' }, {},
   ]);
 }

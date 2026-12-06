@@ -48,7 +48,7 @@ async function open(title, n) {
 const st = (host) => host.evaluate(() => window.__engine.s.game.st);
 const until = (host, fn, arg) => host.waitForFunction(fn, arg, { timeout: 60000 });
 /** 엔진의 다음 타이머가 곧 울리도록 게임 안의 마감 시각을 앞당긴다(규칙 숫자는 건드리지 않고 기다리는 시간만 줄인다). */
-const hurry = (host, ms) => host.evaluate((d) => { const e = window.__engine; e.s.game.st && e.game.logic.shiftTime(e.s.game.st, -d); e.touch && e.touch(); }, ms);
+const hurry = (host, ms) => host.evaluate((d) => { const e = window.__engine; if (e.s.game && e.s.game.st) { e.logic().shiftTime(e.s.game.st, -d); e.pump(); } }, ms);
 const overflow = (page) => page.evaluate(() => ({ x: document.documentElement.scrollWidth - window.innerWidth, y: document.documentElement.scrollHeight - window.innerHeight }));
 
 /** 폰에서 누르는 것(버저, 숫자판, 글자판, 판의 칸, 큰 버튼) 가운데 가장 아래에 있는 것의 아래 끝이 화면 높이를 얼마나 넘는지(px). 0 이하면 스크롤 없이 다 눌린다. */
@@ -314,6 +314,100 @@ const SCENES = {
       if (bal >= 4) await pick(i, '화살표 두 자리'); else if (bal >= 3) await pick(i, '화살표 한 자리'); else if (bal >= 2) await pick(i, '혼자 보기', '3·4'); else await pick(i, '공개 조사', '5·6');
       await go(i);
       if (await host.evaluate(() => window.__engine.s.phase === 'play' && window.__engine.s.game.st.ending)) await snap(tag, '9-ending', room, [i, other(i)]);
+    }
+    await host.waitForSelector('.result');
+    await snap(tag, '10-result', room);
+  },
+  async 'piggy-bank'() {
+    const room = await open('돼지 저금통', 4);
+    const { host, phones } = room;
+    const tag = 'piggy-bank';
+    await snap(tag, '0-rules', room, [0]);
+    await host.click('button:has-text("게임 시작")');
+    await until(host, () => window.__engine.s.phase === 'play');
+    const uids = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
+    const playing = () => host.evaluate(() => window.__engine.s.phase === 'play');
+    const phaseIs = (ph) => until(host, (x) => window.__engine.s.phase !== 'play' || window.__engine.s.game.st.phase === x, ph);
+    const put = async (i, b, w, to) => {
+      await phones[i].waitForSelector('.pb-pick.to');
+      await phones[i].locator('.pb-pick').nth(0).locator(`.btn:text-is("${b}")`).click();
+      await phones[i].locator('.pb-pick').nth(1).locator(`.btn:text-is("${w}")`).click();
+      await phones[i].click(`.pb-pick.to .btn:text-is("${NAMES[to]}")`);
+    };
+    const send = async (i) => { await phones[i].click('.btn.primary.wide'); await phaseIs('answer'); };
+    const answer = async (i, n) => {
+      await phones[i].waitForSelector('.keypad');
+      for (const d of String(n)) await phones[i].click(`.keypad .key:text-is("${d}")`);
+      await phones[i].click('.sq-entry .btn.primary');
+      await phaseIs('doubt');
+    };
+    const doubt = async (i) => { await phones[i].click('.pb-doubt'); await phaseIs('open'); };
+    const others = (i) => [0, 1, 2, 3].filter((x) => x !== i);
+    // 1번째 차례: 검정 2, 흰색 1을 넣어 보내고, 받은 사람이 틀리게 답하고, 다른 사람이 의심한다
+    let s = await st(host);
+    const a = uids.indexOf(s.cur);
+    const r = others(a).find((x) => x !== 0) ?? others(a)[0];              // 받는 사람은 작은 폰으로
+    const d = others(a).find((x) => x !== r);
+    await snap(tag, '1-put', room, [a, r]);
+    await put(a, 2, 1, r);
+    await snap(tag, '2-put-choose', room, [a]);
+    await send(a);
+    await snap(tag, '3-answer', room, [r, d]);
+    await answer(r, 2);
+    await snap(tag, '4-doubt', room, [d, r]);
+    await doubt(d);
+    await snap(tag, '5-open', room, [d, r]);
+    await hurry(host, 8000);
+    await phaseIs('put');
+    // 2번째 차례: 의심 없이 넘어간다(받은 사람이 맞게 답한다)
+    s = await st(host);
+    const t2 = uids.indexOf(s.cur);
+    await put(t2, 0, 2, a);
+    await send(t2);
+    s = await st(host);
+    await answer(a, s.cups[s.ann.cup].w);
+    await hurry(host, 10000);
+    await phaseIs('put');
+    // 리셋표 세 장: 작은 폰 한 대만 내지 않고 리셋 도전을 한다
+    const turnNow = uids.indexOf((await st(host)).cur);
+    const cand = [1, 2, 3].find((x) => x !== turnNow) ?? 1;
+    const givers = others(cand);
+    await phones[givers[0]].click('.pb-ticket .btn');
+    await snap(tag, '6-ticket-ask', room, [givers[0]]);
+    await phones[givers[0]].click('.pb-ticket.armed .btn.danger');
+    for (const i of givers.slice(1)) { await phones[i].click('.pb-ticket .btn'); await phones[i].click('.pb-ticket.armed .btn.danger'); }
+    await phaseIs('guess');
+    await phones[cand].waitForSelector('.pb-guess');
+    s = await st(host);
+    const inPlay = Object.keys(s.cups).map(Number).sort((x, y) => x - y);
+    for (let k = 0; k < inPlay.length; k++) {                                // 실제 내용대로 맞힌다(장면을 만들려고 엔진의 값을 읽는다)
+      const cup = s.cups[inPlay[k]];
+      const row = phones[cand].locator('.pb-guess').nth(k);
+      for (let n = 1; n < cup.b; n++) await row.locator('span').nth(0).locator('.btn:text-is("+")').click();
+      for (let n = 1; n < cup.w; n++) await row.locator('span').nth(1).locator('.btn:text-is("+")').click();
+    }
+    await snap(tag, '7-reset-guess', room, [cand, givers[0]]);
+    await phones[cand].click('.btn.primary:has-text("이대로 맞히기")');
+    await phaseIs('reset');
+    await snap(tag, '8-reset-result', room, [cand, givers[0]]);
+    await hurry(host, 8000);
+    await phaseIs('put');
+    // 끝까지: 점수가 가장 높은 사람이 의심하고 가장 낮은 사람이 틀리게 답한다
+    let seen = false;
+    for (let k = 0; k < 40 && await playing(); k++) {
+      await phaseIs('put');
+      if (!await playing()) break;
+      s = await st(host);
+      const t = uids.indexOf(s.cur);
+      const byScore = others(t).sort((x, y) => s.score[uids[y]] - s.score[uids[x]]);
+      const D = byScore[0], R = byScore[byScore.length - 1];
+      if (s.reached && !seen) { seen = true; await snap(tag, '9-reached-five', room, [t, R]); }
+      await put(t, 1, 0, R);
+      await send(t);
+      await answer(R, 99);
+      await doubt(D);
+      await hurry(host, 8000);
+      await until(host, () => window.__engine.s.phase !== 'play' || window.__engine.s.game.st.phase !== 'open');
     }
     await host.waitForSelector('.result');
     await snap(tag, '10-result', room);

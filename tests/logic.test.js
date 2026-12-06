@@ -21,6 +21,7 @@ import * as b2 from '../games/black-white-2.logic.js';
 import * as fs from '../games/formula-signal.logic.js';
 import * as ta from '../games/time-auction.logic.js';
 import * as rr from '../games/russian-roulette.logic.js';
+import * as pb from '../games/piggy-bank.logic.js';
 
 const T0 = 1_800_000_000_000;
 // 무작위 판 수. 기본은 빠른 확인용이고, GAMBIT_SCALE=1 로 돌리면 본문에 적힌 판 수(네모 세기 1만 판 등)를 전부 돈다.
@@ -1957,6 +1958,240 @@ test('러시안 룰렛: 무작위 자동 플레이(전체 3,000판), 검정은 �
     swaps += st.swaps; turns += st.no;
   }
   assert.ok(swaps > 0, '카드 바꾸기가 한 번은 나와야 한다');
+});
+
+// ───────────────────────── 돼지 저금통 ─────────────────────────
+/** 4명 한 판을 열고, 자리(0~3 = A~D)로 입력을 넣는 도우미를 돌려준다. */
+function pbOpen(config = {}) {
+  const box = { st: pb.createState({ players: people(4), config, seed: 5, now: T0 }) };
+  let now = T0;
+  const id = (seat) => box.st.seats[seat];
+  const seatOf = (pid) => box.st.seats.indexOf(pid);
+  const fire = () => { const t = nextTimer(pb, box.st); now = t.at; tick(pb, box, t.id, now); };
+  const send = (pid, action) => { now += 1000; return act(pb, box, pid, action, now); };
+  const api = {
+    box, id, seatOf, fire, send,
+    cur: () => seatOf(box.st.cur),
+    /** 차례인 사람이 아래 컵에 넣어 to 자리로 보낸다. */
+    put(b, w, to) { const r = send(box.st.cur, { t: 'put', k: box.st.no, b, w, to: id(to) }); assert.equal(r.ok, true, r.error); },
+    answer(n) { const r = send(box.st.ann.to, { t: 'answer', k: box.st.no, n }); assert.equal(r.ok, true, r.error); },
+    doubt(seat) { return send(id(seat), { t: 'doubt', k: box.st.no }); },
+    ticket(seat) { return send(id(seat), { t: 'ticket' }); },
+    /** 한 차례를 의심 없이 넘긴다: 넣고, 답하고, 의심 10초를 흘려보낸다. */
+    quiet(b, w, to, n) { api.put(b, w, to); api.answer(n); fire(); },
+    scores: () => box.st.seats.map((pid) => box.st.score[pid]),
+    cupsOf: (seat) => [box.st.up[id(seat)], box.st.low[id(seat)]],
+    now: () => now,
+  };
+  return api;
+}
+
+test('돼지 저금통: 매뉴얼 손계산 (검정 1개에 검정 2개를 더 넣었는데 받은 사람이 2라고 답하면 실제는 3이라 의심 성공, 의심한 사람 +1·답한 사람 −1)', () => {
+  const g = pbOpen();
+  const st0 = g.box.st;
+  const lead = g.cur();
+  assert.deepEqual(st0.seats.map((pid) => st0.low[pid]), [1, 2, 3, 4], '자리 A~D의 아래 칸에 컵 1~4');
+  assert.deepEqual(g.cupsOf(lead), [5, lead + 1], '선의 위 칸에 컵 5');
+  assert.equal(st0.color, 'B', '첫 질문 색은 검정');
+  const to = (lead + 1) % 4, doubter = (lead + 2) % 4;
+  g.put(2, 0, to);
+  assert.deepEqual(g.box.st.cups[lead + 1], { b: 3, w: 1 });
+  assert.deepEqual(g.cupsOf(lead), [null, 5], '보낸 사람의 위 컵은 아래로 내려온다');
+  assert.equal(g.cupsOf(to)[0], lead + 1, '받은 컵은 받은 사람의 위 칸에 놓인다');
+  const pub = pb.publicView(g.box.st);
+  assert.deepEqual([pub.phase, pub.ann.cup, pub.ann.b, pub.ann.w], ['answer', lead + 1, 2, 0], '넣은 색과 개수는 모두에게 알려진다');
+  assert.equal(pub.cups, null, '컵 안의 내용은 공개 정보에 없다');
+  g.answer(2);
+  assert.equal(g.doubt(to).error, '답한 사람은 의심할 수 없습니다');
+  assert.equal(g.doubt(doubter).ok, true);
+  assert.equal(g.doubt(lead).error, '지금은 의심할 수 없습니다', '첫 의심만 받는다');
+  const o = g.box.st.opened;
+  assert.deepEqual([o.cup, o.b, o.w, o.said, o.right], [lead + 1, 3, 1, 2, false]);
+  assert.equal(g.scores()[doubter], 1);
+  assert.equal(g.scores()[to], -1);
+  assert.equal(g.scores()[lead], 0);
+  assert.equal(g.box.st.cups[lead + 1], undefined, '연 컵은 치운다');
+  assert.deepEqual(g.cupsOf(to), [6, to + 1], '점수를 잃은 사람이 새 컵 6을 위 칸에 받는다');
+  assert.deepEqual(g.box.st.cups[6], { b: 1, w: 1 });
+  g.fire();
+  assert.deepEqual([g.box.st.phase, g.cur(), g.box.st.color, g.box.st.no, g.box.st.done], ['put', to, 'W', 2, 1], '점수를 잃은 사람이 다음 차례이고 질문 색은 흰색으로 바뀐다');
+});
+
+test('돼지 저금통: 매뉴얼 손계산 (흰색 4라는 답이 맞았는데 의심하면 의심한 사람만 −1, 새 컵과 다음 차례는 의심한 사람)', () => {
+  const g = pbOpen();
+  const lead = g.cur();
+  const b = (lead + 1) % 4, c = (lead + 2) % 4;
+  g.quiet(1, 0, b, 2);                                                  // 1번째 차례(검정을 물음): 의심 없이 넘어가 받은 사람이 다음 차례
+  assert.deepEqual([g.cur(), g.box.st.color], [b, 'W']);
+  assert.deepEqual(g.cupsOf(b), [lead + 1, b + 1], '받은 컵은 위 칸에, 넣을 컵은 아래 칸에 남은 다른 컵');
+  g.put(0, 3, lead);                                                     // 2번째 차례(흰색을 물음): 흰색 1개가 든 컵에 흰색 3개
+  assert.deepEqual(g.box.st.cups[b + 1], { b: 1, w: 4 });
+  assert.deepEqual(g.cupsOf(b), [null, lead + 1], '방금 받았던 컵이 아래로 내려온다');
+  g.answer(4);
+  assert.equal(g.doubt(c).ok, true);
+  assert.deepEqual([g.box.st.opened.right, g.box.st.opened.gain, g.box.st.opened.lose], [true, null, g.id(c)]);
+  assert.equal(g.scores()[c], -1);
+  assert.equal(g.scores()[lead], 0, '답한 사람은 그대로');
+  assert.deepEqual(g.cupsOf(c), [6, c + 1], '새 컵은 의심한 사람의 위 칸으로');
+  assert.deepEqual(g.cupsOf(lead), [null, 5], '답한 사람이 받았던 컵은 치워진다');
+  g.fire();
+  assert.deepEqual([g.cur(), g.box.st.color], [c, 'B']);
+});
+
+test('돼지 저금통: 매뉴얼 손계산 (리셋 도전에서 컵 5개의 흑백 10값 중 9개만 맞으면 부분 점수 없이 −2, 점수는 그대로 두고 컵만 처음 상태로)', () => {
+  const g = pbOpen();
+  const lead = g.cur();
+  const b = (lead + 1) % 4, c = (lead + 2) % 4, d = (lead + 3) % 4;
+  g.quiet(2, 1, b, 3);                                                  // 컵 (lead+1)에 검정 2, 흰색 1
+  const first = lead + 1;
+  assert.equal(g.ticket(lead).ok, true);
+  assert.equal(g.ticket(lead).error, '이미 리셋표를 냈습니다');
+  assert.equal(g.ticket(c).ok, true);
+  assert.equal(g.box.st.phase, 'put');
+  assert.equal(g.ticket(d).ok, true);                                    // 세 번째 표: 문답이 진행 중이 아니므로 바로 리셋을 처리한다
+  assert.deepEqual([g.box.st.phase, g.box.st.rs.cand], ['guess', g.id(b)], '표를 내지 않은 한 사람이 도전할 수 있다');
+  assert.equal(g.ticket(b).error, '리셋을 처리하는 중입니다');
+  const pub = pb.publicView(g.box.st);
+  assert.deepEqual(pub.rs.cups, [1, 2, 3, 4, 5]);
+  assert.equal(pub.rs.rows, null);
+  const guess = Object.fromEntries([1, 2, 3, 4, 5].map((n) => [n, n === first ? [3, 1] : [1, 1]]));   // 흰색 2개인데 1개라고 적음: 10값 중 9개 일치
+  assert.equal(g.send(g.id(c), { t: 'guess', r: 0, g: guess }).error, '리셋표를 내지 않은 한 사람만 도전할 수 있습니다');
+  assert.equal(g.send(g.id(b), { t: 'guess', r: 0, g: { 1: [1, 1] } }).error, '모든 컵의 개수를 적어 주세요');
+  assert.equal(g.send(g.id(b), { t: 'guess', r: 0, g: guess }).ok, true);
+  assert.deepEqual([g.box.st.phase, g.box.st.rs.ok, g.scores()[b]], ['reset', false, -2]);
+  assert.equal(pb.publicView(g.box.st).rs.rows.length, 5, '도전했으면 리셋 직전의 컵 내용을 공개한다');
+  g.fire();
+  const st = g.box.st;
+  assert.deepEqual([st.phase, g.cur(), st.no, st.done, st.resets, st.tickets.length], ['put', b, 2, 1, 1, 0], '리셋 직전에 차례였던 사람이 그대로 선이고, 리셋은 차례 수에 넣지 않는다');
+  assert.deepEqual(st.seats.map((pid) => st.low[pid]), [1, 2, 3, 4]);
+  assert.deepEqual(g.cupsOf(b), [5, b + 1]);
+  assert.ok(Object.values(st.cups).every((cup) => cup.b === 1 && cup.w === 1) && Object.keys(st.cups).length === 5);
+  assert.equal(g.scores()[b], -2, '바뀐 점수는 그대로');
+  // 같은 차례에는 리셋을 한 번만 받는다: 표 세 장이 다시 모여도 이 차례의 문답이 끝난 뒤에 처리한다
+  for (const seat of [lead, c, d]) assert.equal(g.ticket(seat).ok, true);
+  assert.equal(g.box.st.phase, 'put');
+  g.put(1, 1, lead);
+  g.answer(2);
+  g.fire();                                                              // 의심 없음 → 다음 차례를 열기 전에 리셋 처리
+  assert.deepEqual([g.box.st.phase, g.box.st.no, g.box.st.rs.cand, g.cur()], ['guess', 3, g.id(b), lead]);
+  // 이번에는 모두 맞힌다: 컵 (b+1)에 검정 1, 흰색 1이 더 들어가 있다
+  const right = Object.fromEntries([1, 2, 3, 4, 5].map((n) => [n, n === b + 1 ? [2, 2] : [1, 1]]));
+  assert.equal(g.send(g.id(b), { t: 'guess', r: 1, g: right }).ok, true);
+  assert.deepEqual([g.box.st.rs.ok, g.scores()[b]], [true, 1], '모두 맞히면 +3');
+  g.fire();
+  assert.deepEqual([g.box.st.phase, g.cur(), g.box.st.resets], ['put', lead, 2]);
+  assert.deepEqual(g.cupsOf(lead), [5, lead + 1]);
+});
+
+test('돼지 저금통: 시간 초과(넣기는 검정 1개를 다음 자리로, 답은 틀린 답으로 열어 답할 사람만 −1, 리셋 도전은 하지 않은 것으로), 문답 도중의 세 번째 리셋표는 정산 뒤에 처리', () => {
+  const g = pbOpen();
+  const lead = g.cur();
+  const next = (lead + 1) % 4;
+  g.fire();                                                              // 45초 초과
+  assert.deepEqual([g.box.st.ann.b, g.box.st.ann.w, g.box.st.ann.to, g.box.st.ann.auto], [1, 0, g.id(next), true]);
+  for (const seat of [0, 1, 2, 3].filter((x) => x !== next).slice(0, 2)) assert.equal(g.ticket(seat).ok, true);
+  g.fire();                                                              // 20초 안에 답하지 못함
+  const o = g.box.st.opened;
+  assert.deepEqual([g.box.st.phase, o.late, o.by, o.gain, o.lose], ['open', true, null, null, g.id(next)]);
+  assert.deepEqual(g.scores().filter((x) => x !== 0), [-1]);
+  const third = [0, 1, 2, 3].filter((x) => x !== next)[2];
+  assert.equal(g.ticket(third).ok, true);                                // 세 번째 표가 문답 정산(연 컵을 보여 주는 동안) 중에 들어온다
+  assert.equal(g.box.st.phase, 'open');
+  assert.equal(g.ticket(next).error, '리셋표 세 장이 이미 모였습니다');
+  g.fire();
+  assert.deepEqual([g.box.st.phase, g.box.st.rs.cand, g.cur(), g.box.st.done], ['guess', g.id(next), next, 1]);
+  assert.equal(g.send(g.id(next), { t: 'put', k: 2, b: 1, w: 0, to: g.id(lead) }).error, '지금은 넣을 수 없습니다');
+  g.fire();                                                              // 90초 초과: 도전하지 않은 것으로
+  assert.deepEqual([g.box.st.phase, g.box.st.rs.declined, g.scores()[next]], ['reset', true, -1]);
+  assert.equal(pb.publicView(g.box.st).rs.rows, null, '도전하지 않으면 컵 내용을 공개하지 않는다');
+  g.fire();
+  assert.deepEqual([g.box.st.phase, g.cur(), g.box.st.no], ['put', next, 2]);
+  // 잘못된 입력
+  assert.equal(g.send(g.id(lead), { t: 'put', k: 2, b: 1, w: 0, to: g.id(next) }).error, '내 차례가 아닙니다');
+  assert.equal(g.send(g.id(next), { t: 'put', k: 2, b: 3, w: 3, to: g.id(lead) }).error, '동전은 합쳐서 1~5개를 넣습니다');
+  assert.equal(g.send(g.id(next), { t: 'put', k: 2, b: 0, w: 0, to: g.id(lead) }).error, '동전은 합쳐서 1~5개를 넣습니다');
+  assert.equal(g.send(g.id(next), { t: 'put', k: 2, b: 1, w: 0, to: g.id(next) }).error, '보낼 사람을 골라 주세요');
+  assert.equal(g.send(g.id(next), { t: 'put', k: 1, b: 1, w: 0, to: g.id(lead) }).error, '지난 차례의 입력입니다');
+  g.put(0, 5, lead);
+  assert.equal(g.send(g.id(next), { t: 'answer', k: 2, n: 1 }).error, '컵을 받은 사람만 답합니다');
+  assert.equal(g.send(g.id(lead), { t: 'answer', k: 2, n: -1 }).error, '개수를 0~99로 답해 주세요');
+  // 공용 화면의 "대신 진행"은 시간 초과와 같다
+  assert.equal(act(pb, g.box, '@host', { t: 'force' }, g.now() + 1).ok, true);
+  assert.deepEqual([g.box.st.phase, g.box.st.opened.late, g.scores()[lead]], ['open', true, -1]);
+});
+
+test('돼지 저금통: 누군가 5점에 닿아도 꼴찌가 여럿이면 계속하고, 꼴찌가 한 명이 되면 끝난다. 공동 1위는 피스 3개를 나누고 나머지는 버린다. 40차례가 지나면 자리 순서로 가른다', () => {
+  // 5점에 닿는 순간 꼴찌가 한 명이면 바로 끝난다
+  let g = pbOpen();
+  let lead = g.cur();
+  let b = (lead + 1) % 4, c = (lead + 2) % 4;
+  g.box.st.score[g.id(c)] = 4;
+  g.put(1, 0, b); g.answer(9);
+  assert.equal(g.doubt(c).ok, true);                                     // c +1 = 5, b −1 = 단독 꼴찌
+  g.fire();
+  assert.deepEqual([g.box.st.phase, g.box.st.endWhy], ['over', 'goal']);
+  let r = pb.getResult(g.box.st);
+  assert.deepEqual(r.eliminated, [g.id(b)]);
+  assert.deepEqual([r.rankings[0].ids[0], r.rankings[0].label.split(' ')[0], r.rankings[3].label.split(' ')[0]], [g.id(c), '5점', '−1점']);
+  assert.deepEqual([r.rewards[0].ids, r.rewards[0].amount], [[g.id(c)], 3]);
+  assert.ok(pb.publicView(g.box.st).cups.length === 5, '끝난 뒤에는 컵 내용을 공개한다');
+
+  // 5점에 닿았지만 꼴찌가 둘이면 계속한다
+  g = pbOpen();
+  lead = g.cur(); b = (lead + 1) % 4; c = (lead + 2) % 4;
+  const d = (lead + 3) % 4;
+  Object.assign(g.box.st.score, { [g.id(lead)]: 5, [g.id(b)]: 5, [g.id(c)]: 0, [g.id(d)]: 0 });
+  g.quiet(1, 0, b, 2);
+  assert.deepEqual([g.box.st.phase, g.box.st.reached, g.cur()], ['put', true, b]);
+  assert.equal(pb.publicView(g.box.st).reached, true);
+  g.put(0, 1, c); g.answer(7);
+  assert.equal(g.doubt(d).ok, true);                                     // d +1, c −1 → c가 단독 꼴찌
+  g.fire();
+  assert.deepEqual([g.box.st.phase, g.box.st.endWhy], ['over', 'goal']);
+  r = pb.getResult(g.box.st);
+  assert.deepEqual(r.eliminated, [g.id(c)]);
+  assert.deepEqual(r.rankings.map((x) => x.rank), [1, 1, 3, 4]);
+  assert.deepEqual([r.rewards[0].ids.slice().sort(), r.rewards[0].amount], [[g.id(lead), g.id(b)].sort(), 1], '공동 1위 두 명이 1개씩, 남은 1개는 버린다');
+
+  // 40차례: 아무도 5점에 닿지 못하면 그때 점수로, 동점은 자리 순서(A가 위)로
+  g = pbOpen({ maxTurns: 3 });
+  for (let i = 0; i < 3; i++) { const from = g.cur(); g.quiet(1, 0, (from + 1) % 4, 2); }
+  assert.deepEqual([g.box.st.phase, g.box.st.endWhy, g.box.st.done], ['over', 'cap', 3]);
+  r = pb.getResult(g.box.st);
+  assert.deepEqual(r.rankings.map((x) => x.rank), [1, 2, 3, 4]);
+  assert.deepEqual(r.rankings.map((x) => x.ids[0]), g.box.st.seats, '모두 0점이면 자리 A, B, C, D 순서');
+  assert.deepEqual(r.eliminated, [g.id(3)]);
+  assert.deepEqual(r.rewards, [], '네 명이 공동 1위면 3개를 나눌 수 없어 아무도 받지 못한다');
+});
+
+test('돼지 저금통: 무작위 자동 플레이(전체 3,000판), 컵은 늘 다섯 개이고 차례인 사람만 두 개를 가지며 컵 안의 내용은 열 때와 끝난 뒤에만 공개 정보에 있다', () => {
+  let resets = 0, guesses = 0, opens = 0;
+  for (let seed = 1; seed <= runs(3000); seed++) {
+    let lastGuess = false;
+    const { st, result } = playOut(pb, 4, seed, { maxSteps: 60000, check: (s, pub) => {
+      const held = s.seats.flatMap((pid) => [s.up[pid], s.low[pid]]).filter((n) => n !== null);
+      assert.equal(held.length, 5);
+      assert.deepEqual(held.slice().sort((x, y) => x - y), Object.keys(s.cups).map(Number).sort((x, y) => x - y), '갖고 있는 컵과 있는 컵이 같아야 한다');
+      assert.ok(s.seats.every((pid) => s.low[pid] !== null), '아래 칸은 비지 않는다');
+      assert.ok(Object.values(s.cups).every((cup) => cup.b >= 1 && cup.w >= 1));
+      assert.ok(s.done <= 40 && s.tickets.length <= 3);
+      if (s.phase === 'put') assert.ok(s.up[s.cur] !== null && s.seats.filter((pid) => s.up[pid] !== null).length === 1, '차례인 사람만 위 칸에 컵이 있다');
+      if (s.phase === 'reset' && s.rs.guess && !lastGuess) guesses++;
+      lastGuess = s.phase === 'reset' && !!s.rs.guess;
+      if (s.phase === 'over') return;
+      assert.equal(pub.cups, null);
+      if (pub.phase !== 'open') assert.equal(pub.opened, null);
+      if (pub.rs && !(pub.phase === 'reset' && pub.rs.guessed)) assert.equal(pub.rs.rows, null);
+      assert.ok(!JSON.stringify(pub.players).includes('"b"'), '사람별 공개 정보에 컵 내용이 없어야 한다');
+    } });
+    assert.equal(result.eliminated.length, 1);
+    assert.equal(result.rankings.length, 4);
+    const total = result.rewards.reduce((sum, x) => sum + x.amount * x.ids.length, 0);
+    assert.ok(total <= 3);
+    if (st.endWhy === 'goal') assert.ok(st.reached && result.rankings.filter((x) => x.rank === 4).length === 1);
+    resets += st.resets; opens += st.nextCup - 6;
+  }
+  assert.ok(resets > 0 && guesses > 0 && opens > 0, '리셋, 리셋 도전, 컵 열기가 한 번은 나와야 한다');
 });
 
 // ───────────────────────── 공통 ─────────────────────────

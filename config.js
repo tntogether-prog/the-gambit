@@ -42,6 +42,7 @@ export const CONFIG = {
     'formula-signal': { secretMs: 300000, guessMs: 300000 },                                   // 비밀식 정하기 5분, 추측 한 차례 5분
     'time-auction': { readyMs: 5000, gapMs: 6000 },                                            // 경매 예고 5초, 경매 사이에 결과를 보여 주는 시간 6초(각자 600초, 19번은 규칙 파일에 있다)
     'russian-roulette': { turnMs: 45000, showMs: 6000 },                                       // 한 차례 45초(지나면 칸 1·2 공개 조사), 행동 뒤 결과를 보여 주는 시간 6초
+    'piggy-bank': { putMs: 45000, showMs: 8000, guessMs: 90000 },                              // 넣고 보내기 45초(지나면 검정 1개를 다음 자리로), 연 컵과 리셋 결과를 보여 주는 시간 8초, 리셋 도전 90초
     hexagon: { memoMs: 30000, nameMs: 10000, silenceMs: 90000, boardMs: 300000, gapMs: 6000 },   // 외우기 30초, 버저 뒤 10초, 버저 없이 90초면 닫음, 한 판 최장 5분
   },
 };

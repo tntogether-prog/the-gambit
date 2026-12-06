@@ -273,6 +273,34 @@ body.host .rr-ring { width: min(100%, 25em, 100dvh - 15em); }
 body.phone .rr-ring { width: min(100%, 17.5em); font-size: .85em; } body.phone .rr-ring.mini { width: min(100%, 15em); }
 .final.g-russian-roulette { font-size: .85em; } .final.g-russian-roulette .rr-ring { width: min(100%, 22em, 100dvh - 19em); }
 
+/* 돼지 저금통 */
+.pb-chip { display: inline-block; padding: 0 .4em; border-radius: .35em; border: 2px solid #f2f4f8; font-style: normal; font-weight: 700; font-size: .85em; line-height: 1.35; white-space: nowrap; } .pb-chip.B { background: #000; color: #f2f4f8; } .pb-chip.W { background: #f2f4f8; color: #111; }
+.pb-players { display: grid; grid-template-columns: 1fr 1fr; gap: .6em; }
+.pb-player { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .35em .5em; align-items: center; padding: .6em .8em; background: var(--panel); border: 2px solid var(--line); border-radius: var(--r); }
+.pb-player.cur { border-color: var(--amber); } .pb-player.me { outline: 2px solid var(--blue); outline-offset: 2px; }
+.pb-who { display: flex; align-items: center; gap: .4em; min-width: 0; } .pb-who small { color: var(--dim); font-size: .75em; flex: none; } .pb-who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .pb-who .tag { flex: none; }
+.pb-score { font-size: 1.5em; font-variant-numeric: tabular-nums; color: var(--amber); }
+.pb-slots { grid-column: 1 / -1; display: flex; align-items: center; gap: .8em; } .pb-slots > span { display: inline-flex; align-items: center; gap: .35em; } .pb-slots small { color: var(--dim); font-size: .75em; white-space: nowrap; } .pb-tk i { font-style: normal; }
+.pb-cup { display: inline-block; padding: .1em .55em; border: 2px solid #8a93a5; border-radius: .5em .5em .9em .9em; background: var(--panel2); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; } .pb-cup i { font-style: normal; }
+.pb-cup.hot { border-color: var(--amber); color: var(--amber); } .pb-cup.none { border-style: dashed; border-color: var(--line); background: none; color: var(--dim); font-weight: 400; }
+.pb-note { margin-top: .7em; }
+.pb-ann p, .pb-open p { margin: .15em 0; } .pb-coins { display: flex; align-items: center; gap: 1em; font-size: 1.25em; font-weight: 700; } .pb-coins.wrap { flex-wrap: wrap; gap: .3em 1em; font-size: 1em; }
+.pb-status { margin: .6em 0; } .pb-said { font-size: 3em; font-weight: 800; line-height: 1.1; color: var(--amber); }
+.pb-reset { width: 100%; border-collapse: collapse; margin: .4em 0; font-variant-numeric: tabular-nums; } .pb-reset th, .pb-reset td { padding: .15em .4em; text-align: left; border-bottom: 1px solid var(--line); } .pb-reset thead th { color: var(--dim); font-weight: 400; font-size: .85em; }
+.pb-reset tr.bad td:last-child { color: var(--red); } .pb-reset tr.ok td:last-child { color: var(--mint); }
+.pb-my { margin-left: auto; color: var(--amber); }
+.pb-pick { display: grid; grid-template-columns: 3.6em repeat(6, 1fr); gap: .3em; align-items: center; margin: .2em 0; } .pb-pick .btn { padding: .4em 0; min-height: 2.6em; font-variant-numeric: tabular-nums; }
+.pb-pick.to { grid-template-columns: 3.6em repeat(3, 1fr); } .pb-pick.to .btn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: .4em .2em; }
+.pb-pick .btn.sel { border-color: var(--amber); background: #3a2c0c; } .pb-pick > span { font-size: .85em; white-space: nowrap; }
+.pb-guess { display: grid; grid-template-columns: 3em 1fr 1fr; gap: .5em; align-items: center; margin: .15em 0; } .pb-guess span { display: flex; align-items: center; gap: .25em; } .pb-guess .btn { padding: 0; min-height: 2.1em; width: 2.3em; flex: none; } .pb-guess output { flex: 1; text-align: center; font-size: 1.15em; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pb-two { display: grid; grid-template-columns: 1fr 1fr; gap: .4em; margin: .5em 0 .3em; } .pb-two .btn { white-space: nowrap; padding-left: .2em; padding-right: .2em; }
+.pb-doubt { min-height: 3.6em; font-size: 1.4em; margin: .4em 0; }
+.pb-ticket { margin-top: .45em; text-align: center; } .pb-ticket.armed { display: flex; align-items: center; justify-content: center; gap: .5em; flex-wrap: wrap; } .pb-ticket .btn { padding: .35em .9em; }
+body.phone .pb-players { gap: .35em; font-size: .88em; } body.phone .pb-player { padding: .3em .5em; gap: .15em .4em; } body.phone .pb-score { font-size: 1.2em; } body.phone .pb-slots { gap: .45em; }
+body.phone .pb-cup i, body.phone .pb-tk i, body.phone .pb-role { display: none; } body.phone .pb-cup { padding: 0 .5em; } body.phone .pb-cup.none { font-size: .8em; }   /* 폰: 컵은 번호만, 역할 이름표는 테두리 색으로 대신한다 */
+body.host .pb-players { font-size: 1.15em; }
+.final.g-piggy-bank { font-size: .85em; }
+
 /* 결! 합! */
 .gh-board { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6em; width: min(100%, 34em); margin: 0 auto; }
 .gh-tile { position: relative; padding: 0; border: 3px solid transparent; border-radius: .9em; background: none; cursor: default; display: block; }

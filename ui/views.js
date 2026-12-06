@@ -10,6 +10,7 @@ import * as blackWhite2 from '../games/black-white-2.view.js';
 import * as formulaSignal from '../games/formula-signal.view.js';
 import * as timeAuction from '../games/time-auction.view.js';
 import * as russianRoulette from '../games/russian-roulette.view.js';
+import * as piggyBank from '../games/piggy-bank.view.js';
 
 export const VIEWS = {
   'square-count': squareCount,
@@ -22,4 +23,5 @@ export const VIEWS = {
   'formula-signal': formulaSignal,
   'time-auction': timeAuction,
   'russian-roulette': russianRoulette,
+  'piggy-bank': piggyBank,
 };

@@ -3,7 +3,7 @@
 // 브라우저의 연습 상대 화면(bots.html)과 자동 시험(tests/practice.test.js)이 함께 쓴다.
 // 예외: 네모 세기에서는 판을 직접 세어 정답을 알고, 판이 어려울수록 오래 기다렸다가 낸다(사람이 세는 시간을 흉내 낸다).
 
-import { BOTS } from './bots.js';
+import { BOTS, OBSERVE } from './bots.js';
 import { solve } from '../games/square-count.logic.js';
 
 /** 빠르기. k는 생각하는 시간에 곱하는 값이다. */
@@ -83,6 +83,14 @@ const PLANS = {
   'russian-roulette'(v, pv, me) {
     return v.phase === 'turn' && v.cur === me ? { key: `t${v.no}`, range: sec(3, 12), keepDeadline: true } : null;
   },
+  'piggy-bank'(v, pv, me) {
+    // 넣고 보내기, 기억을 더듬어 답하기, 의심할지 망설이기, 리셋 도전(시간은 제가 정한 값). 차례가 아닐 때는 가끔 리셋표를 낼지 생각한다.
+    if (v.phase === 'put') return v.cur === me ? { key: `p${v.no}:${v.resets}`, range: sec(4, 12), keepDeadline: true } : pv.ticket ? null : { key: `k${v.no}:${v.resets}`, range: sec(6, 30) };
+    if (v.phase === 'answer') return v.ann.to === me ? { key: `a${v.no}`, range: sec(3, 9), keepDeadline: true } : null;
+    if (v.phase === 'doubt') return v.ann.to !== me ? { key: `d${v.no}`, range: sec(1.5, 7) } : null;
+    if (v.phase === 'guess') return v.rs.cand === me ? { key: `g${v.resets}`, range: sec(8, 25), keepDeadline: true } : null;
+    return null;
+  },
   'time-auction'(v, pv, me) {
     // 예고 때 누르고, 신호 뒤에는 몇 초 버티다가 뗀다(버티는 시간은 제가 정한 값). 누르고 떼는 것은 사람의 폰과 같은 입력이다.
     if (!pv.inPlayoff) return null;
@@ -99,7 +107,7 @@ const PLANS = {
 };
 
 /** 화면에 보여 줄 "방금 한 일". 숨겨야 하는 내용(낸 숫자 등)은 적지 않는다. */
-const LABELS = { ready: '준비 완료를 누름', answer: '답을 냄', submit: '카드를 냄', place: '돌을 놓음', hold: '보류함', first: '첫 선을 정함', play: '타일을 냄', hap: '합 선언', gyeol: '결 선언', pass: '넘김', name: '세 장을 지목', move: '말을 옮김', drop: '말을 내려놓음', buzz: '버저를 누름', 'hexagon:name': '세 칸을 고름', 'black-white-2:play': '수를 냄', secret: '비밀식을 잠금', guess: '추측을 냄', down: '버튼을 누름', up: '버튼에서 손을 뗌', peek: '행동을 함', save: '행동을 함', turn: '화살표를 돌림' };
+const LABELS = { ready: '준비 완료를 누름', answer: '답을 냄', submit: '카드를 냄', place: '돌을 놓음', hold: '보류함', first: '첫 선을 정함', play: '타일을 냄', hap: '합 선언', gyeol: '결 선언', pass: '넘김', name: '세 장을 지목', move: '말을 옮김', drop: '말을 내려놓음', buzz: '버저를 누름', 'hexagon:name': '세 칸을 고름', 'black-white-2:play': '수를 냄', secret: '비밀식을 잠금', guess: '추측을 냄', down: '버튼을 누름', up: '버튼에서 손을 뗌', peek: '행동을 함', save: '행동을 함', turn: '화살표를 돌림', put: '컵에 넣어 보냄', 'piggy-bank:answer': '개수를 답함', doubt: '의심함', ticket: '리셋표를 냄', 'piggy-bank:guess': '리셋 도전을 함', skip: '리셋 도전을 하지 않음' };
 
 function squareAnswer(v, rng) {
   const answer = solve(v.q.grid, v.q.target).length;
@@ -116,7 +124,7 @@ export class PracticeBot {
     this.at = 0;            // 누를 시각(서버 시각)
     this.note = '연결 중';  // 화면에 보여 줄 상태
     this.sent = 0;
-    this.memo = {};         // 게임 도중 적어 두는 것(헥사곤에서 이미 나온 줄)
+    this.memo = {};         // 게임 도중 적어 두는 것(헥사곤에서 이미 나온 줄, 돼지 저금통에서 컵에 넣었다고 알려진 것)
   }
 
   /** 새 일이면 누를 시각을 정하고, 그 시각이 됐는지 알려 준다. */
@@ -173,6 +181,7 @@ export class PracticeBot {
     const priv = s.priv;
     if (!priv || priv.gid !== g.gid || !priv.view || !PLANS[g.id]) return false;   // 내 화면 정보가 아직 안 왔다
     const v = g.view, pv = priv.view;
+    if (OBSERVE[g.id]) OBSERVE[g.id](v, this.memo);                 // 내 차례가 아닐 때도 화면에 나온 것을 적어 둔다(돼지 저금통)
     const plan = PLANS[g.id](v, pv, s.uid, now);
     if (!plan) { this.key = null; this.say('차례를 기다리는 중'); return false; }
     if (!this.due(`${g.gid}:${plan.key}`, now, plan, v.deadline || null)) { this.say('생각하는 중'); return false; }

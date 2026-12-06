@@ -1,5 +1,5 @@
 // 실제 브라우저 시험. 로컬 시험 서버를 띄우고 크롬에서 공용 화면 1개(iPad 크기)와 폰 화면 여러 개를 열어
-// 화면의 버튼을 실제로 눌러 가며 입장 → 점검 → 만든 게임 모두(지금 10개)를 끝까지 진행한다. 도중에 폰 끊김, 새로고침, 공용 화면 새로고침을 넣는다.
+// 화면의 버튼을 실제로 눌러 가며 입장 → 점검 → 만든 게임 모두(지금 11개)를 끝까지 진행한다. 도중에 폰 끊김, 새로고침, 공용 화면 새로고침을 넣는다.
 //   npm install            (playwright-core 설치)
 //   node tests-e2e/evening.e2e.js          PHONES=17 SHOTS=폴더 CHROME=크롬경로 HOST_VP=1366x768 로 바꿀 수 있다
 
@@ -20,11 +20,13 @@ const log = (...a) => console.log(`[${((Date.now() - started) / 1000).toFixed(1)
 const original = await readFile(new URL('../config.js', import.meta.url), 'utf8');
 // 헥사곤은 외우는 시간 30초를 1.2초로, 판 수 10판을 3판으로 줄인다(열 판의 흐름은 tests/의 규칙 시험과 가상 저녁 시험이 본다).
 // 시간 경매는 예고 5초를 1.5초로, 경매 19번을 5번으로 줄인다. 러시안 룰렛은 행동 뒤에 결과를 보여 주는 6초를 0.5초로 줄인다.
+// 돼지 저금통은 의심하는 10초를 1.5초로, 연 컵을 보여 주는 8초를 0.5초로, 40차례를 8차례로 줄인다.
 const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 6000, countMs: 700').replaceAll("gapMs: 6000 }", "gapMs: 900 }")
   .replace('hexagon: { memoMs: 30000,', 'hexagon: { mainBoards: 3, memoMs: 1200,')
   .replace("'time-auction': { readyMs: 5000,", "'time-auction': { rounds: 5, readyMs: 1500,")
-  .replace("'russian-roulette': { turnMs: 45000, showMs: 6000 }", "'russian-roulette': { turnMs: 45000, showMs: 500 }");
-assert.ok(config.includes('gapMs: 6000, countMs: 700') && config.includes('gapMs: 900 }') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }'), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
+  .replace("'russian-roulette': { turnMs: 45000, showMs: 6000 }", "'russian-roulette': { turnMs: 45000, showMs: 500 }")
+  .replace("'piggy-bank': { putMs: 45000, showMs: 8000, guessMs: 90000 }", "'piggy-bank': { putMs: 45000, showMs: 500, guessMs: 90000, doubtMs: 1500, maxTurns: 8 }");
+assert.ok(config.includes('gapMs: 6000, countMs: 700') && config.includes('gapMs: 900 }') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes('doubtMs: 1500, maxTurns: 8 }'), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
 const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
 const base = `http://127.0.0.1:${relay.port}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
@@ -247,6 +249,46 @@ async function uiStep() {
     }
     return null;
   }
+  if (g.id === 'piggy-bank') {
+    // 컵 안은 볼 수 없으므로, 차례마다 "넣었다"고 알려진 것을 이 폰에 더해 둔다(사람이 외우는 것을 흉내 낸다). 리셋되면 지운다. 새로고침하면 잊는다
+    const mem = window.__pb && window.__pb.gid === g.gid && window.__pb.resets === v.resets ? window.__pb : (window.__pb = { gid: g.gid, resets: v.resets, cups: {}, seen: 0, plan: null });
+    if (v.ann && mem.seen !== v.no) { mem.seen = v.no; const c = mem.cups[v.ann.cup] || (mem.cups[v.ann.cup] = { b: 1, w: 1 }); c.b += v.ann.b; c.w += v.ann.w; }
+    const held = (cup) => mem.cups[cup] || { b: 1, w: 1 };
+    const k = v.color === 'B' ? 'b' : 'w';
+    const plan = (key, make) => (mem.plan && mem.plan.key === key ? mem.plan : (mem.plan = { key, ...make() }));
+    if (v.phase === 'put' && v.cur === s.uid) {
+      const go = document.querySelector('.btn.primary.wide[data-send]');
+      if (go && !go.disabled) return click(go) ? '컵 보내기' : null;
+      const p = plan(`p${v.no}:${v.resets}`, () => { const total = 1 + Math.floor(Math.random() * 5); const b = Math.floor(Math.random() * (total + 1)); return { b, w: total - b, to: any(v.players.filter((q) => q.id !== s.uid)).name }; });
+      const rows = all('.pb-pick');
+      const pick = (row, text) => { const btn = [...row.querySelectorAll('.btn')].find((e) => e.textContent.trim() === text); return btn && !btn.classList.contains('sel') ? click(btn) : false; };
+      if (pick(rows[0], String(p.b)) || pick(rows[1], String(p.w)) || pick(rows[2], p.to)) return '동전·받을 사람 선택';
+      return null;
+    }
+    if (v.phase === 'answer' && v.ann.to === s.uid) {
+      const p = plan(`a${v.no}`, () => ({ n: held(v.ann.cup)[k] + (Math.random() < 0.6 ? 0 : 1) }));   // 열 번에 네 번은 하나 많게 답한다
+      click(byText('.key', '지움'));
+      for (const d of String(p.n)) click(all('.key').find((e) => e.textContent.trim() === d));
+      return click(byText('.sq-entry .btn', '답하기')) ? '답하기' : null;
+    }
+    if (v.phase === 'doubt' && v.ann.to !== s.uid) return held(v.ann.cup)[k] !== v.ans.n && click(document.querySelector('.pb-doubt')) ? '의심' : null;
+    if (v.phase === 'guess' && v.rs.cand === s.uid) {
+      const rows = all('.pb-guess');
+      for (let i = 0; i < v.rs.cups.length; i++) {
+        const want = held(v.rs.cups[i]);
+        const spans = [...rows[i].querySelectorAll('span')];
+        for (const [j, n] of [[0, want.b], [1, want.w]]) {
+          if (Number(spans[j].querySelector('output').textContent) < n) return click([...spans[j].querySelectorAll('.btn')].find((e) => e.textContent.trim() === '+')) ? '리셋 도전 개수' : null;
+        }
+      }
+      return click(byText('.btn', '이대로 맞히기')) ? '리셋 도전' : null;
+    }
+    // 차례가 아닐 때: 리셋을 두 번 볼 때까지 가끔 리셋표를 낸다(두 번 눌러야 나간다)
+    const armed = document.querySelector('.pb-ticket.armed .btn.danger');
+    if (armed) return click(armed) ? '리셋표 내기' : null;
+    if (v.phase === 'put' && v.resets < 2 && !pv.ticket && Math.random() < 0.2) return click(document.querySelector('.pb-ticket .btn')) ? '리셋표 꺼내기' : null;
+    return null;
+  }
   return null;
 }
 
@@ -327,7 +369,7 @@ async function reloadHost() {
   assert.equal(await host.evaluate(() => window.__engine.recovered), true);
 }
 
-// ───── 게임 10개 ─────
+// ───── 게임 11개 ─────
 let pending = [];
 const bg = (promise) => pending.push(promise.catch((e) => errors.push(`끼워 넣은 상황 실패: ${e.message}`)));
 let skipped = false;
@@ -431,6 +473,31 @@ if (N >= 6) {
   assert.equal(r10.eliminated.length, 2, '검정 카드 두 장에 대응한 두 명이 탈락해야 한다');
   assert.equal(r10.rewards.length, 1);
   assert.ok(forced, '차례 넘기기를 한 번은 해 봤어야 한다');
+}
+// 돼지 저금통: 네 명이 컵에 넣어 보내고, 답하고, 틀린 답을 의심하고, 리셋표를 내고, 리셋 도전을 한다
+{
+  const four = phones.slice(0, Math.min(4, N));
+  const seenPb = { opens: 0, resets: 0, guessed: 0, fresh: 6 };
+  let putReload = false;
+  const r11 = await playThrough('돼지 저금통', four, { capSec: 180, shotAt: 10, chaos: async (k) => {
+    const st = await host.evaluate(() => { const g = window.__engine.s.game; return g && g.id === 'piggy-bank' ? { phase: g.st.phase, cur: g.st.cur, resets: g.st.resets, nextCup: g.st.nextCup, guess: !!(g.st.rs && g.st.rs.guess) } : null; }).catch(() => null);
+    if (st) {
+      seenPb.resets = Math.max(seenPb.resets, st.resets);
+      if (st.nextCup > seenPb.fresh) { seenPb.opens += st.nextCup - seenPb.fresh; }
+      seenPb.fresh = st.nextCup;
+      if (st.phase === 'reset' && st.guess) seenPb.guessed++;
+    }
+    if (k === 25) { await reloadHost(); log('  공용 화면 새로고침 → 같은 차례에서 이어짐'); }
+    if (k >= 12 && !putReload && st && st.phase === 'put') {
+      const p = four.find((x) => x.uid === st.cur);
+      if (p) { putReload = true; await reloadPhone(p); log('  차례인 폰 새로고침 → 같은 차례에서 다시 고름'); }
+    }
+  } });
+  assert.equal(r11.rankings.length, four.length);
+  assert.equal(r11.eliminated.length, 1);
+  assert.ok(seenPb.opens >= 1, '의심이나 시간 초과로 컵을 연 차례가 있어야 한다');
+  assert.ok(seenPb.resets >= 1 && seenPb.guessed >= 1, `리셋과 리셋 도전이 한 번은 있어야 한다(리셋 ${seenPb.resets}번)`);
+  log(`  돼지 저금통: 연 컵 ${seenPb.opens}개, 리셋 ${seenPb.resets}번`);
 }
 
 await settle('마지막 확인');
