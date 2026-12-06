@@ -22,6 +22,7 @@ import * as fs from '../games/formula-signal.logic.js';
 import * as ta from '../games/time-auction.logic.js';
 import * as rr from '../games/russian-roulette.logic.js';
 import * as pb from '../games/piggy-bank.logic.js';
+import * as wb from '../games/wall-baduk.logic.js';
 
 const T0 = 1_800_000_000_000;
 // 무작위 판 수. 기본은 빠른 확인용이고, GAMBIT_SCALE=1 로 돌리면 본문에 적힌 판 수(네모 세기 1만 판 등)를 전부 돈다.
@@ -2192,6 +2193,256 @@ test('돼지 저금통: 무작위 자동 플레이(전체 3,000판), 컵은 늘 
     resets += st.resets; opens += st.nextCup - 6;
   }
   assert.ok(resets > 0 && guesses > 0 && opens > 0, '리셋, 리셋 도전, 컵 열기가 한 번은 나와야 한다');
+});
+
+// ───────────────────────── 벽바둑 ─────────────────────────
+// 방향: 0 위, 1 오른쪽, 2 아래, 3 왼쪽. 1행이 위쪽이다.
+function wbOpen(n = 3, config = {}) {
+  const box = { st: wb.createState({ players: people(n), config, seed: 5, now: T0 }) };
+  let now = T0;
+  const cell = wb.cellOf;
+  return {
+    box, cell,
+    get st() { return box.st; },
+    get now() { return now; },
+    place: (name, by = null) => { now += 1000; return act(wb, box, by || box.st.cur, { t: 'place', s: box.st.stage, k: box.st.placeNo, c: cell(name) }, now); },
+    move: (pid, from, path, wall, brk = false) => { now += 1000; return act(wb, box, pid, { t: 'move', s: box.st.stage, k: box.st.turnNo, p: box.st.pieces.findIndex((q) => q.c === cell(from)), path, wall, brk }, now); },
+    fire: () => { const t = nextTimer(wb, box.st); now = t.at; tick(wb, box, t.id, now); },
+    wall: (name, d, by = 'X') => { const e = wb.edgeOf(cell(name), d); assert.ok(e >= 0); box.st.walls[e] = by; },   // 시험용: 벽을 바로 세운다
+    at: (name) => { const p = box.st.pieces.find((q) => q.c === cell(name)); return p ? p.o : null; },
+    hasWall: (name, d) => box.st.walls[wb.edgeOf(cell(name), d)] !== null,
+  };
+}
+/** 세로줄 사이에 위에서 아래까지 벽을 친다(col의 오른쪽 변). skip에 적은 행은 비워 둔다. */
+function wbColumnWall(g, col, skip = []) { for (let r = 1; r <= 7; r++) if (!skip.includes(r)) g.wall(col + r, 1); }
+
+test('벽바둑: 놓는 순서는 1·2·3·3·2·1이고 순서 1번부터 둔다. 한두 걸음, 꺾기, 말과 벽은 못 지나감, 바깥 변과 이미 벽이 있는 변에는 못 세움', () => {
+  const g = wbOpen(3);
+  const [a, b, c] = g.st.order;
+  assert.deepEqual(g.st.seq, [a, b, c, c, b, a]);
+  assert.equal(g.st.walls.length, 84);
+  assert.equal(g.place('C3', b).ok, false, '차례가 아닌 사람은 놓을 수 없다');
+  assert.equal(g.place('C3').ok, true);
+  assert.equal(g.place('C3').ok, false, '말이 있는 칸에는 놓을 수 없다');
+  for (const name of ['D3', 'G7', 'A7', 'E5', 'C5']) assert.equal(g.place(name).ok, true, name);
+  assert.equal(g.st.phase, 'move');
+  assert.equal(g.st.cur, a);
+  assert.equal(g.st.turnNo, 1);
+  assert.deepEqual([g.at('C3'), g.at('D3'), g.at('G7'), g.at('A7'), g.at('E5'), g.at('C5')], [a, b, c, c, b, a]);
+
+  assert.equal(g.move(b, 'D3', [0], 0).ok, false, '차례가 아닌 사람');
+  assert.equal(g.move(a, 'D3', [0], 0).ok, false, '남의 말');
+  assert.equal(g.move(a, 'C3', [], 0).ok, false, '제자리에서 벽만 세울 수는 없다(최소 한 걸음)');
+  assert.equal(g.move(a, 'C3', [0, 0, 0], 1).ok, false, '세 걸음');
+  assert.equal(g.move(a, 'C3', [1], 0).ok, false, '남의 말이 있는 칸(D3)');
+  assert.equal(g.move(a, 'C3', [2, 2], 0).ok, false, '내 다른 말이 있는 칸(C5)');
+  assert.equal(g.move(a, 'C5', [0, 0], 1).ok, false, '내 말(C3)이 있는 칸으로도 못 간다');
+  assert.equal(g.move(a, 'C3', [0, 0], 0).ok, false, 'C1의 위쪽은 바깥 변');
+  // 꺾어서 두 걸음: C3 → C2 → D2, D2의 아래쪽(D2와 D3 사이)에 벽
+  assert.equal(g.move(a, 'C3', [0, 1], 2).ok, true);
+  assert.equal(g.at('D2'), a);
+  assert.ok(g.hasWall('D2', 2) && g.hasWall('D3', 0), '같은 변을 양쪽 칸에서 본다');
+  assert.equal(g.st.walls.filter((w) => w !== null).length, 1);
+  assert.deepEqual(g.st.last.cells.map(wb.cellName), ['C3', 'C2', 'D2']);
+  assert.equal(g.st.cur, b);
+  assert.equal(g.move(b, 'D3', [0], 1).ok, false, '벽은 지나갈 수 없다(철거권을 쓰겠다고 하지 않음)');
+  assert.equal(g.move(b, 'D3', [2], 0).ok, true);
+  assert.equal(g.move(c, 'G7', [0], 2).ok, true);
+  assert.equal(g.move(a, 'D2', [3], 2, true).ok, false, '철거권은 가는 길을 막은 벽에만 쓴다');
+  assert.equal(g.move(a, 'D2', [3], 2).ok, true);                       // C2로 가서 아래쪽에 벽
+  assert.equal(g.move(b, 'D4', [0], 2).ok, false, 'D3의 아래쪽에는 이미 벽이 있다');
+});
+
+test('벽바둑: 매뉴얼 손계산 (C3에서 C4로 갔다가 C3로 돌아온 뒤 C3의 오른쪽에 벽을 세우는 수는 된다)', () => {
+  const g = wbOpen(3);
+  const [a] = g.st.order;
+  for (const name of ['C3', 'F2', 'G7', 'A7', 'E6', 'A1']) g.place(name);
+  const r = g.move(a, 'C3', [2, 0], 1);
+  assert.equal(r.ok, true);
+  assert.equal(g.at('C3'), a);
+  assert.ok(g.hasWall('C3', 1));
+  assert.deepEqual(g.st.last.cells.map(wb.cellName), ['C3', 'C4', 'C3']);
+  assert.equal(g.st.walls.filter((w) => w !== null).length, 1, '벽 없는 안쪽 변에 하나가 더해진다');
+});
+
+test('벽바둑: 매뉴얼 손계산 (같은 8칸 땅에 내 말이 둘이고 다른 내 땅이 5칸이면 8+5=13칸. 8+3과 6+5는 합이 같고 가장 큰 땅 8 대 6으로 앞의 사람이 위)', () => {
+  const g = wbOpen(2);
+  const [a, b] = g.st.players;
+  // 8칸: A1~D2. 3칸: E1~G1. 6칸: A7~F7. 5칸: G3~G7.
+  for (const col of 'ABCD') g.wall(col + '2', 2);
+  g.wall('D1', 1); g.wall('D2', 1);
+  for (const col of 'EFG') g.wall(col + '1', 2);
+  for (const col of 'ABCDEF') g.wall(col + '7', 0);
+  g.wall('F7', 1);
+  for (let r = 3; r <= 7; r++) g.wall('F' + r, 1);
+  g.wall('G3', 0);
+  g.st.pieces = [{ o: a, c: g.cell('A1') }, { o: a, c: g.cell('C2') }, { o: a, c: g.cell('A7') }, { o: b, c: g.cell('D4') }];
+  assert.deepEqual(wb.scoreOf(g.st, a), { total: 14, areas: [8, 6] });
+  // 손계산 1: 8칸 땅에 말 둘 + 5칸 땅에 말 하나
+  g.st.pieces = [{ o: a, c: g.cell('A1') }, { o: a, c: g.cell('C2') }, { o: a, c: g.cell('G5') }, { o: b, c: g.cell('D4') }];
+  assert.deepEqual(wb.scoreOf(g.st, a), { total: 13, areas: [8, 5] }, '한 땅에 말이 둘이어도 한 번만 센다');
+  // 손계산 2: a는 8+3, b는 6+5
+  g.st.pieces = [{ o: a, c: g.cell('B1') }, { o: a, c: g.cell('F1') }, { o: b, c: g.cell('B7') }, { o: b, c: g.cell('G4') }];
+  assert.ok(wb.separated(g.st));
+  const rows = wb.ranking(g.st, [b, a]);
+  assert.deepEqual(rows.map((r) => [r.id, r.total, r.areas, r.rank, r.tie]), [[a, 11, [8, 3], 1, null], [b, 11, [6, 5], 2, 'area']]);
+  // 땅 크기까지 모두 같으면 미리 뽑아 둔 추첨 순서: 6칸 땅을 A7~E7 다섯 칸으로 줄여 5칸 대 5칸을 만든다
+  g.wall('E7', 1);
+  g.st.pieces = [{ o: a, c: g.cell('G5') }, { o: b, c: g.cell('A7') }];
+  const tied = wb.ranking(g.st, [a, b]);
+  assert.deepEqual(tied.map((r) => r.total), [5, 5]);
+  assert.equal(tied[0].id, g.st.lot.find((id) => id === a || id === b));
+  assert.equal(tied[1].tie, 'lot');
+  // 남의 말과 함께 있는 땅은 누구의 것도 아니다
+  g.st.pieces = [{ o: a, c: g.cell('B1') }, { o: b, c: g.cell('C1') }];
+  assert.equal(wb.scoreOf(g.st, a).total, 0);
+  assert.ok(!wb.separated(g.st));
+});
+
+test('벽바둑: 매뉴얼 손계산 (마지막 통로를 막으면 철거권이 남아 있어도 그 자리에서 정산). 3인전 1위는 빠지고 남은 둘이 네 말씩, 고정 칸과 선·후·후·선으로 다시 겨룬다', () => {
+  const g = wbOpen(3);
+  const [a, b, c] = g.st.order;
+  for (const name of ['B3', 'D4', 'G7', 'F1', 'D5', 'A1']) g.place(name);   // a: B3·A1(A~B열), b: D4·D5(C~E열), c: G7·F1(F~G열)
+  wbColumnWall(g, 'B', [4]);                                               // B열과 C열 사이, B4와 C4 사이만 열어 둔다
+  wbColumnWall(g, 'E');
+  assert.ok(!wb.separated(g.st));
+  assert.equal(g.move(a, 'B3', [2], 1).ok, true);                          // B4로 내려가 오른쪽을 막는다
+  assert.equal(g.st.phase, 'between', '서로 닿는 길이 없으면 바로 끝난다');
+  assert.deepEqual([g.st.tickets[a], g.st.tickets[b], g.st.tickets[c]], [true, true, true], '철거권을 쓸 기회는 없다');
+  const rows = g.st.r1.rows;
+  assert.deepEqual(rows.map((r) => r.total), [21, 14, 14]);
+  assert.equal(rows[0].id, b);
+  const [second, third] = [a, c].sort((x, y) => g.st.lot.indexOf(x) - g.st.lot.indexOf(y));
+  assert.deepEqual(rows.slice(1).map((r) => [r.id, r.tie]), [[second, null], [third, 'lot']]);
+  assert.equal(act(wb, g.box, a, { t: 'move', s: 1, k: g.st.turnNo, p: 0, path: [0], wall: 0 }, g.now + 1).ok, false, '결과를 보여 주는 동안에는 둘 수 없다');
+
+  g.fire();                                                                 // 15초 뒤 재대결
+  assert.equal(g.st.stage, 2);
+  assert.deepEqual(g.st.players, [second, third]);
+  assert.equal(g.st.walls.every((w) => w === null), true, '판을 비운다');
+  assert.deepEqual([g.at('B2'), g.at('F6'), g.at('F2'), g.at('B6')], [second, second, third, third]);
+  assert.deepEqual(g.st.seq, [second, third, third, second]);
+  assert.equal(act(wb, g.box, b, { t: 'place', s: 2, k: 0, c: 0 }, g.now + 1).ok, false, '3인전 1위는 재대결에 끼지 못한다');
+  for (const name of ['A1', 'G1', 'A7', 'G7']) assert.equal(g.place(name).ok, true);
+  assert.equal(g.st.phase, 'move');
+  assert.equal(g.st.cur, second, '재대결은 선부터');
+  assert.ok(wb.publicView(g.st).players.every((p) => !p.ticket), '재대결에는 철거권이 없다');
+  assert.equal(g.move(second, 'A1', [1], 2, true).ok, false);
+  // 가운데를 가로로 막아 끝낸다: 3행과 4행 사이를 다 막고 마지막 한 칸을 수로 막는다
+  for (const col of 'ABCDEF') g.wall(col + '3', 2);
+  g.st.pieces = [{ o: second, c: g.cell('B2') }, { o: second, c: g.cell('G2') }, { o: third, c: g.cell('B6') }, { o: third, c: g.cell('F6') }];
+  assert.equal(g.move(second, 'G2', [2], 2).ok, true);                     // G3으로 내려가 아래쪽을 막는다
+  assert.equal(g.st.phase, 'over');
+  const res = wb.getResult(g.st);
+  assert.deepEqual(res.rankings.map((r) => [r.ids[0], r.rank]), [[b, 1], [third, 2], [second, 3]], '위쪽 21칸 대 아래쪽 28칸');
+  assert.deepEqual(res.eliminated, [second]);
+  assert.deepEqual(res.rewards, [{ ids: [b], amount: 1, unit: '피스', note: '매뉴얼 기준(3인전 1위)' }]);
+});
+
+test('벽바둑: 혼자 갇힌 사람은 차례를 쉬고, 철거권으로 벽이 뚫리면 다시 둔다. 철거권은 3인전에서 한 번, 지나간 벽 하나만 지운다', () => {
+  const g = wbOpen(3);
+  const [a, b, c] = g.st.order;
+  for (const name of ['D4', 'A1', 'G7', 'F1', 'B2', 'D5']) g.place(name);   // a: D4·D5, b: A1·B2, c: G7·F1
+  wbColumnWall(g, 'B');                                                     // b는 A~B열에 혼자 갇힌다
+  assert.ok(wb.enclosed(g.st, b) && !wb.enclosed(g.st, a) && !wb.enclosed(g.st, c));
+  assert.equal(g.move(a, 'D4', [0], 0).ok, true);
+  assert.equal(g.st.cur, c, '갇힌 b는 건너뛴다');
+  assert.deepEqual(g.st.skipped, [{ id: b, why: 'rest' }]);
+  assert.ok(wb.publicView(g.st).players.find((p) => p.id === b).rest);
+  // c가 한 수 둔 뒤, a가 철거권으로 B열의 벽을 뚫고 들어간다
+  assert.equal(g.move(c, 'F1', [3], 2).ok, true);                           // E1
+  assert.equal(g.move(a, 'D3', [3, 3], 0).ok, false, 'C3에서 B3로 가는 길은 벽');
+  assert.equal(g.move(a, 'D3', [3, 3], 0, true).ok, true, '철거권: 벽을 지우고 B3로');
+  assert.equal(g.at('B3'), a);
+  assert.ok(!g.hasWall('B3', 1), '지나간 벽은 사라진다');
+  assert.equal(g.st.tickets[a], false);
+  assert.equal(g.st.last.broke, wb.edgeOf(g.cell('B3'), 1));
+  assert.ok(!wb.enclosed(g.st, b));
+  assert.equal(g.st.cur, b, '뚫렸으니 b가 다시 둔다');
+  assert.equal(g.move(b, 'B2', [1], 0, true).ok, true, 'b도 철거권으로 C2로 나간다');
+  assert.equal(g.move(c, 'E1', [1], 3).ok, true);
+  assert.equal(g.move(a, 'B3', [3, 0], 1).ok, true);                        // A3 → A2
+  assert.equal(g.move(b, 'C2', [3], 1, true).ok, false, '철거권은 한 번뿐');
+  // 지나간 벽을 지운 자리에 바로 다시 벽을 세울 수 있다
+  const h = wbOpen(3);
+  const [x] = h.st.order;
+  for (const name of ['C3', 'F2', 'G7', 'A7', 'E6', 'A1']) h.place(name);
+  h.wall('C3', 1);
+  assert.equal(h.move(x, 'C3', [1], 3, true).ok, true);                     // 벽을 지우고 D3로, D3의 왼쪽(같은 변)에 다시 벽
+  assert.ok(h.hasWall('D3', 3));
+  assert.equal(h.st.walls.filter((w) => w !== null).length, 1);
+});
+
+test('벽바둑: 시간 초과면 칸 이름 순서의 첫 빈칸에 놓고, 도착칸·출발칸·벽 방향(위·오른쪽·아래·왼쪽) 순의 첫 수를 둔다. 아무도 둘 수 없으면 혼자만의 땅만 센다', () => {
+  const g = wbOpen(3);
+  const [a, b, c] = g.st.order;
+  for (let k = 0; k < 6; k++) g.fire();
+  assert.deepEqual(['A1', 'A2', 'A3', 'A4', 'A5', 'A6'].map(g.at), [a, b, c, c, b, a]);
+  assert.equal(g.st.last.auto, true);
+  g.fire();                                                                 // a의 첫 수: 도착칸 A1(B1에 갔다가 돌아옴), 위는 바깥이라 오른쪽에 벽
+  assert.deepEqual(g.st.last.cells.map(wb.cellName), ['A1', 'B1', 'A1']);
+  assert.equal(g.st.last.wall, 1);
+  assert.ok(g.hasWall('A1', 1) && g.st.last.auto);
+  assert.deepEqual(g.st.tickets, { [a]: true, [b]: true, [c]: true }, '대신 두는 수는 철거권을 쓰지 않는다');
+  assert.equal(act(wb, g.box, '@host', { t: 'force' }, g.now + 5).ok, true, '공용 화면의 대신 진행도 같은 수를 둔다');
+  assert.equal(g.st.last.by, b);
+  assert.equal(g.st.last.auto, true);
+
+  // 둘 수 있는 수가 없는 사람은 넘어가고, 모두 그러면 그 자리에서 정산한다
+  const h = wbOpen(3);
+  const [p, q, r] = h.st.order;
+  for (const name of ['D4', 'A1', 'A2', 'G1', 'G2', 'G4']) h.place(name);   // p: D4·G4, q: A1·G2, r: A2·G1
+  h.wall('A1', 1); h.wall('A2', 1); h.wall('A2', 2);                        // A1·A2 두 칸 주머니(q와 r이 한 칸씩)
+  h.wall('G1', 3); h.wall('G2', 3);                                         // G1·G2 주머니는 아래쪽만 열려 있다
+  Object.assign(h.st.tickets, { [q]: false, [r]: false });
+  assert.ok(wb.canMove(h.st, q) && wb.canMove(h.st, p));
+  assert.equal(h.move(p, 'G4', [0], 0).ok, true);                           // G3으로 올라가 위쪽을 막는다
+  assert.equal(h.st.phase, 'between');
+  assert.equal(h.st.r1.why, 'stuck');
+  assert.deepEqual(h.st.skipped, [{ id: q, why: 'pass' }, { id: r, why: 'pass' }, { id: p, why: 'rest' }]);
+  assert.deepEqual(h.st.r1.rows.map((row) => [row.id, row.total]), [[p, 45], ...[q, r].sort((x, y) => h.st.lot.indexOf(x) - h.st.lot.indexOf(y)).map((id) => [id, 0])]);
+  // 철거권이 남아 있으면 둘 수 있는 수가 있는 것이다
+  assert.ok(wb.canMove(h.st, q, { ticket: true }) && !wb.canMove(h.st, q));
+});
+
+test('벽바둑: 2명이면 네 말씩의 대결만 하고 보상은 없다. 무작위 자동 플레이(전체 2,000판), 벽은 84개를 넘지 않고 말은 겹치지 않는다', () => {
+  const g = wbOpen(2);
+  assert.equal(g.st.stage, 2);
+  assert.equal(g.st.pieces.length, 4);
+  assert.equal(g.st.seq.length, 4);
+  let broke = 0, rested = 0, stuck = 0, moves = 0;
+  for (const n of [2, 3]) {
+    for (let seed = 1; seed <= runs(1000); seed++) {
+      let lastTurn = '';
+      const { st, result } = playOut(wb, n, seed, { maxSteps: 60000, check: (s, pub) => {
+        const cells = s.pieces.map((p) => p.c);
+        assert.equal(new Set(cells).size, cells.length, '말이 겹치지 않는다');
+        assert.ok(cells.every((c) => Number.isInteger(c) && c >= 0 && c < 49));
+        assert.equal(s.walls.length, 84);
+        assert.ok(s.players.every((id) => s.pieces.filter((p) => p.o === id).length <= s.per));
+        if (s.stage === 2) assert.ok(Object.values(s.tickets).every((t) => t === false));
+        if (s.phase === 'move') {
+          assert.ok(!wb.separated(s), '갈라졌으면 끝나 있어야 한다');
+          assert.ok(!wb.enclosed(s, s.cur) && wb.canMove(s, s.cur, { ticket: s.stage === 1 && s.tickets[s.cur] }), '차례인 사람은 둘 수 있다');
+        }
+        const key = `${s.stage}:${s.turnNo}`;
+        if (key !== lastTurn) { lastTurn = key; if (s.last && s.last.cells) { moves++; if (s.last.broke !== null) broke++; } if (s.skipped.some((x) => x.why === 'rest')) rested++; }
+        assert.equal(JSON.stringify(pub.pieces), JSON.stringify(s.pieces));
+      } });
+      assert.equal(result.eliminated.length, 1);
+      assert.equal(result.rankings.length, n);
+      assert.deepEqual(result.rankings.map((r) => r.rank), n === 3 ? [1, 2, 3] : [1, 2]);
+      assert.equal(result.rewards.length, n === 3 ? 1 : 0);
+      for (const res of [st.r1, st.final]) {
+        if (!res) continue;
+        if (res.why === 'stuck') stuck++;
+        assert.ok(res.rows.every((r, i) => i === 0 || res.rows[i - 1].total >= r.total));
+        assert.ok(res.rows.reduce((sum, r) => sum + r.total, 0) <= 49);
+      }
+      if (st.final.why === 'split') assert.ok(wb.separated(st));
+    }
+  }
+  assert.ok(broke > 0 && rested > 0 && moves > 0, '철거권 사용과 쉬는 차례가 한 번은 나와야 한다');
 });
 
 // ───────────────────────── 공통 ─────────────────────────

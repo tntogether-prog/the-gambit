@@ -91,6 +91,20 @@ const PLANS = {
     if (v.phase === 'guess') return v.rs.cand === me ? { key: `g${v.resets}`, range: sec(8, 25), keepDeadline: true } : null;
     return null;
   },
+  'wall-baduk'(v, pv, me) {
+    // 놓을 칸을 고르는 시간, 말과 길과 벽을 고르는 시간(제가 정한 값)
+    if (v.cur !== me) return null;
+    if (v.phase === 'place') return { key: `wp${v.stage}:${v.placeNo}`, range: sec(2, 7), keepDeadline: true };
+    if (v.phase === 'move') return { key: `wm${v.stage}:${v.turnNo}`, range: sec(4, 14), keepDeadline: true };
+    return null;
+  },
+  gradation(v, pv, me) {
+    // 숫자 일곱 개를 정하는 시간, 통 하나를 고르는 시간(제가 정한 값)
+    if (!pv || !pv.playing) return null;
+    if (v.phase === 'place') return pv.nums ? null : { key: `gp${v.matchNo}`, range: sec(15, 60), keepDeadline: true };
+    if (v.cur !== me) return null;
+    return { key: `gk${v.matchNo}:${v.round}:${v.phase}`, range: sec(3, 12), keepDeadline: true };
+  },
   'time-auction'(v, pv, me) {
     // 예고 때 누르고, 신호 뒤에는 몇 초 버티다가 뗀다(버티는 시간은 제가 정한 값). 누르고 떼는 것은 사람의 폰과 같은 입력이다.
     if (!pv.inPlayoff) return null;
@@ -107,7 +121,7 @@ const PLANS = {
 };
 
 /** 화면에 보여 줄 "방금 한 일". 숨겨야 하는 내용(낸 숫자 등)은 적지 않는다. */
-const LABELS = { ready: '준비 완료를 누름', answer: '답을 냄', submit: '카드를 냄', place: '돌을 놓음', hold: '보류함', first: '첫 선을 정함', play: '타일을 냄', hap: '합 선언', gyeol: '결 선언', pass: '넘김', name: '세 장을 지목', move: '말을 옮김', drop: '말을 내려놓음', buzz: '버저를 누름', 'hexagon:name': '세 칸을 고름', 'black-white-2:play': '수를 냄', secret: '비밀식을 잠금', guess: '추측을 냄', down: '버튼을 누름', up: '버튼에서 손을 뗌', peek: '행동을 함', save: '행동을 함', turn: '화살표를 돌림', put: '컵에 넣어 보냄', 'piggy-bank:answer': '개수를 답함', doubt: '의심함', ticket: '리셋표를 냄', 'piggy-bank:guess': '리셋 도전을 함', skip: '리셋 도전을 하지 않음' };
+const LABELS = { ready: '준비 완료를 누름', answer: '답을 냄', submit: '카드를 냄', place: '돌을 놓음', hold: '보류함', first: '첫 선을 정함', play: '타일을 냄', hap: '합 선언', gyeol: '결 선언', pass: '넘김', name: '세 장을 지목', move: '말을 옮김', drop: '말을 내려놓음', buzz: '버저를 누름', 'hexagon:name': '세 칸을 고름', 'black-white-2:play': '수를 냄', secret: '비밀식을 잠금', guess: '추측을 냄', down: '버튼을 누름', up: '버튼에서 손을 뗌', peek: '행동을 함', save: '행동을 함', turn: '화살표를 돌림', put: '컵에 넣어 보냄', 'piggy-bank:answer': '개수를 답함', doubt: '의심함', ticket: '리셋표를 냄', 'piggy-bank:guess': '리셋 도전을 함', skip: '리셋 도전을 하지 않음', 'wall-baduk:place': '말을 놓음', 'wall-baduk:move': '말을 옮기고 벽을 세움', 'gradation:place': '숫자를 배치함', pick: '통을 냄' };
 
 function squareAnswer(v, rng) {
   const answer = solve(v.q.grid, v.q.target).length;

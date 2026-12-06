@@ -11,6 +11,8 @@ import * as formulaSignal from '../games/formula-signal.logic.js';
 import * as timeAuction from '../games/time-auction.logic.js';
 import * as russianRoulette from '../games/russian-roulette.logic.js';
 import * as piggyBank from '../games/piggy-bank.logic.js';
+import * as wallBaduk from '../games/wall-baduk.logic.js';
+import * as gradation from '../games/gradation.logic.js';
 
-export const GAME_LIST = [squareCount, heavy13, blackWhite, gyeolHap, twelveJanggi, hexagon, blackWhite2, formulaSignal, timeAuction, russianRoulette, piggyBank];
+export const GAME_LIST = [squareCount, heavy13, blackWhite, gyeolHap, twelveJanggi, hexagon, blackWhite2, formulaSignal, timeAuction, russianRoulette, piggyBank, wallBaduk, gradation];
 export const GAMES = new Map(GAME_LIST.map((g) => [g.meta.id, g]));

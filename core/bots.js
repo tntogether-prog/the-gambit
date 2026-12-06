@@ -7,6 +7,7 @@ import { legalMoves } from '../games/twelve-janggi.logic.js';
 import { findLines, LINES as HX_LINES } from '../games/hexagon.logic.js';
 import { BOARDS as HX_BOARDS } from '../games/hexagon.boards.js';
 import { SPARES as FS_SPARES, SYMBOLS as FS_SYMBOLS, judge as fsJudge } from '../games/formula-signal.logic.js';
+import { N as WB_N, legalMoves as wbMoves, edgeOf as wbEdge, neighbor as wbNeighbor } from '../games/wall-baduk.logic.js';
 
 const COLORS = ['R', 'G', 'B'];
 /** 수식 신호등에서 가상 참가자가 아는 식. 비밀식도 여기서 고르고, 추측도 여기서 색 힌트에 맞는 것을 고른다. */
@@ -109,6 +110,49 @@ export const BOTS = {
     return rng.pick(options);
   },
 
+  // 벽바둑: 놓을 때는 아무 빈칸, 옮길 때는 "내 말이 남의 말보다 먼저 닿는 칸"이 가장 많아지는 수를 고른다. 가끔은 아무 수나 둔다(철거권도 그때 쓴다).
+  'wall-baduk'(pub, priv, me, rng) {
+    if (!priv || pub.cur !== me) return null;
+    if (rng.next() < 0.3) return null;
+    if (pub.phase === 'place') {
+      const taken = new Set(pub.pieces.map((p) => p.c));
+      const free = Array.from({ length: WB_N * WB_N }, (_, i) => i).filter((i) => !taken.has(i));
+      return { t: 'place', s: pub.stage, k: pub.placeNo, c: rng.pick(free) };
+    }
+    if (pub.phase !== 'move') return null;
+    const moves = wbMoves(pub, me, { ticket: priv.ticket });
+    if (!moves.length) return null;
+    let m = rng.pick(moves);
+    if (rng.next() < 0.8) {
+      const plain = moves.filter((x) => !x.brk);
+      let best = -Infinity;
+      for (const x of plain.length ? plain : moves) {
+        const b = { pieces: pub.pieces.map((p, k) => (k === x.p ? { o: p.o, c: x.to } : p)), walls: pub.walls.slice() };
+        if (x.broke !== null) b.walls[x.broke] = null;
+        b.walls[x.edge] = me;
+        const value = wbReach(b, me) + rng.next() * 0.9;
+        if (value > best) { best = value; m = x; }
+      }
+    }
+    return { t: 'move', s: pub.stage, k: pub.turnNo, p: m.p, path: m.path, wall: m.wall, brk: m.brk };
+  },
+
+  // 그라데이션: 규칙에 맞는 배치를 아무렇게나 고르고(가끔 5분을 넘겨 0~6이 된다), 낼 차례에는 남은 통 가운데 아무거나 낸다.
+  gradation(pub, priv, me, rng) {
+    if (!priv || !priv.playing) return null;
+    if (pub.phase === 'place') {
+      if (priv.nums || rng.next() < 0.35) return null;
+      for (let k = 0; k < 40; k++) {
+        const nums = rng.shuffle([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]).slice(0, 7).sort((a, b) => a - b);
+        if (nums.reduce((a, b) => a + b, 0) <= 30) return { t: 'place', m: pub.matchNo, nums };
+      }
+      return { t: 'place', m: pub.matchNo, nums: [0, 0, 1, 3, 6, 9, 9] };
+    }
+    if (pub.cur !== me || rng.next() < 0.25) return null;
+    const free = priv.used.map((u, i) => (u ? -1 : i)).filter((i) => i >= 0);
+    return { t: 'pick', m: pub.matchNo, r: pub.round, i: rng.pick(free) };
+  },
+
   // 돼지 저금통: 컵 안은 봇도 볼 수 없다. 연습 상대는 memo에 "넣었다고 알려진 것"을 컵 번호별로 더해 두고(OBSERVE) 그것으로 답하고 의심한다.
   // 가끔 틀리게 기억한 답을 하고, 맞는 답을 섣불리 의심하기도 한다. 자동 시험(memo 없음)에서는 답과 의심을 무작위로 한다.
   'piggy-bank'(pub, priv, me, rng, now, memo = null) {
@@ -177,6 +221,33 @@ export const BOTS = {
 };
 
 /** 규칙에 어긋나거나 때늦은 입력. 거절되어야 한다. */
+/** 벽바둑: 벽을 넘지 않고 걸어서, me의 말이 다른 사람의 말보다 먼저 닿는 칸 수에서 남들 중 가장 많은 사람의 칸 수를 뺀 값. */
+function wbReach(b, me) {
+  const dist = {};
+  for (const o of new Set(b.pieces.map((p) => p.o))) {
+    const d = Array(WB_N * WB_N).fill(Infinity);
+    const queue = b.pieces.filter((p) => p.o === o).map((p) => p.c);
+    for (const c of queue) d[c] = 0;
+    for (let k = 0; k < queue.length; k++) {
+      for (let dir = 0; dir < 4; dir++) {
+        const e = wbEdge(queue[k], dir);
+        if (e < 0 || b.walls[e] !== null) continue;
+        const nx = wbNeighbor(queue[k], dir);
+        if (d[nx] === Infinity) { d[nx] = d[queue[k]] + 1; queue.push(nx); }
+      }
+    }
+    dist[o] = d;
+  }
+  const count = {};
+  for (let c = 0; c < WB_N * WB_N; c++) {
+    let who = null, min = Infinity, tie = false;
+    for (const o of Object.keys(dist)) { if (dist[o][c] < min) { min = dist[o][c]; who = o; tie = false; } else if (dist[o][c] === min) tie = true; }
+    if (who !== null && !tie && min < Infinity) count[who] = (count[who] || 0) + 1;
+  }
+  const others = Object.keys(dist).filter((o) => o !== me).map((o) => count[o] || 0);
+  return (count[me] || 0) - Math.max(0, ...others);
+}
+
 /**
  * 연습 상대가 자기 차례가 아닐 때도 화면에 나온 것을 memo에 적어 두는 곳(사람이 듣고 외우는 것을 흉내 낸다).
  * 돼지 저금통: 차례마다 "어느 컵에 무엇을 몇 개 넣었다"가 한 번 알려진다. 컵 번호별로 더해 둔다. 리셋되면 지운다.
@@ -203,6 +274,8 @@ export function junkAction(rng) {
     { t: 'down', r: -1 }, { t: 'up', r: 999 }, { t: 'down' },
     { t: 'peek', k: -1, open: true, pair: 0 }, { t: 'peek', k: 1, open: true, pair: 9 }, { t: 'save', k: 1, n: 9, pair: 0 }, { t: 'turn', k: 1, by: 5 },
     { t: 'put', k: -1, b: 1, w: 1, to: 'P1' }, { t: 'put', k: 1, b: 9, w: 0, to: 'P1' }, { t: 'put', k: 1, b: 0, w: 0, to: 'P1' }, { t: 'doubt', k: -1 }, { t: 'guess', r: -1, g: {} }, { t: 'skip', r: -1 },
+    { t: 'place', s: -1, k: 0, c: 3 }, { t: 'place', s: 1, k: -1, c: 3 }, { t: 'move', s: 1, k: -1, p: 0, path: [1], wall: 1 }, { t: 'move', s: 2, k: -1, p: 0, path: [], wall: 0 },
+    { t: 'place', m: -1, nums: [0, 1, 2, 3, 4, 5, 6] }, { t: 'place', m: 1, nums: [9, 9, 9, 9, 9, 9, 9] }, { t: 'place', m: 1, nums: [0, 1, 2, 3, 7, 9, 9] }, { t: 'pick', m: -1, r: 0, i: 0 }, { t: 'pick', m: 1, r: 0, i: 7 },
     { t: 'nope' }, {},
   ]);
 }

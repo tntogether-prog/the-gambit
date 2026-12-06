@@ -1,5 +1,5 @@
 // 실제 브라우저 시험. 로컬 시험 서버를 띄우고 크롬에서 공용 화면 1개(iPad 크기)와 폰 화면 여러 개를 열어
-// 화면의 버튼을 실제로 눌러 가며 입장 → 점검 → 만든 게임 모두(지금 11개)를 끝까지 진행한다. 도중에 폰 끊김, 새로고침, 공용 화면 새로고침을 넣는다.
+// 화면의 버튼을 실제로 눌러 가며 입장 → 점검 → 만든 게임 모두(지금 12개)를 끝까지 진행한다. 도중에 폰 끊김, 새로고침, 공용 화면 새로고침을 넣는다.
 //   npm install            (playwright-core 설치)
 //   node tests-e2e/evening.e2e.js          PHONES=17 SHOTS=폴더 CHROME=크롬경로 HOST_VP=1366x768 로 바꿀 수 있다
 
@@ -20,13 +20,14 @@ const log = (...a) => console.log(`[${((Date.now() - started) / 1000).toFixed(1)
 const original = await readFile(new URL('../config.js', import.meta.url), 'utf8');
 // 헥사곤은 외우는 시간 30초를 1.2초로, 판 수 10판을 3판으로 줄인다(열 판의 흐름은 tests/의 규칙 시험과 가상 저녁 시험이 본다).
 // 시간 경매는 예고 5초를 1.5초로, 경매 19번을 5번으로 줄인다. 러시안 룰렛은 행동 뒤에 결과를 보여 주는 6초를 0.5초로 줄인다.
-// 돼지 저금통은 의심하는 10초를 1.5초로, 연 컵을 보여 주는 8초를 0.5초로, 40차례를 8차례로 줄인다.
+// 돼지 저금통은 의심하는 10초를 1.5초로, 연 컵을 보여 주는 8초를 0.5초로, 40차례를 8차례로 줄인다. 벽바둑은 3인전 결과를 보여 주는 15초를 0.8초로 줄인다.
 const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 6000, countMs: 700').replaceAll("gapMs: 6000 }", "gapMs: 900 }")
   .replace('hexagon: { memoMs: 30000,', 'hexagon: { mainBoards: 3, memoMs: 1200,')
   .replace("'time-auction': { readyMs: 5000,", "'time-auction': { rounds: 5, readyMs: 1500,")
   .replace("'russian-roulette': { turnMs: 45000, showMs: 6000 }", "'russian-roulette': { turnMs: 45000, showMs: 500 }")
-  .replace("'piggy-bank': { putMs: 45000, showMs: 8000, guessMs: 90000 }", "'piggy-bank': { putMs: 45000, showMs: 500, guessMs: 90000, doubtMs: 1500, maxTurns: 8 }");
-assert.ok(config.includes('gapMs: 6000, countMs: 700') && config.includes('gapMs: 900 }') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes('doubtMs: 1500, maxTurns: 8 }'), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
+  .replace("'piggy-bank': { putMs: 45000, showMs: 8000, guessMs: 90000 }", "'piggy-bank': { putMs: 45000, showMs: 500, guessMs: 90000, doubtMs: 1500, maxTurns: 8 }")
+  .replace("'wall-baduk': { turnMs: 90000, placeMs: 90000, showMs: 15000 }", "'wall-baduk': { turnMs: 90000, placeMs: 90000, showMs: 800 }");
+assert.ok(config.includes('gapMs: 6000, countMs: 700') && config.includes('gapMs: 900 }') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes('doubtMs: 1500, maxTurns: 8 }') && config.includes('placeMs: 90000, showMs: 800 }'), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
 const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
 const base = `http://127.0.0.1:${relay.port}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
@@ -289,6 +290,26 @@ async function uiStep() {
     if (v.phase === 'put' && v.resets < 2 && !pv.ticket && Math.random() < 0.2) return click(document.querySelector('.pb-ticket .btn')) ? '리셋표 꺼내기' : null;
     return null;
   }
+  if (g.id === 'wall-baduk') {
+    // 내 차례: 빈칸을 골라 말을 놓는다. 옮길 때는 말을 고르고, 밝게 표시된 칸으로 한두 걸음 간 뒤, 벽을 세울 쪽을 고르고 맨 아래 버튼을 누른다
+    if (v.cur !== s.uid) return null;
+    const go = document.querySelector('.btn.primary.wide[data-send]');
+    if (go && !go.disabled) return click(go) ? (v.phase === 'place' ? '말 놓기' : '수 두기') : null;
+    if (v.phase === 'place') return click(any(all('.wb-cell[data-ui]'))) ? '빈칸 선택' : null;
+    if (v.phase !== 'move') return null;
+    const steps = all('.wb-cell[data-go]');
+    const walked = !!byText('.wb-acts .btn', '한 걸음 취소');
+    const mine = all('.wb-cell[data-ui]').filter((c) => c.querySelector('.wb-p.mine:not(.sel)'));
+    if (!document.querySelector('.wb-p.sel')) {
+      const ticket = byText('.wb-acts .btn', '철거권 쓰기');
+      if (ticket && Math.random() < 0.12) return click(ticket) ? '철거권 켜기' : null;
+      return click(any(mine)) ? '말 선택' : null;
+    }
+    if (!walked) return steps.length ? (click(any(steps)) ? '걸음' : null) : (click(any(mine)) ? '말 선택' : null);   // 갈 곳이 없는 말이면 다른 말을 고른다
+    if (steps.length && Math.random() < 0.35) return click(any(steps)) ? '걸음' : null;
+    if (!document.querySelector('.wb-dirs .btn.warn')) return click(any(all('.wb-dirs .btn').filter((e) => !e.disabled))) ? '벽 방향' : null;
+    return null;
+  }
   return null;
 }
 
@@ -369,7 +390,7 @@ async function reloadHost() {
   assert.equal(await host.evaluate(() => window.__engine.recovered), true);
 }
 
-// ───── 게임 11개 ─────
+// ───── 게임 12개 ─────
 let pending = [];
 const bg = (promise) => pending.push(promise.catch((e) => errors.push(`끼워 넣은 상황 실패: ${e.message}`)));
 let skipped = false;
@@ -498,6 +519,38 @@ if (N >= 6) {
   assert.ok(seenPb.opens >= 1, '의심이나 시간 초과로 컵을 연 차례가 있어야 한다');
   assert.ok(seenPb.resets >= 1 && seenPb.guessed >= 1, `리셋과 리셋 도전이 한 번은 있어야 한다(리셋 ${seenPb.resets}번)`);
   log(`  돼지 저금통: 연 컵 ${seenPb.opens}개, 리셋 ${seenPb.resets}번`);
+}
+
+// 벽바둑: 세 명이 두 말씩 놓고 겨룬 뒤(3인전), 1위를 뺀 두 명이 네 말씩으로 다시 겨룬다. 차례 넘기기, 새로고침, 철거권을 본다
+{
+  const three = phones.slice(0, Math.min(3, N));
+  const seenWb = { stages: new Set(), broke: false, rest: false };
+  let forcedWb = false, moveReload = false;
+  const r12 = await playThrough('벽바둑', three, { capSec: 300, shotAt: 30, chaos: async (k) => {
+    const st = await host.evaluate(() => { const g = window.__engine.s.game; return g && g.id === 'wall-baduk' ? { phase: g.st.phase, stage: g.st.stage, cur: g.st.cur, used: Object.values(g.st.tickets).some((t) => !t) && g.st.stage === 1, rest: g.st.skipped.some((x) => x.why === 'rest') } : null; }).catch(() => null);
+    if (st) { seenWb.stages.add(st.stage); if (st.used) seenWb.broke = true; if (st.rest) seenWb.rest = true; }
+    if (k === 20) { await reloadHost(); log('  공용 화면 새로고침 → 같은 차례에서 이어짐'); }
+    if (k >= 40 && !forcedWb && st && st.phase === 'move' && await host.$('button:has-text("차례 넘기기")')) {
+      forcedWb = true;
+      await host.click('button:has-text("차례 넘기기")');
+      await host.click('button:has-text("한 번 더 누르면 실행")');
+      await host.waitForFunction(() => { const l = window.__engine.s.game.st.last; return l && l.auto; });
+      log('  공용 화면에서 차례 넘기기 → 정해진 순서의 첫 수를 대신 둠');
+    }
+    if (k >= 60 && !moveReload && st && st.phase === 'move') {
+      const p = three.find((x) => x.uid === st.cur);
+      if (p) { moveReload = true; await reloadPhone(p); log('  차례인 폰 새로고침 → 같은 차례에서 다시 고름'); }
+    }
+  } });
+  assert.equal(r12.rankings.length, three.length);
+  assert.equal(r12.eliminated.length, 1);
+  if (three.length === 3) {
+    assert.deepEqual([...seenWb.stages].sort(), [1, 2], '3인전과 재대결을 모두 거쳐야 한다');
+    assert.equal(r12.rewards.length, 1, '3인전 1위에게 피스 1개');
+    assert.ok(/3인전 1위/.test(r12.rankings[0].label));
+  }
+  assert.ok(forcedWb, '차례 넘기기를 한 번은 해 봤어야 한다');
+  log(`  벽바둑: 철거권 사용 ${seenWb.broke ? '있음' : '없음'}, 갇혀서 쉰 차례 ${seenWb.rest ? '있음' : '없음'}`);
 }
 
 await settle('마지막 확인');

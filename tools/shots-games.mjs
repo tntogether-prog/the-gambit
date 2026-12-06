@@ -5,6 +5,9 @@ import { readFile, mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { startRelay } from '../server/relay.js';
+import { BOTS } from '../core/bots.js';
+import { makeRng } from '../core/rng.js';
+import * as WB from '../games/wall-baduk.logic.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const OUT = process.argv[2] || 'shots-games';
@@ -408,6 +411,94 @@ const SCENES = {
       await doubt(D);
       await hurry(host, 8000);
       await until(host, () => window.__engine.s.phase !== 'play' || window.__engine.s.game.st.phase !== 'open');
+    }
+    await host.waitForSelector('.result');
+    await snap(tag, '10-result', room);
+  },
+  async 'wall-baduk'() {
+    const room = await open('벽바둑', 3);
+    const { host, phones } = room;
+    const tag = 'wall-baduk';
+    await snap(tag, '0-rules', room, [0]);
+    await host.click('button:has-text("게임 시작")');
+    await until(host, () => window.__engine.s.phase === 'play');
+    const uids = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
+    const rng = makeRng(7);
+    const keyOf = (g) => `${g.stage}:${g.phase}:${g.placeNo}:${g.turnNo}`;
+    const playing = () => host.evaluate(() => window.__engine.s.phase === 'play');
+    const moved = (prev) => until(host, (p) => { const e = window.__engine.s; if (e.phase !== 'play') return true; const g = e.game.st; return `${g.stage}:${g.phase}:${g.placeNo}:${g.turnNo}` !== p; }, prev);
+    const cellSel = (i) => `.wb-cell[data-cell="${i}"]`;
+    const submit = async (i, g) => { await phones[i].click('.btn.primary.wide'); await moved(keyOf(g)); };
+    /** 가상 참가자의 판단으로 한 수를 보낸다(화면을 거치지 않는다). */
+    const auto = async (g) => {
+      const pid = g.cur, i = uids.indexOf(pid);
+      let a = null;
+      while (!a) a = BOTS['wall-baduk'](WB.publicView(g), WB.playerView(g, pid), pid, rng, 0);
+      await phones[i].evaluate((x) => window.__session.sendGame(x), a);
+      await moved(keyOf(g));
+    };
+    const other = (i) => [0, 1, 2].find((x) => x !== i);
+
+    // 말 놓기: 첫 사람이 빈칸을 고른 모습
+    let g = await st(host);
+    let i = uids.indexOf(g.cur);
+    await phones[i].click(cellSel(WB.cellOf('C3')));
+    await snap(tag, '1-place', room, [i, other(i)]);
+    await submit(i, g);
+    for (g = await st(host); g.phase === 'place'; g = await st(host)) await auto(g);
+
+    // 첫 수: 말을 고르고, 두 걸음 간 뒤, 벽을 세울 쪽을 고른다
+    i = uids.indexOf(g.cur);
+    const mine = g.pieces.findIndex((q) => q.o === g.cur && [0, 1, 2, 3].some((d) => { const nx = WB.neighbor(q.c, d); return nx >= 0 && !g.pieces.some((x) => x.c === nx); }));
+    await phones[i].click(cellSel(g.pieces[mine].c));
+    await snap(tag, '2-move-pick', room, [i]);
+    await phones[i].click('.wb-cell[data-go]');
+    if (await phones[i].$('.wb-cell[data-go]')) await phones[i].click('.wb-cell[data-go]');
+    await phones[i].click('.wb-dirs .btn:not([disabled])');
+    await snap(tag, '3-move-wall', room, [i]);
+    await submit(i, g);
+    g = await st(host);
+    await snap(tag, '4-after-move', room, [uids.indexOf(g.cur), i]);
+
+    // 이어서 가상 참가자의 판단으로 끝까지 둔다. 도중에 철거권을 쓰는 모습, 갇혀서 쉬는 모습, 3인전 결과, 재대결을 찍는다
+    const done = { ticket: false, rest: false, mid: false, between: false, duelPlace: false, duelMid: false };
+    while (await playing()) {
+      g = await st(host);
+      i = uids.indexOf(g.cur);
+      if (g.phase === 'between') {
+        if (!done.between) { done.between = true; await snap(tag, '7-between', room, [0, 1]); }
+        await hurry(host, 15000);
+        await until(host, () => window.__engine.s.phase !== 'play' || window.__engine.s.game.st.stage === 2);
+        continue;
+      }
+      if (g.phase === 'place') {
+        if (!done.duelPlace) {
+          done.duelPlace = true;
+          const free = [...Array(49).keys()].find((c) => !g.pieces.some((q) => q.c === c) && c > 20);
+          await phones[i].click(cellSel(free));
+          await snap(tag, '8-duel-place', room, [i, [0, 1, 2].find((x) => !g.players.includes(uids[x]))]);
+          await submit(i, g);
+        } else await auto(g);
+        continue;
+      }
+      if (g.stage === 1 && !done.rest && g.skipped.some((x) => x.why === 'rest')) { done.rest = true; await snap(tag, '6-rest', room, [uids.indexOf(g.skipped.find((x) => x.why === 'rest').id), i]); }
+      if (g.stage === 1 && !done.mid && g.turnNo === 10) { done.mid = true; await snap(tag, '5-midgame', room, [i, other(i)]); }
+      if (g.stage === 2 && !done.duelMid && g.turnNo === 12) { done.duelMid = true; await snap(tag, '9-duel-mid', room, [i, [0, 1, 2].find((x) => !g.players.includes(uids[x]))]); }
+      if (g.stage === 1 && !done.ticket && g.tickets[g.cur]) {
+        // 철거권: 벽 너머로 한 걸음 갈 수 있는 내 말이 있으면 화면에서 눌러서 쓴다
+        const hit = WB.legalMoves(g, g.cur, { ticket: true }).find((m) => m.brk && m.path.length === 1);
+        if (hit) {
+          done.ticket = true;
+          await phones[i].click('.wb-acts .btn:has-text("철거권 쓰기")');
+          await phones[i].click(cellSel(g.pieces[hit.p].c));
+          await phones[i].click(cellSel(hit.to));
+          await phones[i].click(`.wb-dirs .btn:has-text("${WB.DIR_NAMES[hit.wall]}")`);
+          await snap(tag, '5-ticket', room, [i]);
+          await submit(i, g);
+          continue;
+        }
+      }
+      await auto(g);
     }
     await host.waitForSelector('.result');
     await snap(tag, '10-result', room);
