@@ -8,6 +8,7 @@ import { findLines, LINES as HX_LINES } from '../games/hexagon.logic.js';
 import { BOARDS as HX_BOARDS } from '../games/hexagon.boards.js';
 import { SPARES as FS_SPARES, SYMBOLS as FS_SYMBOLS, judge as fsJudge } from '../games/formula-signal.logic.js';
 import { N as WB_N, legalMoves as wbMoves, edgeOf as wbEdge, neighbor as wbNeighbor } from '../games/wall-baduk.logic.js';
+import { POINTS as NM_POINTS, legalMoves as nmMoves, millsAfter as nmMills, boardAfter as nmAfter, removable as nmRemovable } from '../games/nine-mens-morris.logic.js';
 
 const COLORS = ['R', 'G', 'B'];
 /** 수식 신호등에서 가상 참가자가 아는 식. 비밀식도 여기서 고르고, 추측도 여기서 색 힌트에 맞는 것을 고른다. */
@@ -167,6 +168,22 @@ export const BOTS = {
     return { t: 'raise', ...base, n: 1 + rng.int(Math.min(room, priv.see <= 4 ? 5 : 2)) };
   },
 
+  // 나인 멘스 모리스: 밀을 만들 수 있으면 대개 만들고, 놓는 단계에서는 상대의 밀을 대개 막는다. 나머지는 무작위. 가끔 90초를 넘겨 그 판을 진다.
+  'nine-mens-morris'(pub, priv, me, rng) {
+    if (!priv || pub.phase !== 'play' || pub.pids[pub.cur] !== me) return null;
+    if (rng.next() < 0.2) return null;
+    const side = pub.cur;
+    const moves = nmMoves(pub, side);
+    const mill = moves.filter((m) => nmMills(pub.board, side, m.from, m.to).length);
+    const block = moves.filter((m) => m.from === null && nmMills(pub.board, 1 - side, null, m.to).length);
+    const m = mill.length && rng.next() < 0.85 ? rng.pick(mill) : block.length && rng.next() < 0.75 ? rng.pick(block) : rng.pick(moves);
+    const can = nmMills(pub.board, side, m.from, m.to).length ? nmRemovable(nmAfter(pub.board, side, m.from, m.to), side) : [];
+    const a = { t: m.from === null ? 'place' : 'move', g: pub.seq, n: pub.ply, to: NM_POINTS[m.to] };
+    if (m.from !== null) a.from = NM_POINTS[m.from];
+    if (can.length) a.take = NM_POINTS[rng.pick(can)];
+    return a;
+  },
+
   // 돼지 저금통: 컵 안은 봇도 볼 수 없다. 연습 상대는 memo에 "넣었다고 알려진 것"을 컵 번호별로 더해 두고(OBSERVE) 그것으로 답하고 의심한다.
   // 가끔 틀리게 기억한 답을 하고, 맞는 답을 섣불리 의심하기도 한다. 자동 시험(memo 없음)에서는 답과 의심을 무작위로 한다.
   'piggy-bank'(pub, priv, me, rng, now, memo = null) {
@@ -291,6 +308,7 @@ export function junkAction(rng) {
     { t: 'place', s: -1, k: 0, c: 3 }, { t: 'place', s: 1, k: -1, c: 3 }, { t: 'move', s: 1, k: -1, p: 0, path: [1], wall: 1 }, { t: 'move', s: 2, k: -1, p: 0, path: [], wall: 0 },
     { t: 'place', m: -1, nums: [0, 1, 2, 3, 4, 5, 6] }, { t: 'place', m: 1, nums: [9, 9, 9, 9, 9, 9, 9] }, { t: 'place', m: 1, nums: [0, 1, 2, 3, 7, 9, 9] }, { t: 'pick', m: -1, r: 0, i: 0 }, { t: 'pick', m: 1, r: 0, i: 7 },
     { t: 'raise', h: -1, k: 0, n: 1 }, { t: 'raise', h: 1, k: 0, n: 0 }, { t: 'raise', h: 1, k: 0, n: 999 }, { t: 'call', h: -1, k: 0 }, { t: 'fold', h: -1, k: 0 }, { t: 'fold', h: 1, k: -1 },
+    { t: 'place', g: -1, n: 0, to: 'A1' }, { t: 'place', g: 1, n: 0, to: 'D4' }, { t: 'place', g: 1, n: -1, to: 'A1' }, { t: 'move', g: 1, n: -1, from: 'A1', to: 'D1' }, { t: 'move', g: 1, n: 0, from: 'A1', to: 'D1', take: 'G7' },
     { t: 'nope' }, {},
   ]);
 }

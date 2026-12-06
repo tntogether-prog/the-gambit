@@ -25,6 +25,7 @@ import * as pb from '../games/piggy-bank.logic.js';
 import * as wb from '../games/wall-baduk.logic.js';
 import * as gr from '../games/gradation.logic.js';
 import * as ip from '../games/indian-poker.logic.js';
+import * as nm from '../games/nine-mens-morris.logic.js';
 
 const T0 = 1_800_000_000_000;
 // 무작위 판 수. 기본은 빠른 확인용이고, GAMBIT_SCALE=1 로 돌리면 본문에 적힌 판 수(네모 세기 1만 판 등)를 전부 돈다.
@@ -2952,6 +2953,270 @@ test('인디언 포커: 무작위 자동 플레이(전체 2,000판). 칩 합계�
     if (st.how === 'bust') assert.equal(st.stack[st.winner], 40);
   }
   assert.ok(hows.bust > 0 && kinds.showdown > 0 && kinds.fold > 0 && kinds['fold:10'] > 0 && kinds['showdown:같음'] > 0, `여러 끝나는 길이 모두 나와야 한다: ${JSON.stringify(kinds)}`);
+});
+
+// ───────────────────────── 나인 멘스 모리스 ─────────────────────────
+// 첫 번째 참가자(0)가 검은 말, 두 번째 참가자(1)가 흰 말이다.
+function nmOpen(config = {}) {
+  const box = { st: nm.createState({ players: people(2), config, seed: 5, now: T0 }) };
+  let now = T0;
+  const g = {
+    box,
+    get st() { return box.st; },
+    get now() { return now; },
+    send: (side, a) => { now += 1000; return act(nm, box, box.st.pids[side], { ...a, g: box.st.seq, n: box.st.ply }, now); },
+    place: (side, to, take) => g.send(side, take ? { t: 'place', to, take } : { t: 'place', to }),
+    move: (side, from, to, take) => g.send(side, take ? { t: 'move', from, to, take } : { t: 'move', from, to }),
+    fire: () => { const t = nextTimer(nm, box.st); now = t.at; tick(nm, box, t.id, now); },
+    /** 시험용: 판을 정해 놓는다. black·white는 점 이름 목록, hand는 아직 놓지 않은 말 [검은 말, 흰 말], cur는 둘 차례. */
+    set: (black, white, { hand = [0, 0], cur = 0, stale = null, quiet = 0, tries = 0 } = {}) => {
+      const board = Array(24).fill(null);
+      for (const p of black) board[nm.pointOf(p)] = 0;
+      for (const p of white) board[nm.pointOf(p)] = 1;
+      assert.equal(board.filter((x) => x !== null).length, black.length + white.length, '시험 판의 점 이름');
+      Object.assign(box.st, { board, hand, cur, stale, quiet, tries });
+    },
+    at: (p) => box.st.board[nm.pointOf(p)],
+    names: (list) => list.map((p) => nm.POINTS[p]).sort(),
+  };
+  return g;
+}
+
+test('나인 멘스 모리스: 부록의 연결도 (점 24개, 밀이 되는 선 16개, 한 선에서 이어진 두 점끼리만 이웃)', () => {
+  assert.equal(nm.POINTS.length, 24);
+  assert.equal(new Set(nm.POINTS).size, 24);
+  assert.equal(nm.LINES.length, 16);
+  assert.ok(nm.POINTS.every((p, i) => nm.LINES.filter((l) => l.includes(i)).length === 2), '모든 점은 선 두 개에 걸쳐 있다');
+  const adj = (a, b) => nm.ADJ[nm.pointOf(a)].includes(nm.pointOf(b));
+  assert.ok(adj('A1', 'D1') && adj('D1', 'G1') && adj('D1', 'D2') && adj('D2', 'D3') && adj('A4', 'B4') && adj('E4', 'F4'));
+  assert.ok(!adj('A1', 'G1'), 'A1에서 바로 G1로는 못 간다');
+  assert.ok(!adj('D3', 'D5') && !adj('C4', 'E4'), '가운데 허공은 건너지 않는다');
+  assert.ok(!adj('A1', 'B2') && !adj('B2', 'C3'), '사선은 선이 아니다');
+  assert.equal(nm.ADJ.reduce((n, a) => n + a.length, 0) / 2, 32);
+  assert.ok(nm.ADJ.every((a, i) => a.every((j) => nm.ADJ[j].includes(i))), '이웃은 서로 이웃이다');
+  assert.equal(nm.pointOf('D4'), -1, '가운데에는 점이 없다');
+  assert.equal(nm.pointOf('constructor'), -1);
+});
+
+test('나인 멘스 모리스: 매뉴얼 손계산 (A1·D1에 내 말이 있고 G1에 놓으면 밀 A1·D1·G1이 생겨 밀 밖의 상대 말 하나를 뗀다)', () => {
+  const g = nmOpen();
+  const L = g.st.lead, O = 1 - L;
+  assert.deepEqual([g.st.gameNo, g.st.phase, g.st.cur, g.st.hand, g.st.deadline], [1, 'play', L, [9, 9], T0 + 90000]);
+  assert.equal(g.place(O, 'A1').ok, false, '선이 먼저 놓는다');
+  assert.equal(g.move(L, 'A1', 'D1').ok, false, '놓을 말이 남아 있으면 옮길 수 없다');
+  assert.equal(g.place(L, 'D4').ok, false, '가운데에는 점이 없다');
+  assert.equal(g.place(L, 'A1').ok, true);
+  assert.equal(g.place(O, 'A1').ok, false, '빈 점에만 놓는다');
+  assert.match(g.place(O, 'B2', 'A1').error, /밀을 만들지 않아/);
+  assert.equal(g.place(O, 'B2').ok, true);
+  assert.equal(g.place(L, 'D1').ok, true);
+  assert.equal(act(nm, g.box, g.st.pids[O], { t: 'place', g: g.st.seq, n: g.st.ply - 1, to: 'B4' }, g.now + 1).ok, false, '지난 차례의 입력');
+  assert.equal(g.place(O, 'B4').ok, true);
+  assert.match(g.place(L, 'G1').error, /뗄 상대 말을 골라/);
+  assert.match(g.place(L, 'G1', 'C3').error, /밀 안에 있지 않은 상대 말만/, '빈 점은 뗄 수 없다');
+  assert.match(g.place(L, 'G1', 'A1').error, /밀 안에 있지 않은 상대 말만/, '내 말은 뗄 수 없다');
+  assert.equal(g.place(L, 'G1', 'B4').ok, true);
+  assert.deepEqual([g.at('G1'), g.at('B4'), g.st.hand[L], g.st.hand[O], nm.totalOf(g.st, O), g.st.quiet, g.st.cur], [L, null, 6, 7, 8, 0, O]);
+  assert.deepEqual(g.st.last.mills.map(g.names), [['A1', 'D1', 'G1']]);
+  assert.deepEqual([g.st.last.take, g.st.last.skip], [nm.pointOf('B4'), false]);
+  const pub = nm.publicView(g.st);
+  assert.deepEqual([pub.board, pub.hand, pub.wins, pub.res], [g.st.board, g.st.hand, [0, 0], null], '판과 남은 말은 모두 공개한다');
+  assert.deepEqual([nm.playerView(g.st, g.st.pids[0]).side, nm.playerView(g.st, g.st.pids[1]).side, nm.playerView(g.st, 'X').side], [0, 1, null]);
+});
+
+test('나인 멘스 모리스: 밀 안의 상대 말은 뗄 수 없고, 상대 말이 모두 밀 안이면 떼지 않는다. 한 수로 밀 둘을 만들어도 하나만 뗀다', () => {
+  const g = nmOpen();
+  // 흰 말: A7·D7·G7(밀)과 B6. 검은 말이 A1·D1에 있고 G1에 놓는다 → B6만 뗄 수 있다
+  g.set(['A1', 'D1'], ['A7', 'D7', 'G7', 'B6'], { hand: [5, 5], cur: 0 });
+  assert.match(g.place(0, 'G1', 'D7').error, /밀 안에 있지 않은 상대 말만/);
+  assert.equal(g.place(0, 'G1', 'B6').ok, true);
+  // 흰 말이 A7·D7·G7뿐이면 뗄 말이 없다: 고르지 않고 두어야 하고, 떼지 않고 넘어간다
+  g.set(['A1', 'D1'], ['A7', 'D7', 'G7'], { hand: [5, 5], cur: 0 });
+  assert.match(g.place(0, 'G1', 'D7').error, /모두 밀 안에 있어/);
+  assert.equal(g.place(0, 'G1').ok, true);
+  assert.deepEqual([g.st.last.mills.length, g.st.last.take, g.st.last.skip, nm.countOn(g.st.board, 1), g.st.quiet], [1, null, true, 3, 1]);
+  // A1·G1과 D2·D3에 내 말이 있고 D1에 놓으면 밀이 둘: 그래도 하나만 뗀다
+  g.set(['A1', 'G1', 'D2', 'D3'], ['A7', 'B6', 'C5'], { hand: [5, 5], cur: 0 });
+  assert.equal(g.place(0, 'D1', 'B6').ok, true);
+  assert.deepEqual([g.st.last.mills.map(g.names), nm.countOn(g.st.board, 1)], [[['A1', 'D1', 'G1'], ['D1', 'D2', 'D3']], 2]);
+});
+
+test('나인 멘스 모리스: 다 놓은 뒤에는 옆 점으로만 옮긴다. 밀에서 뺐다가 다시 넣으면 새 밀이다', () => {
+  const g = nmOpen();
+  g.set(['A1', 'D1', 'G1', 'B6'], ['A7', 'C5', 'E5', 'F4'], { cur: 0 });
+  assert.equal(g.place(0, 'D2').ok, false, '놓을 말이 없다');
+  assert.match(g.move(0, 'A1', 'G7').error, /옆 점으로만/);
+  assert.match(g.move(0, 'D1', 'D3').error, /옆 점으로만/, '한 번에 한 점씩');
+  assert.equal(g.move(0, 'A7', 'A4').ok, false, '상대 말은 옮길 수 없다');
+  assert.equal(g.move(0, 'B6', 'D6').ok, true);
+  assert.equal(g.move(1, 'A7', 'A4').ok, true);
+  assert.equal(g.move(0, 'D1', 'D2').ok, true, '밀에서 말을 뺀다');
+  assert.equal(g.st.last.mills.length, 0);
+  assert.equal(g.move(1, 'A4', 'A7').ok, true);
+  assert.match(g.move(0, 'D2', 'D1').error, /뗄 상대 말을 골라/, '다시 넣으면 새 밀이다');
+  assert.equal(g.move(0, 'D2', 'D1', 'F4').ok, true);
+  assert.deepEqual([g.at('F4'), nm.countOn(g.st.board, 1), g.st.stale], [null, 3, 0], '상대가 세 개가 되면 그때부터 교착을 센다');
+});
+
+test('나인 멘스 모리스: 매뉴얼 손계산 (흰 말이 세 개면 D7에서 B2로 날 수 있다. 네 개일 때는 날 수 없다)', () => {
+  const g = nmOpen();
+  g.set(['A1', 'D1', 'B6', 'C5', 'E5'], ['D7', 'G4', 'F2', 'C3'], { cur: 1 });
+  assert.equal(nm.flying(g.st, 1), false);
+  assert.match(g.move(1, 'D7', 'B2').error, /옆 점으로만/, '말이 네 개일 때는 날 수 없다');
+  g.set(['A1', 'D1', 'B6', 'C5', 'E5'], ['D7', 'G4', 'F2'], { cur: 1 });
+  assert.equal(nm.flying(g.st, 1), true);
+  assert.equal(g.move(1, 'D7', 'B2').ok, true, '거리가 멀어도 된다');
+  assert.deepEqual([g.at('D7'), g.at('B2')], [null, 1]);
+  assert.equal(nm.flying(g.st, 0), false, '말이 다섯 개인 쪽은 날 수 없다');
+  assert.equal(nm.legalMoves(g.st, 1).length, 3 * (24 - 8), '세 개인 쪽은 모든 빈 점으로 갈 수 있다');
+  // 놓는 단계에서는 판 위에 세 개뿐이어도 날 수 없다(놓기만 한다)
+  g.set(['A1', 'D1', 'B6'], ['D7', 'G4', 'F2'], { hand: [2, 2], cur: 0 });
+  assert.equal(nm.flying(g.st, 0), false);
+  assert.equal(g.move(0, 'A1', 'G7').ok, false);
+});
+
+test('나인 멘스 모리스: 상대 말이 두 개가 되면 그 판을 이긴다(놓지 않은 말이 남아 있으면 세지 않는다). 옮길 수 없게 되어도 진다', () => {
+  const g = nmOpen();
+  // 흰 말이 판 위에 둘, 놓을 말이 둘: 하나를 떼도 합쳐서 세 개라 계속한다
+  g.set(['A1', 'D1'], ['B2', 'B4'], { hand: [3, 2], cur: 0 });
+  assert.equal(g.place(0, 'G1', 'B4').ok, true);
+  assert.deepEqual([g.st.phase, nm.countOn(g.st.board, 1), nm.totalOf(g.st, 1), g.st.cur], ['play', 1, 3, 1]);
+  // 흰 말이 판 위에 둘, 놓을 말이 하나: 하나를 떼면 합쳐서 두 개 → 검은 말이 그 판을 이긴다
+  g.set(['A1', 'D1'], ['B2', 'B4'], { hand: [3, 1], cur: 0 });
+  assert.equal(g.place(0, 'G1', 'B4').ok, true);
+  assert.deepEqual([g.st.phase, g.st.res.win, g.st.res.why, g.st.res.draw, g.st.wins, g.st.cur], ['show', 0, 'two', false, [1, 0], null]);
+  assert.equal(nm.publicView(g.st).res.why, 'two');
+  assert.equal(g.st.deadline, g.now + 12000);
+  assert.equal(g.place(1, 'C3').ok, false, '판이 끝난 뒤에는 둘 수 없다');
+  // 다음 판: 선이 바뀌고 판이 비워진다
+  const lead1 = g.st.lead;
+  g.fire();
+  assert.deepEqual([g.st.gameNo, g.st.seq, g.st.lead, g.st.cur, g.st.hand, g.st.board.filter((x) => x !== null).length, g.st.phase, g.st.tries], [2, 2, 1 - lead1, 1 - lead1, [9, 9], 0, 'play', 0]);
+  // 옮기는 단계: 네 귀퉁이의 흰 말이 모두 막히면 둘 수 없어 진다
+  g.set(['D1', 'A4', 'D7', 'G4', 'C3'], ['A1', 'A7', 'G1', 'G7'], { cur: 0 });
+  assert.equal(nm.legalMoves(g.st, 1).length, 0);
+  assert.equal(g.move(0, 'C3', 'D3').ok, true);
+  assert.deepEqual([g.st.phase, g.st.res.win, g.st.res.why, g.st.wins], ['show', 0, 'block', [2, 0]]);
+  g.fire();
+  assert.deepEqual([g.st.phase, g.st.winner], ['over', 0]);
+  const res = nm.getResult(g.st);
+  assert.deepEqual([res.rankings[0].ids[0], res.rankings[0].label, res.eliminated, res.rewards, res.note], [g.st.pids[0], '승리 · 2 대 0', [g.st.pids[1]], [], '2판']);
+  assert.equal(nm.timers(g.st).length, 0);
+});
+
+test('나인 멘스 모리스: 매뉴얼 손계산 (옮기는 단계에서 검은 말 3·흰 말 4, 포획 없이 각자 10수가 지나면 말이 적은 검은 말이 그 판을 진다). 포획이 있으면 다시 센다', () => {
+  const g = nmOpen();
+  g.set(['A1', 'B2', 'C3'], ['G7', 'G4', 'F6', 'D6'], { cur: 0, stale: 0 });
+  for (let k = 0; k < 10; k++) {
+    assert.equal(g.st.phase, 'play', `${k}번째 왕복 전`);
+    assert.equal(g.move(0, k % 2 ? 'E5' : 'C3', k % 2 ? 'C3' : 'E5').ok, true);     // 검은 말은 세 개라 날아다닌다
+    assert.equal(g.st.stale, 2 * k + 1);
+    assert.equal(g.move(1, k % 2 ? 'D7' : 'G7', k % 2 ? 'G7' : 'D7').ok, true);
+  }
+  assert.deepEqual([g.st.phase, g.st.res.win, g.st.res.why, g.st.res.draw, g.st.res.plies], ['show', 1, 'stale', false, 20]);
+  assert.equal(nm.publicView(g.st).staleMax, 20);
+  // 교착을 세는 도중에 말을 떼면 처음부터 다시 센다
+  const h = nmOpen();
+  h.set(['A1', 'D1', 'C3'], ['G7', 'G4', 'F6', 'D6', 'B4'], { cur: 0, stale: 13 });
+  assert.equal(h.move(0, 'C3', 'G1', 'B4').ok, true);
+  assert.deepEqual([h.st.stale, h.st.phase, nm.countOn(h.st.board, 1)], [0, 'play', 4]);
+  // 세 개인 사람이 없으면 세지 않는다
+  const k = nmOpen();
+  k.set(['A1', 'D1', 'C3', 'E5'], ['G7', 'G4', 'F6', 'D6'], { cur: 0 });
+  assert.equal(k.move(0, 'C3', 'D3').ok, true);
+  assert.equal(k.st.stale, null);
+});
+
+test('나인 멘스 모리스: 말 수가 같은 교착과 포획 없는 120수는 무승부로 같은 판을 다시 한다(선은 그대로). 세 번째 무승부는 말 수, 둘 수 있는 수, 추첨 순으로 가린다', () => {
+  const g = nmOpen();
+  const lead = g.st.lead;
+  // 세 개 대 세 개: 스무 번째 수에서 무승부
+  g.set(['A1', 'B2', 'C3'], ['G7', 'F6', 'E5'], { cur: 0, stale: 19 });
+  assert.equal(g.move(0, 'C3', 'C4').ok, true);
+  assert.deepEqual([g.st.phase, g.st.res.win, g.st.res.draw, g.st.res.why, g.st.tries, g.st.wins], ['show', null, true, 'stale', 1, [0, 0]]);
+  g.fire();
+  assert.deepEqual([g.st.gameNo, g.st.seq, g.st.tries, g.st.lead, g.st.hand, g.st.phase], [1, 2, 1, lead, [9, 9], 'play'], '같은 판을 같은 선으로 다시 한다');
+  // 포획 없이 120수: 말 수가 달라도 무승부
+  g.set(['A1', 'B2', 'C3', 'E5', 'G7'], ['A7', 'B6', 'F6', 'F2'], { cur: 0, quiet: 119, tries: 1 });
+  assert.equal(g.move(0, 'C3', 'D3').ok, true);
+  assert.deepEqual([g.st.res.win, g.st.res.why, g.st.tries, g.st.res.count], [null, 'quiet', 2, [5, 4]]);
+  g.fire();
+  assert.deepEqual([g.st.gameNo, g.st.seq, g.st.tries], [1, 3, 2]);
+  // 세 번째 무승부: 다시 하지 않고 말이 많은 쪽이 이긴다
+  g.set(['A1', 'B2', 'C3', 'E5', 'G7'], ['A7', 'B6', 'F6', 'F2'], { cur: 0, quiet: 119, tries: 2 });
+  assert.equal(g.move(0, 'C3', 'D3').ok, true);
+  assert.deepEqual([g.st.res.win, g.st.res.draw, g.st.res.decided, g.st.res.draws, g.st.wins], [0, true, 'count', 3, [1, 0]]);
+  g.fire();
+  assert.deepEqual([g.st.gameNo, g.st.tries, g.st.lead], [2, 0, 1 - lead], '가려진 뒤에는 다음 판으로 간다');
+  // 말 수가 같으면 둘 수 있는 수가 많은 쪽: 검은 말 넷은 모두 막혀 있지 않고, 흰 말 넷 가운데 귀퉁이 둘은 막혀 있다
+  const h = nmOpen();
+  h.set(['D1', 'A4', 'C3', 'E5'], ['A1', 'G7', 'F6', 'B6'], { cur: 0, quiet: 119, tries: 2 });
+  assert.equal(h.move(0, 'C3', 'D3').ok, true);
+  const moves = [nm.legalMoves(h.st, 0).length, nm.legalMoves(h.st, 1).length];
+  assert.ok(moves[0] !== moves[1], `둘 수 있는 수가 달라야 하는 시험 판: ${moves}`);
+  assert.deepEqual([h.st.res.decided, h.st.res.win, h.st.res.count], ['moves', moves[0] > moves[1] ? 0 : 1, [4, 4]]);
+  // 세 개 대 세 개는 둘 수 있는 수도 같다(둘 다 모든 빈 점으로 갈 수 있다): 추첨
+  const k = nmOpen();
+  k.set(['A1', 'B2', 'C3'], ['G7', 'F6', 'E5'], { cur: 0, stale: 19, tries: 2 });
+  assert.equal(k.move(0, 'C3', 'C4').ok, true);
+  assert.deepEqual([k.st.res.decided, k.st.res.draw, [0, 1].includes(k.st.res.win), k.st.wins[k.st.res.win]], ['lot', true, true, 1]);
+});
+
+test('나인 멘스 모리스: 90초 안에 두지 않으면 그 판을 진다. 아무도 두지 않아도 선을 바꿔 가며 세 판 안에 끝난다. 공용 화면의 대신 진행도 같다', () => {
+  const g = nmOpen();
+  const lead = g.st.lead;
+  g.fire();
+  assert.equal(g.now, T0 + 90000);
+  assert.deepEqual([g.st.phase, g.st.res.win, g.st.res.why, g.st.res.auto], ['show', 1 - lead, 'time', true]);
+  g.fire();
+  assert.deepEqual([g.st.gameNo, g.st.lead], [2, 1 - lead]);
+  assert.equal(act(nm, g.box, '@host', { t: 'force' }, g.now + 5).ok, true);      // 시간 초과로 처리
+  assert.deepEqual([g.st.phase, g.st.res.win, g.st.res.why, g.st.wins[lead], g.st.wins[1 - lead]], ['show', lead, 'time', 1, 1]);
+  assert.equal(act(nm, g.box, '@host', { t: 'force' }, g.now + 6).ok, true);      // 바로 다음 판
+  assert.deepEqual([g.st.gameNo, g.st.phase, g.st.lead], [3, 'play', lead], '셋째 판의 선은 첫 판과 같다');
+  g.fire();
+  g.fire();
+  assert.deepEqual([g.st.phase, g.st.winner, nm.getResult(g.st).rankings[0].label], ['over', 1 - lead, '승리 · 2 대 1']);
+  assert.equal(act(nm, g.box, '@host', { t: 'force' }, g.now + 7).ok, false);
+});
+
+test('나인 멘스 모리스: 무작위 자동 플레이(전체 1,000경기). 말은 늘 아홉 개 이하이고 두 판을 먼저 이긴 사람이 승리한다', () => {
+  // 시간을 넘기면 그 판을 지는 게임이라, 공통 자동 플레이(자주 시간을 넘김) 대신 차례인 사람이 대개 두는 흐름으로 돌린다
+  const whys = {};
+  for (let seed = 1; seed <= runs(1000); seed++) {
+    const rng = makeRng(seed);
+    let now = T0;
+    const box = { st: nm.createState({ players: people(2), seed: rng.int(4294967296), now }) };
+    for (let steps = 0; !nm.isOver(box.st); steps++) {
+      assert.ok(steps < 20000, '끝나지 않습니다');
+      const s = box.st;
+      for (const side of [0, 1]) {
+        assert.ok(nm.totalOf(s, side) <= 9 && s.hand[side] >= 0);
+        if (s.phase === 'play') assert.ok(nm.totalOf(s, side) >= 3, '두 개가 되면 판이 끝나 있어야 한다');
+      }
+      assert.ok(s.wins[0] <= 2 && s.wins[1] <= 2 && s.tries < 3 && s.quiet <= 120 && (s.stale === null || s.stale <= 20));
+      if (s.phase === 'show' || rng.next() < 0.002) { const t = nextTimer(nm, s); now = Math.max(now, t.at); tick(nm, box, t.id, now); continue; }
+      assert.ok(nm.legalMoves(s, s.cur).length > 0, '차례인 사람은 늘 둘 수 있어야 한다');
+      assert.equal(nm.publicView(s).res, null);
+      if (rng.next() < 0.03) {                                              // 엉뚱한 입력은 거절되고 상태가 그대로여야 한다
+        const r = act(nm, box, rng.pick(s.pids), junkAction(rng), now);
+        assert.ok(!r || !r.ok, '엉뚱한 입력이 받아들여졌습니다');
+        continue;
+      }
+      const me = s.pids[s.cur];
+      const a = BOTS['nine-mens-morris'](clone(nm.publicView(s)), nm.playerView(s, me), me, rng, now);
+      if (!a) continue;
+      now += 500 + rng.int(3000);
+      const r = act(nm, box, me, a, now, false);
+      assert.equal(r.ok, true, r.error);
+    }
+    const st = box.st, result = nm.getResult(st);
+    for (const h of st.history) { const key = h.why + (h.draw ? ':무승부' : ''); whys[key] = (whys[key] || 0) + 1; }
+    assert.equal(st.wins[st.winner], 2);
+    assert.equal(result.rankings[0].ids[0], st.pids[st.winner]);
+    assert.deepEqual(result.eliminated, [st.pids[1 - st.winner]]);
+  }
+  assert.ok(whys.two > 0 && whys.time > 0, `말이 두 개가 되어 끝나는 판과 시간 초과로 끝나는 판이 나와야 한다: ${JSON.stringify(whys)}`);
 });
 
 // ───────────────────────── 공통 ─────────────────────────

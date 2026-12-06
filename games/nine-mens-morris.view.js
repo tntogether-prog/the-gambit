@@ -1,0 +1,197 @@
+// 나인 멘스 모리스 화면. 판은 누구에게나 같은 방향(A~G가 왼쪽에서 오른쪽, 1~7이 아래에서 위)으로 그린다.
+// 첫 번째 사람이 검은 말, 두 번째 사람이 흰 말이다. 판과 남은 말은 모두 공개한다.
+
+import { esc, attr, timer, urgent } from '../ui/dom.js';
+import { POINTS, legalMoves, millsAfter, boardAfter, removable, placing, flying, countOn } from './nine-mens-morris.logic.js';
+
+const COLOR = ['검은 말', '흰 말'];
+const nameOf = (v, side) => esc(v.names[v.pids[side]]);
+const sideOf = (v, id) => v.pids.indexOf(id);
+const ordinal = (n) => ['첫', '두', '세', '네', '다섯'][n - 1] || String(n);
+// 점의 자리(판 너비에 대한 %): 열 A~G, 행 1~7(1이 아래)
+// 왼쪽 7%와 아래 7%는 좌표 글자 자리다.
+const colX = (c) => 7 + (c + 0.5) / 7 * 93;
+const rowY = (r) => (7 - r + 0.5) / 7 * 93;
+const xy = (i) => { const p = POINTS[i]; return [colX('ABCDEFG'.indexOf(p[0])), rowY(Number(p[1]))]; };
+// 좌표 뒤에 붙는 조사: A1을, B2를
+const obj = (name) => `${name}${'1367'.includes(name[1]) ? '을' : '를'}`;
+const LINES_SVG = `<svg class="nm-lines" viewBox="0 0 700 700" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round">
+  <rect x="50" y="50" width="600" height="600"/><rect x="150" y="150" width="400" height="400"/><rect x="250" y="250" width="200" height="200"/>
+  <path d="M350 50V250M350 450V650M50 350H250M450 350H650"/></g></svg>`;
+const AXES = `${'ABCDEFG'.split('').map((c, k) => `<small class="nm-ax col" style="left:${colX(k)}%">${c}</small>`).join('')}${[1, 2, 3, 4, 5, 6, 7].map((r) => `<small class="nm-ax row" style="top:${rowY(r)}%">${r}</small>`).join('')}`;
+
+/**
+ * 판.
+ * pick: 폰에서 고르는 중인 것 { side, from, to, take, go(누를 수 있는 빈 점), mine(누를 수 있는 내 말), can(뗄 수 있는 상대 말) }. 없으면 보기만 하는 판.
+ */
+function boardHtml(v, pick = null) {
+  const last = v.last;
+  const inLastMill = new Set(last ? last.mills.flat() : []);
+  const pts = POINTS.map((name, i) => {
+    const [x, y] = xy(i);
+    let s = v.board[i];
+    const cls = [];
+    let ui = null;
+    if (pick) {
+      if (pick.from === i && pick.to !== null) { cls.push('leaving'); }
+      else if (pick.from === i) cls.push('sel');
+      if (pick.to === i) { s = pick.side; cls.push('ghost'); }
+      if (pick.take === i) cls.push('out');
+      if (pick.can.includes(i)) { cls.push('can'); ui = { k: 'take', p: i }; }
+      else if (pick.mine.includes(i)) { cls.push('mine'); ui = { k: 'from', p: i }; }
+      else if (pick.go.includes(i)) { cls.push('go'); ui = { k: 'to', p: i }; }
+    } else if (last) {
+      if (last.to === i) cls.push('to');
+      if (last.from === i) cls.push('from');
+      if (last.take === i) cls.push('gone');
+      if (inLastMill.has(i) && v.board[i] === last.side) cls.push('mill');
+    }
+    const piece = s === null ? '<i class="nm-hole"></i>' : `<i class="nm-p s${s}"></i>`;
+    const style = `style="left:${x}%;top:${y}%"`;
+    return ui ? `<button class="nm-pt ${cls.join(' ')}" ${style} data-ui='${attr(ui)}' aria-label="${name}">${piece}</button>` : `<span class="nm-pt ${cls.join(' ')}" ${style}>${piece}</span>`;
+  });
+  return `<div class="nm-board">${LINES_SVG}${AXES}${pts.join('')}</div>`;
+}
+
+/** 두 사람의 말과 이긴 판 수. */
+function playersHtml(v, x) {
+  return `<ul class="nm-players">${[0, 1].map((side) => {
+    const on = countOn(v.board, side), lost = v.pieces - on - v.hand[side];
+    const tags = [];
+    if (v.phase === 'play' && v.cur === side) tags.push('<span class="tag hot">차례</span>');
+    if (v.phase !== 'over' && v.lead === side) tags.push('<span class="tag">선</span>');
+    if (v.phase === 'play' && flying(v, side)) tags.push('<span class="tag ok">세 개 · 어디로든</span>');
+    const hand = v.hand[side] ? `<span class="nm-hand">놓을 말 <b>${v.hand[side]}</b> <span class="nm-tray">${`<i class="nm-p s${side} mini"></i>`.repeat(v.hand[side])}</span></span>` : '';
+    return `<li class="${v.cur === side ? 'cur' : ''} ${v.pids[side] === x.me ? 'me' : ''}">
+      <span class="who"><span class="nm-tray"><i class="nm-p s${side} mini"></i></span>${nameOf(v, side)}${v.pids[side] === x.me ? ' <span class="hint">(나)</span>' : ''}${tags.join('')}</span>
+      <span class="nm-count">판 위 <b>${on}</b> · 잃은 말 <b>${lost}</b>${hand}</span>
+      <span class="nm-wins">이긴 판 <b>${v.wins[side]}</b></span></li>`;
+  }).join('')}</ul>`;
+}
+
+/** 방금 둔 수를 한 줄로. */
+function moveText(v, m) {
+  const where = m.from === null ? `${POINTS[m.to]}에 놓음` : `${POINTS[m.from]} → ${POINTS[m.to]}`;
+  const mill = m.take !== null ? ` · <b>밀</b>, ${obj(POINTS[m.take])} 뗌` : m.mill || (m.mills && m.mills.length) ? ' · <b>밀</b>(상대 말이 모두 밀 안이라 떼지 않음)' : '';
+  return `<b>${nameOf(v, m.side)}</b> ${where}${mill}`;
+}
+
+function logHtml(v, max) {
+  const rows = v.log.slice(-max).reverse();
+  if (!rows.length) return '<p class="hint">아직 둔 수가 없습니다.</p>';
+  return `<ol class="nm-log">${rows.map((m) => `<li><small>${m.n}</small> ${moveText(v, m)}</li>`).join('')}</ol>`;
+}
+
+/** 끝난 판을 한 줄로. */
+function resultText(v, r) {
+  const head = `${ordinal(r.no)} 번째 판`;
+  if (r.win === null) return `${head}: 무승부 · ${r.why === 'quiet' ? `포획 없이 ${v.quietMax}수가 지났습니다` : '둘 다 말이 세 개인 채로 포획 없이 각자 10수가 지났습니다'}. 같은 판을 다시 합니다.`;
+  const w = nameOf(v, r.win), l = nameOf(v, 1 - r.win);
+  if (r.decided) {
+    const by = { count: `말이 더 많은(${r.count[r.win]} 대 ${r.count[1 - r.win]})`, moves: '말 수가 같아 둘 수 있는 수가 더 많은', lot: '말 수와 둘 수 있는 수가 모두 같아 추첨으로' }[r.decided];
+    return `${head}: ${ordinal(r.draws)} 번째 무승부라 다시 하지 않고 가립니다. ${by} <b>${w}</b> 님 승리.`;
+  }
+  const why = {
+    two: `${l} 님의 말이 두 개가 되었습니다`,
+    block: `${l} 님이 둘 수 있는 수가 없습니다`,
+    time: `${l} 님이 시간 안에 두지 않았습니다`,
+    stale: `말이 세 개인 채로 포획 없이 각자 10수가 지나, 말이 적은 ${l} 님이 집니다`,
+  }[r.why];
+  return `${head}: <b>${w}</b> 님 승리 · ${why}.`;
+}
+
+function historyHtml(v, max = 9) {
+  if (!v.history.length) return '';
+  return `<ol class="nm-history">${v.history.slice(-max).map((r) => `<li>${resultText(v, r)}</li>`).join('')}</ol>`;
+}
+
+/** 교착 규칙이 걸려 있으면 알린다. */
+function countersHtml(v) {
+  if (v.phase !== 'play') return '';
+  const out = [];
+  if (v.stale !== null) out.push(`<span class="pill hot">말 세 개 · 포획 없이 ${v.stale} / ${v.staleMax}수 (다 차면 말이 적은 쪽이 집니다)</span>`);
+  if (v.quiet >= v.quietMax - 30) out.push(`<span class="pill">포획 없이 ${v.quiet} / ${v.quietMax}수 (다 차면 무승부)</span>`);
+  return out.join('');
+}
+
+function statusText(v, x) {
+  if (v.phase === 'over') return `<span><b>${nameOf(v, v.winner)}</b> 님 승리 · ${v.wins[v.winner]} 대 ${v.wins[1 - v.winner]}</span>`;
+  if (v.phase === 'show') return `<span>${resultText(v, v.res)}</span>`;
+  const who = v.pids[v.cur] === x.me ? '<b>내</b>' : `<b>${nameOf(v, v.cur)}</b> 님`;
+  const what = v.hand[v.cur] > 0 ? '빈 점에 말 놓기' : flying(v, v.cur) ? '말 하나를 어느 빈 점으로나 옮기기' : '말 하나를 옆 점으로 옮기기';
+  return `<span>${who} 차례 (${COLOR[v.cur]}) · ${what}</span>${timer(v.deadline, x.now, 'xl')}`;
+}
+
+const gameLabel = (v) => `${ordinal(v.gameNo)} 번째 판${v.tries ? ` (무승부 ${v.tries}번 뒤 다시 하는 판)` : ''} · ${v.winGames}판을 먼저 이기면 승리`;
+
+export function publicHtml(v, x) {
+  const pills = `<span class="pill">${gameLabel(v)}</span><span class="pill quiet">${placing(v) ? '놓는 단계' : '옮기는 단계'}</span>${countersHtml(v)}`;
+  return `<header class="g-head"><h2>나인 멘스 모리스</h2>${v.phase === 'over' ? '' : pills}</header>
+    <p class="status nm-status">${statusText(v, x)}</p>
+    <div class="g-cols nm-cols"><div class="nm-main">${boardHtml(v)}</div>
+      <aside>${playersHtml(v, x)}${historyHtml(v, 3)}${v.phase === 'over' ? '' : `<h4>둔 수</h4>${logHtml(v, v.history.length ? 2 : 3)}`}</aside></div>`;
+}
+
+/** 공용 화면이 소리 내어 읽을 안내: 한 판이 끝났을 때. */
+export function announce(v) {
+  const r = v.res;
+  if (v.phase !== 'show' || !r) return null;
+  if (r.win === null) return { key: `nm-g${v.seq}`, text: '무승부입니다. 같은 판을 다시 합니다.' };
+  return { key: `nm-g${v.seq}`, text: `${v.names[v.pids[r.win]]} 님이 ${ordinal(r.no)} 번째 판을 이겼습니다.` };
+}
+
+export function forceInfo(v) {
+  if (v.phase === 'play') return { label: '시간 초과로 처리 (차례인 사람이 이 판을 짐)', confirm: true };
+  if (v.phase === 'show') return { label: '바로 다음 판' };
+  return null;
+}
+
+export const localKey = (v) => `nm:${v.seq}:${v.ply}:${v.phase}`;
+
+export function reduceLocal(local, msg) {
+  if (msg.k === 'from') return { from: msg.p };
+  if (msg.k === 'to') return { from: local.from, to: msg.p };
+  if (msg.k === 'take') return { ...local, take: msg.p };
+  if (msg.k === 'clr') return {};
+  return local;
+}
+
+export function phoneHtml(v, pv, x) {
+  const me = sideOf(v, x.me);
+  const head = `<p class="status nm-status">${statusText(v, x)}</p>`;
+  const foot = `${playersHtml(v, x)}<p class="hint center">${gameLabel(v)}</p>${countersHtml(v) ? `<p class="center">${countersHtml(v)}</p>` : ''}`;
+  if (v.phase === 'over') return `${head}${boardHtml(v)}${playersHtml(v, x)}${historyHtml(v)}`;
+  if (v.phase === 'show') return `${head}${boardHtml(v)}${playersHtml(v, x)}${historyHtml(v)}`;
+  const lastLine = v.last ? `<p class="hint center">방금: ${moveText(v, v.last)}</p>` : '';
+  if (me < 0 || v.cur !== me) return `${head}${boardHtml(v)}${lastLine}${foot}`;
+
+  // 내 차례: 놓을 점(옮길 말과 갈 점)을 고르고, 밀이 되면 뗄 말을 고른 뒤 맨 아래 버튼으로 둔다
+  const isPt = (p) => Number.isInteger(p) && p >= 0 && p < POINTS.length;
+  const place = v.hand[me] > 0;
+  const moves = legalMoves(v, me);
+  const from = !place && isPt(x.local.from) && moves.some((m) => m.from === x.local.from) ? x.local.from : null;
+  const dests = moves.filter((m) => m.from === from).map((m) => m.to);
+  const to = isPt(x.local.to) && dests.includes(x.local.to) ? x.local.to : null;
+  const mills = to === null ? [] : millsAfter(v.board, me, from, to);
+  const can = mills.length ? removable(boardAfter(v.board, me, from, to), me) : [];
+  const take = can.includes(x.local.take) ? x.local.take : null;
+  const mine = place ? [] : [...new Set(moves.map((m) => m.from))].filter((p) => p !== from || to !== null);
+  const pick = { side: me, from, to, take, go: place || from !== null ? dests.filter((p) => p !== to) : [], mine, can };
+  const ready = to !== null && (!can.length || take !== null);
+  let hint;
+  if (to === null) hint = place ? '말을 놓을 빈 점을 누르세요' : from === null ? '옮길 내 말을 누르세요' : flying(v, me) ? '말이 세 개라 어느 빈 점으로나 갈 수 있습니다. 갈 점을 누르세요' : '밝게 표시된 옆 점을 누르세요';
+  else if (mills.length && can.length) hint = take === null ? '<b>밀</b>을 만듭니다. 뗄 상대 말(붉은 테두리)을 누르세요' : `<b>밀</b>을 만들고 ${POINTS[take]}의 상대 말을 뗍니다`;
+  else if (mills.length) hint = '<b>밀</b>을 만들지만 상대 말이 모두 밀 안에 있어 떼지 않습니다';
+  else hint = '아래 버튼을 누르면 둡니다';
+  const action = { t: place ? 'place' : 'move', g: v.seq, n: v.ply, to: to === null ? null : POINTS[to] };
+  if (!place && from !== null) action.from = POINTS[from];
+  if (take !== null) action.take = POINTS[take];
+  const label = to === null ? (place ? '놓을 점을 고르세요' : '옮길 말과 갈 점을 고르세요')
+    : `${place ? `${POINTS[to]}에 놓기` : `${POINTS[from]} → ${POINTS[to]} 옮기기`}${take !== null ? ` · ${POINTS[take]} 떼기` : can.length ? ' · 뗄 말을 고르세요' : ''}`;
+  const anything = from !== null || to !== null;
+  return `${urgent(v.deadline)}${head}${boardHtml(v, pick)}
+    <p class="hint center nm-hint">${hint}</p>
+    <div class="nm-acts"><button class="btn primary wide" ${ready && !x.busy ? '' : 'disabled'} data-send='${attr(action)}' data-clear="1">${label}</button>
+      <button class="btn" ${anything ? '' : 'disabled'} data-ui='${attr({ k: 'clr' })}'>다시 고르기</button></div>
+    ${lastLine}${foot}`;
+}

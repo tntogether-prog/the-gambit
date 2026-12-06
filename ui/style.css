@@ -387,6 +387,38 @@ body.phone .ip-status { font-size: 1em; margin: .1em 0 .3em; } body.phone .ip-st
 body.phone .ip-duel { gap: .3em; } body.phone .ip-card { font-size: 2em; } body.phone .ip-pot { min-width: 3.4em; } body.phone .ip-pot > b { font-size: 1.9em; }
 .final.g-indian-poker { font-size: .85em; } body.host .final .ip-card { font-size: 2.2em; } .final .ip-cols { grid-template-columns: 1fr; }
 
+/* 나인 멘스 모리스 */
+.nm-board { position: relative; width: min(100%, 22em); aspect-ratio: 1; margin: 0 auto; background: #c9a36b; border: .2em solid #8a6a3a; border-radius: .6em; color: #5a4020; }
+.nm-lines { position: absolute; left: 7%; top: 0; width: 93%; height: 93%; }
+.nm-ax { position: absolute; font-size: .68em; font-weight: 700; color: #5a4020; line-height: 1; } .nm-ax.col { bottom: 1.6%; transform: translateX(-50%); } .nm-ax.row { left: 2.6%; transform: translateY(-50%); }
+.nm-pt { position: absolute; width: 12%; aspect-ratio: 1; transform: translate(-50%, -50%); display: grid; place-items: center; padding: 0; border: 0; background: none; border-radius: 50%; font: inherit; color: inherit; }
+button.nm-pt { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.nm-hole { display: block; width: 26%; aspect-ratio: 1; border-radius: 50%; background: #5a4020; }
+.nm-p { display: block; width: 80%; aspect-ratio: 1; border-radius: 50%; box-shadow: 0 .1em .22em #0009; }
+.nm-p.s0 { background: #14171d; border: .12em solid #000; } .nm-p.s1 { background: #faf7ef; border: .12em solid #6b5a3c; }
+.nm-p.mini { display: inline-block; width: .8em; box-shadow: none; border-width: .08em; }
+.nm-tray { display: inline-flex; align-items: center; gap: .14em; padding: .16em .22em; background: #c9a36b; border-radius: .35em; vertical-align: middle; }
+.nm-pt.to .nm-p { outline: .16em solid #1257d6; outline-offset: .08em; } .nm-pt.from .nm-hole { background: #1257d6; width: 34%; }
+.nm-pt.mill .nm-p { box-shadow: 0 0 0 .12em #fff, 0 0 0 .28em #e8590c; }
+.nm-pt.gone::after, .nm-pt.out::after { content: '✕'; position: absolute; color: #c81e1e; font-weight: 800; font-size: 1.15em; line-height: 1; }
+.nm-pt.go .nm-hole { width: 46%; background: #0b7a52; box-shadow: 0 0 0 .22em #0b7a5240; }
+.nm-pt.mine .nm-p { outline: .13em dashed #0b7a52; outline-offset: .09em; }
+.nm-pt.sel .nm-p, .nm-pt.ghost .nm-p { outline: .2em solid #1257d6; outline-offset: .08em; }
+.nm-pt.leaving .nm-p { opacity: .3; outline: none; }
+.nm-pt.can .nm-p { outline: .2em solid #c81e1e; outline-offset: .08em; } .nm-pt.out .nm-p { opacity: .4; }
+.nm-players { display: flex; flex-direction: column; gap: .35em; margin: .5em 0; }
+.nm-players li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .1em .6em; align-items: center; padding: .4em .7em; background: var(--panel); border: 2px solid var(--line); border-radius: var(--r); }
+.nm-players li.cur { border-color: var(--amber); } .nm-players li.me { outline: 1px solid var(--blue); }
+.nm-players .who { font-weight: 700; display: flex; align-items: center; gap: .3em; flex-wrap: wrap; } .nm-players .who .hint { font-weight: 400; }
+.nm-count { grid-column: 1; color: var(--dim); font-size: .9em; } .nm-count b { color: var(--ink); } .nm-hand { display: block; white-space: nowrap; }
+.nm-wins { grid-column: 2; grid-row: 1 / span 2; text-align: right; white-space: nowrap; } .nm-wins b { font-size: 1.6em; color: var(--amber); font-variant-numeric: tabular-nums; }
+.nm-log, .nm-history { display: flex; flex-direction: column; gap: .25em; font-size: .9em; } .nm-log li, .nm-history li { padding: .25em .6em; background: var(--panel); border-radius: .5em; } .nm-log small { color: var(--dim); margin-right: .3em; } aside > h4 + .nm-log { margin-top: 0; }
+.nm-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.nm-acts { display: grid; grid-template-columns: 1fr auto; gap: .4em; margin: .3em 0; } .nm-hint { margin: .3em 0 0; min-height: 1.5em; }
+body.host .nm-board { width: min(100%, calc(100dvh - 15.2 * var(--u))); font-size: 1.2em; }
+body.phone .nm-board { width: min(100%, 21.5em); } body.phone .nm-status { font-size: 1em; margin: .1em 0 .3em; } body.phone .nm-status .timer.xl { font-size: 1.25em; } body.phone .nm-players { font-size: .88em; }
+.final.g-nine-mens-morris { font-size: .85em; } body.host .final.g-nine-mens-morris .nm-board { width: min(100%, calc(100dvh - 24 * var(--u))); font-size: 1em; }
+
 /* 십이장기 */
 .tj-wrap { display: flex; flex-direction: column; align-items: center; gap: .5em; }
 .tj-side { display: flex; align-items: center; gap: 1em; }

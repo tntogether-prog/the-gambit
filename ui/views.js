@@ -14,6 +14,7 @@ import * as piggyBank from '../games/piggy-bank.view.js';
 import * as wallBaduk from '../games/wall-baduk.view.js';
 import * as gradation from '../games/gradation.view.js';
 import * as indianPoker from '../games/indian-poker.view.js';
+import * as nineMensMorris from '../games/nine-mens-morris.view.js';
 
 export const VIEWS = {
   'square-count': squareCount,
@@ -30,4 +31,5 @@ export const VIEWS = {
   'wall-baduk': wallBaduk,
   gradation,
   'indian-poker': indianPoker,
+  'nine-mens-morris': nineMensMorris,
 };

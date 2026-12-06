@@ -1,7 +1,7 @@
 // 새로 넣은 게임의 화면을 장면별로 캡처한다. 눈으로 확인하는 용도.
 // 로컬 시험 서버를 띄우고 크롬에서 공용 화면 1개와 폰 여러 대를 열어, 화면의 버튼을 실제로 눌러 가며 장면을 만든다.
 //   node tools/shots-games.mjs <출력폴더> [게임 id, 쉼표로 여러 개. 생략하면 전부] [공용화면 가로x세로=1366x768]
-import { readFile, mkdir } from 'node:fs/promises';
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { startRelay } from '../server/relay.js';
@@ -66,6 +66,8 @@ async function snap(tag, name, { host, phones }, which = [0, 1]) {
   const press = [];
   await host.screenshot({ path: `${OUT}/${tag}-${name}-host.png` });
   for (const i of which) { over.push(await overflow(phones[i])); press.push(await reach(phones[i])); await phones[i].screenshot({ path: `${OUT}/${tag}-${name}-phone${i + 1}.png`, fullPage: true }); }
+  // 장면마다 찍은 폰의 순서(장면을 만든 쪽이 정한 순서. 보통 차례인 사람이 먼저)를 남긴다. 한 장으로 붙일 때 쓴다.
+  await writeFile(`${OUT}/${tag}-${name}.order`, which.map((i) => i + 1).join(','));
   console.log(`${tag} ${name}: 가로 넘침 ${over.map((o) => o.x).join('/')} · 세로 넘침 ${over.map((o) => o.y).join('/')} (공용/폰 순서) · 폰에서 누르는 것이 화면 아래로 넘는 정도 ${press.map((v) => (v === null ? '-' : v)).join('/')}`);
 }
 
@@ -640,6 +642,84 @@ const SCENES = {
     await nextHand();
     await host.waitForSelector('.result');
     await snap(tag, '9-result', room, [O, L]);
+  },
+  async 'nine-mens-morris'() {
+    const room = await open('나인 멘스 모리스', 2);
+    const { host, phones } = room;
+    const tag = 'nine-mens-morris';
+    await snap(tag, '0-rules', room, [0]);
+    await host.click('button:has-text("게임 시작")');
+    await until(host, () => window.__engine.s.phase === 'play');
+    const uids = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
+    const keyOf = (g) => `${g.seq}:${g.ply}:${g.phase}`;
+    const moved = (prev) => until(host, (p) => { const e = window.__engine.s; if (e.phase !== 'play') return true; const g = e.game.st; return `${g.seq}:${g.ply}:${g.phase}` !== p; }, prev);
+    /** 폰 번호: side(0 검은 말, 1 흰 말)의 사람이 든 폰 */
+    let g = await st(host);
+    const phoneOf = (side) => uids.indexOf(g.pids[side]);
+    const send = async (side, a) => { const now = await st(host); await phones[phoneOf(side)].evaluate((x) => window.__session.sendGame(x), { ...a, g: now.seq, n: now.ply }); await moved(keyOf(now)); };
+    const tap = async (side, name) => { await phones[phoneOf(side)].click(`.nm-pt[aria-label="${name}"]`); await sleep(120); };
+    const confirm = async (side) => { const now = await st(host); await phones[phoneOf(side)].click('.nm-acts .btn.primary.wide'); await moved(keyOf(now)); };
+    /** 장면을 만들려고 판을 정해 놓는다(규칙 숫자는 건드리지 않는다). black·white는 점 이름 목록. */
+    const setPos = async (black, white, extra = {}) => {
+      await host.evaluate(async ([b, w, x]) => {
+        const nm = await import('/games/nine-mens-morris.logic.js');
+        const e = window.__engine, s = e.s.game.st;
+        const board = Array(nm.POINTS.length).fill(null);
+        for (const p of b) board[nm.pointOf(p)] = 0;
+        for (const p of w) board[nm.pointOf(p)] = 1;
+        Object.assign(s, { board, hand: [0, 0], last: null, log: [], stale: null, quiet: 0 }, x);
+        e.dirty = true; e.pump();
+      }, [black, white, extra]);
+      await sleep(400);
+    };
+    const L = g.lead, O = 1 - L;
+
+    // 놓는 단계: 선이 A1·D1에 놓고 G1에 놓아 밀을 만든다 → 뗄 말을 고른다
+    await snap(tag, '1-place', room, [phoneOf(L), phoneOf(O)]);
+    await send(L, { t: 'place', to: 'A1' });
+    await send(O, { t: 'place', to: 'B2' });
+    await send(L, { t: 'place', to: 'D1' });
+    await send(O, { t: 'place', to: 'B4' });
+    await tap(L, 'G1');
+    await snap(tag, '2-mill-pick', room, [phoneOf(L), phoneOf(O)]);
+    await tap(L, 'B4');
+    await snap(tag, '3-mill-ready', room, [phoneOf(L)]);
+    await confirm(L);
+    await snap(tag, '4-after-take', room, [phoneOf(O), phoneOf(L)]);
+
+    // 옮기는 단계: 내 말을 누르면 갈 수 있는 옆 점이 밝게 표시된다
+    await setPos(['A1', 'D1', 'G1', 'G4', 'B6', 'D6', 'E3'], ['A7', 'D7', 'B2', 'F2', 'C4', 'E5', 'F4'], { cur: 0, ply: 18 });
+    await tap(0, 'E3');
+    await snap(tag, '5-move', room, [phoneOf(0), phoneOf(1)]);
+    await tap(0, 'D3');
+    await confirm(0);
+    await send(1, { t: 'move', from: 'C4', to: 'C3' });
+
+    // 말이 세 개: 어느 빈 점으로나 간다. 교착을 세는 표시가 나온다
+    await setPos(['A1', 'D1', 'G4'], ['A7', 'D7', 'B2', 'F2', 'C4'], { cur: 0, ply: 60, stale: 6, quiet: 6 });
+    await tap(0, 'G4');
+    await snap(tag, '6-fly', room, [phoneOf(0), phoneOf(1)]);
+    await tap(0, 'G1');
+    await tap(0, 'C4');
+    await confirm(0);
+    await snap(tag, '7-after-fly', room, [phoneOf(1), phoneOf(0)]);
+
+    // 흰 말이 두 개가 되어 첫 판이 끝난다
+    await setPos(['A1', 'D1', 'G4', 'E3'], ['A7', 'D7', 'B2'], { cur: 0, ply: 70 });
+    await send(0, { t: 'move', from: 'G4', to: 'G1', take: 'B2' });
+    await snap(tag, '8-game-end', room, [phoneOf(0), phoneOf(1)]);
+    g = await st(host);
+    await hurry(host, 12000);
+    await moved(keyOf(g));
+    await snap(tag, '9-game2', room, [phoneOf(O), phoneOf(L)]);
+
+    // 둘째 판도 검은 말이 이겨서 2 대 0으로 끝난다
+    await setPos(['A1', 'D1', 'G4', 'E3'], ['A7', 'D7', 'B2'], { cur: 0, ply: 40 });
+    await send(0, { t: 'move', from: 'G4', to: 'G1', take: 'B2' });
+    g = await st(host);
+    await hurry(host, 12000);
+    await host.waitForSelector('.result');
+    await snap(tag, '10-result', room, [phoneOf(0), phoneOf(1)]);
   },
 };
 

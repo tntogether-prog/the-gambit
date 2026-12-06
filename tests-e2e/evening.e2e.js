@@ -1,5 +1,5 @@
 // 실제 브라우저 시험. 로컬 시험 서버를 띄우고 크롬에서 공용 화면 1개(iPad 크기)와 폰 화면 여러 개를 열어
-// 화면의 버튼을 실제로 눌러 가며 입장 → 점검 → 만든 게임 모두(지금 14개)를 끝까지 진행한다. 도중에 폰 끊김, 새로고침, 공용 화면 새로고침을 넣는다.
+// 화면의 버튼을 실제로 눌러 가며 입장 → 점검 → 만든 게임 모두(지금 15개)를 끝까지 진행한다. 도중에 폰 끊김, 새로고침, 공용 화면 새로고침을 넣는다.
 //   npm install            (playwright-core 설치)
 //   node tests-e2e/evening.e2e.js          PHONES=17 SHOTS=폴더 CHROME=크롬경로 HOST_VP=1366x768 로 바꿀 수 있다
 
@@ -21,7 +21,7 @@ const original = await readFile(new URL('../config.js', import.meta.url), 'utf8'
 // 헥사곤은 외우는 시간 30초를 1.2초로, 판 수 10판을 3판으로 줄인다(열 판의 흐름은 tests/의 규칙 시험과 가상 저녁 시험이 본다).
 // 시간 경매는 예고 5초를 1.5초로, 경매 19번을 5번으로 줄인다. 러시안 룰렛은 행동 뒤에 결과를 보여 주는 6초를 0.5초로 줄인다.
 // 돼지 저금통은 의심하는 10초를 1.5초로, 연 컵을 보여 주는 8초를 0.5초로, 40차례를 8차례로 줄인다. 벽바둑은 3인전 결과를 보여 주는 15초를 0.8초로 줄인다.
-// 그라데이션은 공개한 숫자를 보여 주는 6초를 0.5초로, 대국 결과를 보여 주는 12초를 0.8초로 줄인다. 인디언 포커는 판 결과를 보여 주는 8초를 0.7초로, 60판을 12판으로 줄인다.
+// 그라데이션은 공개한 숫자를 보여 주는 6초를 0.5초로, 대국 결과를 보여 주는 12초를 0.8초로 줄인다. 인디언 포커는 판 결과를 보여 주는 8초를 0.7초로, 60판을 12판으로 줄인다. 나인 멘스 모리스는 판 결과를 보여 주는 12초를 0.9초로 줄인다.
 const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 6000, countMs: 700').replaceAll("gapMs: 6000 }", "gapMs: 900 }")
   .replace('hexagon: { memoMs: 30000,', 'hexagon: { mainBoards: 3, memoMs: 1200,')
   .replace("'time-auction': { readyMs: 5000,", "'time-auction': { rounds: 5, readyMs: 1500,")
@@ -29,8 +29,9 @@ const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 6000, cou
   .replace("'piggy-bank': { putMs: 45000, showMs: 8000, guessMs: 90000 }", "'piggy-bank': { putMs: 45000, showMs: 500, guessMs: 90000, doubtMs: 1500, maxTurns: 8 }")
   .replace("'wall-baduk': { turnMs: 90000, placeMs: 90000, showMs: 15000 }", "'wall-baduk': { turnMs: 90000, placeMs: 90000, showMs: 800 }")
   .replace('gradation: { placeMs: 300000, pickMs: 30000, showMs: 6000, betweenMs: 12000 }', 'gradation: { placeMs: 300000, pickMs: 30000, showMs: 500, betweenMs: 800 }')
-  .replace("'indian-poker': { betMs: 60000, showMs: 8000 }", "'indian-poker': { betMs: 60000, showMs: 700, maxHands: 12 }");
-assert.ok(config.includes('gapMs: 6000, countMs: 700') && config.includes('gapMs: 900 }') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes('doubtMs: 1500, maxTurns: 8 }') && config.includes('placeMs: 90000, showMs: 800 }') && config.includes('showMs: 500, betweenMs: 800 }') && config.includes('showMs: 700, maxHands: 12 }'), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
+  .replace("'indian-poker': { betMs: 60000, showMs: 8000 }", "'indian-poker': { betMs: 60000, showMs: 700, maxHands: 12 }")
+  .replace("'nine-mens-morris': { turnMs: 90000, showMs: 12000 }", "'nine-mens-morris': { turnMs: 90000, showMs: 900 }");
+assert.ok(config.includes('gapMs: 6000, countMs: 700') && config.includes('gapMs: 900 }') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes('doubtMs: 1500, maxTurns: 8 }') && config.includes('placeMs: 90000, showMs: 800 }') && config.includes('showMs: 500, betweenMs: 800 }') && config.includes('showMs: 700, maxHands: 12 }') && config.includes('turnMs: 90000, showMs: 900 }'), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
 const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
 const base = `http://127.0.0.1:${relay.port}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
@@ -348,6 +349,25 @@ async function uiStep() {
     if (raise && r < 0.9) return click(raise) ? '더 걸기' : null;
     return click(byText('.ip-ctl .btn', '포기')) ? '포기' : null;
   }
+  if (g.id === 'nine-mens-morris') {
+    // 내 차례: 놓을 점(옮길 말과 갈 점)을 누르고, 밀이 되면 뗄 상대 말을 누른 뒤 맨 아래 버튼으로 둔다. 밀이 되는 수가 있으면 대개 그 수를 고른다
+    if (v.phase !== 'play' || v.pids[v.cur] !== s.uid) return null;
+    const go = document.querySelector('.nm-acts .btn.primary.wide');
+    if (go && !go.disabled) return click(go) ? '두기' : null;
+    const can = all('.nm-pt.can:not(.out)');
+    if (can.length) return click(any(can)) ? '뗄 말 선택' : null;
+    const nm = await import('/games/nine-mens-morris.logic.js');
+    const key = `${g.gid}:${v.seq}:${v.ply}`;
+    if (!window.__nm || window.__nm.key !== key) {                       // 새로고침하면 고르던 것이 지워지므로 새로 정한다
+      const moves = nm.legalMoves(v, v.cur);
+      const mills = moves.filter((m) => nm.millsAfter(v.board, v.cur, m.from, m.to).length);
+      window.__nm = { key, move: mills.length && Math.random() < 0.85 ? any(mills) : any(moves) };
+    }
+    const m = window.__nm.move;
+    const pt = (i) => document.querySelector(`.nm-pt[aria-label="${nm.POINTS[i]}"]`);
+    if (m.from !== null && !document.querySelector('.nm-pt.sel, .nm-pt.leaving')) return click(pt(m.from)) ? '말 선택' : null;
+    return click(pt(m.to)) ? '점 선택' : null;
+  }
   return null;
 }
 
@@ -428,7 +448,7 @@ async function reloadHost() {
   assert.equal(await host.evaluate(() => window.__engine.recovered), true);
 }
 
-// ───── 게임 14개 ─────
+// ───── 게임 15개 ─────
 let pending = [];
 const bg = (promise) => pending.push(promise.catch((e) => errors.push(`끼워 넣은 상황 실패: ${e.message}`)));
 let skipped = false;
@@ -677,6 +697,45 @@ if (N >= 6) {
   assert.equal(r14.eliminated.length, 1);
   assert.ok(seenIp && turnReload && forcedIp, '카드가 보이는 곳, 차례인 폰 새로고침, 차례 넘기기를 한 번씩은 봤어야 한다');
   log(`  인디언 포커: ${hands}판, 끝난 모양 ${[...kinds].join('·')}`);
+}
+
+// 나인 멘스 모리스: 말을 놓고 옮기고, 밀을 만들면 상대 말을 뗀다. 공용 화면의 시간 초과 처리(그 판 패배)와 새로고침을 본다
+{
+  const two = pair(6, 14);
+  const seenNm = { takes: false, moved: false, flew: false };
+  let forcedNm = false, turnReloadNm = false;
+  const r15 = await playThrough('나인 멘스 모리스', two, { capSec: 300, shotAt: 40, chaos: async (k) => {
+    const st = await host.evaluate(() => { const g = window.__engine.s.game; if (!g || g.id !== 'nine-mens-morris') return null; const s = g.st; return { phase: s.phase, gameNo: s.gameNo, ply: s.ply, cur: s.cur === null ? null : s.pids[s.cur], inHand: s.hand[0] + s.hand[1], on: [0, 1].map((x) => s.board.filter((y) => y === x).length), took: s.log.some((m) => m.take !== null), hist: s.history.length }; }).catch(() => null);
+    if (!st) return;
+    if (st.took) seenNm.takes = true;
+    if (st.phase === 'play' && st.inHand === 0 && st.ply > 18) seenNm.moved = true;
+    if (st.phase === 'play' && st.inHand === 0 && st.on.includes(3)) seenNm.flew = true;
+    if (k === 15) { await reloadHost(); log('  공용 화면 새로고침 → 같은 판에서 이어짐'); }
+    if (k >= 25 && !turnReloadNm && st.phase === 'play' && st.cur) {
+      const p = two.find((x) => x.uid === st.cur);
+      turnReloadNm = true;
+      await reloadPhone(p);
+      await p.page.waitForSelector('.nm-board .nm-pt');
+      log('  차례인 폰 새로고침 → 같은 차례에서 다시 고름');
+    }
+    if (!forcedNm && st.phase === 'play' && st.gameNo === 1 && st.ply >= 22 && await host.$('button:has-text("시간 초과로 처리")')) {
+      forcedNm = true;
+      await host.click('button:has-text("시간 초과로 처리")');
+      assert.equal(await host.evaluate(() => window.__engine.s.game.st.history.length), st.hist, '한 번 눌러서는 처리되지 않는다');
+      await host.click('button:has-text("한 번 더 누르면 실행")');
+      await host.waitForFunction((n) => window.__engine.s.game.st.history.length > n, st.hist);
+      const res = await host.evaluate(() => { const s = window.__engine.s.game.st; return { why: s.res.why, win: s.pids[s.res.win] }; });
+      assert.equal(res.why, 'time');
+      assert.notEqual(res.win, st.cur, '차례였던 사람이 그 판을 진다');
+      log('  공용 화면에서 시간 초과로 처리 → 차례였던 사람이 첫 판을 짐');
+    }
+  } });
+  assert.equal(r15.rankings.length, 2);
+  assert.equal(r15.eliminated.length, 1);
+  assert.ok(/승리 · 2 대 [01]/.test(r15.rankings[0].label), r15.rankings[0].label);
+  assert.ok(forcedNm && turnReloadNm, '시간 초과 처리와 차례인 폰 새로고침을 한 번씩은 해 봤어야 한다');
+  assert.ok(seenNm.moved, '옮기는 단계까지 갔어야 한다');
+  log(`  나인 멘스 모리스: ${r15.note}, 밀로 말을 뗀 적 ${seenNm.takes ? '있음' : '없음'}, 세 개로 날아다닌 적 ${seenNm.flew ? '있음' : '없음'}`);
 }
 
 await settle('마지막 확인');
