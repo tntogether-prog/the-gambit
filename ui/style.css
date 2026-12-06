@@ -298,7 +298,7 @@ body.phone .rr-ring { width: min(100%, 17.5em); font-size: .85em; } body.phone .
 .pb-ticket { margin-top: .45em; text-align: center; } .pb-ticket.armed { display: flex; align-items: center; justify-content: center; gap: .5em; flex-wrap: wrap; } .pb-ticket .btn { padding: .35em .9em; }
 body.phone .pb-players { gap: .35em; font-size: .88em; } body.phone .pb-player { padding: .3em .5em; gap: .15em .4em; } body.phone .pb-score { font-size: 1.2em; } body.phone .pb-slots { gap: .45em; }
 body.phone .pb-cup i, body.phone .pb-tk i, body.phone .pb-role { display: none; } body.phone .pb-cup { padding: 0 .5em; } body.phone .pb-cup.none { font-size: .8em; }   /* 폰: 컵은 번호만, 역할 이름표는 테두리 색으로 대신한다 */
-body.host .pb-players { font-size: 1.15em; }
+body.host .pb-players { font-size: 1.15em; } body.host .pb-who { flex-wrap: wrap; row-gap: .2em; } body.host .pb-who b { flex: 0 0 auto; max-width: 100%; }   /* 공용 화면: 이름표가 붙어도 이름이 잘리지 않게 이름표를 다음 줄로 넘긴다 */
 .final.g-piggy-bank { font-size: .85em; }
 
 /* 결! 합! */
