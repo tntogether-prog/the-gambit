@@ -55,6 +55,15 @@ export function timer(until, now, cls = '') {
   return `<span class="timer ${cls} ${ms < 10000 ? 'hot' : ''}" data-until="${until}">${left(ms)}</span>`;
 }
 
+/** 0.1초 단위로 적은 시간(예: 12.3). 0.1초 미만은 버린다. */
+export const tenths = (ms) => (Math.max(0, Math.floor(ms / 100)) / 10).toFixed(1);
+
+/** 흐른 시간 표시(위로 올라가는 시계). since부터 지금까지를 0.1초 단위로 보여 주고, startTicker가 숫자를 계속 갱신한다. */
+export function stopwatch(since, now, cls = '') {
+  if (!since) return '';
+  return `<span class="stopwatch ${cls}" data-since="${since}">${tenths(now - since)}</span>`;
+}
+
 // 0이 된 뒤에도 잠깐은 화면을 덮어 둔다. 공용 화면이 다음 문제를 여는 데 0.3초쯤(먼저 낸 입력을 기다리는 시간) 걸리고 폰에 닿는 데 조금 더 걸리는데,
 // 그 사이에 지난 문제 화면이 다시 비치지 않게 하려는 것이다. 다음 문제가 오면 화면을 새로 그리면서 사라진다.
 const COUNT_HOLD_MS = 1200;
@@ -98,6 +107,13 @@ export function demoAlert(ms = 2600) {
 }
 
 export function startTicker(root, getNow, onZero = null) {
+  // 위로 올라가는 시계(stopwatch)는 0.1초 단위라 더 자주 고친다
+  setInterval(() => {
+    const els = root.querySelectorAll('[data-since]');
+    if (!els.length) return;
+    const now = getNow();
+    for (const el of els) { const text = tenths(now - Number(el.getAttribute('data-since'))); if (el.textContent !== text) el.textContent = text; }
+  }, 50);
   const fired = new Set();
   const buzzed = new Map();           // 마감 시각 → 마지막으로 경고를 울린 초
   let flashing = false;

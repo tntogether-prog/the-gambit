@@ -42,8 +42,44 @@ const screenNow = () => { const pub = session && session.pub; return pub && pub.
 function render() {
   showAck();
   document.body.classList.toggle('is-paused', !!(session && session.pub && session.pub.paused));   // 멈춘 동안에는 마감 임박 경고도 멈춘다
+  document.body.classList.toggle('is-holding', !!hold);
   morph(app, html());
+  settleHold();
 }
+
+// ----- 누르고 있는 버튼(data-hold) -----
+// 누르는 순간에 data-hold의 입력을, 손을 떼는 순간에 data-hold-up의 입력을 보낸다(시간 경매).
+// 손을 뗀 것을 놓치면 시간이 계속 흐르므로, 화면을 벗어나거나 창이 가려질 때도 뗀 것으로 본다.
+let hold = null;                                                      // 지금 누르고 있는 손가락 { id }
+function holdDown(ev) {
+  const el = ev.target.closest && ev.target.closest('[data-hold]');
+  if (!el || el.disabled || hold || !session) return;
+  ev.preventDefault();
+  primeSound();
+  hold = { id: ev.pointerId };
+  session.sendGame(JSON.parse(el.getAttribute('data-hold')));
+  render();
+}
+function holdUp(ev) {
+  if (!hold || (ev && ev.pointerId !== undefined && ev.pointerId !== hold.id)) return;
+  hold = null;
+  const el = app.querySelector('[data-hold-up]');                     // 지금 화면의 버튼이 가진 입력을 보낸다(그사이 경매 번호가 바뀌었을 수 있다)
+  if (el && session) session.sendGame(JSON.parse(el.getAttribute('data-hold-up')));
+  render();
+}
+/** 서버는 누르고 있다고 아는데 실제로는 누르고 있지 않으면(새로고침, 일시정지 중에 뗌, 전송 실패) 뗀 것으로 알린다. */
+function settleHold() {
+  if (hold || !session || session.busy || !session.online || (session.pub && session.pub.paused)) return;
+  const el = app.querySelector('[data-hold-lost]');
+  if (el) session.sendGame(JSON.parse(el.getAttribute('data-hold-lost')));
+}
+app.addEventListener('pointerdown', holdDown);
+window.addEventListener('pointerup', holdUp);
+window.addEventListener('pointercancel', holdUp);
+window.addEventListener('blur', () => holdUp());
+document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') holdUp(); });
+app.addEventListener('contextmenu', (ev) => { if (ev.target.closest && ev.target.closest('[data-hold]')) ev.preventDefault(); });   // 길게 누르면 뜨는 메뉴를 막는다
+
 
 function shell(body) {
   const inApp = inAppBrowser();

@@ -227,6 +227,27 @@ body.host .final .bw-tile.big { font-size: 2em; } .final .score { font-size: 1.8
 .fs-reveal { display: grid; grid-template-columns: 1fr 1fr; gap: 1em; align-items: start; } .fs-reveal .fs-c { font-size: 1.1em; }
 .final.g-formula-signal { font-size: .8em; } .final.g-formula-signal .fs-reveal { gap: .6em; } .final.g-formula-signal .fs-reveal .panel { padding: .6em; } .final.g-formula-signal .fs-c { font-size: .85em; border-radius: .2em; } .final.g-formula-signal .fs-row { gap: .15em; }
 
+/* 시간 경매: 공통 시계 하나와 누르고 있는 버튼 하나 */
+.stopwatch { font-variant-numeric: tabular-nums; font-weight: 800; color: var(--mint); padding: 0 .2em; } .stopwatch.xl { font-size: 1.5em; }
+.ta-stage { min-height: 13em; justify-content: center; } .ta-clock { font-size: 3em; line-height: 1.1; } .ta-clock small { font-size: .35em; color: var(--dim); font-weight: 600; }
+.ta-players { display: flex; flex-direction: column; gap: .3em; margin-bottom: .7em; }
+.ta-players li { display: flex; align-items: center; gap: .5em; padding: .35em .6em; background: var(--panel); border: 1px solid transparent; border-radius: .5em; }
+.ta-players li.me { outline: 1px solid var(--blue); } .ta-players .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ta-players .pen { color: var(--dim); font-size: .85em; white-space: nowrap; }
+.ta-dots { color: var(--amber); letter-spacing: .05em; font-size: .8em; }
+.ta-hist { margin-top: .8em; } .ta-hist ol { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.2em, 1fr)); gap: .25em .4em; font-size: .88em; }
+.ta-hist li { display: flex; gap: .45em; padding: .12em .5em; background: var(--panel); border-radius: .4em; white-space: nowrap; overflow: hidden; } .ta-hist li > .quiet { flex: none; width: 1.3em; text-align: right; } .ta-hist li.none, .ta-hist li.tie { color: var(--dim); }
+.ta-hold { font: inherit; color: var(--ink); width: 100%; min-height: 11em; border-radius: 1.2em; border: 3px solid var(--blue); background: var(--panel2); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .4em; padding: 1em; cursor: pointer;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.ta-hold b { font-size: 1.7em; } .ta-hold span { color: var(--dim); font-size: .9em; }
+.ta-hold.on { border-color: var(--amber); background: #3a2c0c; } .ta-hold.on.run { border-color: var(--mint); background: #0d3324; }
+body.is-holding .ta-hold:not(:disabled) { transform: scale(.98); box-shadow: inset 0 0 0 .3em #ffffff22; }
+.ta-hold:disabled { border-color: var(--line); background: var(--panel); cursor: default; } .ta-hold:disabled b { color: var(--dim); }
+.ta-info { margin: .7em 0; }
+.ta-final { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: .9em; line-height: 1.25; }
+.ta-final th, .ta-final td { padding: .12em .4em; text-align: right; border-bottom: 1px solid var(--line); } .ta-final thead th { color: var(--dim); font-weight: 600; } .ta-final tr > th:first-child { text-align: left; color: var(--dim); font-weight: 600; }
+.ta-final td.win { color: #1c1300; background: var(--amber); font-weight: 700; } .ta-final .bad { color: var(--red); } .ta-final tfoot td, .ta-final tfoot th { border-bottom: 0; padding-top: .3em; }
+.final.g-time-auction { font-size: .76em; }
+
 /* 결! 합! */
 .gh-board { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6em; width: min(100%, 34em); margin: 0 auto; }
 .gh-tile { position: relative; padding: 0; border: 3px solid transparent; border-radius: .9em; background: none; cursor: default; display: block; }

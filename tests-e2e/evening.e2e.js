@@ -1,5 +1,5 @@
 // 실제 브라우저 시험. 로컬 시험 서버를 띄우고 크롬에서 공용 화면 1개(iPad 크기)와 폰 화면 여러 개를 열어
-// 화면의 버튼을 실제로 눌러 가며 입장 → 점검 → 만든 게임 모두(지금 8개)를 끝까지 진행한다. 도중에 폰 끊김, 새로고침, 공용 화면 새로고침을 넣는다.
+// 화면의 버튼을 실제로 눌러 가며 입장 → 점검 → 만든 게임 모두(지금 9개)를 끝까지 진행한다. 도중에 폰 끊김, 새로고침, 공용 화면 새로고침을 넣는다.
 //   npm install            (playwright-core 설치)
 //   node tests-e2e/evening.e2e.js          PHONES=17 SHOTS=폴더 CHROME=크롬경로 HOST_VP=1366x768 로 바꿀 수 있다
 
@@ -19,9 +19,11 @@ const log = (...a) => console.log(`[${((Date.now() - started) / 1000).toFixed(1)
 // 네모 세기의 문제 사이는 6초로 둔다. 폰들이 "준비 완료"를 눌러서 그보다 일찍 넘어가는 것을 확인하려는 것이다.
 const original = await readFile(new URL('../config.js', import.meta.url), 'utf8');
 // 헥사곤은 외우는 시간 30초를 1.2초로, 판 수 10판을 3판으로 줄인다(열 판의 흐름은 tests/의 규칙 시험과 가상 저녁 시험이 본다).
+// 시간 경매는 예고 5초를 1.5초로, 경매 19번을 5번으로 줄인다.
 const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 6000, countMs: 700').replaceAll("gapMs: 6000 }", "gapMs: 900 }")
-  .replace('hexagon: { memoMs: 30000,', 'hexagon: { mainBoards: 3, memoMs: 1200,');
-assert.ok(config.includes('gapMs: 6000, countMs: 700') && config.includes('gapMs: 900 }') && config.includes('mainBoards: 3, memoMs: 1200,'), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
+  .replace('hexagon: { memoMs: 30000,', 'hexagon: { mainBoards: 3, memoMs: 1200,')
+  .replace("'time-auction': { readyMs: 5000,", "'time-auction': { rounds: 5, readyMs: 1500,");
+assert.ok(config.includes('gapMs: 6000, countMs: 700') && config.includes('gapMs: 900 }') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,'), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
 const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
 const base = `http://127.0.0.1:${relay.port}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
@@ -217,6 +219,22 @@ async function uiStep() {
     type(first ? (v.round === 1 ? '111111111' : '18/3=24/4') : '12+3=10+6');
     return click(byText('.btn', '이 추측 내기')) ? '추측 제출' : null;
   }
+  if (g.id === 'time-auction') {
+    // 누르고 있는 버튼: 손가락을 대는 것(pointerdown)과 떼는 것(pointerup)을 화면에 그대로 보낸다
+    const btn = document.querySelector('.ta-hold');
+    if (!btn || btn.disabled) return null;
+    const mem = window.__ta && window.__ta.round === v.round ? window.__ta : (window.__ta = { round: v.round, join: Math.random() < 0.75, down: false });
+    if (v.phase === 'ready' && !pv.holding && !mem.down && mem.join) {
+      mem.down = true;
+      btn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 7 }));
+      return '버튼 누름';
+    }
+    if (v.phase === 'run' && pv.holding && Math.random() < 0.2) {
+      window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 7 }));
+      return '손 뗌';
+    }
+    return null;
+  }
   return null;
 }
 
@@ -297,7 +315,7 @@ async function reloadHost() {
   assert.equal(await host.evaluate(() => window.__engine.recovered), true);
 }
 
-// ───── 게임 8개 ─────
+// ───── 게임 9개 ─────
 let pending = [];
 const bg = (promise) => pending.push(promise.catch((e) => errors.push(`끼워 넣은 상황 실패: ${e.message}`)));
 let skipped = false;
@@ -359,6 +377,23 @@ assert.equal(r7.eliminated.length, 1);
 const r8 = await playThrough('수식 신호등', pair(1, 2), { shotAt: 6, chaos: async (k) => { if (k === 4) bg(sleepPhone(phones[2 % N], 1200)); } });
 await Promise.all(pending); pending = [];
 assert.equal(r8.rankings[0].label, '2차례에 맞힘', '첫째 사람이 2차례에 상대의 식을 맞혀야 한다');
+// 시간 경매: 여섯 명이 버튼을 누르고 있다가 뗀다. 누르던 폰을 새로고침하면 손을 뗀 것으로 처리되는지도 본다
+const six = phones.slice(3, 3 + Math.min(6, N));
+let lostSeen = false;
+const r9 = await playThrough('시간 경매', six, { capSec: 120, shotAt: 8, chaos: async () => {
+  if (lostSeen) return;
+  const holder = await host.evaluate(() => { const st = window.__engine.s.game && window.__engine.s.game.st; return st && st.phase === 'run' && Date.now() - st.startAt > 300 ? Object.keys(st.held)[0] || null : null; }).catch(() => null);
+  const p = holder && six.find((x) => x.uid === holder);
+  if (!p) return;
+  lostSeen = true;
+  await reloadPhone(p);
+  await host.waitForFunction((id) => { const st = window.__engine.s.game && window.__engine.s.game.st; return !st || !st.held[id]; }, holder, { timeout: 10000 });
+  log('  누르고 있던 폰 새로고침 → 손을 뗀 것으로 처리');
+} });
+assert.equal(r9.rankings.length, six.length);
+assert.equal(r9.eliminated.length, 1);
+assert.ok(lostSeen, '누르던 폰을 새로고침하는 상황을 한 번은 넣었어야 한다');
+assert.ok(r9.rankings.some((r) => !r.label.startsWith('표식 0개')), '한 명은 표식을 얻었어야 한다');
 
 await settle('마지막 확인');
 assert.deepEqual(errors, [], '브라우저 오류가 없어야 한다');

@@ -186,6 +186,63 @@ const SCENES = {
     await host.waitForSelector('.result');
     await snap(tag, '5-result', room);
   },
+
+  async 'time-auction'() {
+    const room = await open('시간 경매', 4);
+    const { host, phones } = room;
+    const tag = 'time-auction';
+    await snap(tag, '0-rules', room, [0]);
+    await host.click('button:has-text("게임 시작")');
+    await until(host, () => window.__engine.s.phase === 'play');
+    await snap(tag, '1-before-first', room);
+    const phase = (ph) => until(host, (x) => window.__engine.s.game && window.__engine.s.game.st.phase === x, ph);
+    const down = (i) => phones[i].dispatchEvent('.ta-hold', 'pointerdown', { pointerId: 1, bubbles: true });
+    const up = (i) => phones[i].evaluate(() => window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1 })));
+    const heldBy = (n) => until(host, (k) => Object.keys(window.__engine.s.game.st.held).length === k, n);
+    // 첫 경매: 가온·다온·라온이 누르고 나래는 누르지 않는다
+    await phase('ready');
+    for (const i of [0, 2, 3]) await down(i);
+    await heldBy(3);
+    await snap(tag, '2-ready', room);
+    await phase('run');
+    await sleep(1200);
+    await snap(tag, '3-run', room);
+    await up(2); await sleep(700); await up(3); await sleep(900); await up(0);
+    await phase('gap');
+    await snap(tag, '4-result', room);
+    // 남은 경매는 기다리는 시간만 줄여서 빨리 돌린다(규칙 숫자는 그대로). 누르는 사람과 시간을 바꿔 가며 낙찰, 불참을 섞는다
+    await host.evaluate(() => { const c = window.__engine.s.game.st.cfg; c.readyMs = 900; c.gapMs = 500; });
+    const plan = [[1, 3], [], [0, 1], [2], [1], [0, 3], [3], [1, 2], [], [0], [2, 3], [1], [0, 2], [3], [1], [0], [2], [1, 3]];
+    for (let k = 0; k < plan.length; k++) {
+      await until(host, (r) => { const g = window.__engine.s.game; return g && g.st.round === r && (g.st.phase === 'gap' || g.st.phase === 'ready'); }, k + 2);
+      for (const i of plan[k]) await down(i);
+      await heldBy(plan[k].length);
+      if (k === 8) await snap(tag, '5-midgame', room);
+      await until(host, (r) => { const g = window.__engine.s.game; return !g || g.st.round !== r || g.st.phase === 'run' || window.__engine.s.phase !== 'play'; }, k + 2);
+      for (const i of plan[k]) { await sleep(250 + 200 * plan[k].indexOf(i)); await up(i); }
+    }
+    await host.waitForSelector('.result');
+    await snap(tag, '6-result', room);
+    // 여섯 명이 아무도 누르지 않으면 모두 동률이라 꼴찌 결정 단판으로 간다(화면이 가장 빽빽한 경우)
+    const six = await open('시간 경매', 6);
+    await six.host.click('button:has-text("게임 시작")');
+    await until(six.host, () => window.__engine.s.phase === 'play');
+    await six.host.evaluate(() => { const c = window.__engine.s.game.st.cfg; c.readyMs = 300; c.gapMs = 200; });
+    await until(six.host, () => !!window.__engine.s.game.st.playoff);
+    await six.host.evaluate(() => { const c = window.__engine.s.game.st.cfg; c.readyMs = 5000; c.gapMs = 6000; window.__engine.s.game.st.until += 5000; });
+    await sleep(900);
+    await snap(tag, '7-playoff-notice', six);
+    await until(six.host, () => window.__engine.s.game.st.phase === 'ready');
+    const d6 = (i) => six.phones[i].dispatchEvent('.ta-hold', 'pointerdown', { pointerId: 1, bubbles: true });
+    const u6 = (i) => six.phones[i].evaluate(() => window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1 })));
+    for (const i of [0, 1, 2, 3, 4]) await d6(i);
+    await until(six.host, () => Object.keys(window.__engine.s.game.st.held).length === 5);
+    await snap(tag, '8-playoff-ready', six);
+    await until(six.host, () => window.__engine.s.game.st.phase === 'run');
+    for (const i of [4, 3, 2, 1, 0]) { await sleep(400); await u6(i); }
+    await six.host.waitForSelector('.result');
+    await snap(tag, '9-playoff-result', six);
+  },
 };
 
 for (const [id, scene] of Object.entries(SCENES)) {

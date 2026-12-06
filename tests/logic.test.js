@@ -19,6 +19,7 @@ import * as tj from '../games/twelve-janggi.logic.js';
 import * as hx from '../games/hexagon.logic.js';
 import * as b2 from '../games/black-white-2.logic.js';
 import * as fs from '../games/formula-signal.logic.js';
+import * as ta from '../games/time-auction.logic.js';
 
 const T0 = 1_800_000_000_000;
 // 무작위 판 수. 기본은 빠른 확인용이고, GAMBIT_SCALE=1 로 돌리면 본문에 적힌 판 수(네모 세기 1만 판 등)를 전부 돈다.
@@ -1607,6 +1608,196 @@ test('수식 신호등: 무작위 자동 플레이(전체 2,000판), 비밀식�
     if (st.why === 'solved') solved++;
   }
   assert.ok(solved > 0, '맞혀서 끝난 판이 있어야 한다');
+});
+
+// ───────────────────────── 시간 경매 ─────────────────────────
+/**
+ * 시간 경매 한 판을 손으로 돌리는 도구. auction({ P1: 8400, P2: 7000 })은 다음 경매를 열고,
+ * 적힌 사람들이 예고 중에 버튼을 누른 뒤 신호부터 적힌 ms가 지난 순간에 손을 뗀다. 적히지 않은 사람은 불참이다.
+ * 값이 null이면 끝까지 떼지 않는다(시간이 바닥나서 닫힌다). 그 경매의 기록(끝난 뒤에만 공개되는 것)을 돌려준다.
+ */
+function taOpen(n, config = {}) {
+  const box = { st: ta.createState({ players: people(n), config, seed: 5, now: T0 }) };
+  const api = {
+    box,
+    ready() { const t = nextTimer(ta, box.st); assert.match(t.id, /^gap/); tick(ta, box, t.id, t.at); assert.equal(box.st.phase, 'ready'); return box.st.startAt; },
+    auction(holds) {
+      const start = api.ready();
+      const r = box.st.round;
+      for (const id of Object.keys(holds)) assert.equal(act(ta, box, id, { t: 'down', r }, start - 2000).ok, true);
+      tick(ta, box, 'go' + r, start);
+      const ups = Object.entries(holds).filter(([, ms]) => ms !== null).sort((a, b) => a[1] - b[1]);
+      for (const [id, ms] of ups) if (box.st.phase === 'run' && box.st.round === r) assert.equal(act(ta, box, id, { t: 'up', r }, start + ms).ok, true);
+      if (box.st.phase === 'run' && box.st.round === r) { const t = nextTimer(ta, box.st); assert.equal(t.id, 'end' + r); tick(ta, box, t.id, t.at); }
+      return box.st.log[box.st.log.length - 1];
+    },
+  };
+  return api;
+}
+
+test('시간 경매: 매뉴얼 손계산 (최고 8.4초 동률이면 유찰이고 세 사람 모두 차감, 20초를 썼는데 21초를 쓴 사람이 있으면 표식은 넘어가고 20초도 사라진다)', () => {
+  const g = taOpen(4);
+  assert.deepEqual(Object.values(g.box.st.bal), [6000, 6000, 6000, 6000]);            // 600.0초씩
+  // A 8.4초, B 8.4초, C 7.0초. 0.1초 미만은 버리므로 8.43초와 8.49초는 같은 8.4초다
+  const first = g.auction({ P1: 8430, P2: 8499, P3: 7050 });
+  assert.deepEqual([first.kind, first.winner, first.top], ['tie', null, 84]);
+  assert.deepEqual(first.bids, { P1: 84, P2: 84, P3: 70 });
+  assert.deepEqual(g.box.st.bal, { P1: 5916, P2: 5916, P3: 5930, P4: 6000 });         // 유찰이어도 세 시간은 각각 차감
+  assert.deepEqual(Object.values(g.box.st.tokens), [0, 0, 0, 0]);
+  // 경매 뒤에 알리는 것은 낙찰자와 가장 긴 시간뿐이다
+  const pub = ta.publicView(g.box.st);
+  assert.deepEqual(pub.hist, [{ round: 1, kind: 'tie', winner: null, top: 84 }]);
+  assert.ok(!JSON.stringify(pub).includes('bids') && !('bal' in pub) && pub.final === null);
+  assert.deepEqual(ta.playerView(g.box.st, 'P1'), { holding: false, inPlayoff: true }); // 남은 시간은 본인에게도 주지 않는다
+  // 20초 대 21초
+  const second = g.auction({ P1: 20000, P2: 21000 });
+  assert.deepEqual([second.kind, second.winner, second.top], ['win', 'P2', 210]);
+  assert.deepEqual([g.box.st.tokens.P1, g.box.st.tokens.P2, g.box.st.bal.P1, g.box.st.bal.P2], [0, 1, 5716, 5706]);
+  // 하위 입찰끼리 같은 것은 유찰이 아니다
+  const third = g.auction({ P1: 3000, P3: 3000, P4: 5000 });
+  assert.deepEqual([third.kind, third.winner], ['win', 'P4']);
+});
+
+test('시간 경매: 매뉴얼 손계산 (잔액 2.3초로 4.0초까지 누르면 2.3초만 쓰고 잔액 0, 그 뒤로는 눌러도 낙찰 대상이 아니다)', () => {
+  const g = taOpen(2, { budgetMs: 10000 });
+  assert.equal(g.auction({ P1: 7700 }).winner, 'P1');                                  // 혼자 7.7초: 낙찰, 잔액 2.3초
+  assert.equal(g.box.st.bal.P1, 23);
+  // P1이 4.0초까지 누르려 해도 2.3초에서 시간이 바닥난다. 누르고 있는 사람이 모두 바닥나면 경매를 닫는다
+  const start = g.ready();
+  act(ta, g.box, 'P1', { t: 'down', r: 2 }, start - 1000);
+  act(ta, g.box, 'P2', { t: 'down', r: 2 }, start - 1000);
+  tick(ta, g.box, 'go2', start);
+  assert.equal(act(ta, g.box, 'P2', { t: 'up', r: 2 }, start + 1000).ok, true);
+  assert.equal(g.box.st.phase, 'run');
+  assert.deepEqual(ta.timers(g.box.st), [{ id: 'end2', at: start + 2300 }]);
+  tick(ta, g.box, 'end2', start + 2300);
+  assert.deepEqual(g.box.st.log[1].bids, { P1: 23, P2: 10 });                          // min(4.0, 2.3) = 2.3
+  assert.deepEqual([g.box.st.log[1].winner, g.box.st.bal.P1, g.box.st.round, g.box.st.phase], ['P1', 0, 3, 'gap']);
+  // 닫힌 뒤에 손을 떼면(지금 화면의 경매 번호로 온다) 아무 일도 없다
+  assert.equal(act(ta, g.box, 'P1', { t: 'up', r: 3 }, start + 4000).ok, true);
+  // 잔액 0인 사람만 누르면 아무도 참여하지 않은 것이다: 표식을 버린다
+  const none = g.auction({ P1: 3000 });
+  assert.deepEqual([none.kind, none.winner, none.top, none.bids], ['none', null, null, {}]);
+  // 잔액 0인 사람이 더 오래 눌러도 낙찰은 시간이 남은 사람에게 간다
+  const fourth = g.auction({ P1: null, P2: 500 });
+  assert.deepEqual([fourth.kind, fourth.winner, fourth.top, fourth.bids], ['win', 'P2', 5, { P2: 5 }]);
+  assert.deepEqual(g.box.st.tokens, { P1: 2, P2: 1 });
+});
+
+test('시간 경매: 매뉴얼 손계산 (표식 2개씩에 잔액 0.8초와 1.1초면 0.8초 쪽이 꼴찌), 2~5명에서는 피스가 없다', () => {
+  const g = taOpen(3, { budgetMs: 10000, rounds: 7 });
+  g.auction({ P1: 4600 }); g.auction({ P1: 4600 });                                     // P1: 표식 2, 9.2초 사용
+  g.auction({ P2: 4400 }); g.auction({ P2: 4500 });                                     // P2: 표식 2, 8.9초 사용
+  g.auction({ P3: 100 }); g.auction({ P3: 100 }); g.auction({ P3: 100 });               // P3: 표식 3
+  assert.ok(ta.isOver(g.box.st));
+  assert.deepEqual([g.box.st.tokens, g.box.st.bal], [{ P1: 2, P2: 2, P3: 3 }, { P1: 8, P2: 11, P3: 97 }]);
+  const res = ta.getResult(g.box.st);
+  assert.deepEqual(res.rankings.map((r) => [r.ids[0], r.rank]), [['P3', 1], ['P2', 2], ['P1', 3]]);
+  assert.deepEqual(res.eliminated, ['P1']);
+  assert.equal(res.rankings[2].label, '표식 2개 · 남은 시간 0.8초');
+  assert.deepEqual(res.rewards, []);                                                    // 6명이 아니면 꼴찌 한 명만 기록
+  assert.equal(g.box.st.playoff, null);
+  // 끝난 뒤에는 남은 시간과 경매별 기록이 모두 공개된다
+  const pub = ta.publicView(g.box.st);
+  assert.deepEqual([pub.out, pub.final.bal, pub.final.log.length], ['P1', { P1: 8, P2: 11, P3: 97 }, 7]);
+});
+
+test('시간 경매: 꼴찌가 표식과 남은 시간까지 같으면 그들끼리 새 10초로 단판, 또 같으면 추첨. 6명이면 표식 최다 1명에게 피스', () => {
+  // 2명: 한 번뿐인 경매가 유찰이고 둘이 똑같이 썼다 → 단판. 짧게 누른 쪽이 꼴찌이고, 10초를 넘겨 눌러도 10.0초까지만 친다
+  const a = taOpen(2, { rounds: 1 });
+  assert.equal(a.auction({ P1: 3000, P2: 3000 }).kind, 'tie');
+  assert.deepEqual([a.box.st.phase, a.box.st.round, a.box.st.playoff.ids, a.box.st.playoff.bal], ['gap', 2, ['P1', 'P2'], { P1: 100, P2: 100 }]);
+  assert.deepEqual(ta.publicView(a.box.st).playoff, { ids: ['P1', 'P2'], sec: 10 });
+  const po = a.auction({ P1: 2000, P2: null });
+  assert.deepEqual([po.kind, po.bids, po.out, po.lot], ['playoff', { P1: 20, P2: 100 }, 'P1', false]);
+  assert.deepEqual(a.box.st.bal, { P1: 5970, P2: 5970 });                               // 단판의 10초는 따로이고 장부는 그대로다
+  assert.deepEqual(ta.getResult(a.box.st).eliminated, ['P1']);
+  // 6명이 아무도 누르지 않았다 → 모두 동률이라 여섯 명이 단판. 둘만 누르면 누르지 않은 넷 가운데 추첨
+  const b = taOpen(6, { rounds: 2 });
+  assert.equal(b.auction({}).kind, 'none'); assert.equal(b.auction({}).kind, 'none');
+  assert.equal(b.box.st.playoff.ids.length, 6);
+  const po2 = b.auction({ P1: 3000, P2: 2000 });
+  assert.ok(po2.lot && ['P3', 'P4', 'P5', 'P6'].includes(po2.out));
+  const res = ta.getResult(b.box.st);
+  assert.deepEqual(res.eliminated, [po2.out]);
+  assert.deepEqual(res.rewards, []);                                                    // 1위가 표식과 남은 시간까지 같으면 피스 없음
+  assert.equal(res.rankings[5].ids[0], po2.out);
+  assert.deepEqual(res.rankings.map((r) => r.rank), [1, 1, 1, 1, 1, 6]);
+  // 단판 대상이 아닌 사람은 누를 수 없다
+  const c = taOpen(3, { rounds: 1 });
+  c.auction({ P3: 1000 });
+  assert.deepEqual(c.box.st.playoff.ids, ['P1', 'P2']);
+  c.ready();
+  assert.equal(act(ta, c.box, 'P3', { t: 'down', r: 2 }, c.box.st.startAt - 500).ok, false);
+  assert.deepEqual(ta.playerView(c.box.st, 'P3'), { holding: false, inPlayoff: false });
+  // 6명, 1위가 한 명이면 피스 1개
+  const d = taOpen(6, { rounds: 2 });
+  d.auction({ P4: 1000, P5: 2000 }); d.auction({ P1: 500, P6: 400 });
+  assert.equal(d.box.st.playoff, null);                                                 // 꼴찌는 표식 0에 가장 많이 쓴 P4
+  const res2 = ta.getResult(d.box.st);
+  assert.deepEqual(res2.eliminated, ['P4']);
+  assert.deepEqual(res2.rewards.map((w) => [w.ids, w.amount, w.unit]), [[['P1'], 1, '피스']]);   // 표식 1개씩인 P5와 P1 가운데 시간이 더 남은 P1
+});
+
+test('시간 경매: 예고 중에 떼면 불참, 신호 뒤에는 못 누름, 대신 진행과 일시정지', () => {
+  const g = taOpen(3);
+  const start = g.ready();
+  assert.equal(act(ta, g.box, 'P1', { t: 'down', r: 1 }, start - 4000).ok, true);
+  assert.equal(act(ta, g.box, 'P1', { t: 'down', r: 1 }, start - 3900).ok, false);     // 이미 누르고 있다
+  assert.equal(act(ta, g.box, 'P2', { t: 'down', r: 1 }, start - 3000).ok, true);
+  assert.equal(act(ta, g.box, 'P2', { t: 'up', r: 1 }, start - 100).ok, true);         // 신호 0.1초 전에 뗌: 불참
+  assert.equal(act(ta, g.box, 'P3', { t: 'down', r: 7 }, start - 100).ok, false);      // 다른 경매 번호
+  assert.equal(act(ta, g.box, 'X', { t: 'down', r: 1 }, start - 100).ok, false);       // 참가자가 아님
+  assert.equal(act(ta, g.box, '@host', { t: 'force' }, start - 100).ok, false);        // 예고 중에는 대신 진행할 일이 없다
+  assert.deepEqual(ta.playerView(g.box.st, 'P1'), { holding: true, inPlayoff: true });
+  assert.ok(!JSON.stringify(ta.publicView(g.box.st)).includes('held'));                // 누가 누르고 있는지는 공개 정보에 없다
+  tick(ta, g.box, 'go1', start);
+  assert.deepEqual([g.box.st.phase, g.box.st.in], ['run', ['P1']]);
+  assert.equal(ta.publicView(g.box.st).startAt, start);                                // 공통 시계
+  assert.equal(act(ta, g.box, 'P3', { t: 'down', r: 1 }, start + 500).ok, false);      // 신호 뒤에는 못 낀다
+  // 일시정지 20초: 멈춘 시간은 누른 시간에 넣지 않는다
+  ta.shiftTime(g.box.st, 20000);
+  assert.equal(act(ta, g.box, 'P1', { t: 'up', r: 1 }, start + 20000 + 3250).ok, true);
+  assert.deepEqual(g.box.st.log[0].bids, { P1: 32 });
+  // 경매 사이의 대신 진행: 바로 예고로. 경매 도중의 대신 진행: 누르고 있는 사람이 지금 뗀 것으로 하고 닫는다
+  assert.equal(act(ta, g.box, '@host', { t: 'force' }, start + 30000).ok, true);
+  assert.equal(g.box.st.phase, 'ready');
+  const s2 = g.box.st.startAt;
+  act(ta, g.box, 'P2', { t: 'down', r: 2 }, s2 - 100); act(ta, g.box, 'P3', { t: 'down', r: 2 }, s2 - 100);
+  tick(ta, g.box, 'go2', s2);
+  assert.equal(act(ta, g.box, 'P3', { t: 'up', r: 2 }, s2 + 1000).ok, true);
+  assert.equal(act(ta, g.box, '@host', { t: 'force' }, s2 + 5000).ok, true);
+  assert.deepEqual([g.box.st.log[1].bids, g.box.st.log[1].winner], [{ P2: 50, P3: 10 }, 'P2']);
+  assert.deepEqual(ta.playerView(g.box.st, 'P2'), { holding: false, inPlayoff: true }); // 닫히면 모두 뗀 것으로 돌아간다
+});
+
+test('시간 경매: 무작위 자동 플레이(전체 3,000판), 표식은 19개를 넘지 않고 누구도 600.0초 넘게 쓰지 못하며 남은 시간과 참여 여부는 끝날 때까지 공개 정보에 없다', () => {
+  let playoffs = 0, ties = 0, piece = 0;
+  for (let seed = 1; seed <= runs(3000); seed++) {
+    const n = 2 + (seed % 5);
+    const { st, result } = playOut(ta, n, seed, { check: (s, pub) => {
+      const wins = s.log.filter((e) => e.kind === 'win').length;
+      assert.equal(Object.values(s.tokens).reduce((a, b) => a + b, 0), wins);
+      assert.ok(wins <= 19 && s.log.filter((e) => e.kind !== 'playoff').length <= 19);
+      for (const id of s.pids) {
+        assert.ok(s.bal[id] >= 0 && s.bal[id] <= 6000);
+        assert.equal(6000 - s.bal[id], s.log.filter((e) => e.kind !== 'playoff').reduce((a, e) => a + (e.bids[id] || 0), 0));   // 차감액 = 누른 시간의 합
+      }
+      if (s.phase === 'over') return;
+      assert.ok(pub.final === null && pub.out === null && !JSON.stringify(pub).includes('bids'));
+      assert.deepEqual(Object.keys(ta.playerView(s, s.pids[0])).sort(), ['holding', 'inPlayoff']);
+    } });
+    assert.equal(result.eliminated.length, 1);
+    assert.equal(result.rankings.length, n);
+    const worst = st.pids.slice().sort((a, b) => st.tokens[a] - st.tokens[b] || st.bal[a] - st.bal[b])[0];
+    const out = result.eliminated[0];
+    assert.deepEqual([st.tokens[out], st.bal[out]], [st.tokens[worst], st.bal[worst]], '꼴찌는 표식이 가장 적고 그중 시간이 가장 적게 남은 사람');
+    assert.ok(result.rewards.length <= (n === 6 ? 1 : 0));
+    if (st.playoff) playoffs++;
+    ties += st.log.filter((e) => e.kind === 'tie').length;
+    piece += result.rewards.length;
+  }
+  assert.ok(ties > 0, '유찰이 한 번은 나와야 한다');
 });
 
 // ───────────────────────── 공통 ─────────────────────────

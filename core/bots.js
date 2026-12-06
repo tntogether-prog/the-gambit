@@ -96,6 +96,19 @@ export const BOTS = {
     return { t: 'guess', m: pub.match, r: pub.round, g: fits.length && rng.next() < 0.75 ? rng.pick(fits) : junk() };
   },
 
+  // 시간 경매: 예고 때 버튼을 누르고, 신호 뒤에는 조금 버티다가 뗀다. 자기 남은 시간은 봇도 모른다.
+  // 연습 상대는 memo에 "이번 경매에 낄지"를 적어 두고 그대로 한다. 자동 시험에서는 그때그때 정하고, 가끔 예고 중에 마음을 바꿔 뗀다.
+  'time-auction'(pub, priv, me, rng, now, memo = null) {
+    if (!priv || !priv.inPlayoff) return null;
+    if (pub.phase === 'run') return priv.holding && rng.next() < 0.35 ? { t: 'up', r: pub.round } : null;
+    if (pub.phase !== 'gap' && pub.phase !== 'ready') return null;
+    if (priv.holding) return !memo && rng.next() < 0.05 ? { t: 'up', r: pub.round } : null;
+    if (pub.phase !== 'ready') return null;
+    if (!memo) return rng.next() < 0.5 ? { t: 'down', r: pub.round } : null;
+    if (!memo.ta || memo.ta.round !== pub.round) memo.ta = { round: pub.round, join: rng.next() < 0.7 };
+    return memo.ta.join ? { t: 'down', r: pub.round } : null;
+  },
+
   // 헥사곤: 숫자는 가려져 있으므로, 사람이 외운 것을 흉내 내려고 판 번호로 숫자를 되찾는다.
   // 이미 나온 줄의 목록은 화면에 없어서 봇도 모른다. 그래서 자동 시험에서는 이미 나온 줄을 다시 부르기도 한다.
   // 연습 상대는 memo(자기만 쓰는 메모)를 넘겨 준다. 그러면 방금 나온 답을 볼 때마다 적어 두고, 적어 둔 줄은 다시 부르지 않는다.
@@ -124,6 +137,7 @@ export function junkAction(rng) {
     { t: 'play', s: 0, r: 0, n: 5 }, { t: 'name', b: -5, cards: [1, 2, 3] }, { t: 'move', g: 0, m: -1, from: 0, to: 3 },
     { t: 'secret', m: 1, f: '1+1=3+0+0' }, { t: 'secret', m: 1, f: '12+3=15' }, { t: 'guess', m: 1, r: 99, g: '111111111' }, { t: 'guess', m: 1, r: 1, g: '12+3' },
     { t: 'play', s: 1, r: 1, n: -3 }, { t: 'play', s: 1, r: 1, n: 1.5 }, { t: 'play', s: 1, r: 1, n: 500 }, { t: 'buzz', b: -1 }, { t: 'name', b: -5, cells: [0, 1, 2] },
+    { t: 'down', r: -1 }, { t: 'up', r: 999 }, { t: 'down' },
     { t: 'nope' }, {},
   ]);
 }

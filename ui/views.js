@@ -8,6 +8,7 @@ import * as twelveJanggi from '../games/twelve-janggi.view.js';
 import * as hexagon from '../games/hexagon.view.js';
 import * as blackWhite2 from '../games/black-white-2.view.js';
 import * as formulaSignal from '../games/formula-signal.view.js';
+import * as timeAuction from '../games/time-auction.view.js';
 
 export const VIEWS = {
   'square-count': squareCount,
@@ -18,4 +19,5 @@ export const VIEWS = {
   hexagon,
   'black-white-2': blackWhite2,
   'formula-signal': formulaSignal,
+  'time-auction': timeAuction,
 };

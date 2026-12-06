@@ -40,6 +40,7 @@ export const CONFIG = {
     'twelve-janggi': { turnMs: 90000 },                                      // 한 수 90초
     'black-white-2': { turnMs: 30000, chooseMs: 30000 },                                      // 수 내기 30초(지나면 0), 첫 선 지정 30초(지나면 추첨)
     'formula-signal': { secretMs: 300000, guessMs: 300000 },                                   // 비밀식 정하기 5분, 추측 한 차례 5분
+    'time-auction': { readyMs: 5000, gapMs: 6000 },                                            // 경매 예고 5초, 경매 사이에 결과를 보여 주는 시간 6초(각자 600초, 19번은 규칙 파일에 있다)
     hexagon: { memoMs: 30000, nameMs: 10000, silenceMs: 90000, boardMs: 300000, gapMs: 6000 },   // 외우기 30초, 버저 뒤 10초, 버저 없이 90초면 닫음, 한 판 최장 5분
   },
 };
