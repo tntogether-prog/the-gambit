@@ -369,7 +369,23 @@ body.host .gr-spot > .gr-cup { font-size: 3.4em; }
 .gr-tip .bad { color: var(--red); }
 body.phone .gr-status { font-size: 1em; margin: .1em 0 .3em; } body.phone .gr-status .timer.xl { font-size: 1.25em; }
 body.phone .gr-duel .score { font-size: 1.9em; } body.phone .gr-spot > .gr-cup { font-size: 1.8em; }
-.final.g-gradation { font-size: .85em; } body.host .final .gr-spot > .gr-cup { font-size: 2em; }
+.gr-over { display: flex; flex-direction: column; gap: .2em; } .final.g-gradation { font-size: .9em; }
+
+/* 인디언 포커 */
+.ip-card { display: inline-grid; place-items: center; width: 1.7em; height: 2.3em; font-size: 2.4em; font-style: normal; font-weight: 800; font-variant-numeric: tabular-nums; border-radius: .22em; border: 3px solid #8a93a5; background: #f3f5f8; color: #0c0e13; box-shadow: 0 .12em .35em #0009; margin: .12em 0 .1em; }
+.ip-card.back { background: repeating-linear-gradient(45deg, #2a3350 0 .22em, #1e2640 .22em .44em); color: #8a93a5; }
+.ip-card.won { outline: .1em solid var(--amber); outline-offset: .07em; } .ip-card.seen { border-color: var(--amber); }
+body.host .ip-card { font-size: 3.8em; }
+.ip-stack { font-size: 1.05em; } .ip-stack b { font-size: 1.5em; font-variant-numeric: tabular-nums; }
+.ip-pot { align-self: center; display: flex; flex-direction: column; align-items: center; gap: .1em; min-width: 4.5em; text-align: center; } .ip-pot > b { font-size: 2.4em; line-height: 1; color: var(--amber); font-variant-numeric: tabular-nums; }
+body.host .ip-pot > b { font-size: 3.4em; }
+.ip-acts { display: flex; flex-direction: column; gap: .3em; } .ip-acts li { padding: .3em .7em; background: var(--panel); border-radius: .5em; }
+.ip-cols { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+.ip-ctl { display: flex; flex-direction: column; gap: .45em; margin-top: .4em; }
+.ip-raise { display: flex; align-items: center; justify-content: center; gap: .4em; } .ip-raise output { min-width: 1.6em; text-align: center; font-size: 1.5em; font-weight: 800; font-variant-numeric: tabular-nums; } .ip-raise .btn { min-width: 2.6em; padding: .45em .6em; }
+body.phone .ip-status { font-size: 1em; margin: .1em 0 .3em; } body.phone .ip-status .timer.xl { font-size: 1.25em; }
+body.phone .ip-duel { gap: .3em; } body.phone .ip-card { font-size: 2em; } body.phone .ip-pot { min-width: 3.4em; } body.phone .ip-pot > b { font-size: 1.9em; }
+.final.g-indian-poker { font-size: .85em; } body.host .final .ip-card { font-size: 2.2em; } .final .ip-cols { grid-template-columns: 1fr; }
 
 /* 십이장기 */
 .tj-wrap { display: flex; flex-direction: column; align-items: center; gap: .5em; }

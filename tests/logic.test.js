@@ -23,6 +23,8 @@ import * as ta from '../games/time-auction.logic.js';
 import * as rr from '../games/russian-roulette.logic.js';
 import * as pb from '../games/piggy-bank.logic.js';
 import * as wb from '../games/wall-baduk.logic.js';
+import * as gr from '../games/gradation.logic.js';
+import * as ip from '../games/indian-poker.logic.js';
 
 const T0 = 1_800_000_000_000;
 // 무작위 판 수. 기본은 빠른 확인용이고, GAMBIT_SCALE=1 로 돌리면 본문에 적힌 판 수(네모 세기 1만 판 등)를 전부 돈다.
@@ -2443,6 +2445,513 @@ test('벽바둑: 2명이면 네 말씩의 대결만 하고 보상은 없다. 무
     }
   }
   assert.ok(broke > 0 && rested > 0 && moves > 0, '철거권 사용과 쉬는 차례가 한 번은 나와야 한다');
+});
+
+// ───────────────────────── 그라데이션 ─────────────────────────
+// 통 번호는 왼쪽부터 0~6. 색은 0·6 진한 회색, 1·5 회색, 2·4 연한 회색, 3 흰색.
+function grOpen(n = 3, config = {}) {
+  const box = { st: gr.createState({ players: people(n), config, seed: 9, now: T0 }) };
+  let now = T0;
+  const g = {
+    box,
+    get st() { return box.st; },
+    get now() { return now; },
+    place: (pid, nums) => { now += 1000; return act(gr, box, pid, { t: 'place', m: box.st.matchNo, nums }, now); },
+    pick: (pid, i) => { now += 1000; return act(gr, box, pid, { t: 'pick', m: box.st.matchNo, r: box.st.round, i }, now); },
+    fire: () => { const t = nextTimer(gr, box.st); now = t.at; tick(gr, box, t.id, now); },
+    /** 한 번 겨룬다: 선이 li번 통, 상대가 fi번 통을 내고 공개 시간을 넘긴다. pairs는 [a의 통, b의 통]으로 적는다. */
+    duel(a, b, pairs) {
+      for (const [ia, ib] of pairs) {
+        const lead = box.st.lead;
+        assert.equal(g.pick(lead, lead === a ? ia : ib).ok, true);
+        assert.equal(g.pick(lead === a ? b : a, lead === a ? ib : ia).ok, true);
+        assert.equal(box.st.phase, 'show');
+        g.fire();
+      }
+    },
+  };
+  return g;
+}
+const GR_STRAIGHT = [0, 1, 2, 3, 4, 5, 6];
+const GR_SAME = [[0, 0], [1, 1], [2, 2], [3, 3], [4, 4], [5, 5], [6, 6]];
+
+test('그라데이션: 매뉴얼 손계산 (0·0·1·3·6·9·9는 오름차순에 합 28이고 9가 두 개라 합법, 0·1·2·3·7·9·9는 합 31이라 낼 수 없다). 같은 숫자 세 번과 내림차순도 안 된다', () => {
+  assert.equal(gr.checkPlacement([0, 0, 1, 3, 6, 9, 9]), null);
+  assert.match(gr.checkPlacement([0, 1, 2, 3, 7, 9, 9]), /합이 31/);
+  assert.match(gr.checkPlacement([4, 4, 4, 4, 4, 4, 4]), /두 번까지/);
+  assert.match(gr.checkPlacement([1, 1, 1, 2, 3, 4, 5]), /두 번까지/);
+  assert.match(gr.checkPlacement([0, 2, 1, 3, 4, 5, 6]), /같거나 커져야/);
+  assert.match(gr.checkPlacement([0, 1, 2, 3, 4, 5]), /일곱 개/);
+  assert.match(gr.checkPlacement([0, 1, 2, 3, 4, 5, 10]), /0~9/);
+  assert.match(gr.checkPlacement([0, 1, 2, 3, 4, 5, 5.5]), /0~9/);
+  assert.equal(gr.checkPlacement([1, 2, 3, 4, 5, 6, 9]), null, '합이 꼭 30이어도 된다');
+  assert.deepEqual(gr.COLORS, [0, 1, 2, 3, 2, 1, 0], '통의 색은 가운데가 흰색이고 양 끝이 진한 회색');
+
+  const g = grOpen(3);
+  const [a, b, c] = g.st.ids;
+  assert.deepEqual([g.st.pair, g.st.waiting, g.st.lead, g.st.phase], [[a, b], c, a, 'place']);
+  assert.equal(g.st.deadline, T0 + 300000, '배치는 5분');
+  assert.equal(g.place(c, GR_STRAIGHT).ok, false, '쉬는 사람은 배치하지 않는다');
+  assert.equal(g.place(a, [0, 1, 2, 3, 7, 9, 9]).ok, false);
+  assert.equal(g.place(a, [0, 0, 1, 3, 6, 9, 9]).ok, true);
+  assert.match(g.place(a, GR_STRAIGHT).error, /바꿀 수 없습니다/);
+  assert.equal(g.st.phase, 'place', '한 사람만 마치면 기다린다');
+  assert.deepEqual(gr.publicView(g.st).placed, { [a]: true, [b]: false });
+  assert.equal(g.place(b, GR_STRAIGHT).ok, true);
+  assert.deepEqual([g.st.phase, g.st.lead, g.st.round], ['lead', a, 0], '둘 다 마치면 5분을 기다리지 않고 선부터 시작한다');
+  assert.equal(g.st.deadline, g.now + 30000, '통 내기는 30초');
+});
+
+test('그라데이션: 선이 낸 통은 색만 보이고, 둘 다 내면 숫자를 함께 공개한다. 큰 쪽이 1점과 다음 선, 같으면 점수 없이 선 그대로. 낸 통은 다시 못 낸다', () => {
+  const g = grOpen(2);
+  const [a, b] = g.st.ids;
+  g.place(a, [0, 0, 1, 3, 6, 9, 9]);
+  g.place(b, GR_STRAIGHT);
+  assert.equal(g.pick(b, 0).ok, false, '선이 먼저 낸다');
+  assert.equal(g.pick(a, 6).ok, true);
+  let pub = gr.publicView(g.st);
+  assert.deepEqual(pub.pend, { by: a, c: 0, auto: false }, '진한 회색이라는 것만 나간다(왼쪽 통인지 오른쪽 통인지는 모른다)');
+  assert.deepEqual([pub.left[a], pub.left[b]], [[1, 2, 2, 1], [2, 2, 2, 1]], '선이 낸 통은 색이 알려졌으므로 남은 통에서 빠진다');
+  assert.ok(!JSON.stringify(pub).includes('"nums"') && pub.plays.length === 0);
+  assert.equal(gr.playerView(g.st, a).myPick, 6);
+  assert.equal(gr.playerView(g.st, b).myPick, null);
+  assert.deepEqual(gr.playerView(g.st, b).nums, GR_STRAIGHT, '자기 숫자는 자기에게만 보인다');
+  assert.equal(g.pick(a, 5).ok, false, '선은 이미 냈다');
+  assert.equal(g.pick(b, 6).ok, true);                                      // 9 대 6
+  pub = gr.publicView(g.st);
+  assert.deepEqual(pub.plays[0], { lead: a, follow: b, lc: 0, fc: 0, ln: 9, fn: 6, win: a, la: false, fa: false });
+  assert.deepEqual([g.st.phase, g.st.score[a], g.st.score[b], g.st.lead], ['show', 1, 0, a]);
+  assert.deepEqual([pub.left[a], pub.left[b]], [[1, 2, 2, 1], [1, 2, 2, 1]]);
+  g.fire();
+  assert.deepEqual([g.st.phase, g.st.round], ['lead', 1]);
+  assert.match(g.pick(a, 6).error, /이미 낸 통/);
+  assert.equal(g.pick(a, 0).ok, true);                                      // 0 대 0: 같음
+  assert.equal(g.pick(b, 0).ok, true);
+  assert.deepEqual([g.st.score[a], g.st.score[b], g.st.lead, g.st.plays[1].win], [1, 0, a, null], '같으면 점수도 선도 그대로');
+  g.fire();
+  assert.equal(g.pick(a, 1).ok, true);                                      // 0 대 1: 상대가 1점과 선
+  assert.equal(g.pick(b, 1).ok, true);
+  assert.deepEqual([g.st.score[a], g.st.score[b], g.st.lead], [1, 1, b]);
+  g.fire();
+  assert.equal(g.pick(a, 2).ok, false, '이제 상대가 선이다');
+  assert.equal(act(gr, g.box, b, { t: 'pick', m: g.st.matchNo, r: g.st.round - 1, i: 2 }, g.now + 1).ok, false, '지난 차례의 입력');
+  assert.equal(act(gr, g.box, b, { t: 'pick', m: g.st.matchNo, r: g.st.round, i: 7 }, g.now + 1).ok, false);
+});
+
+test('그라데이션: 매뉴얼 손계산 (A가 B를 3대2로 이기고 쉬던 C를 4대3으로 이기면 A가 결승, B와 C는 탈락). 새 대국에서는 이긴 사람이 먼저 내고 숫자를 새로 배치한다', () => {
+  const g = grOpen(3);
+  const [a, b, c] = g.st.ids;
+  g.place(a, [0, 0, 1, 3, 6, 9, 9]);
+  g.place(b, GR_STRAIGHT);
+  g.duel(a, b, [[6, 6], [5, 5], [4, 4], [0, 0], [1, 1], [2, 2], [3, 3]]);   // 9:6, 9:5, 6:4, 0:0, 0:1, 1:2, 3:3
+  assert.equal(g.st.phase, 'between');
+  assert.deepEqual([g.st.last.sa, g.st.last.sb, g.st.last.win], [3, 2, a]);
+  assert.deepEqual(g.st.next, { pair: [a, c], lead: a, waiting: b });
+  assert.deepEqual([g.st.champ, g.st.streak, g.st.wins[a]], [a, 1, 1]);
+  assert.deepEqual(gr.publicView(g.st).last.nums[b], GR_STRAIGHT, '대국이 끝나면 두 사람의 배치가 모두 공개되어 있다');
+  g.fire();
+  assert.deepEqual([g.st.matchNo, g.st.phase, g.st.pair, g.st.waiting, g.st.lead], [2, 'place', [a, c], b, a]);
+  assert.deepEqual([g.st.nums[a], g.st.nums[c], g.st.score[a]], [null, null, 0], '지난 대국의 통과 점수는 가져오지 않는다');
+  assert.equal(g.place(b, GR_STRAIGHT).ok, false, '이번에는 B가 쉰다');
+  g.place(a, GR_STRAIGHT);
+  g.place(c, [1, 2, 2, 3, 4, 5, 6]);
+  g.duel(a, c, [[6, 5], [5, 4], [4, 3], [3, 2], [2, 6], [1, 1], [0, 0]]);   // 6:5, 5:4, 4:3, 3:2, 2:6, 1:2, 0:1
+  assert.equal(g.st.phase, 'over');
+  assert.deepEqual([g.st.last.sa, g.st.last.sb, g.st.winner, g.st.how, g.st.streak], [4, 3, a, 'streak', 2]);
+  const res = gr.getResult(g.st);
+  assert.deepEqual(res.rankings.map((r) => [r.ids[0], r.rank]), [[a, 1], [b, 2], [c, 2]]);
+  assert.match(res.rankings[0].label, /결승 진출/);
+  assert.deepEqual(res.eliminated.slice().sort(), [b, c].sort());
+  assert.deepEqual(res.rewards, []);
+  assert.equal(gr.timers(g.st).length, 0);
+});
+
+test('그라데이션: 대국이 동점이면 같은 두 사람이 새로 배치해서 다시 겨룬다. 두 번 이어서 비긴 뒤 세 번째도 동점이면 마지막으로 숫자가 달랐던 비교의 승자, 모두 같았으면 추첨', () => {
+  const g = grOpen(3);
+  const [a, b, c] = g.st.ids;
+  const draw = (pairs = GR_SAME) => { g.place(a, GR_STRAIGHT); g.place(b, GR_STRAIGHT); g.duel(a, b, pairs); };
+  draw();                                                                    // 일곱 번 모두 같음: 0 대 0
+  assert.deepEqual([g.st.phase, g.st.drawRun, g.st.last.win], ['between', 1, null]);
+  assert.deepEqual(g.st.next, { pair: [a, b], lead: a, waiting: c }, '같은 두 사람, 선은 쥐고 있던 사람');
+  assert.deepEqual([g.st.wins[a], g.st.wins[b], g.st.streak], [0, 0, 0]);
+  g.fire();
+  assert.deepEqual([g.st.matchNo, g.st.phase, g.st.nums[a]], [2, 'place', null], '다시 겨룰 때도 새로 배치한다');
+  draw([[6, 5], [5, 6], [4, 4], [3, 3], [2, 2], [1, 1], [0, 0]]);            // 6:5(a), 5:6(b), 나머지 같음: 1 대 1
+  assert.deepEqual([g.st.phase, g.st.drawRun, g.st.lead], ['between', 2, b]);
+  g.fire();
+  assert.equal(g.st.lead, b, '비긴 대국에서 마지막에 선이던 사람이 그대로 먼저 낸다');
+  draw([[5, 6], [6, 5], [4, 4], [3, 3], [2, 2], [1, 1], [0, 0]]);            // 5:6(b), 6:5(a), 나머지 같음: 세 번째 동점
+  assert.deepEqual([g.st.last.win, g.st.last.how, g.st.last.sa, g.st.last.sb], [a, 'last', 1, 1], '마지막으로 숫자가 달랐던 비교는 6 대 5로 a가 이겼다');
+  assert.deepEqual([g.st.wins[a], g.st.drawRun, g.st.champ, g.st.streak], [1, 0, a, 1]);
+  assert.deepEqual(g.st.next, { pair: [a, c], lead: a, waiting: b });
+  assert.deepEqual(g.st.points, { [a]: 2, [b]: 2, [c]: 0 }, '점수 합에는 비긴 대국의 점수도 들어간다');
+
+  // 세 번 모두 일곱 번 다 같으면 미리 뽑아 둔 추첨
+  const h = grOpen(2);
+  const [p, q] = h.st.ids;
+  for (let k = 0; k < 3; k++) {
+    h.place(p, GR_STRAIGHT); h.place(q, GR_STRAIGHT); h.duel(p, q, GR_SAME);
+    if (k < 2) { assert.equal(h.st.phase, 'between'); h.fire(); }
+  }
+  assert.equal(h.st.phase, 'over');
+  assert.deepEqual([h.st.winner, h.st.last.how, h.st.how, h.st.matchNo], [h.st.lot[0], 'lot', 'duel', 3]);
+  assert.match(gr.getResult(h.st).rankings[0].label, /추첨 승 · 0 대 0/);
+  assert.match(gr.getResult(h.st).note, /추첨/);
+});
+
+test('그라데이션: 비긴 대국은 연승을 끊지 않는다. 대국 수 한도까지 이어서 두 번 이긴 사람이 없으면 대국 승수, 점수 합, 추첨 순으로 정한다', () => {
+  // a가 b를 이기고, c와 비긴 뒤 다시 겨뤄 이기면 이어서 두 대국을 이긴 것이다
+  const g = grOpen(3);
+  const [a, b, c] = g.st.ids;
+  const WIN_A = [[6, 5], [5, 4], [4, 3], [3, 2], [2, 6], [1, 1], [0, 0]];     // 6:5, 5:4, 4:3, 3:2, 2:6, 같음, 같음 → 앞사람 4 대 1
+  g.place(a, GR_STRAIGHT); g.place(b, GR_STRAIGHT); g.duel(a, b, WIN_A);
+  assert.deepEqual([g.st.last.sa, g.st.last.sb, g.st.streak], [4, 1, 1]);
+  g.fire();
+  g.place(a, GR_STRAIGHT); g.place(c, GR_STRAIGHT); g.duel(a, c, GR_SAME);
+  assert.deepEqual([g.st.phase, g.st.drawRun, g.st.champ, g.st.streak], ['between', 1, a, 1]);
+  g.fire();
+  g.place(a, GR_STRAIGHT); g.place(c, GR_STRAIGHT); g.duel(a, c, WIN_A);
+  assert.deepEqual([g.st.phase, g.st.winner, g.st.how, g.st.matchNo], ['over', a, 'streak', 3]);
+
+  // 한도 3대국: a가 b를, c가 a를, b가 c를 이기면 모두 1승이고 점수 합으로 가른다
+  const h = grOpen(3, { maxMatches: 3 });
+  const [p, q, r] = h.st.ids;
+  const LOSE_A = WIN_A.map(([x, y]) => [y, x]);
+  h.place(p, GR_STRAIGHT); h.place(q, GR_STRAIGHT); h.duel(p, q, WIN_A);      // p 4 : q 1
+  h.fire();
+  h.place(p, GR_STRAIGHT); h.place(r, GR_STRAIGHT); h.duel(p, r, LOSE_A);     // p 1 : r 4
+  assert.deepEqual(h.st.next, { pair: [r, q], lead: r, waiting: p });
+  h.fire();
+  h.place(r, GR_STRAIGHT); h.place(q, GR_STRAIGHT);
+  h.duel(r, q, [[5, 6], [4, 5], [3, 4], [2, 3], [6, 2], [1, 1], [0, 0]]);     // r 1 : q 4
+  assert.deepEqual([h.st.phase, h.st.how], ['over', 'cap']);
+  assert.deepEqual(h.st.wins, { [p]: 1, [q]: 1, [r]: 1 });
+  assert.deepEqual(h.st.points, { [p]: 5, [q]: 5, [r]: 5 });
+  assert.equal(h.st.winner, h.st.lot[0], '승수와 점수 합이 모두 같으면 미리 뽑아 둔 추첨');
+  assert.deepEqual(h.st.capRows.map((x) => x.id), h.st.lot);
+  const res = gr.getResult(h.st);
+  assert.equal(res.eliminated.length, 2);
+  assert.match(res.note, /3대국이 지나도/);
+
+  // 점수 합이 다르면 추첨까지 가지 않는다
+  const k = grOpen(3, { maxMatches: 3 });
+  const [x, y, z] = k.st.ids;
+  k.place(x, GR_STRAIGHT); k.place(y, GR_STRAIGHT); k.duel(x, y, WIN_A);      // x 4 : y 1
+  k.fire();
+  k.place(x, GR_STRAIGHT); k.place(z, GR_STRAIGHT); k.duel(x, z, LOSE_A);     // x 1 : z 4
+  k.fire();
+  k.place(z, GR_STRAIGHT); k.place(y, GR_STRAIGHT);
+  k.duel(z, y, [[5, 6], [4, 5], [3, 4], [2, 3], [1, 2], [0, 1], [6, 0]]);     // z 1 : y 6
+  assert.deepEqual([k.st.how, k.st.winner], ['cap', y]);
+  assert.deepEqual(k.st.points, { [x]: 5, [y]: 7, [z]: 5 });
+  assert.deepEqual(k.st.capRows[0], { id: y, wins: 1, points: 7 });
+});
+
+test('그라데이션: 5분 안에 배치하지 않으면 0·1·2·3·4·5·6이 되고, 30초 안에 내지 않으면 남은 통 가운데 가장 왼쪽 통이 나간다. 공용 화면의 대신 진행도 같다', () => {
+  const g = grOpen(2);
+  const [a, b] = g.st.ids;
+  g.place(a, [0, 0, 1, 3, 6, 9, 9]);
+  g.fire();                                                                  // 배치 5분 초과
+  assert.equal(g.now, T0 + 300000);
+  assert.deepEqual([g.st.nums[b], g.st.auto[b], g.st.auto[a], g.st.phase], [gr.FALLBACK, true, false, 'lead']);
+  assert.deepEqual(gr.publicView(g.st).auto, { [a]: false, [b]: true });
+  assert.equal(g.pick(a, 3).ok, true);
+  g.fire();                                                                  // 상대가 30초를 넘김: 가장 왼쪽 통(0)
+  assert.deepEqual(gr.publicView(g.st).plays[0], { lead: a, follow: b, lc: 3, fc: 0, ln: 3, fn: 0, win: a, la: false, fa: true });
+  g.fire();                                                                  // 공개 시간
+  g.fire();                                                                  // 선(a)이 30초를 넘김: a의 가장 왼쪽 통
+  assert.deepEqual([g.st.phase, g.st.pend.i, g.st.pend.auto], ['follow', 0, true]);
+  assert.equal(act(gr, g.box, '@host', { t: 'force' }, g.now + 5).ok, true); // 대신 진행: b의 남은 통 가운데 가장 왼쪽(1번)
+  assert.deepEqual([g.st.plays[1].fi, g.st.plays[1].fa, g.st.plays[1].ln, g.st.plays[1].fn, g.st.plays[1].win], [1, true, 0, 1, b]);
+  assert.equal(act(gr, g.box, '@host', { t: 'force' }, g.now + 6).ok, true); // 공개 시간을 바로 넘김
+  assert.deepEqual([g.st.phase, g.st.round, g.st.lead], ['lead', 2, b]);
+  // 배치 중에 대신 진행하면 둘 다 0~6
+  const h = grOpen(3);
+  assert.equal(act(gr, h.box, '@host', { t: 'force' }, T0 + 5).ok, true);
+  assert.deepEqual(h.st.pair.map((id) => h.st.nums[id]), [gr.FALLBACK, gr.FALLBACK]);
+  // 아무도 누르지 않아도 제한시간만으로 끝난다
+  let guard = 0;
+  while (!gr.isOver(h.st)) { assert.ok(guard++ < 2000); h.fire(); }
+  assert.ok(h.st.matchNo <= 12);
+});
+
+test('그라데이션: 무작위 자동 플레이(전체 2,000판). 숫자는 공개 전에 새지 않고, 쉬는 사람에게는 아무 숫자도 가지 않는다', () => {
+  const hows = {};
+  let draws = 0;
+  for (const n of [2, 3]) {
+    for (let seed = 1; seed <= runs(1000); seed++) {
+      const { st, result } = playOut(gr, n, seed, { maxSteps: 60000, check: (s, pub) => {
+        assert.ok(s.matchNo >= 1 && (!s.three || s.matchNo <= 12));
+        for (const id of s.pair) {
+          if (s.nums[id]) assert.equal(gr.checkPlacement(s.nums[id]), null, '놓인 배치는 언제나 규칙에 맞는다');
+          assert.equal(pub.left[id].reduce((x, y) => x + y, 0), s.used[id].filter((u) => !u).length - (s.pend && s.pend.by === id ? 1 : 0));
+          assert.equal(s.used[id].filter(Boolean).length, s.plays.length);
+        }
+        assert.equal(s.score[s.pair[0]] + s.score[s.pair[1]], s.plays.filter((p) => p.win).length);
+        if (s.phase !== 'between' && s.phase !== 'over') assert.ok(!JSON.stringify(pub).includes('"nums"'), '배치 전체는 대국이 끝난 뒤에만 나간다');
+        if (pub.pend) assert.deepEqual(Object.keys(pub.pend).sort(), ['auto', 'by', 'c']);
+        if (s.waiting) assert.deepEqual(gr.playerView(s, s.waiting), { playing: false });
+        assert.ok(s.streak <= 2);
+      } });
+      hows[st.how] = (hows[st.how] || 0) + 1;
+      draws += st.history.filter((h) => !h.win).length;
+      assert.equal(result.rankings.length, n);
+      assert.equal(result.eliminated.length, n - 1);
+      assert.equal(result.rankings[0].ids[0], st.winner);
+      assert.deepEqual(result.rewards, []);
+      if (st.how === 'streak') { const h = st.history.filter((x) => x.win); assert.equal(h[h.length - 1].win, st.winner); assert.equal(h[h.length - 2].win, st.winner); }
+    }
+  }
+  assert.ok(hows.duel > 0 && hows.streak > 0 && draws > 0, '2명 대국, 연승으로 끝난 판, 동점 대국이 모두 나와야 한다');
+});
+
+// ───────────────────────── 인디언 포커 ─────────────────────────
+function ipOpen(config = {}) {
+  const box = { st: ip.createState({ players: people(2), config, seed: 4, now: T0 }) };
+  let now = T0;
+  const g = {
+    box,
+    get st() { return box.st; },
+    get now() { return now; },
+    get lead() { return box.st.lead; },
+    get other() { return box.st.pids.find((id) => id !== box.st.lead); },
+    send: (pid, a) => { now += 1000; return act(ip, box, pid, { ...a, h: box.st.hand, k: box.st.k }, now); },
+    raise: (pid, n) => g.send(pid, { t: 'raise', n }),
+    call: (pid) => g.send(pid, { t: 'call' }),
+    fold: (pid) => g.send(pid, { t: 'fold' }),
+    fire: () => { const t = nextTimer(ip, box.st); now = t.at; tick(ip, box, t.id, now); },
+    /** 시험용: 이번 판의 카드를 정한다. */
+    cards: (lead, other) => { box.st.card = { [g.lead]: lead, [g.other]: other }; },
+    /** 시험용: 다음에 나눌 카드를 정한다(첫 번째 참가자, 두 번째 참가자 순). */
+    next: (...pairs) => { box.st.deck = pairs.slice().reverse().flatMap(([p1, p2]) => [p2, p1]); },
+    sum: () => { const s = box.st; return s.pids.reduce((x, id) => x + s.stack[id] + s.bet[id], 0) + s.carry; },
+  };
+  return g;
+}
+
+test('인디언 포커: 칩 20개씩, 기본금 1개씩. 선은 1개 이상 더 걸거나 포기해야 하고, 상대가 맞추면 공개해서 큰 쪽이 판돈을 가져간다. 선은 판마다 바뀐다', () => {
+  const g = ipOpen();
+  const [p1, p2] = g.st.pids;
+  const a = g.lead, b = g.other;
+  assert.deepEqual([g.st.hand, g.st.phase, g.st.cur, g.st.stack[a], g.st.bet[a], g.st.bet[b], g.st.deck.length], [1, 'bet', a, 19, 1, 1, 18]);
+  assert.equal(g.st.deadline, T0 + 60000);
+  g.cards(4, 9);
+  let pub = ip.publicView(g.st);
+  assert.deepEqual([pub.pot, pub.cap, pub.show], [2, 20, null]);
+  assert.ok(!/"cards?":/.test(JSON.stringify(pub)) && !('deck' in pub), '공용 화면에는 카드가 나가지 않는다');
+  assert.deepEqual([ip.playerView(g.st, a).see, ip.playerView(g.st, b).see], [9, 4], '내 폰에는 상대 카드만 보인다');
+  assert.equal(ip.playerView(g.st, 'X').see, null);
+  assert.equal(g.call(a).ok, false, '선은 그냥 맞출 수 없다(1개 이상 더 걸거나 포기)');
+  assert.equal(g.raise(a, 0).ok, false);
+  assert.equal(g.raise(a, 1.5).ok, false);
+  assert.equal(g.raise(b, 1).ok, false, '선이 먼저');
+  assert.equal(g.raise(a, 2).ok, true);
+  assert.deepEqual([g.st.bet[a], g.st.stack[a], g.st.cur, g.st.k], [3, 17, b, 1]);
+  assert.equal(act(ip, g.box, b, { t: 'call', h: g.st.hand, k: 0 }, g.now + 1).ok, false, '지난 차례의 입력');
+  assert.equal(g.raise(b, 3).ok, true);                                    // 3을 맞추고 3개 더: 모두 6개
+  assert.deepEqual([g.st.bet[b], g.st.stack[b], g.st.cur], [6, 14, a]);
+  assert.equal(g.call(a).ok, true);
+  assert.deepEqual([g.st.phase, g.st.show.kind, g.st.show.win, g.st.show.pot, g.st.show.cards[a], g.st.show.cards[b]], ['show', 'showdown', b, 12, 4, 9]);
+  assert.deepEqual([g.st.stack[a], g.st.stack[b], g.sum()], [14, 26, 40]);
+  assert.deepEqual(ip.publicView(g.st).show.cards, { [a]: 4, [b]: 9 }, '공개한 판의 숫자는 모두에게 보인다');
+  assert.equal(g.st.deadline, g.now + 8000);
+  g.fire();
+  assert.deepEqual([g.st.hand, g.st.lead, g.st.cur, g.st.phase, g.st.deck.length], [2, b, b, 'bet', 16], '다음 판은 선이 바뀐다');
+  assert.ok([p1, p2].includes(g.st.first));
+});
+
+test('인디언 포커: 매뉴얼 손계산 (기본금 포함 판돈 6, A가 10을 들고 포기했고 남은 칩 13 → B가 판돈 6과 A의 10개를 받아 A는 3개). 10이 아니면 더 내지 않고, 벌금은 가진 만큼까지', () => {
+  const g = ipOpen();
+  const a = g.lead, b = g.other;
+  Object.assign(g.st.stack, { [a]: 14, [b]: 24 });                          // 기본금을 낸 뒤: A 14, B 24
+  g.cards(10, 3);
+  g.raise(a, 1);                                                            // A 모두 2개, 남은 칩 13
+  g.raise(b, 2);                                                            // B 모두 4개 → 판돈 6
+  assert.deepEqual([ip.publicView(g.st).pot, g.st.stack[a]], [6, 13]);
+  assert.equal(g.fold(a).ok, true);
+  assert.deepEqual([g.st.show.kind, g.st.show.ten, g.st.show.penalty, g.st.show.pot, g.st.show.cards], ['fold', true, 10, 6, null], '포기한 판은 카드를 공개하지 않는다');
+  assert.deepEqual([g.st.stack[a], g.st.stack[b], g.sum()], [3, 37, 40]);
+  // 10이 아닌 카드를 포기하면 판돈만 넘어간다
+  g.fire();
+  const c = g.lead, d = g.other;
+  g.cards(9, 10);
+  const before = { ...g.st.stack };
+  assert.equal(g.fold(c).ok, true);
+  assert.deepEqual([g.st.show.ten, g.st.show.penalty, g.st.stack[c], g.st.stack[d]], [false, 0, before[c], before[d] + 2]);
+  // 벌금은 남은 칩까지: A는 3개에서 기본금 1개를 내고 판돈 2개를 받아 4개. 다음 판에 기본금을 내고(3개) 10을 포기하면 남은 3개만 내고 진다
+  g.fire();
+  assert.deepEqual([g.st.lead, g.st.stack[a], g.st.stack[b]], [a, 3, 35]);
+  g.cards(10, 5);
+  assert.equal(g.fold(a).ok, true);
+  assert.deepEqual([g.st.show.penalty, g.st.stack[a], g.st.stack[b], g.sum()], [3, 0, 40, 40]);
+  g.fire();
+  assert.deepEqual([g.st.phase, g.st.winner, g.st.how], ['over', b, 'bust']);
+  const res = ip.getResult(g.st);
+  assert.deepEqual([res.rankings[0].ids[0], res.eliminated, res.rewards], [b, [a], []]);
+  assert.equal(ip.timers(g.st).length, 0);
+});
+
+test('인디언 포커: 매뉴얼 손계산 (7 대 7로 판돈 8이 넘어가고, 다음 판의 새 판돈이 4이면 이긴 사람이 8+4=12를 가져간다)', () => {
+  const g = ipOpen();
+  const a = g.lead, b = g.other;
+  g.cards(7, 7);
+  g.raise(a, 3);
+  g.call(b);
+  assert.deepEqual([g.st.show.tie, g.st.show.win, g.st.carry, g.st.stack[a], g.st.stack[b], g.st.tieRun], [true, null, 8, 16, 16, 1]);
+  g.fire();
+  assert.deepEqual([g.st.lead, ip.publicView(g.st).pot, g.st.carry], [b, 10, 8], '넘어온 8에 기본금 2');
+  g.cards(8, 2);                                                            // 이번 선은 b
+  g.raise(b, 1);
+  g.call(a);
+  assert.deepEqual([g.st.show.pot, g.st.show.win, g.st.stack[b], g.st.stack[a], g.st.carry, g.st.tieRun, g.sum()], [12, b, 26, 14, 0, 0, 40]);
+});
+
+test('인디언 포커: 한 판에 두 장씩 쓰고 열 판(20장)이 지나면 새로 섞는다. 1~10이 꼭 두 장씩 나온다', () => {
+  const g = ipOpen();
+  const seen = [];
+  for (let h = 1; h <= 10; h++) {
+    assert.deepEqual([g.st.hand, g.st.deckNo, g.st.deck.length], [h, 1, 20 - 2 * h]);
+    seen.push(...Object.values(g.st.card));
+    if (g.st.card[g.lead] === 10) g.st.card[g.lead] = 1;                   // 벌금으로 일찍 끝나지 않게, 포기하는 카드만 시험용으로 바꾼다(센 뒤에 바꾼다)
+    g.fold(g.lead);
+    g.fire();
+  }
+  assert.deepEqual(seen.sort((x, y) => x - y), ip.freshDeck().sort((x, y) => x - y));
+  assert.deepEqual([g.st.hand, g.st.deckNo, g.st.deck.length], [11, 2, 18], '열한 번째 판에서 새로 섞었다');
+});
+
+test('인디언 포커: 두 사람이 모두 낼 수 있는 만큼까지만 걸 수 있다. 기본금을 내고 더 걸 칩이 없으면 바로 공개한다', () => {
+  const g = ipOpen();
+  const a = g.lead, b = g.other;
+  Object.assign(g.st.stack, { [a]: 34, [b]: 4 });                           // 기본금을 낸 뒤: A 34, B 4 → 한 사람이 걸 수 있는 합계는 5
+  g.cards(2, 6);
+  assert.equal(ip.capOf(g.st), 5);
+  assert.match(g.raise(a, 5).error, /모두 낼 수 있는 만큼/);
+  assert.equal(g.raise(a, 4).ok, true);                                     // 모두 5개: 한도
+  assert.equal(g.raise(b, 1).ok, false, '한도까지 걸렸으면 더 걸 수 없다');
+  assert.equal(g.call(b).ok, true);
+  assert.deepEqual([g.st.show.win, g.st.stack[b], g.st.stack[a], g.sum()], [b, 10, 30, 40]);
+  // 1개만 가진 사람은 기본금으로 다 쓴다: 고르지 않고 바로 공개
+  g.fire();
+  Object.assign(g.st.stack, { [a]: 38, [b]: 2 }); g.st.bet[a] = 0; g.st.bet[b] = 0;   // 시험용: 지금 판을 버리고 칩을 다시 놓는다
+  g.st.stack[b] = 1; g.st.stack[a] = 39;
+  g.st.phase = 'show'; g.st.show = { kind: 'fold', win: a }; g.st.seq++; g.st.deadline = g.now + 10;
+  g.next([3, 8]);
+  g.fire();
+  assert.deepEqual([g.st.phase, g.st.show.kind, g.st.show.pot, g.st.acts.length], ['show', 'allin', 2, 0]);
+  assert.equal(g.sum(), 40);
+});
+
+test('인디언 포커: 판돈이 넘어왔는데 기본금을 못 내면 걸지 않고 한 장씩 비교한다. 세 번 이어서 같으면 추첨으로 판돈을 준다', () => {
+  const g = ipOpen();
+  const [p1, p2] = g.st.pids;
+  const a = g.lead, b = g.other;
+  g.cards(5, 5);
+  g.raise(a, 19);                                                           // 둘 다 가진 것을 모두 건다
+  g.call(b);
+  assert.deepEqual([g.st.show.tie, g.st.carry, g.st.stack[a], g.st.stack[b], g.st.tieRun], [true, 40, 0, 0, 1]);
+  g.next([6, 6], [2, 2], [9, 1]);
+  g.fire();
+  assert.deepEqual([g.st.hand, g.st.show.kind, g.st.show.cards[p1], g.st.show.tie, g.st.carry, g.st.tieRun, g.st.acts.length], [1, 'nobet', 6, true, 40, 2, 0], '판 수는 늘지 않고 걸지도 않는다');
+  g.fire();
+  assert.deepEqual([g.st.show.kind, g.st.show.tie, g.st.show.lot, g.st.carry, g.st.tieRun], ['nobet', true, true, 0, 0], '세 번째도 같으면 추첨');
+  const w = g.st.show.win;
+  assert.deepEqual([g.st.stack[w], g.sum()], [40, 40]);
+  g.fire();
+  assert.deepEqual([g.st.phase, g.st.winner, g.st.how], ['over', w, 'bust']);
+
+  // 추첨까지 가지 않고 숫자가 갈리면 큰 쪽이 넘어온 판돈을 가져간다
+  const h = ipOpen();
+  h.cards(5, 5);
+  h.raise(h.lead, 19);
+  h.call(h.other);
+  h.next([9, 1]);
+  h.fire();
+  assert.deepEqual([h.st.show.kind, h.st.show.win, h.st.show.pot, h.st.stack[h.st.pids[0]]], ['nobet', h.st.pids[0], 40, 40]);
+});
+
+test('인디언 포커: 판 수 한도가 지나면 칩이 많은 사람이 이긴다. 칩이 같으면 걸지 않고 한 장 승부를 한다', () => {
+  const g = ipOpen({ maxHands: 2 });
+  g.cards(3, 8);
+  g.fold(g.lead);                                                           // 선이 기본금 1개를 잃는다
+  g.fire();
+  assert.equal(g.st.hand, 2);
+  g.cards(3, 8);
+  const loser = g.lead;
+  g.raise(g.lead, 1);
+  g.call(g.other);                                                          // 이번 선이 2개를 잃는다
+  g.fire();
+  assert.deepEqual([g.st.phase, g.st.how, g.st.winner], ['over', 'cap', g.st.pids.find((id) => id !== loser)]);
+  assert.match(ip.getResult(g.st).rankings[0].label, /2판 뒤 칩 21 대 19/);
+
+  // 두 판 모두 선이 포기하면 20 대 20: 한 장 승부. 같으면 한 번 더 한다
+  const h = ipOpen({ maxHands: 2 });
+  const [p1, p2] = h.st.pids;
+  for (let k = 0; k < 2; k++) { h.cards(3, 8); h.fold(h.lead); if (k === 0) h.fire(); }
+  assert.deepEqual([h.st.stack[p1], h.st.stack[p2]], [20, 20]);
+  h.next([4, 4], [2, 7]);
+  h.fire();
+  assert.deepEqual([h.st.show.kind, h.st.show.tie, h.st.show.win, h.st.hand], ['final', true, null, 2]);
+  h.fire();
+  assert.deepEqual([h.st.show.kind, h.st.show.win, h.st.phase], ['final', p2, 'show']);
+  h.fire();
+  assert.deepEqual([h.st.phase, h.st.winner, h.st.how], ['over', p2, 'final']);
+
+  // 마지막 판이 비겨서 판돈이 넘어와 있으면 그것부터 걸지 않고 가린다
+  const k = ipOpen({ maxHands: 1 });
+  k.cards(6, 6);
+  k.raise(k.lead, 2);
+  k.call(k.other);
+  assert.equal(k.st.carry, 6);
+  k.next([1, 10]);
+  k.fire();
+  assert.deepEqual([k.st.show.kind, k.st.show.win, k.st.show.pot], ['nobet', k.st.pids[1], 6]);
+  k.fire();
+  assert.deepEqual([k.st.phase, k.st.how, k.st.winner, k.st.stack[k.st.pids[1]]], ['over', 'cap', k.st.pids[1], 23]);
+});
+
+test('인디언 포커: 60초 안에 고르지 않으면 포기한 것으로 한다(10이면 벌금도 낸다). 공용 화면의 대신 진행도 같다', () => {
+  const g = ipOpen();
+  const a = g.lead, b = g.other;
+  g.cards(10, 4);
+  g.fire();                                                                 // 선이 60초를 넘김
+  assert.equal(g.now, T0 + 60000);
+  assert.deepEqual([g.st.show.kind, g.st.show.folder, g.st.show.auto, g.st.show.ten, g.st.stack[a], g.st.stack[b]], ['fold', a, true, true, 9, 31]);
+  assert.equal(act(ip, g.box, '@host', { t: 'force' }, g.now + 5).ok, true, '결과 보여 주는 시간을 바로 넘긴다');
+  assert.deepEqual([g.st.hand, g.st.phase, g.st.cur], [2, 'bet', b]);
+  g.cards(2, 2);
+  assert.equal(act(ip, g.box, '@host', { t: 'force' }, g.now + 6).ok, true); // 차례 넘기기: 포기로 처리
+  assert.deepEqual([g.st.show.folder, g.st.show.auto, g.st.show.ten, g.st.stack[b]], [b, true, false, 30]);
+  let guard = 0;
+  while (!ip.isOver(g.st)) { assert.ok(guard++ < 500); g.fire(); }           // 아무도 누르지 않아도 끝난다
+  assert.ok(g.st.hand <= 60);
+});
+
+test('인디언 포커: 무작위 자동 플레이(전체 2,000판). 칩 합계는 늘 40이고 공개 전에는 숫자가 나가지 않는다', () => {
+  const hows = {};
+  const kinds = {};
+  for (let seed = 1; seed <= runs(2000); seed++) {
+    let lastSeq = 0;
+    const { st, result } = playOut(ip, 2, seed, { maxSteps: 60000, check: (s, pub) => {
+      const [a, b] = s.pids;
+      assert.equal(s.stack[a] + s.stack[b] + s.bet[a] + s.bet[b] + s.carry, 40, '칩은 생기거나 사라지지 않는다');
+      assert.ok(s.stack[a] >= 0 && s.stack[b] >= 0 && s.bet[a] >= 0 && s.bet[b] >= 0);
+      assert.ok(s.hand <= 60 && s.deck.length % 2 === 0);
+      if (s.phase === 'bet') {
+        assert.equal(pub.show, null);
+        assert.ok(!/"cards?":/.test(JSON.stringify(pub)), '고르는 동안 공용 화면에 카드가 없다');
+        assert.ok(s.bet[a] <= ip.capOf(s) && s.bet[b] <= ip.capOf(s));
+        assert.equal(ip.playerView(s, a).see, s.card[b]);
+      }
+      if (pub.show && pub.show.kind === 'fold') assert.equal(pub.show.cards, null, '포기한 판은 숫자를 공개하지 않는다');
+      if (s.seq !== lastSeq) { lastSeq = s.seq; const key = s.show.kind + (s.show.tie ? ':같음' : '') + (s.show.ten ? ':10' : ''); kinds[key] = (kinds[key] || 0) + 1; }
+    } });
+    hows[st.how] = (hows[st.how] || 0) + 1;
+    assert.equal(result.rankings[0].ids[0], st.winner);
+    assert.deepEqual(result.eliminated, [st.pids.find((id) => id !== st.winner)]);
+    if (st.how === 'bust') assert.equal(st.stack[st.winner], 40);
+  }
+  assert.ok(hows.bust > 0 && kinds.showdown > 0 && kinds.fold > 0 && kinds['fold:10'] > 0 && kinds['showdown:같음'] > 0, `여러 끝나는 길이 모두 나와야 한다: ${JSON.stringify(kinds)}`);
 });
 
 // ───────────────────────── 공통 ─────────────────────────

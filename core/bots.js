@@ -153,6 +153,20 @@ export const BOTS = {
     return { t: 'pick', m: pub.matchNo, r: pub.round, i: rng.pick(free) };
   },
 
+  // 인디언 포커: 상대 카드가 높을수록 자주 포기하고, 낮으면 더 건다. 가끔 60초를 넘겨 포기가 된다.
+  'indian-poker'(pub, priv, me, rng) {
+    if (!priv || pub.phase !== 'bet' || pub.cur !== me) return null;
+    if (rng.next() < 0.25) return null;
+    const opp = pub.pids.find((id) => id !== me);
+    const need = pub.bet[opp] - pub.bet[me];                         // 맞추려면 더 내야 하는 칩
+    const room = pub.cap - pub.bet[opp];                             // 더 걸 수 있는 칩
+    const base = { h: pub.hand, k: pub.k };
+    if (rng.next() < (priv.see >= 9 ? 0.6 : priv.see >= 7 ? 0.3 : 0.06)) return { t: 'fold', ...base };
+    if (need > 0 && (room < 1 || rng.next() < 0.55)) return { t: 'call', ...base };
+    if (room < 1) return { t: 'fold', ...base };
+    return { t: 'raise', ...base, n: 1 + rng.int(Math.min(room, priv.see <= 4 ? 5 : 2)) };
+  },
+
   // 돼지 저금통: 컵 안은 봇도 볼 수 없다. 연습 상대는 memo에 "넣었다고 알려진 것"을 컵 번호별로 더해 두고(OBSERVE) 그것으로 답하고 의심한다.
   // 가끔 틀리게 기억한 답을 하고, 맞는 답을 섣불리 의심하기도 한다. 자동 시험(memo 없음)에서는 답과 의심을 무작위로 한다.
   'piggy-bank'(pub, priv, me, rng, now, memo = null) {
@@ -276,6 +290,7 @@ export function junkAction(rng) {
     { t: 'put', k: -1, b: 1, w: 1, to: 'P1' }, { t: 'put', k: 1, b: 9, w: 0, to: 'P1' }, { t: 'put', k: 1, b: 0, w: 0, to: 'P1' }, { t: 'doubt', k: -1 }, { t: 'guess', r: -1, g: {} }, { t: 'skip', r: -1 },
     { t: 'place', s: -1, k: 0, c: 3 }, { t: 'place', s: 1, k: -1, c: 3 }, { t: 'move', s: 1, k: -1, p: 0, path: [1], wall: 1 }, { t: 'move', s: 2, k: -1, p: 0, path: [], wall: 0 },
     { t: 'place', m: -1, nums: [0, 1, 2, 3, 4, 5, 6] }, { t: 'place', m: 1, nums: [9, 9, 9, 9, 9, 9, 9] }, { t: 'place', m: 1, nums: [0, 1, 2, 3, 7, 9, 9] }, { t: 'pick', m: -1, r: 0, i: 0 }, { t: 'pick', m: 1, r: 0, i: 7 },
+    { t: 'raise', h: -1, k: 0, n: 1 }, { t: 'raise', h: 1, k: 0, n: 0 }, { t: 'raise', h: 1, k: 0, n: 999 }, { t: 'call', h: -1, k: 0 }, { t: 'fold', h: -1, k: 0 }, { t: 'fold', h: 1, k: -1 },
     { t: 'nope' }, {},
   ]);
 }

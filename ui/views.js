@@ -13,6 +13,7 @@ import * as russianRoulette from '../games/russian-roulette.view.js';
 import * as piggyBank from '../games/piggy-bank.view.js';
 import * as wallBaduk from '../games/wall-baduk.view.js';
 import * as gradation from '../games/gradation.view.js';
+import * as indianPoker from '../games/indian-poker.view.js';
 
 export const VIEWS = {
   'square-count': squareCount,
@@ -28,4 +29,5 @@ export const VIEWS = {
   'piggy-bank': piggyBank,
   'wall-baduk': wallBaduk,
   gradation,
+  'indian-poker': indianPoker,
 };

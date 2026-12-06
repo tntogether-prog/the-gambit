@@ -1,5 +1,5 @@
 // 실제 브라우저 시험. 로컬 시험 서버를 띄우고 크롬에서 공용 화면 1개(iPad 크기)와 폰 화면 여러 개를 열어
-// 화면의 버튼을 실제로 눌러 가며 입장 → 점검 → 만든 게임 모두(지금 12개)를 끝까지 진행한다. 도중에 폰 끊김, 새로고침, 공용 화면 새로고침을 넣는다.
+// 화면의 버튼을 실제로 눌러 가며 입장 → 점검 → 만든 게임 모두(지금 14개)를 끝까지 진행한다. 도중에 폰 끊김, 새로고침, 공용 화면 새로고침을 넣는다.
 //   npm install            (playwright-core 설치)
 //   node tests-e2e/evening.e2e.js          PHONES=17 SHOTS=폴더 CHROME=크롬경로 HOST_VP=1366x768 로 바꿀 수 있다
 
@@ -21,13 +21,16 @@ const original = await readFile(new URL('../config.js', import.meta.url), 'utf8'
 // 헥사곤은 외우는 시간 30초를 1.2초로, 판 수 10판을 3판으로 줄인다(열 판의 흐름은 tests/의 규칙 시험과 가상 저녁 시험이 본다).
 // 시간 경매는 예고 5초를 1.5초로, 경매 19번을 5번으로 줄인다. 러시안 룰렛은 행동 뒤에 결과를 보여 주는 6초를 0.5초로 줄인다.
 // 돼지 저금통은 의심하는 10초를 1.5초로, 연 컵을 보여 주는 8초를 0.5초로, 40차례를 8차례로 줄인다. 벽바둑은 3인전 결과를 보여 주는 15초를 0.8초로 줄인다.
+// 그라데이션은 공개한 숫자를 보여 주는 6초를 0.5초로, 대국 결과를 보여 주는 12초를 0.8초로 줄인다. 인디언 포커는 판 결과를 보여 주는 8초를 0.7초로, 60판을 12판으로 줄인다.
 const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 6000, countMs: 700').replaceAll("gapMs: 6000 }", "gapMs: 900 }")
   .replace('hexagon: { memoMs: 30000,', 'hexagon: { mainBoards: 3, memoMs: 1200,')
   .replace("'time-auction': { readyMs: 5000,", "'time-auction': { rounds: 5, readyMs: 1500,")
   .replace("'russian-roulette': { turnMs: 45000, showMs: 6000 }", "'russian-roulette': { turnMs: 45000, showMs: 500 }")
   .replace("'piggy-bank': { putMs: 45000, showMs: 8000, guessMs: 90000 }", "'piggy-bank': { putMs: 45000, showMs: 500, guessMs: 90000, doubtMs: 1500, maxTurns: 8 }")
-  .replace("'wall-baduk': { turnMs: 90000, placeMs: 90000, showMs: 15000 }", "'wall-baduk': { turnMs: 90000, placeMs: 90000, showMs: 800 }");
-assert.ok(config.includes('gapMs: 6000, countMs: 700') && config.includes('gapMs: 900 }') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes('doubtMs: 1500, maxTurns: 8 }') && config.includes('placeMs: 90000, showMs: 800 }'), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
+  .replace("'wall-baduk': { turnMs: 90000, placeMs: 90000, showMs: 15000 }", "'wall-baduk': { turnMs: 90000, placeMs: 90000, showMs: 800 }")
+  .replace('gradation: { placeMs: 300000, pickMs: 30000, showMs: 6000, betweenMs: 12000 }', 'gradation: { placeMs: 300000, pickMs: 30000, showMs: 500, betweenMs: 800 }')
+  .replace("'indian-poker': { betMs: 60000, showMs: 8000 }", "'indian-poker': { betMs: 60000, showMs: 700, maxHands: 12 }");
+assert.ok(config.includes('gapMs: 6000, countMs: 700') && config.includes('gapMs: 900 }') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes('doubtMs: 1500, maxTurns: 8 }') && config.includes('placeMs: 90000, showMs: 800 }') && config.includes('showMs: 500, betweenMs: 800 }') && config.includes('showMs: 700, maxHands: 12 }'), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
 const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
 const base = `http://127.0.0.1:${relay.port}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
@@ -310,6 +313,41 @@ async function uiStep() {
     if (!document.querySelector('.wb-dirs .btn.warn')) return click(any(all('.wb-dirs .btn').filter((e) => !e.disabled))) ? '벽 방향' : null;
     return null;
   }
+  if (g.id === 'gradation') {
+    // 배치: 규칙에 맞는 숫자 일곱 개를 작은 것부터 숫자판으로 누르고 정한다. 내 차례에는 남은 통 하나를 누르고 맨 아래 버튼으로 낸다
+    if (!pv || !pv.playing) return null;
+    const go = document.querySelector('.btn.primary.wide[data-send]');
+    if (v.phase === 'place') {
+      if (pv.nums) return null;
+      if (go && !go.disabled) return click(go) ? '배치 정하기' : null;
+      const make = () => {
+        for (let k = 0; k < 40; k++) {
+          const nums = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9].sort(() => Math.random() - 0.5).slice(0, 7).sort((a, b) => a - b);
+          if (nums.reduce((a, b) => a + b, 0) <= 30) return nums;
+        }
+        return [0, 0, 1, 3, 6, 9, 9];
+      };
+      const key = `${g.gid}:${v.matchNo}`;
+      const mem = window.__gr && window.__gr.key === key ? window.__gr : (window.__gr = { key, nums: make() });   // 새로고침하면 고르던 숫자가 지워지므로 새로 정해서 처음부터 누른다
+      const have = all('.gr-mine .gr-cup:not(.blank)').map((e) => e.textContent.trim());
+      if (have.some((t, i) => t !== String(mem.nums[i]))) return click(byText('.keypad .key', '지움')) ? '숫자 지움' : null;
+      return click(all('.keypad .key').find((e) => e.textContent.trim() === String(mem.nums[have.length]))) ? '숫자' : null;
+    }
+    if (v.cur !== s.uid) return null;
+    if (go && !go.disabled) return click(go) ? '통 내기' : null;
+    return click(any(all('.gr-mine button.gr-cup'))) ? '통 선택' : null;
+  }
+  if (g.id === 'indian-poker') {
+    // 내 차례: 맞춰서 공개, 더 걸기(가끔 +나 최대를 눌러 개수를 바꾼다), 포기 가운데 하나를 누른다. 처음 세 판은 최대를 누르지 않아 판이 이어지게 한다
+    if (v.phase !== 'bet' || v.cur !== s.uid) return null;
+    const call = byText('.ip-ctl .btn', '맞춰서 공개');
+    const raise = document.querySelector('.ip-ctl .btn.primary.wide[data-send]');
+    const r = Math.random();
+    if (call && r < 0.5) return click(call) ? '맞춰서 공개' : null;
+    if (raise && r < (call ? 0.6 : 0.25)) return click(byText('.ip-raise .btn', v.hand >= 4 && Math.random() < 0.4 ? '최대' : '+')) ? '개수 바꾸기' : null;
+    if (raise && r < 0.9) return click(raise) ? '더 걸기' : null;
+    return click(byText('.ip-ctl .btn', '포기')) ? '포기' : null;
+  }
   return null;
 }
 
@@ -390,7 +428,7 @@ async function reloadHost() {
   assert.equal(await host.evaluate(() => window.__engine.recovered), true);
 }
 
-// ───── 게임 12개 ─────
+// ───── 게임 14개 ─────
 let pending = [];
 const bg = (promise) => pending.push(promise.catch((e) => errors.push(`끼워 넣은 상황 실패: ${e.message}`)));
 let skipped = false;
@@ -551,6 +589,94 @@ if (N >= 6) {
   }
   assert.ok(forcedWb, '차례 넘기기를 한 번은 해 봤어야 한다');
   log(`  벽바둑: 철거권 사용 ${seenWb.broke ? '있음' : '없음'}, 갇혀서 쉰 차례 ${seenWb.rest ? '있음' : '없음'}`);
+}
+
+// 그라데이션: 세 명 가운데 두 명씩 숫자를 배치하고 통을 하나씩 내서 겨룬다. 이어서 두 대국을 이긴 사람이 나올 때까지 간다. 차례 넘기기와 새로고침을 본다
+{
+  const three = N >= 6 ? phones.slice(3, 6) : phones.slice(0, Math.min(3, N));
+  const seenGr = { matches: 0, draws: 0 };
+  let forcedGr = false, pickReload = false, placeReload = false;
+  const r13 = await playThrough('그라데이션', three, { capSec: 300, shotAt: 30, chaos: async (k) => {
+    const st = await host.evaluate(() => { const g = window.__engine.s.game; return g && g.id === 'gradation' ? { phase: g.st.phase, matchNo: g.st.matchNo, cur: g.st.phase === 'lead' ? g.st.lead : g.st.phase === 'follow' ? g.st.pair.find((id) => id !== g.st.lead) : null, draws: g.st.history.filter((h) => !h.win).length, placed: g.st.pair.filter((id) => g.st.nums[id]) } : null; }).catch(() => null);
+    if (st) { seenGr.matches = Math.max(seenGr.matches, st.matchNo); seenGr.draws = Math.max(seenGr.draws, st.draws); }
+    if (k === 25) { await reloadHost(); log('  공용 화면 새로고침 → 같은 대국에서 이어짐'); }
+    if (!placeReload && st && st.phase === 'place' && st.placed.length === 1) {   // 배치를 마친 폰을 새로고침해도 배치가 남아 있다
+      const p = three.find((x) => x.uid === st.placed[0]);
+      placeReload = true;
+      await reloadPhone(p);
+      assert.equal(await p.page.evaluate(() => window.__session.priv.view.nums.length), 7, '새로고침 뒤에도 내 배치가 보여야 한다');
+      log('  배치를 마친 폰 새로고침 → 배치가 그대로 보임');
+    }
+    if (k >= 35 && !forcedGr && st && (st.phase === 'lead' || st.phase === 'follow') && await host.$('button:has-text("차례 넘기기")')) {
+      forcedGr = true;
+      const before = await host.evaluate(() => { const s = window.__engine.s.game.st; return s.plays.length * 2 + (s.pend ? 1 : 0); });
+      await host.click('button:has-text("차례 넘기기")');
+      assert.equal(await host.evaluate(() => { const s = window.__engine.s.game.st; return s.plays.length * 2 + (s.pend ? 1 : 0); }), before, '한 번 눌러서는 넘어가지 않는다');
+      await host.click('button:has-text("한 번 더 누르면 실행")');
+      await host.waitForFunction(() => { const s = window.__engine.s.game.st; return (s.pend && s.pend.auto) || s.plays.some((p) => p.la || p.fa) || s.history.length > 0; });
+      log('  공용 화면에서 차례 넘기기 → 가장 왼쪽 통이 나감');
+    }
+    if (k >= 50 && !pickReload && st && st.cur) {
+      const p = three.find((x) => x.uid === st.cur);
+      if (p) { pickReload = true; await reloadPhone(p); log('  차례인 폰 새로고침 → 같은 차례에서 다시 고름'); }
+    }
+  } });
+  assert.equal(r13.rankings.length, three.length);
+  assert.equal(r13.eliminated.length, three.length - 1);
+  if (three.length === 3) assert.ok(/결승 진출/.test(r13.rankings[0].label) && seenGr.matches >= 2, '3명이면 두 대국 이상을 한다');
+  assert.ok(forcedGr && placeReload, '차례 넘기기와 배치 뒤 새로고침을 한 번은 해 봤어야 한다');
+  log(`  그라데이션: 대국 ${seenGr.matches}번, 동점 대국 ${seenGr.draws}번`);
+}
+
+// 인디언 포커: 공용 화면에는 공개 전까지 카드가 없고, 각자의 폰에는 상대 카드만 보인다. 차례 넘기기(포기로 처리)와 새로고침을 본다
+{
+  const two = pair(4, 12);
+  let seenIp = false, forcedIp = false, turnReload = false, hands = 0;
+  const kinds = new Set();
+  const r14 = await playThrough('인디언 포커', two, { capSec: 240, shotAt: 6, chaos: async (k) => {
+    const st = await host.evaluate(() => { const g = window.__engine.s.game; return g && g.id === 'indian-poker' ? { phase: g.st.phase, hand: g.st.hand, k: g.st.k, cur: g.st.cur, card: g.st.card, kind: g.st.show && g.st.show.kind } : null; }).catch(() => null);
+    if (!st) return;
+    hands = Math.max(hands, st.hand);
+    if (st.kind) kinds.add(st.kind);
+    if (!seenIp && st.phase === 'bet') {                                     // 고르는 동안: 공용 화면의 카드는 모두 뒷면, 폰에는 상대 카드만
+      const faces = await host.$$eval('.ip-card', (els) => els.map((e) => e.textContent.trim()));
+      const again = await host.evaluate(() => { const s = window.__engine.s.game.st; return { phase: s.phase, hand: s.hand, k: s.k }; });
+      if (again.phase === 'bet' && again.hand === st.hand && again.k === st.k) {   // 보는 사이에 판이 넘어갔으면 다음에 다시 본다
+        assert.deepEqual(faces, ['?', '?'], '공개 전에는 공용 화면에 카드 숫자가 없어야 한다');
+        assert.ok(!/"cards?":/.test(await host.evaluate(() => JSON.stringify(window.__engine.pub.game.view))), '공개 전에는 공용 정보에 카드가 없어야 한다');
+        for (const p of two) {
+          const opp = two.find((x) => x !== p);
+          const mine = await p.page.evaluate(() => ({ see: window.__session.priv.view.see, hand: window.__session.pub.game.view.hand, faces: [...document.querySelectorAll('.ip-card')].map((e) => [e.textContent.trim(), e.className]) }));
+          if (mine.hand !== st.hand) return;
+          assert.equal(mine.see, st.card[opp.uid], '내 폰에는 상대 카드가 보여야 한다');
+          assert.equal(mine.faces.filter(([, c]) => /seen/.test(c)).map(([t]) => t).join(), String(st.card[opp.uid]));
+          assert.equal(mine.faces.filter(([, c]) => /back/.test(c)).length, 1, '내 카드는 뒷면이어야 한다');
+        }
+        seenIp = true;
+        log('  고르는 동안 공용 화면의 카드는 모두 뒷면, 폰에는 상대 카드만 보임');
+      }
+    }
+    if (k >= 8 && !turnReload && st.phase === 'bet') {                        // 차례인 폰을 새로고침해도 상대 카드가 다시 보인다
+      const p = two.find((x) => x.uid === st.cur);
+      turnReload = true;
+      await reloadPhone(p);
+      assert.ok(Number.isInteger(await p.page.evaluate(() => window.__session.priv.view.see)), '새로고침 뒤에도 상대 카드가 보여야 한다');
+      log('  차례인 폰 새로고침 → 상대 카드가 다시 보임');
+    }
+    if (k === 16) { await reloadHost(); log('  공용 화면 새로고침 → 같은 판에서 이어짐'); }
+    if (k >= 22 && !forcedIp && st.phase === 'bet' && await host.$('button:has-text("차례 넘기기")')) {
+      forcedIp = true;
+      const seq = await host.evaluate(() => window.__engine.s.game.st.seq);
+      await host.click('button:has-text("차례 넘기기")');
+      await host.click('button:has-text("한 번 더 누르면 실행")').catch(() => {});   // 그 사이 폰이 눌러서 판이 넘어갔으면 버튼이 바뀌어 있다
+      await host.waitForFunction((n) => window.__engine.s.game.st.seq > n || window.__engine.s.phase !== 'play', seq);
+      log('  공용 화면에서 차례 넘기기 → 포기로 처리');
+    }
+  } });
+  assert.equal(r14.rankings.length, 2);
+  assert.equal(r14.eliminated.length, 1);
+  assert.ok(seenIp && turnReload && forcedIp, '카드가 보이는 곳, 차례인 폰 새로고침, 차례 넘기기를 한 번씩은 봤어야 한다');
+  log(`  인디언 포커: ${hands}판, 끝난 모양 ${[...kinds].join('·')}`);
 }
 
 await settle('마지막 확인');

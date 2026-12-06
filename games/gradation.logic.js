@@ -205,8 +205,8 @@ export function onTimer(st, id, ctx) {
 
 export function shiftTime(st, ms) { if (st.deadline) st.deadline += ms; }
 
-/** 남은 통을 색별로 센 것: [진한 회색, 회색, 연한 회색, 흰색]. 어느 쪽(왼쪽·오른쪽) 통이 남았는지는 내보내지 않는다. */
-const leftByColor = (used) => { const out = [0, 0, 0, 0]; used.forEach((u, i) => { if (!u) out[COLORS[i]]++; }); return out; };
+/** 남은 통을 색별로 센 것: [진한 회색, 회색, 연한 회색, 흰색]. 어느 쪽(왼쪽·오른쪽) 통이 남았는지는 내보내지 않는다. out은 방금 내서 색이 알려진 통. */
+const leftByColor = (used, out = -1) => { const n = [0, 0, 0, 0]; used.forEach((u, i) => { if (!u && i !== out) n[COLORS[i]]++; }); return n; };
 
 export function publicView(st) {
   return {
@@ -215,7 +215,7 @@ export function publicView(st) {
     placed: Object.fromEntries(st.pair.map((id) => [id, !!st.nums[id]])),
     auto: st.phase === 'place' ? {} : { ...st.auto },
     score: st.score,
-    left: Object.fromEntries(st.pair.map((id) => [id, leftByColor(st.used[id])])),
+    left: Object.fromEntries(st.pair.map((id) => [id, leftByColor(st.used[id], st.pend && st.pend.by === id ? st.pend.i : -1)])),
     pend: st.phase === 'follow' ? { by: st.pend.by, c: COLORS[st.pend.i], auto: st.pend.auto } : null,   // 선이 낸 통은 색만 나간다
     plays: st.plays.map((p) => ({ lead: p.lead, follow: p.follow, lc: COLORS[p.li], fc: COLORS[p.fi], ln: p.ln, fn: p.fn, win: p.win, la: p.la, fa: p.fa })),
     drawRun: st.drawRun, wins: st.wins, points: st.points, champ: st.champ, streak: st.streak, history: st.history,
@@ -247,7 +247,7 @@ export function getResult(st) {
     const [sw, sl] = h.a === w ? [h.sa, h.sb] : [h.sb, h.sa];
     return {
       rankings: [
-        { ids: [w], name: st.names[w], rank: 1, label: `승리 · ${sw} 대 ${sl}` },
+        { ids: [w], name: st.names[w], rank: 1, label: h.how === 'lot' ? `추첨 승 · ${sw} 대 ${sl}` : `승리 · ${sw} 대 ${sl}` },
         { ids: [l], name: st.names[l], rank: 2, label: '패배' },
       ],
       unranked: [], eliminated: [l], rewards: [], note: notes.join(' '),

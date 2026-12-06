@@ -503,6 +503,144 @@ const SCENES = {
     await host.waitForSelector('.result');
     await snap(tag, '10-result', room);
   },
+  async gradation() {
+    const room = await open('그라데이션', 3);
+    const { host, phones } = room;
+    const tag = 'gradation';
+    await snap(tag, '0-rules', room, [0]);
+    await host.click('button:has-text("게임 시작")');
+    await until(host, () => window.__engine.s.phase === 'play');
+    const uids = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
+    const idx = (id) => uids.indexOf(id);
+    const keyOf = (g) => `${g.matchNo}:${g.phase}:${g.round}:${g.pend ? 1 : 0}:${Object.values(g.nums).filter(Boolean).length}`;
+    const moved = (prev) => until(host, (p) => { const e = window.__engine.s; if (e.phase !== 'play') return true; const g = e.game.st; return `${g.matchNo}:${g.phase}:${g.round}:${g.pend ? 1 : 0}:${Object.values(g.nums).filter(Boolean).length}` !== p; }, prev);
+    const send = async (i, a) => { const g = await st(host); await phones[i].evaluate((x) => window.__session.sendGame(x), a); await moved(keyOf(g)); };
+    const submit = async (i) => { const g = await st(host); await phones[i].click('.btn.primary.wide'); await moved(keyOf(g)); };
+    const type = async (i, nums) => { for (const n of nums) await phones[i].click(`.keypad .key:text-is("${n}")`); };
+    /** 한 번 겨룬다(화면을 거치지 않는다): 선이 먼저, 상대가 다음. cups는 { 폰 번호: 낼 통 } */
+    const round = async (cups) => {
+      let g = await st(host);
+      const lead = idx(g.lead), follow = idx(g.pair.find((id) => id !== g.lead));
+      await send(lead, { t: 'pick', m: g.matchNo, r: g.round, i: cups[lead] });
+      await send(follow, { t: 'pick', m: g.matchNo, r: g.round, i: cups[follow] });
+      g = await st(host);
+      await hurry(host, 6000);
+      await moved(keyOf(g));
+    };
+
+    // 배치: 숫자를 고르는 모습, 다 고른 모습, 합이 30을 넘은 모습
+    let g = await st(host);
+    const [a, b] = g.pair.map(idx), w = idx(g.waiting);
+    await type(a, [0, 0, 1, 3]);
+    await snap(tag, '1-place', room, [a, w]);
+    await type(a, [6, 9, 9]);
+    await snap(tag, '2-place-ready', room, [a]);
+    await submit(a);
+    await type(b, [1, 2, 3, 7, 8, 9, 9]);
+    await snap(tag, '3-place-over', room, [b, a]);
+    await phones[b].click('.keypad .key.word');
+    await type(b, [1, 2, 2, 3, 4, 5, 6]);
+    await submit(b);
+
+    // 선이 통을 고르고, 상대에게 색만 보이고, 둘 다 낸 뒤 공개되는 모습
+    await phones[a].locator('.gr-mine .gr-cup').nth(6).click();
+    await snap(tag, '4-lead-pick', room, [a, b]);
+    await submit(a);
+    await phones[b].locator('.gr-mine .gr-cup').nth(6).click();
+    await snap(tag, '5-follow', room, [b, a, w]);
+    await submit(b);
+    await snap(tag, '6-show', room, [a, b]);
+    g = await st(host);
+    await hurry(host, 6000);
+    await moved(keyOf(g));
+
+    // 첫 대국의 나머지: 9:5, 6:4, 3:1, 0:2, 0:2, 1:3 → 선이던 사람이 4 대 3으로 이긴다
+    const orderA = [5, 4, 3, 0, 1, 2], orderB = [5, 4, 0, 1, 2, 3];
+    for (let k = 0; k < 6; k++) {
+      if (k === 3) { g = await st(host); await phones[idx(g.lead)].locator('.gr-mine button.gr-cup').first().click(); await snap(tag, '7-mid', room, [idx(g.lead), w]); }
+      await round({ [a]: orderA[k], [b]: orderB[k] });
+    }
+    await until(host, () => window.__engine.s.game.st.phase === 'between');
+    await snap(tag, '8-between', room, [a, b]);
+    g = await st(host);
+    await hurry(host, 12000);
+    await moved(keyOf(g));
+
+    // 둘째 대국: 이긴 사람이 쉬던 사람과 겨룬다. 이긴 사람이 다시 이겨서 끝난다
+    g = await st(host);
+    const [c, d] = g.pair.map(idx), rest = idx(g.waiting);
+    await send(c, { t: 'place', m: g.matchNo, nums: [0, 1, 2, 3, 4, 5, 6] });
+    await snap(tag, '9-match2-place', room, [d, rest]);
+    await send(d, { t: 'place', m: g.matchNo, nums: [0, 1, 2, 3, 4, 5, 6] });
+    const C = [6, 5, 4, 3, 2, 1, 0], D = [5, 4, 3, 2, 6, 1, 0];                 // 6:5, 5:4, 4:3, 3:2, 2:6, 같음, 같음
+    for (let k = 0; k < 7; k++) await round({ [c]: C[k], [d]: D[k] });
+    await host.waitForSelector('.result');
+    await snap(tag, '10-result', room, [c, d]);
+  },
+  async 'indian-poker'() {
+    const room = await open('인디언 포커', 2);
+    const { host, phones } = room;
+    const tag = 'indian-poker';
+    await snap(tag, '0-rules', room, [0]);
+    await host.click('button:has-text("게임 시작")');
+    await until(host, () => window.__engine.s.phase === 'play');
+    const uids = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
+    const idx = (id) => uids.indexOf(id);
+    const keyOf = (g) => `${g.hand}:${g.k}:${g.phase}:${g.seq}`;
+    const moved = (prev) => until(host, (p) => { const e = window.__engine.s; if (e.phase !== 'play') return true; const g = e.game.st; return `${g.hand}:${g.k}:${g.phase}:${g.seq}` !== p; }, prev);
+    const press = async (i, sel) => { const g = await st(host); await phones[i].click(sel); await moved(keyOf(g)); };
+    const RAISE = '.ip-ctl .btn.primary.wide', CALL = '.ip-ctl .btn.ok.wide', FOLD = '.ip-ctl .btn.warn.wide';
+    const plus = async (i, times) => { for (let k = 0; k < times; k++) { await phones[i].click('.ip-raise .btn:text-is("+")'); await sleep(80); } };
+    /** 이번 판의 카드를 정한다(장면을 만들려는 것이고 규칙 숫자는 건드리지 않는다): 선의 카드, 상대의 카드. 선과 상대의 폰 번호를 돌려준다. */
+    const cards = async (lead, other) => {
+      await host.evaluate(([l, o]) => { const e = window.__engine, g = e.s.game.st; for (const id of g.pids) g.card[id] = id === g.lead ? l : o; e.dirty = true; e.pump(); }, [lead, other]);
+      await sleep(400);
+      const g = await st(host);
+      return [idx(g.lead), idx(g.pids.find((id) => id !== g.lead))];
+    };
+    const nextHand = async () => { const g = await st(host); await hurry(host, 8000); await moved(keyOf(g)); };
+
+    // 첫 판: 선이 4, 상대가 9. 선이 2개 더 걸고, 상대가 맞추고 3개 더 걸고, 선이 맞춰서 공개
+    let [L, O] = await cards(4, 9);
+    await snap(tag, '1-lead', room, [L, O]);
+    await plus(L, 1);
+    await press(L, RAISE);
+    await plus(O, 2);
+    await snap(tag, '2-follow', room, [O, L]);
+    await press(O, RAISE);
+    await press(L, CALL);
+    await snap(tag, '3-showdown', room, [L, O]);
+    await nextHand();
+
+    // 둘째 판: 선이 10을 들고 포기한다 → 판돈에 더해 10개를 낸다
+    [L, O] = await cards(10, 6);
+    await press(L, RAISE);
+    await plus(O, 1);
+    await press(O, RAISE);
+    await press(L, FOLD);
+    await snap(tag, '4-fold-ten', room, [L, O]);
+    await nextHand();
+
+    // 셋째 판: 7 대 7 → 판돈이 다음 판으로 넘어간다
+    [L, O] = await cards(7, 7);
+    await plus(L, 1);
+    await press(L, RAISE);
+    await press(O, CALL);
+    await snap(tag, '5-tie', room, [L, O]);
+    await nextHand();
+
+    // 넷째 판: 넘어온 판돈이 있다. 선이 3을 들고 최대로 걸고, 상대(8)가 맞춰서 끝난다
+    [L, O] = await cards(3, 8);
+    await snap(tag, '6-carry', room, [L, O]);
+    await phones[L].click('.ip-raise .btn:has-text("최대")');
+    await press(L, RAISE);
+    await snap(tag, '7-allin', room, [O, L]);
+    await press(O, CALL);
+    await snap(tag, '8-last', room, [O, L]);
+    await nextHand();
+    await host.waitForSelector('.result');
+    await snap(tag, '9-result', room, [O, L]);
+  },
 };
 
 for (const [id, scene] of Object.entries(SCENES)) {

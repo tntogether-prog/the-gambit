@@ -89,6 +89,7 @@ export function publicHtml(v, x) {
     v.three ? '<span class="pill quiet">이어서 두 대국을 이기면 결승</span>' : '',
   ].join('');
   const done = v.phase === 'over' || v.phase === 'between';
+  if (v.phase === 'over') return `<header class="g-head"><h2>그라데이션</h2></header><p class="status">${statusText(v, x)}</p><div class="gr-over">${lastHtml(v)}${standingsHtml(v)}</div>`;
   return `<header class="g-head"><h2>그라데이션</h2>${pills}</header>
     <p class="status">${statusText(v, x)}</p>
     <div class="g-cols gr-cols"><div class="bw-main">${boardHtml(v, x)}${done ? '' : autoNote(v)}
@@ -153,7 +154,8 @@ export function phoneHtml(v, pv, x) {
   const board = boardHtml(v, x, pv);
   const status = `<p class="status gr-status">${statusText(v, x)}</p>`;
   const foot = `${logHtml(v)}${standingsHtml(v)}`;
-  if (v.phase === 'over' || v.phase === 'between') return `${status}${board}${lastHtml(v)}${standingsHtml(v)}`;
+  if (v.phase === 'over') return `${status}${lastHtml(v)}${standingsHtml(v)}`;
+  if (v.phase === 'between') return `${status}${board}${lastHtml(v)}${standingsHtml(v)}`;
   if (!pv || !pv.playing) return `${status}${board}<div class="panel center"><p>이번 대국은 쉽니다. 이긴 사람과 다음 대국을 합니다.</p></div>${foot}`;
   if (v.phase === 'place') {
     if (!pv.nums) return `${placeHtml(v, pv, x)}${standingsHtml(v)}`;
