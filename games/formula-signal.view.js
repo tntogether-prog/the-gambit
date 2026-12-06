@@ -96,9 +96,11 @@ export function phoneHtml(v, pv, x) {
       <button class="btn primary wide" ${check.ok && !x.busy ? '' : 'disabled'} data-send='${attr({ t: 'secret', m: v.match, f: s })}' data-clear="1">이 식으로 잠그기</button>
       ${keysHtml()}<p class="hint center">잠근 뒤에는 바꿀 수 없습니다. 5분 안에 잠그지 못하면 딜러가 식을 정해 줍니다.</p>${sidesHtml(v, x)}`;
   }
+  // 추측 단계의 폰: 기록이 열두 줄까지 쌓여도 글자판이 한 화면에 들어오도록 머리말을 한 줄로 줄인다
+  const slim = `<p class="status"><span class="pill">${roundText(v)}</span><span class="hint">남은 시간</span>${timer(v.deadline, x.now)}</p>`;
   const hist = histHtml(pv.hist);
-  if (pv.guess) return `${head}${hist}<div class="fs-pending">${rowHtml(pv.guess)}</div><div class="panel center"><p>추측을 냈습니다 · 상대가 내면 색이 나옵니다</p></div>${legendHtml()}${mine}${sidesHtml(v, x)}`;
-  return `${head}${urgent(v.deadline)}${hist}${rowHtml(s, null, 'edit')}
+  if (pv.guess) return `${slim}${hist}<div class="fs-pending">${rowHtml(pv.guess)}</div><div class="panel center"><p>추측을 냈습니다 · 상대가 내면 색이 나옵니다</p></div>${legendHtml()}${mine}${sidesHtml(v, x)}`;
+  return `${slim}${urgent(v.deadline)}${hist}${rowHtml(s, null, 'edit')}
     <button class="btn primary wide" ${s.length === SIZE && !x.busy ? '' : 'disabled'} data-send='${attr({ t: 'guess', m: v.match, r: v.round, g: s })}' data-clear="1">${s.length === SIZE ? '이 추측 내기' : `아홉 칸을 채우세요 (${s.length}/${SIZE})`}</button>
     ${keysHtml()}${legendHtml()}${mine}${sidesHtml(v, x)}`;
 }

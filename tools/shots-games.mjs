@@ -51,12 +51,19 @@ const until = (host, fn, arg) => host.waitForFunction(fn, arg, { timeout: 60000 
 const hurry = (host, ms) => host.evaluate((d) => { const e = window.__engine; e.s.game.st && e.game.logic.shiftTime(e.s.game.st, -d); e.touch && e.touch(); }, ms);
 const overflow = (page) => page.evaluate(() => ({ x: document.documentElement.scrollWidth - window.innerWidth, y: document.documentElement.scrollHeight - window.innerHeight }));
 
+/** 폰에서 누르는 것(버저, 숫자판, 글자판, 판의 칸, 큰 버튼) 가운데 가장 아래에 있는 것의 아래 끝이 화면 높이를 얼마나 넘는지(px). 0 이하면 스크롤 없이 다 눌린다. */
+const reach = (page) => page.evaluate(() => {
+  const els = [...document.querySelectorAll('main.phone button:not(:disabled)')].filter((e) => e.offsetParent);
+  return els.length ? Math.round(Math.max(...els.map((e) => e.getBoundingClientRect().bottom)) + window.scrollY - window.innerHeight) : null;   // 스크롤된 만큼 더해 문서 기준으로 잰다
+});
+
 async function snap(tag, name, { host, phones }, which = [0, 1]) {
   await sleep(350);
   const over = [await overflow(host)];
+  const press = [];
   await host.screenshot({ path: `${OUT}/${tag}-${name}-host.png` });
-  for (const i of which) { over.push(await overflow(phones[i])); await phones[i].screenshot({ path: `${OUT}/${tag}-${name}-phone${i + 1}.png`, fullPage: true }); }
-  console.log(`${tag} ${name}: 가로 넘침 ${over.map((o) => o.x).join('/')} · 세로 넘침 ${over.map((o) => o.y).join('/')} (공용/폰 순서)`);
+  for (const i of which) { over.push(await overflow(phones[i])); press.push(await reach(phones[i])); await phones[i].screenshot({ path: `${OUT}/${tag}-${name}-phone${i + 1}.png`, fullPage: true }); }
+  console.log(`${tag} ${name}: 가로 넘침 ${over.map((o) => o.x).join('/')} · 세로 넘침 ${over.map((o) => o.y).join('/')} (공용/폰 순서) · 폰에서 누르는 것이 화면 아래로 넘는 정도 ${press.map((v) => (v === null ? '-' : v)).join('/')}`);
 }
 
 const SCENES = {
@@ -167,9 +174,15 @@ const SCENES = {
     await guess(0, '18/2=27/3'); await guess(1, '10+2=15-3');
     await type(phones[0], '18/3=');
     await snap(tag, '4-guess-round3', room);
-    await type(phones[0], '24/4');
+    await type(phones[0], '25/5');
     await phones[0].click('button:has-text("이 추측 내기")');
     await guess(1, '12+3=10+6');
+    // 기록이 가장 길 때(12차례째, 기록 열한 줄)에도 글자판이 화면 안에 있는지 본다
+    for (let r = 4; r <= 11; r++) { await guess(0, '18/3=30/5'); await guess(1, '12+3=10+7'); }
+    await type(phones[0], '18/3=24/4'); await type(phones[1], '12+3=');
+    await snap(tag, '4b-guess-round12', room);
+    await phones[0].click('button:has-text("이 추측 내기")');
+    await guess(1, '12+3=10+8');
     await host.waitForSelector('.result');
     await snap(tag, '5-result', room);
   },

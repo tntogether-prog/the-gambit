@@ -217,7 +217,9 @@ body.host .final .bw-tile.big { font-size: 2em; } .final .score { font-size: 1.8
 .fs-c { aspect-ratio: 1; display: grid; place-items: center; font-style: normal; font-weight: 800; font-size: 1.35em; font-variant-numeric: tabular-nums; background: var(--panel2); border: 1px solid var(--line); border-radius: .3em; }
 .fs-c.g { background: var(--mint); border-color: var(--mint); color: #04170f; } .fs-c.y { background: var(--amber); border-color: var(--amber); color: #1c1300; } .fs-c.r { background: var(--red); border-color: var(--red); color: #1d0304; }
 .fs-row.edit .fs-c.cur { border-color: var(--blue); box-shadow: inset 0 -.18em 0 var(--blue); }
-.fs-hist { display: flex; flex-direction: column; gap: .3em; } .fs-hist li { display: flex; align-items: center; gap: .5em; } .fs-hist li > .quiet { width: 1.4em; text-align: right; font-size: .85em; } .fs-hist .fs-row { flex: 1; margin: 0; max-width: 24em; }
+.fs-hist { display: flex; flex-direction: column; gap: .2em; align-items: center; } .fs-hist li { display: flex; align-items: center; gap: .5em; width: min(100%, 15.5em); } .fs-hist li > .quiet { flex: none; width: 1.5em; text-align: right; font-size: .85em; }
+.fs-hist .fs-row { flex: 1; margin: 0; gap: .15em; } .fs-hist .fs-c { font-size: .9em; border-radius: .2em; }   /* 기록은 작게: 열두 줄이 쌓여도 폰의 글자판이 밀려나지 않게 */
+.fs-reveal .fs-hist li, .fs-reveal .fs-hist { width: 100%; align-items: stretch; } .fs-reveal .fs-hist li { align-items: center; }
 .fs-pending { opacity: .7; }
 .fs-legend { display: flex; flex-wrap: wrap; gap: .3em 1em; justify-content: center; font-size: .82em; color: var(--dim); } .fs-legend span { display: inline-flex; align-items: center; gap: .35em; } .fs-legend .fs-c { width: 1em; font-size: 1em; }
 .fs-keys .key { min-height: 2.1em; } .fs-mine { font-size: 1.15em; letter-spacing: .08em; color: var(--ink); }
@@ -286,6 +288,7 @@ section.check > .panel:first-child { grid-column: 1 / -1; }
 .sense-box .hint { text-align: left; }
 .lobby-tip { padding: .5em .8em; border: 1px dashed var(--line); border-radius: var(--r); }
 
+@media (max-height: 700px) { .fs-hist li { width: min(100%, 13em); } .fs-keys .key { min-height: 1.75em; } }   /* 키가 작은 폰: 수식 신호등의 기록과 글자판을 더 작게 */
 @media (max-width: 760px) {
   .g-cols, .g-cols.even, section.check { grid-template-columns: 1fr; }
   body.host .rules-body.split { display: flex; }          /* 공용 화면을 폰으로 열었을 때: 규칙과 예시를 위아래로 */
