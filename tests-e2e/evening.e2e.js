@@ -1,5 +1,5 @@
 // 실제 브라우저 시험. 로컬 시험 서버를 띄우고 크롬에서 공용 화면 1개(iPad 크기)와 폰 화면 여러 개를 열어
-// 화면의 버튼을 실제로 눌러 가며 입장 → 점검 → 만든 게임 모두(지금 16개)를 끝까지 진행한다. 도중에 폰 끊김, 새로고침, 공용 화면 새로고침을 넣는다.
+// 화면의 버튼을 실제로 눌러 가며 입장 → 점검 → 만든 게임 모두(지금 22개)를 끝까지 진행한다. 도중에 폰 끊김, 새로고침, 공용 화면 새로고침을 넣는다.
 //   npm install            (playwright-core 설치)
 //   node tests-e2e/evening.e2e.js          PHONES=17 SHOTS=폴더 CHROME=크롬경로 HOST_VP=1366x768 로 바꿀 수 있다
 
@@ -36,9 +36,10 @@ const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 6000, cou
   .replace("'hit-stay': { openMs: 45000, turnMs: 45000, showMs: 10000 }", "'hit-stay': { openMs: 45000, turnMs: 45000, showMs: 800, maxHands: 5 }")
   .replace("'sniper-holdem': { betMs: 45000, snipeMs: 30000, giveMs: 60000, showMs: 12000 }", "'sniper-holdem': { betMs: 45000, snipeMs: 30000, giveMs: 60000, showMs: 700, maxHands: 8 }")
   .replace("'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 15000 }", "'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 800 }")
-  .replace("'formula-tower': { bidMs: 300000, underMs: 120000, demoMs: 120000, showMs: 12000 }", "'formula-tower': { bidMs: 300000, underMs: 120000, demoMs: 120000, showMs: 700, goal: 3, maxProblems: 6 }");
+  .replace("'formula-tower': { bidMs: 300000, underMs: 120000, demoMs: 120000, showMs: 12000 }", "'formula-tower': { bidMs: 300000, underMs: 120000, demoMs: 120000, showMs: 700, goal: 3, maxProblems: 6 }")
+  .replace("'double-sided-poker': { betMs: 60000, showMs: 8000 }", "'double-sided-poker': { betMs: 60000, showMs: 700, maxHands: 12 }");   // 양면포커도 판 결과 8초를 0.7초로, 60판을 12판으로
 assert.ok(config.includes('showMs: 800, maxHands: 5 }'), '힛스테이 설정을 줄이지 못했습니다');
-assert.ok(config.includes('gapMs: 6000, countMs: 700') && config.includes('gapMs: 900 }') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes('doubtMs: 1500, maxTurns: 8 }') && config.includes("'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 800 }") && config.includes('placeMs: 90000, showMs: 800 }') && config.includes('showMs: 500, betweenMs: 800 }') && config.includes('showMs: 700, maxHands: 12 }') && config.includes('turnMs: 90000, showMs: 900 }') && config.includes('showMs: 700, maxHands: 8 }') && config.includes('showMs: 700, goal: 3, maxProblems: 6 }'), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
+assert.ok(config.includes('gapMs: 6000, countMs: 700') && config.includes('gapMs: 900 }') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes('doubtMs: 1500, maxTurns: 8 }') && config.includes("'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 800 }") && config.includes('placeMs: 90000, showMs: 800 }') && config.includes('showMs: 500, betweenMs: 800 }') && config.includes('showMs: 700, maxHands: 12 }') && config.includes('turnMs: 90000, showMs: 900 }') && config.includes('showMs: 700, maxHands: 8 }') && config.includes('showMs: 700, goal: 3, maxProblems: 6 }') && config.includes("'double-sided-poker': { betMs: 60000, showMs: 700, maxHands: 12 }"), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
 const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
 const base = `http://127.0.0.1:${relay.port}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
@@ -365,6 +366,61 @@ async function uiStep() {
     if (raise && r < 0.9) return click(raise) ? '더 걸기' : null;
     return click(byText('.ip-ctl .btn', '포기')) ? '포기' : null;
   }
+  if (g.id === 'double-sided-poker') {
+    // 내 차례: 면을 아직 안 정했으면 앞·뒤 가운데 하나를 누르고(선언할 수 있으면 가끔 양면), 맞춰서 공개·더 걸기·포기 가운데 하나를 누른다. 양면 선언을 받으면 대개 공개한다
+    if ((v.phase !== 'bet' && v.phase !== 'answer') || v.cur !== s.uid) return null;
+    if (v.phase === 'answer') return click(byText('.ip-ctl .btn', Math.random() < 0.85 ? '공개' : '포기')) ? '양면 선언에 답하기' : null;
+    const dbl = document.querySelector('.ip-ctl .dp-dbl:not(:disabled)');
+    if (dbl && Math.random() < 0.45) return click(dbl) ? '양면 선언' : null;
+    const sides = all('.dp-choose .btn');
+    if (sides.length && !document.querySelector('.dp-choose .btn.on')) return click(any(sides)) ? '면 고르기' : null;
+    const call = document.querySelector('.ip-ctl .dp-call:not(:disabled)');
+    const raise = document.querySelector('.ip-ctl .dp-raise:not(:disabled)');
+    const r = Math.random();
+    if (call && r < 0.5) return click(call) ? '맞춰서 공개' : null;
+    if (raise && r < (call ? 0.6 : 0.25)) return click(byText('.ip-raise .btn', v.hand >= 4 && Math.random() < 0.4 ? '최대' : '+')) ? '개수 바꾸기' : null;
+    if (raise && r < 0.9) return click(raise) ? '더 걸기' : null;
+    return click(byText('.ip-ctl .btn', '포기')) ? '포기' : null;
+  }
+  if (g.id === 'monorail') {
+    // 내 차례: 가상 참가자의 판단(core/bots.js)으로 놓을 타일을 정한 뒤, 화면에서 모양을 고르고 칸을 한 장씩 눌러 깔고 "놓기"를 누른다.
+    // 가상 참가자가 불가능을 선언하겠다고 하면 "불가능 선언…"과 확인 버튼을 누른다. 증명할 차례면 고리 찾기로 찾은 답을 깔고 판정을 받는다(못 찾으면 그냥 받는다)
+    const me = v.pids.indexOf(s.uid);
+    if (me < 0) return null;
+    const lay = async (tiles, tag) => {
+      const laid = new Set(all('.mr-c.new').map((e) => `${e.dataset.x},${e.dataset.y}`));
+      const next = tiles.find(([x, y]) => !laid.has(`${x},${y}`));
+      if (!next) return null;
+      const [x, y, sh] = next;
+      click(document.querySelector(`.mr-shapes .btn[data-shape="${sh}"]`));
+      return click(document.querySelector(`.mr-c[data-x="${x}"][data-y="${y}"]`)) ? tag : null;
+    };
+    if (v.phase === 'prove') {
+      if (v.claim.prover !== me) return null;
+      const yes = document.querySelector('.mr-prove');
+      if (yes) return click(yes) ? '판정 받기' : null;
+      const mr = await import('/games/monorail.logic.js');
+      const k = `${g.gid}:${v.n}:p`;
+      if (!window.__mr || window.__mr.key !== k) window.__mr = { key: k, tiles: mr.solve(v.tiles, v.left, { budget: 30000 }) || [] };
+      return (await lay(window.__mr.tiles, '증명 타일 깔기')) || (click(document.querySelector('.mr-go')) ? '다 깔았음' : null);
+    }
+    if (v.phase !== 'play' || v.cur !== me) return null;
+    const claim = document.querySelector('.mr-claim');
+    if (claim) return click(claim) ? '불가능 선언' : null;
+    const k = `${g.gid}:${v.n}`;
+    if (!window.__mr || window.__mr.key !== k) {                         // 새로고침하면 깔던 것이 지워지므로 새로 정한다
+      const [{ BOTS }, { makeRng }] = await Promise.all([import('/core/bots.js'), import('/core/rng.js')]);
+      let a = null;
+      for (let i = 0; !a && i < 20; i++) a = BOTS.monorail(v, pv, s.uid, makeRng(Math.floor(Math.random() * 1e9)), Date.now());
+      window.__mr = { key: k, a };
+    }
+    const a = window.__mr.a;
+    if (!a) return null;
+    if (a.t === 'impossible') return click(document.querySelector('.mr-ask-btn')) ? '불가능 선언 열기' : null;
+    const laid = await lay(a.tiles, '타일 깔기');
+    if (laid) return laid;
+    return click(document.querySelector('.mr-go')) ? '놓기' : null;
+  }
   if (g.id === 'nine-mens-morris') {
     // 내 차례: 놓을 점(옮길 말과 갈 점)을 누르고, 밀이 되면 뗄 상대 말을 누른 뒤 맨 아래 버튼으로 둔다. 밀이 되는 수가 있으면 대개 그 수를 고른다
     if (v.phase !== 'play' || v.pids[v.cur] !== s.uid) return null;
@@ -463,6 +519,26 @@ async function uiStep() {
     if (m.flip !== !!byText('.ft-tos .btn', '뒤집어서')) return click(byText('.ft-tos .btn', '뒤집')) ? '뒤집기' : null;
     return click(all('.ft-tos .btn')[m.to]) ? '받침 선택' : null;
   }
+  if (g.id === 'laser-janggi') {
+    // 내 차례: 말을 누르고, 갈 칸을 누르거나 돌릴 방향을 고른 뒤, 맨 아래 버튼으로 둔다.
+    // 둘 수는 규칙 파일로 미리 쏘아 보고 정한다(상대 왕만 맞는 수가 있으면 대개 그 수를, 내 왕이 맞는 수는 대개 피한다)
+    if (v.phase !== 'play' || v.pids[v.cur] !== s.uid) return null;
+    const go = document.querySelector('.lj-go');
+    if (go && !go.disabled) return click(go) ? '두기' : null;
+    const lj = await import('/games/laser-janggi.logic.js');
+    const key = `${g.gid}:${v.gameNo}:${v.ply}`;
+    if (!window.__lj || window.__lj.key !== key) {                       // 새로고침하면 고르던 것이 지워지므로 새로 정한다
+      const tried = lj.legalActions(v.cells, v.cur).map((a) => ({ a, r: lj.tryAction(v.cells, v.cur, a) }));
+      const kill = tried.filter((x) => x.r.beam.kings.length === 1 && x.r.beam.kings[0] !== v.cur);
+      const safe = tried.filter((x) => !x.r.beam.kings.includes(v.cur));
+      window.__lj = { key, a: (kill.length && Math.random() < 0.9 ? any(kill) : safe.length && Math.random() < 0.97 ? any(safe) : any(tried)).a };
+    }
+    const a = window.__lj.a;
+    const cell = (name) => document.querySelector(`.lj-c[data-cell="${name}"]`);
+    if (!document.querySelector('.lj-c.sel, .lj-c.leaving')) return click(cell(a.t === 'move' ? a.from : a.at)) ? '말 선택' : null;
+    if (a.t === 'move') return click(cell(a.to)) ? '칸 선택' : null;
+    return click(document.querySelector(`.lj-rot [data-rot="${a.cw ? 'cw' : 'ccw'}"]`)) ? '돌릴 방향' : null;
+  }
   return null;
 }
 
@@ -543,7 +619,7 @@ async function reloadHost() {
   assert.equal(await host.evaluate(() => window.__engine.recovered), true);
 }
 
-// ───── 게임 16개 ─────
+// ───── 게임 22개 ─────
 let pending = [];
 const bg = (promise) => pending.push(promise.catch((e) => errors.push(`끼워 넣은 상황 실패: ${e.message}`)));
 let skipped = false;
@@ -1030,6 +1106,132 @@ if (N >= 3) {
   assert.equal(r17.rewards.length, 1, '1위에게 피스 3개');
   assert.ok(hiddenFt && solFt && demoReloadFt && forcedFt, '수순이 숨는 것과 공개되는 것, 보여 주는 폰 새로고침, 시간 초과 처리를 한 번씩은 봤어야 한다');
   log(`  수식의 탑: ${problemsFt}문제, 문제가 끝난 모양 ${[...whysFt].join('·')}`);
+}
+
+// 레이저 장기: 말을 옮기거나 돌리면 빛이 나간다. 폰마다 내 편이 아래에 오는지, 빛이 그려지는지, 새로고침과 공용 화면의 시간 초과 처리(차례인 사람이 짐)를 본다
+{
+  const two = pair(5, 13);
+  const seenLj = { beam: false, removed: false, flip: false };
+  let forcedLj = false, turnReloadLj = false;
+  const r16 = await playThrough('레이저 장기', two, { capSec: 300, shotAt: 30, chaos: async (k) => {
+    const st = await host.evaluate(() => { const g = window.__engine.s.game; if (!g || g.id !== 'laser-janggi') return null; const s = g.st; return { phase: s.phase, ply: s.ply, cur: s.cur === null ? null : s.pids[s.cur], removed: !!s.last && s.last.removed.length > 0 }; }).catch(() => null);
+    if (!st) return;
+    if (st.removed) seenLj.removed = true;
+    if (!seenLj.flip && st.phase === 'play') {                           // 검은 편 폰은 A8이, 흰 편 폰은 H1이 왼쪽 위에 온다(내 발사대가 왼쪽 아래)
+      const corners = await Promise.all(two.map((p) => p.page.evaluate(() => { const s = window.__session; const c = document.querySelector('.lj-c'); return s.priv && s.priv.view && c ? [s.priv.view.side, c.getAttribute('data-cell')] : null; }).catch(() => null)));
+      if (corners.every(Boolean)) { for (const [side, first] of corners) assert.equal(first, side ? 'H1' : 'A8', '폰의 판은 내 편이 아래에 와야 한다'); seenLj.flip = true; }
+    }
+    if (!seenLj.beam && st.phase === 'play' && st.ply > 0) seenLj.beam = (await host.$('.lj-beam .core')) !== null && (await two[0].page.$('.lj-beam .core, .lj-c.sel, .lj-c.leaving')) !== null;
+    if (k === 15) { await reloadHost(); log('  공용 화면 새로고침 → 같은 판에서 이어짐'); }
+    if (k >= 25 && !turnReloadLj && st.phase === 'play' && st.cur) {
+      const p = two.find((x) => x.uid === st.cur);
+      turnReloadLj = true;
+      await reloadPhone(p);
+      await p.page.waitForSelector('.lj-board .lj-c');
+      log('  차례인 폰 새로고침 → 같은 차례에서 다시 고름');
+    }
+    if (!forcedLj && st.phase === 'play' && st.ply >= 40 && await host.$('button:has-text("시간 초과로 처리")')) {
+      forcedLj = true;
+      await host.click('button:has-text("시간 초과로 처리")');
+      assert.equal(await host.evaluate(() => window.__engine.s.phase), 'play', '한 번 눌러서는 처리되지 않는다');
+      await host.click('button:has-text("한 번 더 누르면 실행")').catch(() => {});   // 그 사이 폰이 눌러서 판이 끝났으면 버튼이 없다
+      await host.waitForFunction(() => window.__engine.s.phase !== 'play');
+      log('  공용 화면에서 시간 초과로 처리 → 차례였던 사람이 짐');
+    }
+  } });
+  assert.equal(r16.rankings.length, 2);
+  assert.equal(r16.eliminated.length, 1);
+  assert.ok(/^승리 \(/.test(r16.rankings[0].label), r16.rankings[0].label);
+  assert.ok(seenLj.flip && seenLj.beam, '폰의 판 방향과 빛 그림을 한 번씩은 봤어야 한다');
+  log(`  레이저 장기: ${r16.rankings[0].label}, ${r16.note}, 빛에 맞아 사라진 말 ${seenLj.removed ? '있음' : '없음'}, 시간 초과 처리 ${forcedLj ? '함' : '하기 전에 끝남'}, 차례인 폰 새로고침 ${turnReloadLj ? '함' : '하기 전에 끝남'}`);
+}
+
+// 양면포커: 공용 화면과 상대 폰에는 앞면만 보이고 뒷면은 자기 폰에만 보인다. 차례 넘기기(포기나 공개로 처리)와 새로고침을 본다
+{
+  const two = pair(6, 14);
+  let seenDp = false, forcedDp = false, turnReloadDp = false, handsDp = 0;
+  const kindsDp = new Set();
+  const r17 = await playThrough('양면포커', two, { capSec: 300, shotAt: 6, chaos: async (k) => {
+    const st = await host.evaluate(() => { const g = window.__engine.s.game; return g && g.id === 'double-sided-poker' ? { phase: g.st.phase, hand: g.st.hand, k: g.st.k, cur: g.st.cur, pids: g.st.pids, card: g.st.card, kind: g.st.show && (g.st.show.kind + (g.st.show.dbl ? '(양면)' : '')) } : null; }).catch(() => null);
+    if (!st) return;
+    handsDp = Math.max(handsDp, st.hand);
+    if (st.kind) kindsDp.add(st.kind);
+    if (!seenDp && st.phase === 'bet') {                                     // 고르는 동안: 공용 화면에는 두 앞면만, 폰에는 내 뒷면까지
+      const faces = await host.$$eval('.dp-card', (els) => els.map((e) => e.textContent.trim()));
+      const again = await host.evaluate(() => { const s = window.__engine.s.game.st; return { phase: s.phase, hand: s.hand, k: s.k }; });
+      if (again.phase === 'bet' && again.hand === st.hand && again.k === st.k) {   // 보는 사이에 판이 넘어갔으면 다음에 다시 본다
+        const [a, b] = st.pids;
+        assert.deepEqual(faces, [String(st.card[a].f), '?', String(st.card[b].f), '?'], '공용 화면에는 두 앞면만 보이고 뒷면은 가려져 있어야 한다');
+        assert.ok(!/"b":/.test(await host.evaluate(() => JSON.stringify(window.__engine.pub.game.view))), '공개 전에는 공용 정보에 뒷면 숫자가 없어야 한다');
+        for (const p of two) {
+          const mine = await p.page.evaluate(() => ({ f: window.__session.priv.view.f, b: window.__session.priv.view.b, hand: window.__session.pub.game.view.hand, faces: [...document.querySelectorAll('.dp-card')].map((e) => [e.textContent.trim(), e.className]) }));
+          if (mine.hand !== st.hand) return;
+          assert.deepEqual([mine.f, mine.b], [st.card[p.uid].f, st.card[p.uid].b], '내 폰에는 내 카드의 앞뒤가 보여야 한다');
+          assert.equal(mine.faces.filter(([, c]) => /\bseen\b/.test(c)).map(([t]) => t).join(), String(st.card[p.uid].b), '내 뒷면은 내 폰에만 보인다');
+          assert.equal(mine.faces.filter(([, c]) => /\bback\b/.test(c)).length, 1, '상대 뒷면은 가려져 있어야 한다');
+        }
+        seenDp = true;
+        log('  고르는 동안 공용 화면에는 두 앞면만, 폰에는 내 뒷면까지 보임');
+      }
+    }
+    if (k >= 8 && !turnReloadDp && st.phase === 'bet') {                      // 차례인 폰을 새로고침해도 내 뒷면이 다시 보인다
+      const p = two.find((x) => x.uid === st.cur);
+      turnReloadDp = true;
+      await reloadPhone(p);
+      assert.ok(Number.isInteger(await p.page.evaluate(() => window.__session.priv.view.b)), '새로고침 뒤에도 내 뒷면이 보여야 한다');
+      log('  차례인 폰 새로고침 → 내 뒷면이 다시 보임');
+    }
+    if (k === 16) { await reloadHost(); log('  공용 화면 새로고침 → 같은 판에서 이어짐'); }
+    if (k >= 22 && !forcedDp && (st.phase === 'bet' || st.phase === 'answer') && await host.$('button:has-text("차례 넘기기")')) {
+      forcedDp = true;
+      const seq = await host.evaluate(() => window.__engine.s.game.st.seq);
+      await host.click('button:has-text("차례 넘기기")');
+      await host.click('button:has-text("한 번 더 누르면 실행")').catch(() => {});   // 그 사이 폰이 눌러서 판이 넘어갔으면 버튼이 바뀌어 있다
+      await host.waitForFunction((n) => window.__engine.s.game.st.seq > n || window.__engine.s.phase !== 'play', seq);
+      log('  공용 화면에서 차례 넘기기 → 포기(양면 선언에 답할 차례였으면 공개)로 처리');
+    }
+  } });
+  assert.equal(r17.rankings.length, 2);
+  assert.equal(r17.eliminated.length, 1);
+  assert.ok(seenDp, '카드가 보이는 곳을 한 번은 봤어야 한다');
+  log(`  양면포커: ${handsDp}판, 끝난 모양 ${[...kindsDp].join('·')}, 차례인 폰 새로고침 ${turnReloadDp ? '함' : '하기 전에 끝남'}, 차례 넘기기 ${forcedDp ? '함' : '하기 전에 끝남'}`);
+}
+
+// 모노레일: 모양을 고르고 칸을 눌러 철로를 깔고 놓는다. 불가능 선언과 증명, 새로고침과 공용 화면의 시간 초과 처리를 본다
+{
+  const two = pair(7, 15);
+  const seenMr = { board: false, claim: false, kinds: new Set() };
+  let forcedMr = false, turnReloadMr = false;
+  const r18 = await playThrough('모노레일', two, { capSec: 240, shotAt: 10, chaos: async (k) => {
+    const st = await host.evaluate(() => { const g = window.__engine.s.game; if (!g || g.id !== 'monorail') return null; const s = g.st; return { phase: s.phase, n: s.n, cur: s.cur === null ? null : s.pids[s.cur], tiles: s.tiles.length, claim: !!s.claim }; }).catch(() => null);
+    if (!st) return;
+    if (st.claim) seenMr.claim = true;
+    if (!seenMr.board && st.phase === 'play') {                           // 공용 화면과 폰에 같은 타일 수가 그려진다(역 두 칸 포함)
+      const counts = [await host.$$eval('.mr-c.on:not(.new)', (els) => els.length), ...await Promise.all(two.map((p) => p.page.$$eval('.mr-c.on:not(.new)', (els) => els.length).catch(() => -1)))];
+      const again = await host.evaluate(() => window.__engine.s.game.st.tiles.length).catch(() => -1);
+      if (again === st.tiles && counts.every((c) => c === st.tiles)) { seenMr.board = true; log(`  공용 화면과 두 폰에 타일 ${st.tiles}칸이 같게 그려짐(역 2칸 포함)`); }
+    }
+    if (k === 12) { await reloadHost(); log('  공용 화면 새로고침 → 같은 판에서 이어짐'); }
+    if (k >= 6 && !turnReloadMr && st.phase === 'play' && st.cur) {
+      const p = two.find((x) => x.uid === st.cur);
+      turnReloadMr = true;
+      await reloadPhone(p);
+      await p.page.waitForSelector('.mr-board .mr-c');
+      log('  차례인 폰 새로고침 → 깔던 것은 지워지고 같은 차례에서 다시 고름');
+    }
+    if (k >= 30 && !forcedMr && (st.phase === 'play' || st.phase === 'prove') && await host.$('button:has-text("시간 초과로 처리")')) {
+      forcedMr = true;
+      await host.click('button:has-text("시간 초과로 처리")');
+      assert.equal(await host.evaluate(() => window.__engine.s.phase), 'play', '한 번 눌러서는 처리되지 않는다');
+      await host.click('button:has-text("한 번 더 누르면 실행")').catch(() => {});   // 그 사이 폰이 눌러서 끝났으면 버튼이 없다
+      await host.waitForFunction(() => window.__engine.s.phase !== 'play');
+      log('  공용 화면에서 시간 초과로 처리 → 차례인 사람이 짐(증명 중이면 선언한 사람이 이김)');
+    }
+  } });
+  assert.equal(r18.rankings.length, 2);
+  assert.equal(r18.eliminated.length, 1);
+  assert.ok(seenMr.board, '공용 화면과 폰의 판을 한 번은 맞춰 봤어야 한다');
+  log(`  모노레일: ${r18.rankings[0].label}, ${r18.note}, 불가능 선언 ${seenMr.claim ? '있음' : '없음'}, 차례인 폰 새로고침 ${turnReloadMr ? '함' : '하기 전에 끝남'}, 시간 초과 처리 ${forcedMr ? '함' : '하기 전에 끝남'}`);
 }
 
 await settle('마지막 확인');

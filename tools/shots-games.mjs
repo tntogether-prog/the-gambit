@@ -654,6 +654,166 @@ const SCENES = {
     await host.waitForSelector('.result');
     await snap(tag, '9-result', room, [O, L]);
   },
+  async 'double-sided-poker'() {
+    const room = await open('양면포커', 2);
+    const { host, phones } = room;
+    const tag = 'double-sided-poker';
+    await snap(tag, '0-rules', room, [0]);
+    await host.click('button:has-text("게임 시작")');
+    await until(host, () => window.__engine.s.phase === 'play');
+    const uids = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
+    const idx = (id) => uids.indexOf(id);
+    const keyOf = (g) => `${g.hand}:${g.k}:${g.phase}:${g.seq}`;
+    const moved = (prev) => until(host, (p) => { const e = window.__engine.s; if (e.phase !== 'play') return true; const g = e.game.st; return `${g.hand}:${g.k}:${g.phase}:${g.seq}` !== p; }, prev);
+    const press = async (i, sel) => { const g = await st(host); await phones[i].click(sel); await moved(keyOf(g)); };
+    const RAISE = '.ip-ctl .btn.primary.wide', CALL = '.ip-ctl .btn.ok.wide', OPEN = CALL, FOLD = '.ip-ctl .btn.warn.wide', DBL = '.ip-ctl .dp-dbl';
+    const plus = async (i, times) => { for (let k = 0; k < times; k++) { await phones[i].click('.ip-raise .btn:text-is("+")'); await sleep(80); } };
+    const face = async (i, side) => { await phones[i].click(`.dp-choose .btn:nth-of-type(${side === 'F' ? 1 : 2})`); await sleep(120); };
+    /** 이번 판의 카드를 정한다(장면을 만들려는 것이고 규칙 숫자는 건드리지 않는다): 선의 [앞, 뒤], 상대의 [앞, 뒤]. 선과 상대의 폰 번호를 돌려준다. */
+    const cards = async (lead, other) => {
+      await host.evaluate(([l, o]) => { const e = window.__engine, g = e.s.game.st; for (const id of g.pids) { const c = id === g.lead ? l : o; g.card[id] = { f: c[0], b: c[1] }; } e.dirty = true; e.pump(); }, [lead, other]);
+      await sleep(400);
+      const g = await st(host);
+      return [idx(g.lead), idx(g.pids.find((id) => id !== g.lead))];
+    };
+    const nextHand = async () => { const g = await st(host); await hurry(host, 8000); await moved(keyOf(g)); };
+
+    // 첫 판(매뉴얼 손계산): 선은 앞 4·뒤 7, 상대는 앞 8·뒤 5. 선이 앞면으로 3개를 더 걸고, 상대가 양면을 선언(6개)하고, 선이 공개한다
+    let [L, O] = await cards([4, 7], [8, 5]);
+    await snap(tag, '1-lead', room, [L, O]);
+    await face(L, 'F');
+    await plus(L, 2);
+    await snap(tag, '2-lead-picked', room, [L, O]);
+    await press(L, RAISE);
+    await snap(tag, '3-follow', room, [O, L]);
+    await press(O, DBL);
+    await snap(tag, '4-answer', room, [L, O]);
+    await press(L, OPEN);
+    await snap(tag, '5-double-win', room, [O, L]);
+    await nextHand();
+
+    // 둘째 판: 선은 뒷면 5로 1개, 상대는 앞면 8로 맞추고 2개 더, 선이 맞춰서 공개 → 뒷면 5 대 앞면 8
+    [L, O] = await cards([2, 5], [8, 3]);
+    await face(L, 'B');
+    await press(L, RAISE);
+    await face(O, 'F');
+    await plus(O, 1);
+    await press(O, RAISE);
+    await snap(tag, '6-locked', room, [L, O]);
+    await press(L, CALL);
+    await snap(tag, '7-showdown', room, [L, O]);
+    await nextHand();
+
+    // 셋째 판: 양면 실패. 선은 앞면 6, 상대는 8·5로 양면을 선언하지만 5가 6보다 작다
+    [L, O] = await cards([6, 3], [8, 5]);
+    await face(L, 'F');
+    await plus(L, 1);
+    await press(L, RAISE);
+    await press(O, DBL);
+    await press(L, OPEN);
+    await snap(tag, '8-double-fail', room, [O, L]);
+    await nextHand();
+
+    // 넷째 판: 양면 선언에 포기 → 판돈에 더해 10개
+    [L, O] = await cards([9, 2], [3, 2]);
+    await face(L, 'F');
+    await press(L, RAISE);
+    await press(O, DBL);
+    await press(L, FOLD);
+    await snap(tag, '9-fold-to-double', room, [L, O]);
+    await nextHand();
+
+    // 다섯째 판: 앞면 6 대 뒷면 6 → 판돈이 다음 판으로 넘어간다
+    [L, O] = await cards([6, 3], [1, 6]);
+    await face(L, 'F');
+    await press(L, RAISE);
+    await face(O, 'B');
+    await press(O, CALL);
+    await snap(tag, '10-tie', room, [L, O]);
+    await nextHand();
+
+    // 여섯째 판: 넘어온 판돈이 있다. 선이 앞면 3으로 최대로 걸고 상대(앞면 9)가 맞춰서 끝난다
+    [L, O] = await cards([3, 8], [9, 2]);
+    await face(L, 'F');
+    await phones[L].click('.ip-raise .btn:has-text("최대")');
+    await snap(tag, '11-carry-max', room, [L, O]);
+    await press(L, RAISE);
+    await face(O, 'F');
+    await press(O, CALL);
+    await snap(tag, '12-last', room, [O, L]);
+    await nextHand();
+    await host.waitForSelector('.result');
+    await snap(tag, '13-result', room, [O, L]);
+  },
+  async monorail() {
+    const tag = 'monorail';
+    let room = await open('모노레일', 2);
+    let { host, phones } = room;
+    await snap(tag, '0-rules', room, [0]);
+    await host.click('button:has-text("게임 시작")');
+    await until(host, () => window.__engine.s.phase === 'play');
+    const uids = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
+    const turnPhone = async (h) => { const g = await st(h); return uids.indexOf(g.phase === 'prove' ? g.pids[g.claim.prover] : g.pids[g.cur]); };
+    const shape = (p, s) => p.click(`.mr-shapes .btn[data-shape="${s}"]`);
+    const cell = (p, x, y) => p.click(`.mr-c[data-x="${x}"][data-y="${y}"]`);
+    const lay = async (p, list) => { for (const [x, y, s] of list) { await shape(p, s); await cell(p, x, y); await sleep(60); } };
+    /** 판을 정해 놓는다(장면을 만들려는 것이고 규칙 숫자는 건드리지 않는다): [x, y, 모양, 놓은 자리]. */
+    const setBoard = (h, list, more = {}) => h.evaluate(([l, m]) => {
+      const e = window.__engine, g = e.s.game.st;
+      g.tiles = [{ x: 0, y: 0, s: 'A', by: null }, { x: 1, y: 0, s: 'B', by: null }, ...l.map(([x, y, s, by]) => ({ x, y, s, by }))];
+      g.used = l.length; Object.assign(g, m); e.dirty = true; e.pump();
+    }, [list, more]);
+    const moved = async (h, n) => until(h, (k) => { const e = window.__engine.s; return e.phase !== 'play' || e.game.st.n !== k || e.game.st.phase !== 'play'; }, n);
+
+    // 첫 차례: 모양을 골라 빈칸 두 곳에 깔아 본다(세로 한 줄)
+    let T = await turnPhone(host);
+    await lay(phones[T], [[-1, 0, 'ES'], [-1, 1, 'NE']]);
+    await snap(tag, '1-first', room, [T, 1 - T]);
+    // ㄴ자로 세 장: 놓을 수 없다는 안내
+    await lay(phones[T], [[0, 1, 'H']]);
+    await snap(tag, '2-bent', room, [T]);
+    await cell(phones[T], 0, 1);                                         // 다시 눌러 뺀다
+    let g = await st(host);
+    await phones[T].click('.mr-go');
+    await moved(host, g.n);
+    // 몇 차례 뒤: 판을 정해 두고 다음 사람이 한 줄 세 장을 깔아 본다
+    await setBoard(host, [[-1, 0, 'ES', 0], [-1, 1, 'NE', 0], [3, 0, 'H', 1], [-2, 1, 'V', 0], [-2, 2, 'V', 0], [2, -1, 'H', 1], [3, -1, 'H', 1]], { n: 4, last: { by: 1, tiles: [[2, -1, 'H'], [3, -1, 'H']] } });
+    T = await turnPhone(host);
+    await lay(phones[T], [[0, 1, 'H'], [1, 1, 'H'], [2, 1, 'WN']]);
+    await snap(tag, '3-line', room, [T, 1 - T]);
+    // 고리 완성 직전: 한 장만 남은 둘레에 마지막 장을 깔고 놓는다
+    await setBoard(host, [[-1, 0, 'ES', 0], [-1, 1, 'NE', 0], [0, 1, 'H', 1], [1, 1, 'H', 1], [2, 1, 'WN', 0]], { n: 6, last: { by: 0, tiles: [[2, 1, 'WN']] } });
+    T = await turnPhone(host);
+    await lay(phones[T], [[2, 0, 'SW']]);
+    await snap(tag, '4-closing', room, [T, 1 - T]);
+    await phones[T].click('.mr-go');
+    await host.waitForSelector('.result');
+    await snap(tag, '5-loop-win', room, [T, 1 - T]);
+
+    // 둘째 방: 불가능 선언과 증명
+    room = await open('모노레일', 2);
+    ({ host, phones } = room);
+    await host.click('button:has-text("게임 시작")');
+    await until(host, () => window.__engine.s.phase === 'play');
+    const uids2 = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
+    const turn2 = async () => { const k = await st(host); return uids2.indexOf(k.phase === 'prove' ? k.pids[k.claim.prover] : k.pids[k.cur]); };
+    // 8×4 둘레(철로 18장)에서 아래 줄 가운데 세 칸을 뺀 15장: 남은 1장으로는 메울 수 없다(매뉴얼 손계산)
+    const path = [[-3, 0, 'ES'], [-2, 0, 'H'], [-1, 0, 'H'], [2, 0, 'H'], [3, 0, 'H'], [4, 0, 'SW'], [4, 1, 'V'], [4, 2, 'V'], [4, 3, 'WN'], [3, 3, 'H'], [-1, 3, 'H'], [-2, 3, 'H'], [-3, 3, 'NE'], [-3, 2, 'V'], [-3, 1, 'V']];
+    await setBoard(host, path.map((t, i) => [...t, i % 2]), { n: 9, last: { by: 0, tiles: [[-1, 3, 'H'], [-2, 3, 'H']] } });
+    T = await turn2();
+    await phones[T].click('.mr-ask-btn');
+    await snap(tag, '6-claim-ask', room, [T, 1 - T]);
+    await phones[T].click('.mr-claim');
+    await until(host, () => window.__engine.s.game.st.phase === 'prove');
+    const P = await turn2();
+    await lay(phones[P], [[1, 3, 'H']]);
+    await snap(tag, '7-prove', room, [P, 1 - P]);
+    await phones[P].click('.mr-go');
+    await snap(tag, '8-prove-ask', room, [P]);
+    await phones[P].click('.mr-prove');
+    await host.waitForSelector('.result');
+    await snap(tag, '9-proof-failed', room, [P, 1 - P]);
+  },
   async 'nine-mens-morris'() {
     const room = await open('나인 멘스 모리스', 2);
     const { host, phones } = room;
@@ -1116,6 +1276,85 @@ const SCENES = {
     await next(12000);
     await host.waitForSelector('.result');
     await snap(tag, '9-result', room, [0, 2]);
+  },
+  async 'laser-janggi'() {
+    const room = await open('레이저 장기', 2);
+    const { host, phones } = room;
+    const tag = 'laser-janggi';
+    await snap(tag, '0-rules', room, [0]);
+    await host.click('button:has-text("게임 시작")');
+    await until(host, () => window.__engine.s.phase === 'play');
+    const uids = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
+    const keyOf = (g) => `${g.gameNo}:${g.ply}:${g.phase}`;
+    const moved = (prev) => until(host, (p) => { const e = window.__engine.s; if (e.phase !== 'play') return true; const g = e.game.st; return `${g.gameNo}:${g.ply}:${g.phase}` !== p; }, prev);
+    /** 폰 번호: side(0 검은 편, 1 흰 편)의 사람이 든 폰 */
+    let g = await st(host);
+    const phoneOf = (side) => uids.indexOf(g.pids[side]);
+    const tap = async (side, name) => { await phones[phoneOf(side)].click(`.lj-c[data-cell="${name}"]`); await sleep(120); };
+    const confirm = async (side) => { const now = await st(host); await phones[phoneOf(side)].click('.lj-go'); await moved(keyOf(now)); };
+    /** 장면을 만들려고 판을 정해 놓는다(규칙 숫자는 건드리지 않는다). list: ['A1', 주인, 종류, 방향] 묶음들. */
+    const setPos = async (list, extra = {}) => {
+      await host.evaluate(async ([l, x]) => {
+        const lj = await import('/games/laser-janggi.logic.js');
+        const e = window.__engine, s = e.s.game.st;
+        const cells = Array(64).fill(null);
+        for (const [name, o, t, d = 0] of l) cells[lj.cellOf(name)] = { o, t, d };
+        Object.assign(s, { cells, last: null }, x);
+        e.dirty = true; e.pump();
+      }, [list, extra]);
+      await sleep(400);
+    };
+    const L = g.lead, O = 1 - L;
+    const mine = (side, black, white) => (side === 0 ? black : white);     // 흰 편은 180도 돌린 자리
+
+    // 첫 수: 선이 사각 기사를 골라 시계 방향으로 돌린다
+    await snap(tag, '1-start', room, [phoneOf(L), phoneOf(O)]);
+    await tap(L, mine(L, 'A3', 'H6'));
+    await snap(tag, '2-pick', room, [phoneOf(L)]);
+    await phones[phoneOf(L)].click('.lj-rot [data-rot="cw"]');
+    await snap(tag, '3-turn-ready', room, [phoneOf(L)]);
+    await confirm(L);
+    await snap(tag, '4-after-turn', room, [phoneOf(O), phoneOf(L)]);
+    // 둘째 수: 상대가 삼각 기사를 대각선으로 한 칸 옮긴다
+    await tap(O, mine(O, 'A6', 'H3'));
+    await tap(O, mine(O, 'B7', 'G2'));
+    await snap(tag, '5-move-ready', room, [phoneOf(O)]);
+    await confirm(O);
+    await snap(tag, '6-after-move', room, [phoneOf(L), phoneOf(O)]);
+
+    // 분기 말을 옮겨 빛을 둘로 나눈다: 지나간 가지는 흰 삼각의 거울 없는 면에 맞고, 꺾인 가지는 거울 두 개를 거쳐 되돌아온다
+    const mid = [['A1', 0, 'L', 1], ['H8', 1, 'L', 3], ['B4', 0, 'K'], ['G5', 1, 'K'], ['C2', 0, 'S', 0], ['A8', 1, 'S', 1],
+      ['D6', 0, 'T', 1], ['B6', 0, 'T', 0], ['A3', 0, 'Q', 1], ['C5', 0, 'T', 0], ['F1', 1, 'T', 0], ['G6', 1, 'Q', 3], ['E4', 1, 'T', 2], ['H3', 1, 'T', 2], ['F7', 1, 'Q', 2]];
+    await setPos(mid, { cur: 0, ply: 24 });
+    await tap(0, 'C2');
+    await tap(0, 'D1');
+    await snap(tag, '7-split-ready', room, [phoneOf(0)]);
+    await confirm(0);
+    await snap(tag, '8-split-hit', room, [phoneOf(1), phoneOf(0)]);
+
+    // 두 왕이 한꺼번에 맞으면 선을 바꿔 한 번 다시 한다
+    const both = [['A1', 0, 'L', 1], ['H8', 1, 'L', 3], ['D5', 0, 'K'], ['G1', 1, 'K'], ['D2', 0, 'S', 0], ['A8', 1, 'S', 1],
+      ['B6', 0, 'T', 0], ['A3', 0, 'Q', 1], ['F6', 1, 'T', 2], ['H3', 1, 'T', 2], ['F7', 1, 'Q', 2]];
+    await setPos(both, { cur: 0, ply: 40 });
+    await tap(0, 'D2');
+    await tap(0, 'D1');
+    await confirm(0);
+    await snap(tag, '9-both-kings', room, [phoneOf(0), phoneOf(1)]);
+    g = await st(host);
+    await hurry(host, 12000);
+    await moved(keyOf(g));
+    g = await st(host);
+    await snap(tag, '10-again', room, [phoneOf(g.lead), phoneOf(1 - g.lead)]);
+
+    // 흰 편이 삼각 기사를 올려 검은 왕을 맞힌다
+    const fin = [['A1', 0, 'L', 1], ['H8', 1, 'L', 3], ['E3', 0, 'K'], ['G5', 1, 'K'], ['H1', 0, 'S', 1], ['A8', 1, 'S', 1],
+      ['B6', 0, 'T', 0], ['A3', 0, 'Q', 1], ['C4', 0, 'T', 1], ['E7', 1, 'T', 1], ['H3', 1, 'T', 2], ['F6', 1, 'Q', 2]];
+    await setPos(fin, { cur: 1, ply: 31 });
+    await tap(1, 'E7');
+    await tap(1, 'E8');
+    await confirm(1);
+    await host.waitForSelector('.result');
+    await snap(tag, '11-result', room, [phoneOf(1), phoneOf(0)]);
   },
 };
 

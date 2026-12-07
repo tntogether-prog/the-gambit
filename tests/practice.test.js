@@ -1,4 +1,4 @@
-// 연습 상대 시험. 연습 상대(core/practice-bot.js)만 들어온 방에서 대기실 → 시작 전 점검 → 만든 게임 모두(지금 16개)가 끝까지 진행되는지 가상 시간으로 돌려 본다.
+// 연습 상대 시험. 연습 상대(core/practice-bot.js)만 들어온 방에서 대기실 → 시작 전 점검 → 만든 게임 모두(지금 22개)가 끝까지 진행되는지 가상 시간으로 돌려 본다.
 // 사람 없이 돌리는 것이므로, 어느 게임이 끝나지 않거나 멈추면 여기서 드러난다.
 
 import test from 'node:test';
@@ -44,9 +44,9 @@ function startGame(w, id, uids) {
   assert.equal(w.cmd('rules.start').ok, true);
 }
 
-const PLAN = [['square-count', 9, 180], ['heavy13', 7, 90], ['black-white', 2, 45], ['gyeol-hap', 2, 45], ['twelve-janggi', 2, 180], ['hexagon', 2, 120], ['black-white-2', 2, 45], ['formula-signal', 2, 180], ['time-auction', 4, 60], ['russian-roulette', 6, 150], ['piggy-bank', 4, 150], ['wall-baduk', 3, 120], ['gradation', 3, 150], ['indian-poker', 2, 120], ['nine-mens-morris', 2, 150], ['hit-stay', 5, 240], ['sniper-holdem', 5, 200], ['formula-tower', 3, 150], ['wall-baduk-2', 3, 120]];
+const PLAN = [['square-count', 9, 180], ['heavy13', 7, 90], ['black-white', 2, 45], ['gyeol-hap', 2, 45], ['twelve-janggi', 2, 180], ['hexagon', 2, 120], ['black-white-2', 2, 45], ['formula-signal', 2, 180], ['time-auction', 4, 60], ['russian-roulette', 6, 150], ['piggy-bank', 4, 150], ['wall-baduk', 3, 120], ['gradation', 3, 150], ['indian-poker', 2, 120], ['nine-mens-morris', 2, 150], ['hit-stay', 5, 240], ['sniper-holdem', 5, 200], ['formula-tower', 3, 150], ['wall-baduk-2', 3, 120], ['laser-janggi', 2, 150], ['double-sided-poker', 2, 120], ['monorail', 2, 60]];
 
-/** 대기실 준비 → 시작 전 점검 → 게임 16개. 게임마다 걸린 가상 시간을 돌려준다. */
+/** 대기실 준비 → 시작 전 점검 → 게임 22개. 게임마다 걸린 가상 시간을 돌려준다. */
 async function evening(seed, speedId) {
   const { w, bots } = await openWithBots(seed, 9, SPEEDS[speedId].k);
   const took = {};
@@ -77,7 +77,7 @@ async function evening(seed, speedId) {
   return { w, bots, took };
 }
 
-test('연습 상대: 보통 빠르기로 대기실, 시작 전 점검, 게임 16개를 끝까지 진행한다', async () => {
+test('연습 상대: 보통 빠르기로 대기실, 시작 전 점검, 게임 22개를 끝까지 진행한다', async () => {
   const runs = Math.max(2, Math.round(20 * SCALE));
   const sum = {};
   for (let seed = 1; seed <= runs; seed++) {
