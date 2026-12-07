@@ -169,6 +169,28 @@ export const BOTS = {
     return { t: 'raise', ...base, n: 1 + rng.int(Math.min(room, priv.see <= 4 ? 5 : 2)) };
   },
 
+  // 양면포커: 큰 쪽 면을 주로 고른다. 두 숫자가 모두 상대 앞면보다 크면 양면을 자주 선언하고, 아니어도 드물게 선언한다. 가끔 60초를 넘겨 포기가 된다.
+  'double-sided-poker'(pub, priv, me, rng) {
+    if (!priv || !Number.isInteger(priv.f) || pub.cur !== me || (pub.phase !== 'bet' && pub.phase !== 'answer')) return null;
+    if (rng.next() < 0.2) return null;
+    const opp = pub.pids.find((id) => id !== me);
+    const base = { h: pub.hand, k: pub.k };
+    if (pub.phase === 'answer') return { t: rng.next() < 0.92 ? 'open' : 'fold', ...base };   // 양면 선언을 받으면 대개 공개한다
+    const locked = pub.side[me];
+    const side = locked || (rng.next() < 0.8 ? (priv.f >= priv.b ? 'F' : 'B') : rng.pick(['F', 'B']));
+    const mine = side === 'F' ? priv.f : priv.b;
+    const withSide = locked ? {} : { side };
+    const need = pub.bet[opp] - pub.bet[me];                         // 맞추려면 더 내야 하는 칩
+    const room = pub.cap - pub.bet[opp];                             // 더 걸 수 있는 칩
+    // 상대가 앞면으로 정했으면 그 숫자를 알고, 뒷면으로 정했으면 모른다(내 두 숫자가 모두 8 이상일 때만 자주 선언)
+    const sure = pub.side[opp] === 'F' ? Math.min(priv.f, priv.b) > pub.fronts[opp] : Math.min(priv.f, priv.b) >= 8;
+    if (pub.dblCost && pub.dblCost <= pub.stack[me] && rng.next() < (sure ? 0.7 : 0.05)) return { t: 'double', ...base };
+    if (rng.next() < (mine <= 3 ? 0.5 : mine <= 5 ? 0.2 : 0.05)) return { t: 'fold', ...base };
+    if (need > 0 && (room < 1 || rng.next() < 0.55)) return { t: 'call', ...base, ...withSide };
+    if (room < 1) return { t: 'fold', ...base };
+    return { t: 'raise', ...base, ...withSide, n: 1 + rng.int(Math.min(room, mine >= 8 ? 5 : 2)) };
+  },
+
   // 나인 멘스 모리스: 밀을 만들 수 있으면 대개 만들고, 놓는 단계에서는 상대의 밀을 대개 막는다. 나머지는 무작위. 가끔 90초를 넘겨 그 판을 진다.
   'nine-mens-morris'(pub, priv, me, rng) {
     if (!priv || pub.phase !== 'play' || pub.pids[pub.cur] !== me) return null;
@@ -326,6 +348,7 @@ export function junkAction(rng) {
     { t: 'raise', h: -1, k: 0, n: 1 }, { t: 'raise', h: 1, k: 0, n: 0 }, { t: 'raise', h: 1, k: 0, n: 999 }, { t: 'call', h: -1, k: 0 }, { t: 'fold', h: -1, k: 0 }, { t: 'fold', h: 1, k: -1 },
     { t: 'place', g: -1, n: 0, to: 'A1' }, { t: 'place', g: 1, n: 0, to: 'D4' }, { t: 'place', g: 1, n: -1, to: 'A1' }, { t: 'move', g: 1, n: -1, from: 'A1', to: 'D1' }, { t: 'move', g: 1, n: 0, from: 'A1', to: 'D1', take: 'G7' },
     { t: 'move', g: 1, n: 0, from: 'A1', to: 'B2' }, { t: 'move', g: 1, n: 0, from: 'C3', to: 'C4' }, { t: 'turn', g: 1, n: 0, at: 'A4', cw: true }, { t: 'turn', g: 1, n: 0, at: 'H5', cw: true }, { t: 'turn', g: -1, n: 0, at: 'A1', cw: true }, { t: 'turn', g: 1, n: 0, at: 'Z9' },
+    { t: 'double', h: -1, k: 0 }, { t: 'double', h: 1, k: 0 }, { t: 'open', h: 1, k: 0 },
     { t: 'nope' }, {},
   ]);
 }

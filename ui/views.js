@@ -16,6 +16,7 @@ import * as gradation from '../games/gradation.view.js';
 import * as indianPoker from '../games/indian-poker.view.js';
 import * as nineMensMorris from '../games/nine-mens-morris.view.js';
 import * as laserJanggi from '../games/laser-janggi.view.js';
+import * as doubleSidedPoker from '../games/double-sided-poker.view.js';
 
 export const VIEWS = {
   'square-count': squareCount,
@@ -34,4 +35,5 @@ export const VIEWS = {
   'indian-poker': indianPoker,
   'nine-mens-morris': nineMensMorris,
   'laser-janggi': laserJanggi,
+  'double-sided-poker': doubleSidedPoker,
 };

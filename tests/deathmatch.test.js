@@ -8,6 +8,7 @@ import { clone } from '../core/util.js';
 import { makeRng } from '../core/rng.js';
 import { BOTS, junkAction } from '../core/bots.js';
 import * as lj from '../games/laser-janggi.logic.js';
+import * as dp from '../games/double-sided-poker.logic.js';
 
 const T0 = 1_800_000_000_000;
 // 무작위 판 수. 기본은 빠른 확인용이고, GAMBIT_SCALE=1 로 돌리면 본문에 적힌 판 수를 전부 돈다.
@@ -329,4 +330,327 @@ test('레이저 장기: 무작위 자동 플레이(전체 1,000경기). 발사�
     assert.deepEqual(result.eliminated, [st.pids[1 - st.winner]]);
   }
   assert.ok(whys['king:상대'] > 0 && whys.time > 0, `상대 왕을 맞혀 끝나는 판과 시간 초과로 끝나는 판이 나와야 한다: ${JSON.stringify(whys)}`);
+});
+
+// ───────────────────────── 양면포커 ─────────────────────────
+function dpOpen(config = {}, seed = 3) {
+  const box = { st: dp.createState({ players: people(2), config, seed, now: T0 }) };
+  let now = T0;
+  const g = {
+    box,
+    get st() { return box.st; },
+    get now() { return now; },
+    get lead() { return box.st.lead; },                                   // 이번 판의 선
+    get foll() { return box.st.pids.find((id) => id !== box.st.lead); },  // 선이 아닌 사람
+    send: (pid, a) => { now += 1000; return act(dp, box, pid, { ...a, h: box.st.hand, k: box.st.k }, now); },
+    fire: () => { const t = nextTimer(dp, box.st); now = t.at; tick(dp, box, t.id, now); },
+    /** 시험용: 이번 판의 카드를 정한다(선의 카드, 선이 아닌 사람의 카드). [앞, 뒤] */
+    cards: ([lf, lb], [ff, fb]) => { box.st.card = { [g.lead]: { f: lf, b: lb }, [g.foll]: { f: ff, b: fb } }; },
+    /** 시험용: 기본금을 낸 뒤의 칩을 정한다(선, 선이 아닌 사람). */
+    stacks: (l, f) => { box.st.stack = { [g.lead]: l, [g.foll]: f }; },
+    all: () => { const t = box.st; return t.stack[t.pids[0]] + t.stack[t.pids[1]] + t.bet[t.pids[0]] + t.bet[t.pids[1]] + t.carry; },
+  };
+  return g;
+}
+
+test('양면포커: 시즌 4 묶음은 앞 1~10에 홀짝이 반대인 뒤 다섯 가지를 네 벌씩 200장 (매뉴얼 손계산: 앞 2·뒤 7은 있고 앞 2·뒤 8은 0장). 시즌 3 묶음은 앞뒤가 다른 90장', () => {
+  const d4 = dp.freshDeck();
+  assert.equal(d4.length, 200);
+  assert.ok(d4.every((c) => c.f >= 1 && c.f <= 10 && c.b >= 1 && c.b <= 10 && (c.f + c.b) % 2 === 1), '앞과 뒤는 홀짝이 반대');
+  const count = (deck, f, b) => deck.filter((c) => c.f === f && c.b === b).length;
+  assert.equal(new Set(d4.map((c) => `${c.f}.${c.b}`)).size, 50);
+  assert.equal(count(d4, 2, 7), 4);
+  assert.equal(count(d4, 2, 8), 0);
+  const d3 = dp.freshDeck(3);
+  assert.equal(d3.length, 90);
+  assert.ok(d3.every((c) => c.f !== c.b));
+  assert.deepEqual([count(d3, 2, 8), count(d3, 8, 2), count(d3, 2, 7)], [1, 1, 1]);
+  // 시작 칩: 시즌 4는 40개씩, 시즌 3은 30개씩. 첫 판에 기본금 1개씩을 낸 상태로 시작한다
+  const g4 = dpOpen(), g3 = dpOpen({ season: 3 });
+  assert.deepEqual(g4.st.pids.map((id) => g4.st.stack[id] + g4.st.bet[id]), [40, 40]);
+  assert.deepEqual(g3.st.pids.map((id) => g3.st.stack[id] + g3.st.bet[id]), [30, 30]);
+  assert.deepEqual([g4.st.deck.length, g3.st.deck.length], [198, 88]);
+  assert.deepEqual([g4.st.hand, g4.st.phase, g4.st.cur, g4.st.pot, g4.all()], [1, 'bet', g4.lead, undefined, 80]);
+});
+
+test('양면포커: 앞면은 모두에게 보이고 뒷면은 자기 폰에만 보인다. 뒷면 숫자는 그 면으로 승부해 공개한 때에만 공개 정보에 들어간다', () => {
+  const g = dpOpen();
+  g.cards([8, 3], [4, 9]);
+  const pub = dp.publicView(g.st);
+  assert.deepEqual(pub.fronts, { [g.lead]: 8, [g.foll]: 4 });
+  assert.equal(pub.show, null);
+  assert.ok(!('card' in pub) && !('deck' in pub), '공개 정보에 카드 묶음이나 뒷면이 통째로 들어가면 안 된다');
+  assert.ok(!/"b":/.test(JSON.stringify(pub)), '공개 정보에 뒷면 숫자가 없어야 한다');
+  assert.deepEqual(dp.playerView(g.st, g.lead), { f: 8, b: 3 });
+  assert.deepEqual(dp.playerView(g.st, g.foll), { f: 4, b: 9 });
+  assert.deepEqual(dp.playerView(g.st, 'X'), { f: null, b: null });
+  // 선은 앞면 8로 2개를 더 걸고, 상대는 뒷면 9로 맞춰서 공개한다: 8 대 9, 뒷면으로 승부한 사람의 뒷면만 드러난다
+  assert.equal(g.send(g.lead, { t: 'raise', n: 2, side: 'F' }).ok, true);
+  assert.deepEqual(dp.publicView(g.st).side, { [g.lead]: 'F', [g.foll]: null }, '정한 면은 바로 알려진다');
+  assert.equal(g.send(g.foll, { t: 'call', side: 'B' }).ok, true);
+  const s = dp.publicView(g.st).show;
+  assert.deepEqual([s.kind, s.win, s.pot, s.tie], ['showdown', g.foll, 6, false]);
+  assert.deepEqual(s.nums, { [g.lead]: 8, [g.foll]: 9 });
+  assert.deepEqual(s.backs, { [g.foll]: 9 }, '앞면으로 승부한 선의 뒷면 3은 끝까지 드러나지 않는다');
+  assert.deepEqual([g.st.stack[g.lead], g.st.stack[g.foll], g.all()], [37, 43, 80]);
+});
+
+test('양면포커: 처음 걸 때 앞·뒤 가운데 하나를 정해야 하고, 정한 면은 그 판에 바꿀 수 없다', () => {
+  const g = dpOpen();
+  g.cards([3, 8], [6, 1]);
+  assert.match(g.send(g.lead, { t: 'raise', n: 1 }).error, /먼저 정해야/);
+  assert.match(g.send(g.lead, { t: 'raise', n: 1, side: 'D' }).error, /먼저 정해야/);
+  assert.match(g.send(g.lead, { t: 'raise', n: 1, side: 'X' }).error, /먼저 정해야/);
+  assert.match(g.send(g.lead, { t: 'call', side: 'F' }).error, /선은 1개 이상/);
+  assert.match(g.send(g.foll, { t: 'raise', n: 1, side: 'F' }).error, /내 차례가 아닙니다/);
+  assert.equal(g.send(g.lead, { t: 'raise', n: 1, side: 'B' }).ok, true);            // 선: 뒷면 8
+  assert.match(g.send(g.foll, { t: 'call' }).error, /먼저 정해야/);
+  assert.equal(g.send(g.foll, { t: 'raise', n: 2, side: 'F' }).ok, true);            // 상대: 앞면 6으로 맞추고 2개 더
+  assert.deepEqual([g.st.bet[g.lead], g.st.bet[g.foll], g.st.lastAdd], [2, 4, 3]);
+  assert.match(g.send(g.lead, { t: 'raise', n: 1, side: 'F' }).error, /바꿀 수 없습니다/);
+  assert.match(g.send(g.lead, { t: 'call', side: 'F' }).error, /바꿀 수 없습니다/);
+  assert.match(g.send(g.lead, { t: 'double' }).error, /이미 정했습니다/);
+  assert.equal(g.send(g.lead, { t: 'raise', n: 1, side: 'B' }).ok, true, '같은 면을 다시 보내는 것은 괜찮다');
+  assert.equal(g.send(g.foll, { t: 'call' }).ok, true, '이미 정한 사람은 면 없이 보내도 된다');
+  const s = g.st.show;
+  assert.deepEqual([s.kind, s.win, s.pot], ['showdown', g.lead, 10]);                  // 뒷면 8 대 앞면 6
+  assert.deepEqual([s.sides[g.lead], s.sides[g.foll], s.nums[g.lead], s.nums[g.foll]], ['B', 'F', 8, 6]);
+  // 더 걸 수 있는 것은 두 사람이 모두 낼 수 있는 만큼까지
+  g.fire();
+  assert.deepEqual([g.st.hand, g.st.phase, g.st.cur], [2, 'bet', g.lead]);
+  assert.match(g.send(g.lead, { t: 'raise', n: g.st.stack[g.lead] + 1, side: 'F' }).error, /모두 낼 수 있는 만큼/);
+  assert.match(g.send(g.lead, { t: 'raise', n: 0, side: 'F' }).error, /1개 이상/);
+  assert.match(g.send(g.lead, { t: 'raise', n: 1.5, side: 'F' }).error, /1개 이상/);
+});
+
+test('양면포커: 매뉴얼 손계산 (내 8·5, 상대가 정한 숫자 4, 상대가 방금 더 낸 3 → 내가 더 낼 것은 2×3=6, 8과 5가 모두 4보다 커서 판돈과 칩 10개)', () => {
+  const g = dpOpen();
+  g.cards([4, 7], [8, 5]);
+  assert.equal(dp.publicView(g.st).dblCost, 0, '선의 첫 차례에는 양면을 선언할 수 없다');
+  assert.match(g.send(g.lead, { t: 'double' }).error, /상대가 먼저 걸어야/);
+  assert.equal(g.send(g.lead, { t: 'raise', n: 3, side: 'F' }).ok, true);
+  assert.equal(dp.publicView(g.st).dblCost, 6);
+  assert.equal(g.send(g.foll, { t: 'double' }).ok, true);
+  assert.deepEqual([g.st.phase, g.st.cur, g.st.side[g.foll], g.st.bet[g.lead], g.st.bet[g.foll], g.st.stack[g.foll]], ['answer', g.lead, 'D', 4, 7, 33]);
+  assert.equal(dp.publicView(g.st).show, null);
+  // 선언을 받은 사람은 더 내지 않고 공개하거나 포기한다. 더 걸거나 맞출 수는 없고, 선언한 사람은 기다린다
+  assert.match(g.send(g.lead, { t: 'raise', n: 1 }).error, /공개하거나 포기/);
+  assert.match(g.send(g.lead, { t: 'call' }).error, /공개하거나 포기/);
+  assert.match(g.send(g.foll, { t: 'open' }).error, /내 차례가 아닙니다/);
+  assert.equal(g.send(g.lead, { t: 'open' }).ok, true);
+  const s = g.st.show;
+  assert.deepEqual([s.kind, s.win, s.pot, s.bonus, s.dbl.by, s.dbl.good], ['double', g.foll, 11, 10, g.foll, true]);
+  assert.deepEqual(s.backs, { [g.foll]: 5 }, '선언한 사람의 뒷면은 드러나고, 앞면으로 승부한 선의 뒷면은 드러나지 않는다');
+  assert.deepEqual([g.st.stack[g.lead], g.st.stack[g.foll], g.all()], [26, 54, 80]);   // 선 40-4-10, 상대 40-7+11+10
+});
+
+test('양면포커: 매뉴얼 손계산 (내 8·5, 상대가 정한 숫자 5 → 5는 5보다 크지 않아 실패, 상대가 판돈을 가져가고 더 내는 10개는 없다)', () => {
+  const g = dpOpen();
+  g.cards([2, 5], [8, 5]);
+  assert.equal(g.send(g.lead, { t: 'raise', n: 3, side: 'B' }).ok, true);            // 선이 정한 숫자는 뒷면 5
+  assert.equal(g.send(g.foll, { t: 'double' }).ok, true);
+  assert.equal(g.send(g.lead, { t: 'open' }).ok, true);
+  const s = g.st.show;
+  assert.deepEqual([s.kind, s.win, s.pot, s.bonus, s.dbl.good], ['double', g.lead, 11, 0, false]);
+  assert.deepEqual(s.backs, { [g.lead]: 5, [g.foll]: 5 });
+  assert.deepEqual([g.st.stack[g.lead], g.st.stack[g.foll], g.all()], [47, 33, 80]);   // 선 40-4+11, 상대 40-7
+  // 앞면만 골랐다면 이겼을 카드도 양면으로는 진다(매뉴얼 예시: 8·5 대 6)
+  g.fire();
+  g.cards([8, 5], [6, 3]);                                                           // 이번 판은 선이 바뀌었다
+  assert.equal(g.send(g.lead, { t: 'raise', n: 1, side: 'F' }).ok, true);
+  assert.equal(g.send(g.foll, { t: 'double' }).ok, true);                            // 6·3으로 8에 양면: 실패
+  assert.equal(g.send(g.lead, { t: 'open' }).ok, true);
+  assert.deepEqual([g.st.show.dbl.good, g.st.show.win, g.st.show.bonus], [false, g.lead, 0]);
+});
+
+test('양면포커: 매뉴얼 손계산 (양면 선언을 받은 사람이 포기, 남은 칩 6 → 더 내는 것은 min(10, 6)=6, 판돈은 따로, 남은 칩 0)', () => {
+  const g = dpOpen();
+  g.cards([4, 7], [3, 2]);
+  g.stacks(9, 30);
+  assert.equal(g.send(g.lead, { t: 'raise', n: 3, side: 'F' }).ok, true);            // 선의 칩 9 → 6
+  assert.equal(g.send(g.foll, { t: 'double' }).ok, true);                            // 3·2로도 선언은 할 수 있다(허세)
+  assert.equal(g.send(g.lead, { t: 'fold' }).ok, true);
+  const s = g.st.show;
+  assert.deepEqual([s.kind, s.folder, s.win, s.pot, s.bonus, s.dbl.by], ['fold', g.lead, g.foll, 11, 6, g.foll]);
+  assert.deepEqual(s.backs, {}, '포기한 판에서는 뒷면이 드러나지 않는다');
+  assert.deepEqual([g.st.stack[g.lead], g.st.stack[g.foll]], [0, 41]);                 // 상대 30-6+11+6
+  const winner = g.foll;
+  g.fire();
+  assert.deepEqual([g.st.phase, g.st.winner, g.st.how], ['over', winner, 'bust']);
+  const r = dp.getResult(g.st);
+  assert.deepEqual([r.rankings[0].ids[0], r.eliminated.length, r.rankings[1].label], [winner, 1, '패배 · 칩을 모두 잃음']);
+});
+
+test('양면포커: 칩이 모자란 양면 선언은 받지 않고 다른 것을 다시 고르게 한다. 일반 포기에는 더 내는 칩이 없다', () => {
+  const g = dpOpen();
+  g.cards([4, 7], [8, 5]);
+  g.stacks(39, 5);
+  assert.equal(g.send(g.lead, { t: 'raise', n: 3, side: 'F' }).ok, true);
+  const before = JSON.stringify(g.st);
+  assert.match(g.send(g.foll, { t: 'double' }).error, /6개가 필요/);                   // 가진 칩 5
+  assert.equal(JSON.stringify(g.st), before, '거절된 선언은 아무것도 바꾸지 않는다(면도 잠기지 않는다)');
+  assert.equal(dp.publicView(g.st).dblCost, 6, '칩이 모자라도 필요한 개수는 알려 준다');
+  assert.equal(g.send(g.foll, { t: 'call', side: 'F' }).ok, true);                   // 앞면 8로 맞춰서 공개
+  assert.deepEqual([g.st.show.kind, g.st.show.win, g.st.show.pot], ['showdown', g.foll, 8]);
+  // 일반 포기: 판돈만 넘어간다
+  g.fire();
+  g.cards([10, 9], [1, 2]);
+  const [l, f] = [g.lead, g.foll];
+  const was = { ...g.st.stack };
+  assert.equal(g.send(l, { t: 'fold' }).ok, true);
+  assert.deepEqual([g.st.show.kind, g.st.show.bonus, g.st.show.dbl, g.st.show.pot], ['fold', 0, null, 2]);
+  assert.deepEqual([g.st.stack[l], g.st.stack[f]], [was[l], was[f] + 2]);
+});
+
+test('양면포커: 같은 숫자면 판돈이 다음 판으로 넘어가고, 세 번 이어서 같으면 추첨으로 준다', () => {
+  const g = dpOpen();
+  for (let i = 1; i <= 3; i++) {
+    g.cards([6, 3], [1, 6]);
+    assert.equal(g.send(g.lead, { t: 'raise', n: 1, side: 'F' }).ok, true);
+    assert.equal(g.send(g.foll, { t: 'call', side: 'B' }).ok, true);                 // 앞면 6 대 뒷면 6
+    const s = g.st.show;
+    assert.deepEqual([s.kind, s.tie, s.pot], ['showdown', true, 4 * i]);
+    if (i < 3) {
+      assert.deepEqual([s.win, s.lot, g.st.carry, g.st.tieRun], [null, false, 4 * i, i]);
+      g.fire();
+      assert.deepEqual([g.st.hand, g.st.carry, dp.publicView(g.st).pot], [i + 1, 4 * i, 4 * i + 2]);
+    } else {
+      assert.ok(s.lot && g.st.pids.includes(s.win));
+      assert.deepEqual([g.st.carry, g.st.tieRun, g.st.stack[s.win], g.all()], [0, 0, 46, 80]);
+    }
+  }
+});
+
+test('양면포커: 기본금을 내고 나서 더 걸 칩이 없으면 앞면끼리 바로 가린다. 넘어온 판돈이 있는데 기본금을 못 내면 걸지 않고 앞면으로 가린다', () => {
+  // 한 사람의 칩이 1개: 기본금을 내면 0개라 아무도 더 걸 수 없다 → 앞면끼리 바로 공개
+  const g = dpOpen({ showMs: 5000 });
+  g.cards([6, 3], [1, 6]);
+  assert.equal(g.send(g.lead, { t: 'raise', n: 1, side: 'F' }).ok, true);
+  assert.equal(g.send(g.foll, { t: 'call', side: 'B' }).ok, true);                   // 같아서 4개가 넘어간다
+  const poor = g.foll;                                                               // 다음 판의 선
+  g.st.stack[poor] = 1; g.st.stack[g.lead] = 75;
+  g.fire();
+  assert.deepEqual([g.st.hand, g.st.phase, g.st.show.kind, g.st.show.pot], [2, 'show', 'allin', 6]);
+  assert.deepEqual([g.st.show.sides[g.st.pids[0]], g.st.show.sides[g.st.pids[1]]], ['F', 'F']);
+  assert.deepEqual(g.st.show.backs, {});
+  assert.deepEqual(g.st.show.nums, dp.publicView(g.st).show.fronts);
+  // 넘어온 판돈이 있고 한 사람이 기본금을 못 낸다 → 새 카드를 받아 걸지 않고 앞면으로 가린다
+  const h = dpOpen({ showMs: 5000 });
+  h.cards([6, 3], [1, 6]);
+  h.send(h.lead, { t: 'raise', n: 1, side: 'F' });
+  h.send(h.foll, { t: 'call', side: 'B' });
+  h.st.stack[h.lead] = 0; h.st.stack[h.foll] = 76;
+  const zero = h.lead, rich = h.foll;
+  /** 시험용: 다음에 나눌 두 장을 정한다(카드는 pids 순서로 한 장씩 꺼낸다). */
+  const next = (st, cards) => { st.deck.push(cards[st.pids[1]], cards[st.pids[0]]); };
+  const saved = clone(h.st);
+  next(h.st, { [zero]: { f: 2, b: 9 }, [rich]: { f: 9, b: 2 } });                  // 뒷면은 9 대 2지만 앞면으로 가린다
+  h.fire();
+  assert.deepEqual([h.st.hand, h.st.show.kind, h.st.show.pot, h.st.show.win], [1, 'nobet', 4, rich], '걸지 않는 비교는 판 수에 넣지 않는다');
+  assert.deepEqual(h.st.show.nums, { [zero]: 2, [rich]: 9 });
+  h.fire();
+  assert.deepEqual([h.st.phase, h.st.winner, h.st.how, h.st.stack[rich]], ['over', rich, 'bust', 80]);
+  // 같은 자리에서 칩이 없던 사람이 앞면으로 이기면 넘어온 판돈을 받아 다음 판을 이어 간다
+  h.box.st = saved;
+  next(h.st, { [zero]: { f: 9, b: 2 }, [rich]: { f: 2, b: 9 } });
+  h.fire();
+  assert.deepEqual([h.st.show.kind, h.st.show.win, h.st.stack[zero]], ['nobet', zero, 4]);
+  h.fire();
+  assert.deepEqual([h.st.phase, h.st.hand, h.st.stack[zero], h.all()], ['bet', 2, 3, 80]);
+});
+
+test('양면포커: 60판이 지나면 칩이 많은 사람이 이기고, 같으면 앞면 한 장으로 가린다', () => {
+  const g = dpOpen({ maxHands: 2 });
+  g.cards([9, 2], [2, 9]);
+  assert.equal(g.send(g.lead, { t: 'raise', n: 4, side: 'F' }).ok, true);
+  assert.equal(g.send(g.foll, { t: 'fold' }).ok, true);
+  const ahead = g.lead;
+  g.fire();
+  assert.equal(g.send(g.lead, { t: 'fold' }).ok, true);                              // 둘째 판: 선(첫 판에 포기한 사람)이 또 포기
+  g.fire();
+  assert.deepEqual([g.st.phase, g.st.winner, g.st.how, g.st.stack[ahead]], ['over', ahead, 'cap', 42]);
+  assert.match(dp.getResult(g.st).rankings[0].label, /2판 뒤 칩 42 대 38/);
+  // 칩이 같으면 걸지 않고 앞면 한 장
+  const h = dpOpen({ maxHands: 2 });
+  h.send(h.lead, { t: 'fold' });
+  h.fire();
+  h.send(h.lead, { t: 'fold' });                                                     // 한 번씩 포기해 40 대 40
+  h.fire();
+  assert.deepEqual([h.st.phase, h.st.show.kind, h.st.hand], ['show', 'final', 2]);
+  for (let i = 0; i < 6 && h.st.phase === 'show'; i++) h.fire();
+  assert.equal(h.st.phase, 'over');
+  assert.ok(['final', 'lot'].includes(h.st.how));
+});
+
+test('양면포커: 60초 안에 고르지 않으면 포기이고, 양면 선언에 답하지 않으면 공개한다. 공용 화면의 대신 진행도 같고, 참가자는 대신 진행을 보낼 수 없다', () => {
+  const g = dpOpen();
+  g.cards([4, 7], [8, 5]);
+  assert.match(g.send(g.lead, { t: 'force' }).error, /공용 화면에서만/);
+  const lead = g.lead, foll = g.foll;
+  g.fire();                                                                          // 선이 60초를 넘김
+  assert.deepEqual([g.st.show.kind, g.st.show.folder, g.st.show.auto, g.st.stack[foll]], ['fold', lead, true, 41]);
+  g.fire();
+  g.cards([4, 7], [8, 5]);
+  assert.equal(g.send(g.lead, { t: 'raise', n: 2, side: 'F' }).ok, true);
+  assert.equal(g.send(g.foll, { t: 'double' }).ok, true);
+  assert.deepEqual(nextTimer(dp, g.st).at, g.now + 60000);
+  g.fire();                                                                          // 선언을 받은 사람이 60초를 넘김 → 공개
+  assert.deepEqual([g.st.show.kind, g.st.show.auto, g.st.show.dbl.good, g.st.show.bonus], ['double', true, true, 10]);
+  assert.equal(g.st.acts.at(-1).t, 'open');
+  // 공용 화면의 대신 진행
+  assert.equal(act(dp, g.box, '@host', { t: 'force' }, g.now + 10).ok, true);        // 결과를 보는 동안: 바로 다음 판
+  assert.equal(g.st.phase, 'bet');
+  const cur = g.st.cur;
+  assert.equal(act(dp, g.box, '@host', { t: 'force' }, g.now + 20).ok, true);        // 고르는 동안: 포기로 처리
+  assert.deepEqual([g.st.show.kind, g.st.show.folder, g.st.show.auto], ['fold', cur, true]);
+  // 지난 차례의 입력과 시간이 끝난 뒤의 입력은 받지 않는다
+  g.fire();
+  assert.match(act(dp, g.box, g.st.cur, { t: 'fold', h: g.st.hand - 1, k: 0 }, g.now + 1).error, /지난 차례/);
+  assert.match(act(dp, g.box, g.st.cur, { t: 'fold', h: g.st.hand, k: 0 }, g.st.deadline).error, /제한시간/);
+});
+
+test('양면포커: 무작위 자동 플레이(전체 1,000경기). 칩 합계가 늘 80개이고, 공개 정보에 뒷면이 새지 않으며, 엉뚱한 입력은 거절된다', () => {
+  const kinds = {}, hows = {};
+  for (let game = 0; game < runs(1000); game++) {
+    const rng = makeRng(7000 + game);
+    const box = { st: dp.createState({ players: people(2), config: game % 5 === 4 ? { season: 3 } : {}, seed: 900 + game, now: T0 }) };
+    const total = 2 * box.st.cfg.chips;
+    let now = T0, seq = 0;
+    for (let steps = 0; !dp.isOver(box.st); steps++) {
+      assert.ok(steps < 50000, '끝나지 않습니다');
+      const s = box.st, [a, b] = s.pids;
+      assert.equal(s.stack[a] + s.stack[b] + s.bet[a] + s.bet[b] + s.carry, total, '칩 합계');
+      assert.ok(s.stack[a] >= 0 && s.stack[b] >= 0 && s.hand <= s.cfg.maxHands);
+      const pub = clone(dp.publicView(s));
+      if (s.phase === 'bet' || s.phase === 'answer') {
+        assert.ok(pub.show === null && !/"b":/.test(JSON.stringify(pub)), '고르는 동안 공개 정보에 뒷면이 있으면 안 된다');
+        assert.ok(s.side[s.cur] === null || s.side[s.cur] === 'F' || s.side[s.cur] === 'B', '차례인 사람이 양면을 선언한 상태일 수는 없다');
+        if (s.phase === 'answer') assert.ok(Object.values(s.side).includes('D') && s.side[s.cur] !== null);
+      } else {
+        for (const id of Object.keys(pub.show.backs)) assert.ok(pub.show.sides[id] === 'B' || pub.show.sides[id] === 'D', '뒷면은 그 면으로 승부한 사람 것만 드러난다');
+        if (pub.show.kind === 'fold') assert.deepEqual(pub.show.backs, {});
+        if (seq !== s.seq) { seq = s.seq; const k = pub.show.kind + (pub.show.dbl ? (pub.show.dbl.good === null ? ':포기' : pub.show.dbl.good ? ':성공' : ':실패') : ''); kinds[k] = (kinds[k] || 0) + 1; }
+      }
+      if (s.phase === 'show' || rng.next() < 0.01) { const t = nextTimer(dp, s); now = Math.max(now, t.at); tick(dp, box, t.id, now); continue; }
+      if (rng.next() < 0.03) {                                              // 엉뚱한 입력은 거절되고 상태가 그대로여야 한다
+        const r = act(dp, box, rng.pick(s.pids), junkAction(rng), now);
+        assert.ok(!r || !r.ok, '엉뚱한 입력이 받아들여졌습니다');
+        continue;
+      }
+      const me = s.cur;
+      const action = BOTS['double-sided-poker'](pub, dp.playerView(s, me), me, rng, now);
+      if (!action) continue;
+      now += 500 + rng.int(3000);
+      const r = act(dp, box, me, action, now, false);
+      assert.equal(r.ok, true, r.error);
+    }
+    const st = box.st, result = dp.getResult(st);
+    hows[st.how] = (hows[st.how] || 0) + 1;
+    const loser = st.pids.find((id) => id !== st.winner);
+    assert.deepEqual([result.rankings[0].ids[0], result.eliminated[0]], [st.winner, loser]);
+    if (st.how === 'bust') assert.ok(st.stack[loser] < st.cfg.ante && st.carry === 0);
+    if (st.how === 'cap') assert.ok(st.stack[st.winner] > st.stack[loser] && st.hand === st.cfg.maxHands);
+  }
+  for (const k of ['showdown', 'fold', 'double:성공', 'double:실패']) assert.ok(kinds[k] > 0, `${k}로 끝난 판이 나와야 한다: ${JSON.stringify(kinds)}`);
+  assert.ok(hows.bust > 0, JSON.stringify(hows));
 });

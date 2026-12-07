@@ -386,6 +386,18 @@ body.host .ip-pot > b { font-size: 3.4em; }
 body.phone .ip-status { font-size: 1em; margin: .1em 0 .3em; } body.phone .ip-status .timer.xl { font-size: 1.25em; }
 body.phone .ip-duel { gap: .3em; } body.phone .ip-card { font-size: 2em; } body.phone .ip-pot { min-width: 3.4em; } body.phone .ip-pot > b { font-size: 1.9em; }
 .final.g-indian-poker { font-size: .85em; } body.host .final .ip-card { font-size: 2.2em; } .final .ip-cols { grid-template-columns: 1fr; }
+/* 양면포커 (카드·판돈·버튼 모양은 인디언 포커의 ip- 를 함께 쓴다. 한 사람에게 앞·뒤 두 면이 나란히 놓인다) */
+.dp-pair { display: inline-flex; gap: .4em; align-items: flex-start; } .dp-face { display: inline-flex; flex-direction: column; align-items: center; } .dp-face small { font-size: .78em; color: var(--dim); }
+.dp-card { font-size: 2em; } body.host .dp-card { font-size: 3em; } body.phone .dp-card { font-size: 1.55em; }
+.dp-card.pick { outline: .1em solid var(--amber); outline-offset: .07em; } .dp-duel .side.won { border-color: var(--mint); }
+.dp-side { min-height: 1.6em; display: inline-flex; align-items: center; } .dp-card.seen { border-color: var(--blue); }
+.dp-nums { display: flex; flex-direction: column; align-items: center; gap: .2em; } body.phone .dp-nums.row { flex-direction: row; align-items: baseline; gap: .7em; } body.phone .dp-nums .ip-stack b { font-size: 1.25em; }
+.dp-choose { display: grid; grid-template-columns: auto 1fr 1fr; gap: .4em; align-items: center; } .dp-choose .btn { min-height: 2.5em; padding: .3em .5em; } .dp-choose .btn.on { border-color: var(--amber); color: var(--amber); } .dp-choose .btn b { font-size: 1.2em; }
+.dp-locked { margin: 0; } .dp-locked b { color: var(--amber); } .dp-note p { margin: 0; } .dp-dbl { border-color: color-mix(in srgb, var(--amber) 55%, transparent); }
+.dp-example { min-width: 0; } .dp-ex { display: flex; gap: 1em; align-items: center; } .dp-ex ul { display: flex; flex-direction: column; gap: .35em; font-size: .9em; min-width: 0; } .dp-ex b { color: var(--amber); }
+body.host .dp-example { width: 21em; max-width: 100%; } body.host .dp-example .dp-card { font-size: 2em; } body.host .dp-ex { flex-direction: column; align-items: flex-start; }
+body.phone .dp-duel .side { padding: .45em .3em; } body.phone .dp-duel .tag { font-size: .72em; }
+.final.g-double-sided-poker { font-size: .85em; } body.host .final .dp-card { font-size: 2em; }
 
 /* 나인 멘스 모리스 */
 .nm-board { position: relative; width: min(100%, 22em); aspect-ratio: 1; margin: 0 auto; background: #c9a36b; border: .2em solid #8a6a3a; border-radius: .6em; color: #5a4020; }

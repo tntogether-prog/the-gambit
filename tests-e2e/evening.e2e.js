@@ -30,8 +30,9 @@ const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 6000, cou
   .replace("'wall-baduk': { turnMs: 90000, placeMs: 90000, showMs: 15000 }", "'wall-baduk': { turnMs: 90000, placeMs: 90000, showMs: 800 }")
   .replace('gradation: { placeMs: 300000, pickMs: 30000, showMs: 6000, betweenMs: 12000 }', 'gradation: { placeMs: 300000, pickMs: 30000, showMs: 500, betweenMs: 800 }')
   .replace("'indian-poker': { betMs: 60000, showMs: 8000 }", "'indian-poker': { betMs: 60000, showMs: 700, maxHands: 12 }")
-  .replace("'nine-mens-morris': { turnMs: 90000, showMs: 12000 }", "'nine-mens-morris': { turnMs: 90000, showMs: 900 }");
-assert.ok(config.includes('gapMs: 6000, countMs: 700') && config.includes('gapMs: 900 }') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes('doubtMs: 1500, maxTurns: 8 }') && config.includes('placeMs: 90000, showMs: 800 }') && config.includes('showMs: 500, betweenMs: 800 }') && config.includes('showMs: 700, maxHands: 12 }') && config.includes('turnMs: 90000, showMs: 900 }'), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
+  .replace("'nine-mens-morris': { turnMs: 90000, showMs: 12000 }", "'nine-mens-morris': { turnMs: 90000, showMs: 900 }")
+  .replace("'double-sided-poker': { betMs: 60000, showMs: 8000 }", "'double-sided-poker': { betMs: 60000, showMs: 700, maxHands: 12 }");   // 양면포커도 판 결과 8초를 0.7초로, 60판을 12판으로
+assert.ok(config.includes('gapMs: 6000, countMs: 700') && config.includes('gapMs: 900 }') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes('doubtMs: 1500, maxTurns: 8 }') && config.includes('placeMs: 90000, showMs: 800 }') && config.includes('showMs: 500, betweenMs: 800 }') && config.includes('showMs: 700, maxHands: 12 }') && config.includes('turnMs: 90000, showMs: 900 }') && config.includes("'double-sided-poker': { betMs: 60000, showMs: 700, maxHands: 12 }"), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
 const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
 const base = `http://127.0.0.1:${relay.port}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
@@ -343,6 +344,22 @@ async function uiStep() {
     if (v.phase !== 'bet' || v.cur !== s.uid) return null;
     const call = byText('.ip-ctl .btn', '맞춰서 공개');
     const raise = document.querySelector('.ip-ctl .btn.primary.wide[data-send]');
+    const r = Math.random();
+    if (call && r < 0.5) return click(call) ? '맞춰서 공개' : null;
+    if (raise && r < (call ? 0.6 : 0.25)) return click(byText('.ip-raise .btn', v.hand >= 4 && Math.random() < 0.4 ? '최대' : '+')) ? '개수 바꾸기' : null;
+    if (raise && r < 0.9) return click(raise) ? '더 걸기' : null;
+    return click(byText('.ip-ctl .btn', '포기')) ? '포기' : null;
+  }
+  if (g.id === 'double-sided-poker') {
+    // 내 차례: 면을 아직 안 정했으면 앞·뒤 가운데 하나를 누르고(선언할 수 있으면 가끔 양면), 맞춰서 공개·더 걸기·포기 가운데 하나를 누른다. 양면 선언을 받으면 대개 공개한다
+    if ((v.phase !== 'bet' && v.phase !== 'answer') || v.cur !== s.uid) return null;
+    if (v.phase === 'answer') return click(byText('.ip-ctl .btn', Math.random() < 0.85 ? '공개' : '포기')) ? '양면 선언에 답하기' : null;
+    const dbl = document.querySelector('.ip-ctl .dp-dbl:not(:disabled)');
+    if (dbl && Math.random() < 0.45) return click(dbl) ? '양면 선언' : null;
+    const sides = all('.dp-choose .btn');
+    if (sides.length && !document.querySelector('.dp-choose .btn.on')) return click(any(sides)) ? '면 고르기' : null;
+    const call = document.querySelector('.ip-ctl .dp-call:not(:disabled)');
+    const raise = document.querySelector('.ip-ctl .dp-raise:not(:disabled)');
     const r = Math.random();
     if (call && r < 0.5) return click(call) ? '맞춰서 공개' : null;
     if (raise && r < (call ? 0.6 : 0.25)) return click(byText('.ip-raise .btn', v.hand >= 4 && Math.random() < 0.4 ? '최대' : '+')) ? '개수 바꾸기' : null;
@@ -794,6 +811,57 @@ if (N >= 6) {
   assert.ok(/^승리 \(/.test(r16.rankings[0].label), r16.rankings[0].label);
   assert.ok(seenLj.flip && seenLj.beam, '폰의 판 방향과 빛 그림을 한 번씩은 봤어야 한다');
   log(`  레이저 장기: ${r16.rankings[0].label}, ${r16.note}, 빛에 맞아 사라진 말 ${seenLj.removed ? '있음' : '없음'}, 시간 초과 처리 ${forcedLj ? '함' : '하기 전에 끝남'}, 차례인 폰 새로고침 ${turnReloadLj ? '함' : '하기 전에 끝남'}`);
+}
+
+// 양면포커: 공용 화면과 상대 폰에는 앞면만 보이고 뒷면은 자기 폰에만 보인다. 차례 넘기기(포기나 공개로 처리)와 새로고침을 본다
+{
+  const two = pair(6, 14);
+  let seenDp = false, forcedDp = false, turnReloadDp = false, handsDp = 0;
+  const kindsDp = new Set();
+  const r17 = await playThrough('양면포커', two, { capSec: 300, shotAt: 6, chaos: async (k) => {
+    const st = await host.evaluate(() => { const g = window.__engine.s.game; return g && g.id === 'double-sided-poker' ? { phase: g.st.phase, hand: g.st.hand, k: g.st.k, cur: g.st.cur, pids: g.st.pids, card: g.st.card, kind: g.st.show && (g.st.show.kind + (g.st.show.dbl ? '(양면)' : '')) } : null; }).catch(() => null);
+    if (!st) return;
+    handsDp = Math.max(handsDp, st.hand);
+    if (st.kind) kindsDp.add(st.kind);
+    if (!seenDp && st.phase === 'bet') {                                     // 고르는 동안: 공용 화면에는 두 앞면만, 폰에는 내 뒷면까지
+      const faces = await host.$$eval('.dp-card', (els) => els.map((e) => e.textContent.trim()));
+      const again = await host.evaluate(() => { const s = window.__engine.s.game.st; return { phase: s.phase, hand: s.hand, k: s.k }; });
+      if (again.phase === 'bet' && again.hand === st.hand && again.k === st.k) {   // 보는 사이에 판이 넘어갔으면 다음에 다시 본다
+        const [a, b] = st.pids;
+        assert.deepEqual(faces, [String(st.card[a].f), '?', String(st.card[b].f), '?'], '공용 화면에는 두 앞면만 보이고 뒷면은 가려져 있어야 한다');
+        assert.ok(!/"b":/.test(await host.evaluate(() => JSON.stringify(window.__engine.pub.game.view))), '공개 전에는 공용 정보에 뒷면 숫자가 없어야 한다');
+        for (const p of two) {
+          const mine = await p.page.evaluate(() => ({ f: window.__session.priv.view.f, b: window.__session.priv.view.b, hand: window.__session.pub.game.view.hand, faces: [...document.querySelectorAll('.dp-card')].map((e) => [e.textContent.trim(), e.className]) }));
+          if (mine.hand !== st.hand) return;
+          assert.deepEqual([mine.f, mine.b], [st.card[p.uid].f, st.card[p.uid].b], '내 폰에는 내 카드의 앞뒤가 보여야 한다');
+          assert.equal(mine.faces.filter(([, c]) => /\bseen\b/.test(c)).map(([t]) => t).join(), String(st.card[p.uid].b), '내 뒷면은 내 폰에만 보인다');
+          assert.equal(mine.faces.filter(([, c]) => /\bback\b/.test(c)).length, 1, '상대 뒷면은 가려져 있어야 한다');
+        }
+        seenDp = true;
+        log('  고르는 동안 공용 화면에는 두 앞면만, 폰에는 내 뒷면까지 보임');
+      }
+    }
+    if (k >= 8 && !turnReloadDp && st.phase === 'bet') {                      // 차례인 폰을 새로고침해도 내 뒷면이 다시 보인다
+      const p = two.find((x) => x.uid === st.cur);
+      turnReloadDp = true;
+      await reloadPhone(p);
+      assert.ok(Number.isInteger(await p.page.evaluate(() => window.__session.priv.view.b)), '새로고침 뒤에도 내 뒷면이 보여야 한다');
+      log('  차례인 폰 새로고침 → 내 뒷면이 다시 보임');
+    }
+    if (k === 16) { await reloadHost(); log('  공용 화면 새로고침 → 같은 판에서 이어짐'); }
+    if (k >= 22 && !forcedDp && (st.phase === 'bet' || st.phase === 'answer') && await host.$('button:has-text("차례 넘기기")')) {
+      forcedDp = true;
+      const seq = await host.evaluate(() => window.__engine.s.game.st.seq);
+      await host.click('button:has-text("차례 넘기기")');
+      await host.click('button:has-text("한 번 더 누르면 실행")').catch(() => {});   // 그 사이 폰이 눌러서 판이 넘어갔으면 버튼이 바뀌어 있다
+      await host.waitForFunction((n) => window.__engine.s.game.st.seq > n || window.__engine.s.phase !== 'play', seq);
+      log('  공용 화면에서 차례 넘기기 → 포기(양면 선언에 답할 차례였으면 공개)로 처리');
+    }
+  } });
+  assert.equal(r17.rankings.length, 2);
+  assert.equal(r17.eliminated.length, 1);
+  assert.ok(seenDp, '카드가 보이는 곳을 한 번은 봤어야 한다');
+  log(`  양면포커: ${handsDp}판, 끝난 모양 ${[...kindsDp].join('·')}, 차례인 폰 새로고침 ${turnReloadDp ? '함' : '하기 전에 끝남'}, 차례 넘기기 ${forcedDp ? '함' : '하기 전에 끝남'}`);
 }
 
 await settle('마지막 확인');

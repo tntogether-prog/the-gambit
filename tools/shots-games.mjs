@@ -643,6 +643,97 @@ const SCENES = {
     await host.waitForSelector('.result');
     await snap(tag, '9-result', room, [O, L]);
   },
+  async 'double-sided-poker'() {
+    const room = await open('양면포커', 2);
+    const { host, phones } = room;
+    const tag = 'double-sided-poker';
+    await snap(tag, '0-rules', room, [0]);
+    await host.click('button:has-text("게임 시작")');
+    await until(host, () => window.__engine.s.phase === 'play');
+    const uids = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
+    const idx = (id) => uids.indexOf(id);
+    const keyOf = (g) => `${g.hand}:${g.k}:${g.phase}:${g.seq}`;
+    const moved = (prev) => until(host, (p) => { const e = window.__engine.s; if (e.phase !== 'play') return true; const g = e.game.st; return `${g.hand}:${g.k}:${g.phase}:${g.seq}` !== p; }, prev);
+    const press = async (i, sel) => { const g = await st(host); await phones[i].click(sel); await moved(keyOf(g)); };
+    const RAISE = '.ip-ctl .btn.primary.wide', CALL = '.ip-ctl .btn.ok.wide', OPEN = CALL, FOLD = '.ip-ctl .btn.warn.wide', DBL = '.ip-ctl .dp-dbl';
+    const plus = async (i, times) => { for (let k = 0; k < times; k++) { await phones[i].click('.ip-raise .btn:text-is("+")'); await sleep(80); } };
+    const face = async (i, side) => { await phones[i].click(`.dp-choose .btn:nth-of-type(${side === 'F' ? 1 : 2})`); await sleep(120); };
+    /** 이번 판의 카드를 정한다(장면을 만들려는 것이고 규칙 숫자는 건드리지 않는다): 선의 [앞, 뒤], 상대의 [앞, 뒤]. 선과 상대의 폰 번호를 돌려준다. */
+    const cards = async (lead, other) => {
+      await host.evaluate(([l, o]) => { const e = window.__engine, g = e.s.game.st; for (const id of g.pids) { const c = id === g.lead ? l : o; g.card[id] = { f: c[0], b: c[1] }; } e.dirty = true; e.pump(); }, [lead, other]);
+      await sleep(400);
+      const g = await st(host);
+      return [idx(g.lead), idx(g.pids.find((id) => id !== g.lead))];
+    };
+    const nextHand = async () => { const g = await st(host); await hurry(host, 8000); await moved(keyOf(g)); };
+
+    // 첫 판(매뉴얼 손계산): 선은 앞 4·뒤 7, 상대는 앞 8·뒤 5. 선이 앞면으로 3개를 더 걸고, 상대가 양면을 선언(6개)하고, 선이 공개한다
+    let [L, O] = await cards([4, 7], [8, 5]);
+    await snap(tag, '1-lead', room, [L, O]);
+    await face(L, 'F');
+    await plus(L, 2);
+    await snap(tag, '2-lead-picked', room, [L, O]);
+    await press(L, RAISE);
+    await snap(tag, '3-follow', room, [O, L]);
+    await press(O, DBL);
+    await snap(tag, '4-answer', room, [L, O]);
+    await press(L, OPEN);
+    await snap(tag, '5-double-win', room, [O, L]);
+    await nextHand();
+
+    // 둘째 판: 선은 뒷면 5로 1개, 상대는 앞면 8로 맞추고 2개 더, 선이 맞춰서 공개 → 뒷면 5 대 앞면 8
+    [L, O] = await cards([2, 5], [8, 3]);
+    await face(L, 'B');
+    await press(L, RAISE);
+    await face(O, 'F');
+    await plus(O, 1);
+    await press(O, RAISE);
+    await snap(tag, '6-locked', room, [L, O]);
+    await press(L, CALL);
+    await snap(tag, '7-showdown', room, [L, O]);
+    await nextHand();
+
+    // 셋째 판: 양면 실패. 선은 앞면 6, 상대는 8·5로 양면을 선언하지만 5가 6보다 작다
+    [L, O] = await cards([6, 3], [8, 5]);
+    await face(L, 'F');
+    await plus(L, 1);
+    await press(L, RAISE);
+    await press(O, DBL);
+    await press(L, OPEN);
+    await snap(tag, '8-double-fail', room, [O, L]);
+    await nextHand();
+
+    // 넷째 판: 양면 선언에 포기 → 판돈에 더해 10개
+    [L, O] = await cards([9, 2], [3, 2]);
+    await face(L, 'F');
+    await press(L, RAISE);
+    await press(O, DBL);
+    await press(L, FOLD);
+    await snap(tag, '9-fold-to-double', room, [L, O]);
+    await nextHand();
+
+    // 다섯째 판: 앞면 6 대 뒷면 6 → 판돈이 다음 판으로 넘어간다
+    [L, O] = await cards([6, 3], [1, 6]);
+    await face(L, 'F');
+    await press(L, RAISE);
+    await face(O, 'B');
+    await press(O, CALL);
+    await snap(tag, '10-tie', room, [L, O]);
+    await nextHand();
+
+    // 여섯째 판: 넘어온 판돈이 있다. 선이 앞면 3으로 최대로 걸고 상대(앞면 9)가 맞춰서 끝난다
+    [L, O] = await cards([3, 8], [9, 2]);
+    await face(L, 'F');
+    await phones[L].click('.ip-raise .btn:has-text("최대")');
+    await snap(tag, '11-carry-max', room, [L, O]);
+    await press(L, RAISE);
+    await face(O, 'F');
+    await press(O, CALL);
+    await snap(tag, '12-last', room, [O, L]);
+    await nextHand();
+    await host.waitForSelector('.result');
+    await snap(tag, '13-result', room, [O, L]);
+  },
   async 'nine-mens-morris'() {
     const room = await open('나인 멘스 모리스', 2);
     const { host, phones } = room;
