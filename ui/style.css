@@ -104,6 +104,14 @@ body.host section.rules .rule-list { font-size: .92em; gap: .38em; }
 .ready-list li { display: inline-flex; align-items: center; gap: .25em; padding: .02em .45em; border-radius: 99em; border: 1px solid var(--line); background: var(--panel); color: var(--dim); font-size: .78em; white-space: nowrap; }
 .ready-list .dot { width: .45em; height: .45em; }
 .ready-list li.ok { color: var(--ink); border-color: var(--mint); background: color-mix(in srgb, var(--mint) 16%, var(--panel)); } .ready-list li b { color: var(--mint); }
+/* 움직이는 예시(ui/dom.js의 demoHtml): 장면을 겹쳐 두고 차례로 하나씩 보인다 */
+.demo { margin: 0; display: flex; flex-direction: column; gap: .35em; padding: .6em .7em .7em; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); min-width: 0; }
+.demo-title { color: var(--dim); font-size: .85em; text-align: center; }
+.demo-stage { display: grid; }
+.demo-scene { grid-area: 1 / 1; display: flex; flex-direction: column; gap: .45em; visibility: hidden; animation-duration: var(--demo-cycle); animation-timing-function: linear; animation-delay: var(--demo-delay); animation-iteration-count: infinite; }
+.demo-cap { text-align: center; font-weight: 600; min-height: 3em; } .demo-cap b { color: var(--amber); margin-right: .3em; }
+.demo-go { animation: var(--demo-go) var(--demo-cycle) ease-in-out var(--demo-delay) infinite; }
+.demo-pop { animation: var(--demo-pop) var(--demo-cycle) ease-out var(--demo-delay) infinite; }
 /* 폰 규칙 안내의 "준비됐어요": 규칙이 길어도 화면 아래에 붙어 있다 */
 .ready-bar { position: sticky; bottom: 0; z-index: 5; display: flex; flex-direction: column; gap: .35em; padding: .6em .2em .4em; background: color-mix(in srgb, var(--bg) 92%, transparent); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 /* 폰 게임 중: 위쪽의 게임 이름과 "게임 설명" 버튼, 누르면 열리는 설명 창 */
@@ -494,3 +502,9 @@ section.check > .panel:first-child { grid-column: 1 / -1; }
   .sq-reveal { grid-template-columns: 1fr; }
   .timer.xl { font-size: 1.2em; }
 }
+/* 나인 멘스 모리스 움직이는 예시: 실제 판과 같은 그림을 작게 */
+.demo .nm-board { width: min(100%, 17em); font-size: .9em; }
+/* 공용 화면 규칙 안내: 예시 칸을 판 너비에 맞춰 규칙 글이 넓게 남도록(노트북 화면에서도 아래 버튼 줄 위에 다 보이게) */
+body.host .rules .demo { --demo-w: min(calc(100dvh - 24 * var(--u)), 34vw); width: calc(var(--demo-w) + 5em); }
+body.host .rules .demo-cap { font-size: .9em; }
+body.host .rules .demo .nm-board { width: var(--demo-w); font-size: 1em; }
