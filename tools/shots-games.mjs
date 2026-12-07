@@ -72,6 +72,50 @@ async function snap(tag, name, { host, phones }, which = [0, 1]) {
 }
 
 const SCENES = {
+  async heavy13() {
+    const room = await open('무거운 13', 4);
+    const { host, phones } = room;
+    const tag = 'heavy13';
+    await host.click('button:has-text("게임 시작")');
+    await until(host, () => window.__engine.s.phase === 'play');
+    const keyOf = (g) => `${g.round}:${g.phase}:${g.turnNo}`;
+    const moved = (prev) => until(host, (p) => { const e = window.__engine.s; if (e.phase !== 'play') return true; const g = e.game.st; return `${g.round}:${g.phase}:${g.turnNo}` !== p; }, prev);
+    const NAME = { R: '빨강', G: '초록', B: '파랑', W: '무지개' };
+    const pick = async (i, n, c) => {
+      await phones[i].click(`button.card:text-is("${n}")`);
+      await phones[i].click(`.chipbtn.c-${c}`);
+    };
+    const submit = async (i) => { await phones[i].click('.btn.primary.wide'); await sleep(250); };
+    // 1라운드: 고르기 전 → 가온이 6·빨강을 고름 → 가온이 냄(기다리는 중)
+    await snap(tag, '1-submit', room, [0, 1]);
+    await pick(0, 6, 'R');
+    await snap(tag, '2-chosen', room, [0]);
+    await submit(0);
+    await snap(tag, '3-submitted', room, [0, 1]);
+    // 나래 4·무지개, 다온 5·초록, 라온 3·파랑 → 놓는 순서: 나래(무지개) → 가온 6 → 다온 5 → 라온 3
+    let g = await st(host);
+    await pick(1, 4, 'W'); await submit(1);
+    await pick(2, 5, 'G'); await submit(2);
+    await pick(3, 3, 'B'); await submit(3);
+    await until(host, () => window.__engine.s.game.st.phase === 'place');
+    await snap(tag, '4-place-rainbow', room, [1, 0]);
+    g = await st(host);
+    await phones[1].click(`.btn.c-R:has-text("${NAME.R}")`);
+    await moved(keyOf(g));
+    await snap(tag, '5-my-turn', room, [0, 2]);
+    g = await st(host);
+    await phones[0].click('button:has-text("보류")');
+    await moved(keyOf(g));
+    await snap(tag, '6-after-hold', room, [2, 0]);
+    g = await st(host);
+    await phones[2].click('button:has-text("에 놓기")');
+    await moved(keyOf(g));
+    g = await st(host);
+    await phones[3].click('button:has-text("에 놓기")');
+    await moved(keyOf(g));
+    await until(host, () => window.__engine.s.game.st.round === 2);
+    await snap(tag, '7-round2', room, [0, 1]);
+  },
   async hexagon() {
     const room = await open('헥사곤', 2);
     const { host, phones } = room;

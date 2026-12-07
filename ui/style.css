@@ -169,7 +169,31 @@ body.host .rules-body.split .rule-list { font-size: .92em; gap: .38em; }   /* �
 .h13-seats { display: flex; flex-direction: column; gap: .3em; }
 .h13-seats li { display: flex; align-items: center; gap: .5em; padding: .35em .6em; background: var(--panel); border: 1px solid transparent; border-radius: .5em; }
 .h13-seats li.cur { border-color: var(--amber); } .h13-seats li.me { outline: 1px solid var(--blue); } .h13-seats .who { flex: 1; } .h13-seats .pen { color: var(--dim); font-size: .85em; }
+.h13-seats .no { display: inline-grid; place-items: center; min-width: 1.6em; height: 1.6em; border-radius: 50%; background: var(--panel2); font-weight: 800; font-size: .85em; }
+.h13-seats li.cur .no { background: var(--amber); color: #111; } .h13-seats li.done { opacity: .6; } .h13-seats li.held { border: 1px dashed var(--line); }
+.h13-roster h4 { margin-bottom: .4em; } .h13-roster .hint { margin-top: .5em; font-size: .8em; }
 .pair { display: inline-flex; align-items: center; gap: .25em; font-size: 1.1em; }
+/* 폰 맨 위의 딜러 안내(지금 할 일과 남은 시간) */
+.h13-deal { background: var(--panel); border: 2px solid var(--line); border-radius: var(--r); padding: .55em .8em .65em; display: flex; flex-direction: column; gap: .2em; }
+.h13-deal.mine { border-color: var(--amber); background: color-mix(in srgb, var(--amber) 12%, var(--panel)); }
+.h13-deal .cap { color: var(--dim); font-size: .85em; } .h13-deal .cap b { color: var(--ink); }
+.h13-deal .say { display: flex; align-items: center; justify-content: space-between; gap: .6em; }
+.h13-deal .say > b { font-size: 1.35em; line-height: 1.25; letter-spacing: -.01em; }
+.h13-deal .clock { display: flex; flex-direction: column; align-items: flex-end; line-height: 1; flex: none; }
+.h13-deal .clock small { color: var(--dim); font-size: .72em; margin-bottom: .15em; }
+.h13-deal .clock .timer { font-size: 2.3em; padding: 0; }
+.h13-deal .body { font-size: 1.02em; }
+body.phone .h13-peds { gap: .45em; } body.phone .ped { min-height: 5.2em; padding: .45em .5em; gap: .25em; } body.phone .ped h3 { font-size: .95em; }
+body.phone .rock { font-size: 1em; width: 1.75em; height: 1.75em; } body.phone .ped .sum { font-size: .78em; } body.phone .ped .sum .cnt { display: block; } body.phone .ped .sum .sep { display: none; }
+/* 놓는 순서와 자리 순서 */
+.h13-order, .h13-tie { margin-top: .7em; } body.phone .h13-order, body.phone .h13-tie { margin-top: 0; }
+.h13-order ol { display: flex; flex-wrap: wrap; gap: .35em; margin-bottom: .3em; }
+.h13-order li { display: inline-flex; align-items: center; gap: .35em; padding: .2em .55em .2em .25em; background: var(--panel); border: 1px solid var(--line); border-radius: 99em; }
+.h13-order li .no { display: inline-grid; place-items: center; min-width: 1.5em; height: 1.5em; border-radius: 50%; background: var(--panel2); font-weight: 800; font-size: .85em; }
+.h13-order li.done { opacity: .6; } .h13-order li.cur { border-color: var(--amber); } .h13-order li.cur .no { background: var(--amber); color: #111; }
+.h13-order li.held { border-style: dashed; } .h13-order li.me .who, .h13-tie .me { color: var(--blue); font-weight: 700; }
+.h13-tie p { display: flex; flex-wrap: wrap; align-items: center; gap: .3em; } .h13-tie .arrow { color: var(--dim); font-style: normal; }
+body.phone .h13-order h4, body.phone .h13-tie h4 { font-size: .8em; margin-bottom: .2em; } body.phone .h13-order li { font-size: .9em; } body.phone .h13-order .hint { font-size: .78em; } body.phone .h13-tie p { font-size: .9em; }
 .h13-log { margin-top: .7em; } .h13-log ol { display: flex; flex-direction: column; gap: .15em; font-size: .9em; } .h13-log li.bad { color: var(--red); }
 .cards { display: grid; grid-template-columns: repeat(7, 1fr); gap: .35em; }
 .card { font: inherit; font-size: 1.5em; font-weight: 800; aspect-ratio: 3/4; background: var(--panel2); color: var(--ink); border: 2px solid var(--line); border-radius: .4em; cursor: pointer; }

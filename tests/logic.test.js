@@ -13,6 +13,7 @@ import { BOARDS as HX_BOARDS } from '../games/hexagon.boards.js';
 import * as sq from '../games/square-count.logic.js';
 import { makeQuestion, kindBoard, levelBoard, sumCounts, kindIndex, levelIndex, planFor, STAGES, KINDS, LEVELS, LEVEL_RISE, LEVEL_LOOP, howOnes, howSparse, howBlobs, howSame } from '../games/square-count.gen.js';
 import * as h13 from '../games/heavy13.logic.js';
+import { placeOrder as h13Order } from '../games/heavy13.view.js';
 import * as bw from '../games/black-white.logic.js';
 import * as gh from '../games/gyeol-hap.logic.js';
 import * as tj from '../games/twelve-janggi.logic.js';
@@ -802,6 +803,33 @@ test('무거운 13: 자리를 비운 사람 몫의 받침대 고르기 (합 → 
   assert.equal(act(h13, box, '@host', { t: 'force' }, T0 + 200000).ok, true);
   assert.deepEqual(box.st.ped.B, [6], '파랑 9 + 6 = 15 → 넘쳐서 새 바위만 남는다');
   assert.equal(box.st.pen[s[0]], 2);
+});
+
+test('무거운 13: 다섯 명이 모두 무지개를 내고 모두 보류하면 차례가 1,2,3,4,5,5,4,3,2,1이고, 화면의 놓는 순서가 실제 순서와 같다', () => {
+  const box = { st: h13.createState({ players: people(5), seed: 3, now: T0 }) };
+  const s5 = box.st.seats;
+  box.st.lead = s5[0];
+  s5.forEach((id, i) => act(h13, box, id, { t: 'submit', r: 1, n: i, c: 'W' }, T0 + 1));   // 무지개끼리는 선부터 자리 순서
+  const shown = () => h13Order(h13.publicView(box.st));
+  assert.deepEqual(shown().map((o) => o.id), s5);
+  const turns = [];
+  let t = T0 + 2;
+  for (const id of s5) {                                                 // 1~5가 차례로 보류한다
+    assert.equal(box.st.cur, id);
+    assert.equal(shown().find((o) => o.st === 'cur').id, id);
+    turns.push(id);
+    assert.equal(act(h13, box, id, { t: 'hold', r: 1 }, t++).ok, true);
+  }
+  const predicted = shown().map((o) => o.id);                            // 모두 보류한 뒤 화면이 보여 주는 순서
+  assert.deepEqual(predicted, s5.slice().reverse());
+  while (box.st.round === 1) {                                           // 보류 역순: 5,4,3,2,1이 받침대를 고른다
+    turns.push(box.st.cur);
+    assert.equal(shown().find((o) => o.st === 'cur').id, box.st.cur);
+    assert.equal(act(h13, box, box.st.cur, { t: 'place', r: 1, to: 'G' }, t++).ok, true);
+  }
+  assert.deepEqual(turns, s5.concat(s5.slice().reverse()));
+  assert.deepEqual(box.st.prev.log.filter((e) => !e.hold).map((e) => e.id), predicted);
+  assert.equal(predicted[predicted.length - 1], s5[0], '먼저 보류한 사람이 맨 마지막');
 });
 
 test('무거운 13: 놓는 차례는 30초. 넘기면 보류 없이 바로 놓이고, 무지개는 합이 가장 큰 받침대에 놓인다', () => {
