@@ -26,6 +26,7 @@ import * as wb from '../games/wall-baduk.logic.js';
 import * as gr from '../games/gradation.logic.js';
 import * as ip from '../games/indian-poker.logic.js';
 import * as nm from '../games/nine-mens-morris.logic.js';
+import * as hs from '../games/hit-stay.logic.js';
 
 const T0 = 1_800_000_000_000;
 // 무작위 판 수. 기본은 빠른 확인용이고, GAMBIT_SCALE=1 로 돌리면 본문에 적힌 판 수(네모 세기 1만 판 등)를 전부 돈다.
@@ -3247,6 +3248,358 @@ test('나인 멘스 모리스: 무작위 자동 플레이(전체 1,000경기). �
     assert.deepEqual(result.eliminated, [st.pids[1 - st.winner]]);
   }
   assert.ok(whys.two > 0 && whys.time > 0, `말이 두 개가 되어 끝나는 판과 시간 초과로 끝나는 판이 나와야 한다: ${JSON.stringify(whys)}`);
+});
+
+// ───────────────────────── 힛스테이 ─────────────────────────
+function hsOpen(n = 5, config = {}) {
+  const box = { st: hs.createState({ players: people(n), config, seed: 3, now: T0 }) };
+  let now = T0;
+  const g = {
+    box,
+    get st() { return box.st; },
+    get now() { return now; },
+    /** 이번 판에 들어온 사람을 선부터 자리 순서로. */
+    get order() { const s = box.st, k = s.seats.length; return Array.from({ length: k }, (_, i) => s.seats[(s.dealer + i) % k]).filter((id) => s.cards[id]); },
+    send: (pid, a) => { now += 1000; return act(hs, box, pid, { ...a, h: box.st.hand, k: box.st.k }, now); },
+    open: (pid, i = 0) => g.send(pid, { t: 'open', i }),
+    openAll: (i = 0) => { for (const id of g.order) assert.equal(g.open(id, i).ok, true); },
+    check: (pid) => g.send(pid, { t: 'check' }),
+    call: (pid) => g.send(pid, { t: 'call' }),
+    raise: (pid, n) => g.send(pid, { t: 'raise', n }),
+    fold: (pid) => g.send(pid, { t: 'fold' }),
+    hit: (pid) => g.send(pid, { t: 'hit' }),
+    stay: (pid) => g.send(pid, { t: 'stay' }),
+    fire: () => { const t = nextTimer(hs, box.st); now = t.at; tick(hs, box, t.id, now); },
+    /** 시험용: 이번 판의 한계 숫자와 카드(선부터), 더 받을 카드(앞에서부터 나간다. 정하지 않으면 1만 열 장)를 정한다. */
+    deal: (limit, hands, next = Array(10).fill(1)) => { const s = box.st; s.limit = limit; g.order.forEach((id, i) => { s.cards[id] = hands[i].slice(); }); s.deck = next.slice().reverse(); },
+    /** 시험용: 이번 판을 시작할 때의 칩을 정한다(선부터). 기본금은 이미 낸 것으로 맞춘다. */
+    starts: (list) => { const s = box.st; g.order.forEach((id, i) => { s.start[id] = list[i]; s.stack[id] = list[i] - s.bet[id]; }); },
+    sum: () => { const s = box.st; return s.seats.reduce((x, id) => x + s.stack[id] + (s.bet[id] || 0), 0); },
+    seat: (id) => hs.publicView(box.st).seats.find((x) => x.id === id),
+  };
+  return g;
+}
+
+test('힛스테이: 카드는 35장(−1과 1이 일곱 장씩, 2 여섯, 3 다섯, 4 넷, 5 셋, 6 둘, 7 하나). 칩 30개씩, 기본금 1개를 내고 세 장씩 받으면 20장이 남는다', () => {
+  const deck = hs.freshDeck();
+  const count = (v) => deck.filter((c) => c === v).length;
+  assert.equal(deck.length, 35);
+  assert.deepEqual([-1, 1, 2, 3, 4, 5, 6, 7].map(count), [7, 7, 6, 5, 4, 3, 2, 1]);
+  assert.deepEqual(hs.LIMITS, [5, 6, 7, 8, 9, 10, 11, 12]);
+  const g = hsOpen(5);
+  const st = g.st;
+  assert.deepEqual([st.hand, st.phase, st.dealer, st.ante, st.deck.length, st.deadline], [1, 'open', 0, 1, 20, T0 + 45000]);
+  assert.ok(hs.LIMITS.includes(st.limit));
+  for (const id of st.seats) assert.deepEqual([st.stack[id], st.bet[id], st.cards[id].length], [29, 1, 3]);
+  assert.deepEqual([...st.deck, ...st.seats.flatMap((id) => st.cards[id])].sort((a, b) => a - b), deck.slice().sort((a, b) => a - b), '나눈 카드와 남은 카드를 합치면 35장 그대로다');
+  const pub = hs.publicView(st);
+  assert.deepEqual([pub.pot, pub.deckLeft, pub.dealer, pub.cur], [5, 20, st.seats[0], null]);
+  assert.ok(!('deck' in pub) && !/"cards":/.test(JSON.stringify(pub)), '공용 화면에는 가린 카드와 남은 카드가 나가지 않는다');
+  assert.ok(pub.seats.every((x) => x.open.length === 0 && x.n === 3 && !x.picked), '고르기 전에는 아무 카드도 보이지 않는다');
+  const mine = hs.playerView(st, st.seats[2]);
+  assert.deepEqual([mine.cards, mine.pick, mine.sum], [st.cards[st.seats[2]], null, hs.sumOf(st.cards[st.seats[2]])]);
+  assert.deepEqual(hs.playerView(st, 'X'), { cards: null, pick: null, sum: null });
+  // 기본금: 1개에서 시작해 10판마다 1개씩
+  assert.deepEqual([1, 10, 11, 20, 21, 71, 80].map((h) => hs.anteOf(st.cfg, h)), [1, 1, 2, 2, 3, 8, 8]);
+});
+
+test('힛스테이: 세 장 가운데 한 장을 골라 공개한다. 모두 고를 때까지는 보이지 않고 바꿀 수 없다. 45초가 지나면 처음 받은 카드가 공개된다', () => {
+  const g = hsOpen(3);
+  const [a, b, c] = g.order;
+  g.deal(9, [[4, 2, 1], [5, 3, -1], [2, 2, 6]]);
+  assert.equal(g.check(a).ok, false, '고르는 동안에는 걸 수 없다');
+  assert.equal(g.open(a, 3).ok, false);
+  assert.equal(g.open(a, 1.5).ok, false);
+  assert.equal(g.open('X', 0).ok, false);
+  assert.equal(act(hs, g.box, a, { t: 'open', h: 9, i: 0 }, g.now + 1).ok, false, '다른 판의 입력');
+  assert.equal(g.open(a, 2).ok, true);
+  assert.equal(g.open(a, 0).ok, false, '고른 뒤에는 바꿀 수 없다');
+  assert.deepEqual([g.seat(a).picked, g.seat(a).open, g.st.phase], [true, [], 'open'], '모두 고르기 전에는 고른 카드도 보이지 않는다');
+  assert.equal(hs.playerView(g.st, a).pick, 2);
+  assert.equal(g.open(b, 1).ok, true);
+  g.fire();                                                              // c는 고르지 않았다
+  assert.deepEqual([g.st.phase, g.st.betNo, g.st.cur, g.st.k], ['bet', 1, a, 1]);
+  assert.deepEqual([g.seat(a).open, g.seat(b).open, g.seat(c).open], [[1], [3], [2]]);
+  assert.deepEqual([g.seat(a).auto, g.seat(c).auto, g.st.pick[c]], [false, true, 0]);
+  assert.ok(!/"cards":/.test(JSON.stringify(hs.publicView(g.st))));
+  assert.equal(g.st.deadline, g.now + 45000);
+  // 모두 고르면 기다리지 않고 바로 넘어간다
+  const h = hsOpen(2);
+  h.openAll(1);
+  assert.equal(h.st.phase, 'bet');
+});
+
+test('힛스테이 베팅: 선부터 차례로. 건 칩이 같으면 걸지 않고 넘길 수 있다. 더 걸 수 있는 것은 남은 사람 가운데 가장 적은 사람도 낼 수 있는 만큼까지이고, 누가 올리면 나머지는 다시 고른다', () => {
+  const g = hsOpen(5);
+  const [a, b, c, d, e] = g.order;
+  g.starts([30, 30, 5, 30, 30]);
+  g.openAll();
+  let pub = hs.publicView(g.st);
+  assert.deepEqual([pub.top, pub.cap, pub.cur], [1, 5, a], '칩 5개인 사람이 있어 한 사람이 이번 판에 걸 수 있는 것은 모두 5개까지');
+  assert.equal(g.check(b).ok, false, '선이 먼저');
+  assert.equal(g.call(a).ok, false, '맞출 칩이 없으면 맞추기는 없다');
+  assert.equal(g.hit(a).ok, false);
+  assert.equal(g.check(a).ok, true);
+  assert.equal(g.raise(b, 0).ok, false);
+  assert.equal(g.raise(b, 1.5).ok, false);
+  assert.equal(g.raise(b, 5).ok, false, '모두 6개가 되어 한도 5개를 넘는다');
+  assert.equal(g.raise(b, 4).ok, true);
+  assert.deepEqual([g.st.bet[b], g.st.stack[b], g.st.cur, g.st.need], [5, 25, c, [c, d, e, a]], '올린 사람 다음 자리부터 모두 다시 고른다(이미 넘긴 선도)');
+  assert.equal(g.check(c).ok, false, '맞춰야 할 칩이 있으면 넘길 수 없다');
+  assert.equal(g.fold(c).ok, true);
+  pub = hs.publicView(g.st);
+  assert.deepEqual([pub.top, pub.cap, pub.pot], [5, 30, 9], '포기한 사람은 한도를 셀 때 빼고, 낸 칩은 판돈에 남는다');
+  assert.equal(g.raise(d, 10).ok, true);                                   // 5를 맞추고 10개 더: 모두 15개
+  assert.deepEqual([g.st.bet[d], g.st.stack[d], g.st.need], [15, 15, [e, a, b]]);
+  assert.equal(g.call(e).ok, true);
+  assert.equal(g.call(a).ok, true);
+  assert.deepEqual([g.st.stack[a], g.st.phase], [15, 'bet']);
+  assert.equal(act(hs, g.box, b, { t: 'call', h: g.st.hand, k: g.st.k - 1 }, g.now + 1).ok, false, '지난 차례의 입력');
+  assert.equal(g.call(b).ok, true);
+  assert.deepEqual([g.st.phase, g.st.lap, g.st.cur, hs.potOf(g.st), g.sum()], ['hit', 1, a, 61, 125]);
+  assert.deepEqual(g.st.acts.map((x) => x.t), ['check', 'raise', 'fold', 'raise', 'call', 'call', 'call']);
+});
+
+test('힛스테이: 한 사람만 남고 모두 포기하면 그 사람이 바로 판돈을 가져가고 카드는 열지 않는다. 다음 판은 선이 한 자리 돈다', () => {
+  const g = hsOpen(3);
+  const [a, b, c] = g.order;
+  g.openAll();
+  assert.equal(g.raise(a, 3).ok, true);
+  assert.equal(g.fold(b).ok, true);
+  assert.equal(g.fold(c).ok, true);
+  const sh = g.st.show;
+  assert.deepEqual([g.st.phase, sh.kind, sh.win, sh.hands, sh.pot, sh.gain[a], sh.busts], ['show', 'fold', [a], null, 6, 6, []]);
+  assert.deepEqual([g.st.stack[a], g.st.stack[b], g.st.stack[c], g.sum()], [32, 29, 29, 90]);
+  const pub = hs.publicView(g.st);
+  assert.ok(!/"cards":/.test(JSON.stringify(pub)) && pub.seats.every((x) => x.open.length === 1), '포기로 끝난 판에서는 가린 카드가 끝까지 나가지 않는다');
+  assert.equal(g.st.deadline, g.now + 10000);
+  g.fire();
+  assert.deepEqual([g.st.hand, g.st.phase, g.st.seats[g.st.dealer], g.st.deck.length], [2, 'open', b, 26], '선이 다음 자리로 가고 35장을 새로 섞어 나눈다');
+});
+
+test('힛스테이: 매뉴얼 손계산 (한계 9, A는 합 10에서 −1을 받아 9, B는 8 → A가 판돈을 가져간다). 더 받은 카드는 모두에게 보이고, 멈추면 더 받지 못한다', () => {
+  const g = hsOpen(2);
+  const [a, b] = g.order;
+  g.deal(9, [[4, 3, 3], [3, 3, 2]], [-1, 7]);
+  g.openAll();
+  assert.equal(g.check(a).ok, true);
+  assert.equal(g.check(b).ok, true);
+  assert.deepEqual([g.st.phase, g.st.lap, g.st.cur], ['hit', 1, a]);
+  assert.equal(g.check(a).ok, false, '카드 받기에서는 받거나 멈추기만');
+  assert.equal(g.hit(b).ok, false, '선부터');
+  assert.equal(g.hit(a).ok, true);                                         // 한계를 넘은 10이지만 멈추지 않았으니 받을 수 있다
+  assert.deepEqual([g.seat(a).open, g.seat(a).n, hs.playerView(g.st, a).sum, g.st.cur], [[4, -1], 4, 9, b]);
+  assert.equal(g.stay(b).ok, true);
+  assert.deepEqual([g.st.lap, g.st.cur, g.seat(b).stayed], [2, a, true], '멈춘 사람은 다음 바퀴에 차례가 오지 않는다');
+  assert.equal(g.stay(a).ok, true);
+  assert.deepEqual([g.st.phase, g.st.betNo, g.st.cur], ['bet', 2, a], '모두 멈추면 두 번째 베팅');
+  assert.equal(g.check(a).ok, true);
+  assert.equal(g.check(b).ok, true);
+  const sh = g.st.show;
+  assert.deepEqual([sh.kind, sh.why, sh.win, sh.pot, sh.hands[a].sum, sh.hands[b].sum], ['showdown', 'sum', [a], 2, 9, 8]);
+  assert.deepEqual([g.st.stack[a], g.st.stack[b]], [31, 29]);
+  assert.deepEqual(hs.publicView(g.st).show.hands[b].cards, [3, 3, 2], '가린 사람끼리 가릴 때는 카드를 모두 연다');
+});
+
+test('힛스테이: 매뉴얼 손계산 (한계 10, 둘 다 9인데 카드가 3장과 5장 → 5장인 사람이 이긴다). 합과 장수가 모두 같으면 똑같이 나눈다', () => {
+  const g = hsOpen(2);
+  const [a, b] = g.order;
+  g.deal(10, [[4, 3, 2], [1, 1, 2]], [2, 3, 7]);
+  g.openAll();
+  g.check(a); g.check(b);
+  assert.equal(g.stay(a).ok, true);
+  assert.equal(g.hit(b).ok, true);
+  assert.deepEqual([g.st.lap, g.st.cur], [2, b]);
+  assert.equal(g.hit(b).ok, true);
+  assert.equal(g.stay(b).ok, true);
+  g.check(a); g.check(b);
+  const sh = g.st.show;
+  assert.deepEqual([sh.why, sh.win, sh.hands[a].sum, sh.hands[a].n, sh.hands[b].sum, sh.hands[b].n], ['count', [b], 9, 3, 9, 5]);
+  assert.deepEqual([g.st.stack[a], g.st.stack[b]], [29, 31]);
+  // 합도 장수도 같으면 나눈다
+  const h = hsOpen(2);
+  const [c, d] = h.order;
+  h.deal(10, [[4, 3, 2], [5, 3, 1]]);
+  h.openAll();
+  h.check(c); h.check(d); h.stay(c); h.stay(d); h.check(c); h.check(d);
+  assert.deepEqual([h.st.show.why, h.st.show.win, h.st.stack[c], h.st.stack[d]], ['split', [c, d], 30, 30]);
+});
+
+test('힛스테이: 매뉴얼 손계산 (두 사람 모두 한계를 넘고 판돈 11 → 5개씩 나누고 남는 1개는 선에 가까운 사람에게, 6과 5)', () => {
+  const g = hsOpen(3);
+  const [a, b, c] = g.order;
+  g.deal(5, [[4, 3, 2], [5, 3, 1], [1, 1, 1]]);
+  g.openAll();
+  assert.equal(g.raise(a, 4).ok, true);
+  assert.equal(g.call(b).ok, true);
+  assert.equal(g.fold(c).ok, true);
+  g.stay(a); g.stay(b); g.check(a); g.check(b);
+  const sh = g.st.show;
+  assert.deepEqual([sh.why, sh.win, sh.pot, sh.gain[a], sh.gain[b], sh.hands[c]], ['allover', [a, b], 11, 6, 5, undefined]);
+  assert.deepEqual([g.st.stack[a], g.st.stack[b], g.st.stack[c], g.sum()], [31, 30, 29, 90]);
+  // 다음 판은 선이 b다. 같은 일이 생기면 남는 1개는 b가 받는다
+  g.fire();
+  const [b2, c2, a2] = g.order;
+  assert.deepEqual([b2, c2, a2], [b, c, a]);
+  g.deal(5, [[4, 3, 2], [1, 1, 1], [5, 3, 1]]);
+  g.openAll();
+  g.raise(b, 4); g.fold(c); g.call(a);
+  g.stay(b); g.stay(a); g.check(b); g.check(a);
+  assert.deepEqual([g.st.show.gain[b], g.st.show.gain[a], g.sum()], [6, 5, 90]);
+});
+
+test('힛스테이: 기본금을 다 낼 수 없는 사람이 있으면 모두 가장 적은 사람의 칩만큼만 낸다. 더 걸 칩이 없으면 베팅을 건너뛴다. 칩을 모두 잃으면 빠진다', () => {
+  const g = hsOpen(2);
+  const [a, b] = g.order;
+  g.box.st.hand = 10;
+  g.starts([58, 2]);
+  g.deal(12, [[2, 1, 1], [1, 1, 1]]);
+  g.openAll();
+  assert.deepEqual([hs.capOf(g.st), hs.topOf(g.st)], [2, 1]);
+  assert.equal(g.raise(a, 2).ok, false, '상대가 따라올 수 없는 만큼은 걸 수 없다');
+  g.check(a); g.check(b); g.stay(a); g.stay(b); g.check(a); g.check(b);
+  assert.deepEqual([g.st.show.win, g.st.stack[a], g.st.stack[b], g.st.show.busts], [[a], 59, 1, []]);
+  g.fire();                                                                // 11번째 판: 기본금은 2개지만 b에게 1개뿐이다
+  assert.deepEqual([g.st.hand, g.st.anteFull, g.st.ante, g.st.bet[a], g.st.bet[b], g.st.stack[a], g.st.stack[b]], [11, 2, 1, 1, 1, 58, 0]);
+  const [b2, a2] = g.order;
+  assert.deepEqual([b2, a2], [b, a]);
+  g.deal(8, [[1, 1, 1], [4, 2, 2]], [5, 7]);
+  g.openAll();
+  assert.deepEqual([g.st.phase, g.st.cur, g.st.acts], ['hit', b, [{ t: 'nobet', no: 1 }]], '칩을 다 건 사람이 있으면 첫 번째 베팅 없이 카드 받기로 간다');
+  assert.equal(g.hit(b).ok, true);                                          // 3 + 5 = 8
+  assert.equal(g.stay(a).ok, true);
+  assert.equal(g.stay(b).ok, true);
+  assert.deepEqual([g.st.phase, g.st.show.kind, g.st.show.why, g.st.show.win, g.st.stack[a], g.st.stack[b]], ['show', 'showdown', 'count', [b], 58, 2], '두 번째 베팅도 건너뛰고 바로 가린다');
+  g.fire();
+  g.deal(8, [[4, 2, 2], [1, 1, 1]]);                                        // 12번째 판: 선은 a. b는 기본금 2개를 내면 0개
+  assert.deepEqual([g.st.hand, g.st.ante, g.st.stack[b]], [12, 2, 0]);
+  g.openAll();
+  g.stay(a); g.stay(b);
+  assert.deepEqual([g.st.show.win, g.st.show.busts, g.st.outs, g.st.outAt[b], g.st.stack[a]], [[a], [b], [b], 12, 60]);
+  assert.equal(hs.isOver(g.st), false, '결과를 보여 준 뒤에 끝난다');
+  g.fire();
+  assert.deepEqual([hs.isOver(g.st), g.st.how, g.st.final], [true, 'last', [a, b]]);
+  const r = hs.getResult(g.st);
+  assert.deepEqual([r.rankings.map((x) => x.ids[0]), r.eliminated], [[a, b], []], '2~4명 연습판은 탈락을 정하지 않는다');
+  assert.ok(/연습판/.test(r.note));
+});
+
+test('힛스테이: 같은 판에 둘이 칩을 모두 잃으면 자리 번호가 앞선 사람을 먼저 잃은 것으로 한다. 빠진 사람은 선과 차례에서 건너뛴다. 다섯 명이면 가장 먼저 잃은 사람이 탈락', () => {
+  const g = hsOpen(5);
+  const [a, b, c, d, e] = g.order;
+  g.deal(9, [[1, 1, 1], [2, 2, 2], [3, 3, 3], [1, 1, 2], [1, 1, 3]]);
+  g.openAll();
+  assert.equal(g.check(a).ok, true);
+  assert.equal(g.raise(b, 29).ok, true);                                    // 30개를 모두 건다
+  assert.equal(g.call(c).ok, true);
+  assert.equal(g.call(d).ok, true);
+  assert.equal(g.fold(e).ok, true);
+  assert.equal(g.fold(a).ok, true);
+  assert.deepEqual([g.st.phase, g.st.cur], ['hit', b], '포기한 선은 건너뛰고 다음 사람부터');
+  g.stay(b); g.stay(c); g.stay(d);
+  const sh = g.st.show;
+  assert.deepEqual([sh.kind, sh.win, sh.pot, sh.busts, g.st.outs], ['showdown', [c], 92, [b, d], [b, d]], '두 번째 베팅은 건너뛴다. b(자리 2)와 d(자리 4)가 함께 0개가 됐다');
+  assert.deepEqual([g.st.stack[a], g.st.stack[c], g.st.stack[e], g.sum()], [29, 92, 29, 150]);
+  assert.deepEqual([g.seat(b).out, g.seat(b).outNo, g.seat(d).outNo], [true, 1, 2]);
+  g.fire();
+  assert.deepEqual([g.st.hand, g.st.seats[g.st.dealer], g.order], [2, c, [c, e, a]], '다음 선은 자리 2지만 빠졌으므로 자리 3으로 간다');
+  assert.equal(g.open(b, 0).ok, false, '칩을 모두 잃은 사람은 더 참여할 수 없다');
+  assert.deepEqual(hs.playerView(g.st, b), { cards: null, pick: null, sum: null });
+  // 남은 세 사람 가운데 둘이 차례로 칩을 잃을 때까지: c가 계속 이기게 한다
+  for (let guard = 0; !hs.isOver(g.st); guard++) {
+    assert.ok(guard < 400);
+    if (g.st.phase === 'show') { g.fire(); continue; }
+    const s = g.st, list = g.order;
+    if (s.phase === 'open') { g.deal(9, list.map((id) => (id === c ? [3, 3, 3] : [1, 1, 1]))); g.openAll(); continue; }
+    if (s.phase === 'bet') { const room = hs.capOf(s) - hs.topOf(s); assert.equal((room > 0 ? g.raise(s.cur, room) : s.bet[s.cur] < hs.topOf(s) ? g.call(s.cur) : g.check(s.cur)).ok, true); continue; }
+    g.stay(s.cur);
+  }
+  assert.deepEqual([g.st.how, g.st.final[0], g.st.final.slice(3), g.st.stack[c]], ['last', c, [d, b], 150]);
+  const r = hs.getResult(g.st);
+  assert.deepEqual(r.eliminated, [b]);
+  assert.ok(/^결승 직행/.test(r.rankings[0].label) && /^감옥/.test(r.rankings[1].label) && /^감옥/.test(r.rankings[3].label) && /^탈락/.test(r.rankings[4].label));
+});
+
+test('힛스테이: 45초 안에 고르지 않으면 베팅은 포기, 카드 받기는 멈춤이 된다. 공용 화면의 대신 진행도 같다. 아무도 누르지 않아도 80판 뒤에 끝난다', () => {
+  const g = hsOpen(3);
+  const [a, b, c] = g.order;
+  g.openAll();
+  g.fire();                                                                 // a의 첫 베팅 차례: 넘길 수 있었어도 포기가 된다
+  assert.deepEqual([g.st.folded[a], g.st.acts[0], g.st.cur], [true, { by: a, t: 'fold', auto: true }, b]);
+  assert.equal(g.check(b).ok, true);
+  assert.equal(g.check(c).ok, true);
+  assert.deepEqual([g.st.phase, g.st.cur], ['hit', b]);
+  g.fire();
+  assert.deepEqual([g.st.stayed[b], g.st.acts.at(-1), g.st.cur], [true, { by: b, t: 'stay', auto: true }, c]);
+  assert.equal(act(hs, g.box, c, { t: 'stay', h: g.st.hand, k: g.st.k }, g.st.deadline).ok, false, '제한시간이 끝난 뒤의 입력');
+  assert.equal(act(hs, g.box, '@host', { t: 'force' }, g.now + 1).ok, true);
+  assert.deepEqual([g.st.stayed[c], g.st.acts.at(-1).auto, g.st.phase, g.st.betNo], [true, true, 'bet', 2]);
+  assert.equal(act(hs, g.box, '@host', { t: 'force' }, g.now + 2).ok, true);   // b 포기 → c만 남는다
+  assert.deepEqual([g.st.phase, g.st.show.kind, g.st.show.win, g.st.show.auto], ['show', 'fold', [c], true]);
+  assert.equal(act(hs, g.box, '@host', { t: 'force' }, g.now + 3).ok, true);
+  assert.deepEqual([g.st.hand, g.st.phase], [2, 'open']);
+  assert.equal(act(hs, g.box, '@host', { t: 'force' }, g.now + 4).ok, true);
+  assert.deepEqual([g.st.phase, g.st.autoPick.length], ['bet', 3]);
+  // 아무도 누르지 않는 판: 선부터 차례로 포기가 되고 마지막 차례인 사람이 기본금을 가져간다
+  const h = hsOpen(5);
+  let guard = 0;
+  while (!hs.isOver(h.st)) { assert.ok(guard++ < 2000); h.fire(); }
+  assert.deepEqual([h.st.hand, h.st.how, h.sum()], [80, 'cap', 150]);
+  const order = h.st.final.map((id) => h.st.stack[id]);
+  assert.deepEqual(order, order.slice().sort((x, y) => y - x), '80판 뒤에는 칩이 많은 순서');
+  assert.ok(/^80판 뒤/.test(hs.getResult(h.st).rankings[0].label.replace(/^결승 직행 · /, '')));
+});
+
+test('힛스테이: 판 수 한도 뒤에 칩이 같으면 마지막 판을 시작할 때 칩이 많았던 사람이 앞선다', () => {
+  const g = hsOpen(3, { maxHands: 2 });
+  const [a, b, c] = g.order;
+  for (let i = 0; i < 4; i++) g.fire();                                      // 1번째 판: 고르기, a 포기, b 포기 → c가 3개를 가져감, 결과 표시
+  assert.deepEqual([g.st.hand, g.st.stack[a] + g.st.bet[a], g.st.stack[b] + g.st.bet[b], g.st.stack[c] + g.st.bet[c]], [2, 29, 29, 32]);
+  for (let i = 0; i < 4; i++) g.fire();                                      // 2번째 판(선 b): b 포기, c 포기 → a가 가져감
+  assert.deepEqual([hs.isOver(g.st), g.st.how, g.st.stack[a], g.st.stack[b], g.st.stack[c]], [true, 'cap', 31, 28, 31]);
+  assert.deepEqual(g.st.final, [c, a, b], 'a와 c가 31개로 같지만 2번째 판을 시작할 때 c가 32개, a가 29개였다');
+});
+
+test('힛스테이: 무작위 자동 플레이(전체 2,000판, 2~5명). 칩과 카드는 생기거나 사라지지 않고, 가린 카드는 가릴 때만 나간다', () => {
+  const hows = {}, whys = {};
+  let skipped = 0, emptied = 0;
+  for (let seed = 1; seed <= runs(2000); seed++) {
+    const n = 2 + (seed % 4);
+    const config = seed % 5 === 0 ? { maxHands: 6 } : {};
+    let lastSeq = 0;
+    const { st, result } = playOut(hs, n, seed, { config, maxSteps: 400000, check: (s, pub) => {
+      assert.equal(s.seats.reduce((x, id) => x + s.stack[id] + (s.bet[id] || 0), 0), 30 * n, '칩은 생기거나 사라지지 않는다');
+      assert.ok(s.seats.every((id) => s.stack[id] >= 0 && (s.bet[id] || 0) >= 0));
+      assert.equal(s.deck.length + Object.values(s.cards).reduce((x, c) => x + c.length, 0), 35, '카드는 늘 35장');
+      assert.ok(s.hand <= s.cfg.maxHands && s.ante <= s.anteFull && s.ante >= 1);
+      assert.ok(!('deck' in pub) && !/"cards":/.test(JSON.stringify({ ...pub, show: null })), '판 결과 밖에는 카드 전체가 나가지 않는다');
+      if (s.phase === 'open') assert.ok(pub.seats.every((x) => x.open.length === 0));
+      if (s.phase === 'bet' || s.phase === 'hit') {
+        const liveIds = hs.live(s);
+        assert.ok(liveIds.length >= 2 && liveIds.includes(s.cur), '차례는 포기하지 않은 사람에게만 온다');
+        if (s.phase === 'hit') assert.ok(!s.stayed[s.cur], '멈춘 사람에게는 차례가 오지 않는다');
+        assert.ok(liveIds.every((id) => s.bet[id] <= hs.capOf(s)), '누구도 가장 적은 사람이 낼 수 있는 것보다 많이 걸지 못한다');
+        for (const x of pub.seats) if (x.dealt) assert.deepEqual(x.open, [s.cards[x.id][s.pick[x.id]], ...s.cards[x.id].slice(3)]);
+        assert.equal(pub.show, null);
+      }
+      if (pub.show && pub.show.kind === 'fold') assert.equal(pub.show.hands, null, '포기로 끝난 판은 카드를 열지 않는다');
+      if (pub.show && pub.show.hands) assert.ok(Object.keys(pub.show.hands).every((id) => !s.folded[id]), '포기한 사람의 카드는 열지 않는다');
+      if (s.seq !== lastSeq) {
+        lastSeq = s.seq;
+        whys[s.show.why] = (whys[s.show.why] || 0) + 1;
+        assert.equal(Object.values(s.show.gain).reduce((x, y) => x + y, 0), s.show.pot, '판돈은 남김없이 나눈다');
+        if (s.show.hands && s.show.why !== 'allover') assert.ok(s.show.win.every((id) => s.show.hands[id].sum <= s.limit));
+        if (s.acts.some((x) => x.t === 'nobet')) skipped++;
+        if (s.acts.some((x) => x.t === 'empty')) emptied++;
+      }
+    } });
+    hows[st.how] = (hows[st.how] || 0) + 1;
+    assert.deepEqual(result.rankings.map((r) => r.ids[0]).sort(), st.seats.slice().sort(), '모두 한 번씩 순위에 든다');
+    assert.deepEqual(result.eliminated, n === 5 ? [st.final[4]] : []);
+    if (st.how === 'last') assert.deepEqual([st.stack[st.final[0]], st.outs.length], [30 * n, n - 1]);
+  }
+  assert.ok(hows.last > 0 && hows.cap > 0, `끝나는 길 두 가지가 모두 나와야 한다: ${JSON.stringify(hows)}`);
+  assert.ok(whys.fold > 0 && whys.sum > 0 && whys.count > 0 && whys.split > 0 && whys.allover > 0 && skipped > 0, `판이 끝나는 여러 길이 모두 나와야 한다: ${JSON.stringify(whys)} 베팅 건너뜀 ${skipped}, 카드 떨어짐 ${emptied}`);
 });
 
 // ───────────────────────── 공통 ─────────────────────────

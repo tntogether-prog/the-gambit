@@ -1,5 +1,5 @@
 // 연습 상대 화면 시험. 로컬 시험 서버를 띄우고 크롬에서 공용 화면 1개, 연습 상대 화면 1개(연습 상대 9명), 사람 역할 폰 1개를 연다.
-// 사람 역할 폰은 아무것도 누르지 않는다. 연습 상대만으로 준비 표시 → 시작 전 점검 → 만든 게임 모두(지금 15개)가 끝까지 진행되는지 본다.
+// 사람 역할 폰은 아무것도 누르지 않는다. 연습 상대만으로 준비 표시 → 시작 전 점검 → 만든 게임 모두(지금 16개)가 끝까지 진행되는지 본다.
 //   node tests-e2e/bots.e2e.js        SHOTS=폴더 CHROME=크롬경로 로 바꿀 수 있다
 
 import assert from 'node:assert/strict';
@@ -23,7 +23,9 @@ const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 1500, cou
   .replace("'wall-baduk': { turnMs: 90000, placeMs: 90000, showMs: 15000 }", "'wall-baduk': { turnMs: 90000, placeMs: 90000, showMs: 800 }")
   .replace('gradation: { placeMs: 300000, pickMs: 30000, showMs: 6000, betweenMs: 12000 }', 'gradation: { placeMs: 300000, pickMs: 30000, showMs: 500, betweenMs: 800 }')
   .replace("'indian-poker': { betMs: 60000, showMs: 8000 }", "'indian-poker': { betMs: 60000, showMs: 700 }")
-  .replace("'nine-mens-morris': { turnMs: 90000, showMs: 12000 }", "'nine-mens-morris': { turnMs: 90000, showMs: 900 }");
+  .replace("'nine-mens-morris': { turnMs: 90000, showMs: 12000 }", "'nine-mens-morris': { turnMs: 90000, showMs: 900 }")
+  .replace("'hit-stay': { openMs: 45000, turnMs: 45000, showMs: 10000 }", "'hit-stay': { openMs: 45000, turnMs: 45000, showMs: 800, maxHands: 8 }");   // 힛스테이는 판 결과를 보여 주는 10초를 0.8초로, 80판을 8판으로 줄인다
+assert.ok(config.includes('showMs: 800, maxHands: 8 }'), '힛스테이 설정을 줄이지 못했습니다');
 assert.ok(config.includes('gapMs: 1500, countMs: 700') && config.includes('gapMs: 900') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes('doubtMs: 1500, maxTurns: 8 }') && config.includes('placeMs: 90000, showMs: 800 }') && config.includes('showMs: 500, betweenMs: 800 }') && config.includes('showMs: 700 }') && config.includes('turnMs: 90000, showMs: 900 }'), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
 const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
 const base = `http://127.0.0.1:${relay.port}`;
@@ -83,7 +85,7 @@ await host.waitForFunction((n) => document.querySelectorAll('.taps li').length =
 log(`순서 점검: 연습 상대 ${BOTS}명 응답`);
 await hostClick('대기실로');
 
-// ───── 게임 15개 ─────
+// ───── 게임 16개 ─────
 async function playGame(title, pick, capSec) {
   await hostClick('게임 고르기');
   await host.click(`.game-card:has(h3:text-is("${title}"))`);
@@ -145,6 +147,9 @@ assert.equal(r14.eliminated.length, 1);
 const r15 = await playGame('나인 멘스 모리스', [8, 9].map(bot), 420);
 assert.equal(r15.rankings.length, 2);
 assert.equal(r15.eliminated.length, 1);
+const r16 = await playGame('힛스테이', [1, 2, 3, 4, 5].map(bot), 300);
+assert.equal(r16.rankings.length, 5);
+assert.equal(r16.eliminated.length, 1);
 assert.equal(r9.eliminated.length, 1);
 
 // ───── 빠르기 바꾸기, 한 명 더, 모두 내보내기 ─────

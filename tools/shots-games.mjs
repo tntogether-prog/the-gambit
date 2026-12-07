@@ -731,6 +731,141 @@ const SCENES = {
     await host.waitForSelector('.result');
     await snap(tag, '10-result', room, [phoneOf(0), phoneOf(1)]);
   },
+  async 'hit-stay'() {
+    const room = await open('힛스테이', 5);
+    const { host, phones } = room;
+    const tag = 'hit-stay';
+    await snap(tag, '0-rules', room, [0]);
+    await host.click('button:has-text("게임 시작")');
+    await until(host, () => window.__engine.s.phase === 'play');
+    const uids = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
+    const idx = (id) => uids.indexOf(id);
+    const keyOf = (g) => `${g.hand}:${g.k}:${g.phase}:${g.seq}`;
+    const moved = (prev) => until(host, (p) => { const e = window.__engine.s; if (e.phase !== 'play') return true; const g = e.game.st; return `${g.hand}:${g.k}:${g.phase}:${g.seq}` !== p; }, prev);
+    /** 폰 i에서 버튼을 누른다. 같은 폰이 이어서 누를 때 지난 차례의 화면을 누르지 않도록, 폰이 지금 차례를 받은 뒤에 누른다. */
+    const press = async (i, sel) => {
+      const g = await st(host);
+      await phones[i].waitForFunction(([h, k]) => { const v = window.__session.pub.game && window.__session.pub.game.view; return v && v.hand === h && v.k === k; }, [g.hand, g.k]);
+      await sleep(80);
+      await phones[i].click(sel);
+      await moved(keyOf(g));
+    };
+    const OK = '.ip-ctl .btn.ok.wide', MAIN = '.ip-ctl .btn.primary.wide', WARN = '.ip-ctl .btn.warn.wide';   // 넘기기·맞추기 / 더 걸기·한 장 더 / 포기·멈추기
+    const plus = async (i, times) => { for (let k = 0; k < times; k++) { await phones[i].click('.ip-raise .btn:text-is("+")'); await sleep(80); } };
+    /** 공개할 카드를 고른다: 세 장 가운데 n번째(0부터). */
+    const pick = async (i, n) => {
+      await phones[i].click(`.hs-pick:nth-child(${n + 1})`);
+      await phones[i].click('.hs-open .btn.primary.wide');
+      await until(host, (id) => { const e = window.__engine.s; return e.phase !== 'play' || Number.isInteger(e.game.st.pick[id]); }, uids[i]);
+    };
+    /**
+     * 이번 판의 한계 숫자와 카드(선부터), 더 받을 카드를 정한다(장면을 만들려는 것이고 규칙 숫자는 건드리지 않는다).
+     * more: 그 밖에 바꿀 것(판 번호, 칩). 이번 판에 들어온 사람의 폰 번호를 선부터 돌려준다.
+     */
+    const deal = async (limit, hands, next = [], more = {}) => {
+      await host.evaluate(([lim, hs, nx, mo]) => {
+        const e = window.__engine, g = e.s.game.st, n = g.seats.length;
+        const order = Array.from({ length: n }, (_, i) => g.seats[(g.dealer + i) % n]).filter((id) => g.cards[id]);
+        g.limit = lim;
+        order.forEach((id, i) => { g.cards[id] = hs[i].slice(); });
+        g.deck = [...g.deck.slice(0, g.deck.length - nx.length), ...nx.slice().reverse()];
+        if (mo.hand) g.hand = mo.hand;
+        if (mo.stacks) order.forEach((id, i) => { g.stack[id] = mo.stacks[i] - g.bet[id]; g.start[id] = mo.stacks[i]; });
+        e.dirty = true; e.pump();
+      }, [limit, hands, next, more]);
+      await sleep(400);
+      const g = await st(host);
+      const n = g.seats.length;
+      return Array.from({ length: n }, (_, i) => g.seats[(g.dealer + i) % n]).filter((id) => g.cards[id]).map(idx);
+    };
+    const nextHand = async () => { const g = await st(host); await hurry(host, 10000); await moved(keyOf(g)); };
+
+    // 첫 판: 한계 9. 선(A)은 합 10에서 −1을 받아 9가 되고, 다섯째(E)는 두 장을 더 받아 9가 된다. 합이 같아 카드가 더 많은 E가 이긴다
+    let [A, B, C, D, E] = await deal(9, [[4, 3, 3], [3, 3, 2], [5, 2, 1], [6, 4, 2], [1, 1, 2]], [-1, 2, 3]);
+    await pick(B, 2);
+    await phones[A].click('.hs-pick:nth-child(2)');
+    await snap(tag, '1-open', room, [A, B]);
+    await phones[A].click('.hs-open .btn.primary.wide');
+    await pick(C, 2); await pick(D, 2);
+    await pick(E, 2);
+    await until(host, () => window.__engine.s.game.st.phase === 'bet');
+    await snap(tag, '2-bet1', room, [A, B]);
+    await press(A, OK);                                                   // 걸지 않고 넘기기
+    await plus(B, 1);
+    await snap(tag, '3-raise', room, [B, C]);
+    await press(B, MAIN);                                                 // 2개 더 걸기
+    await press(C, OK);                                                   // 맞추기
+    await press(D, WARN);                                                 // 한계를 넘은 사람은 포기
+    await press(E, OK);
+    await snap(tag, '4-call', room, [A, D]);
+    await press(A, OK);
+    await snap(tag, '5-hit', room, [A, E]);
+    await press(A, MAIN);                                                 // 한 장 더: −1
+    await press(B, WARN);                                                 // 멈추기
+    await press(C, WARN);
+    await press(E, MAIN);                                                 // 한 장 더: 2
+    await press(A, WARN);
+    await snap(tag, '6-hit-lap2', room, [E, A]);
+    await press(E, MAIN);                                                 // 한 장 더: 3
+    await press(E, WARN);
+    await press(A, OK); await press(B, OK); await press(C, OK);
+    await plus(E, 2);
+    await press(E, MAIN);                                                 // 두 번째 베팅에서 3개 더 걸기
+    await snap(tag, '7-bet2', room, [A, E]);
+    await press(A, OK);
+    await press(B, WARN);
+    await press(C, OK);
+    await snap(tag, '8-showdown', room, [E, A]);
+    await nextHand();
+
+    // 둘째 판: 선이 5개를 더 걸자 모두 포기한다 → 카드를 열지 않고 선이 판돈을 가져간다
+    [A, B, C, D, E] = await deal(7, [[2, 2, 1], [4, 3, 1], [5, 1, 1], [3, 3, 2], [6, -1, 1]]);
+    for (const i of [A, B, C, D, E]) await pick(i, 0);
+    await plus(A, 4);
+    await press(A, MAIN);
+    for (const i of [B, C, D]) await press(i, WARN);
+    await snap(tag, '9-last-fold', room, [E, A]);
+    await press(E, WARN);
+    await snap(tag, '10-fold-win', room, [A, E]);
+    await nextHand();
+
+    // 셋째 판: 칩이 4개뿐인 사람(B)이 있어 4개까지만 걸 수 있다. B가 모두 걸고 져서 칩을 모두 잃는다
+    {
+      const g = await st(host);
+      const n = g.seats.length;
+      const order = Array.from({ length: n }, (_, i) => g.seats[(g.dealer + i) % n]);
+      const total = order.reduce((x, id) => x + g.stack[id] + g.bet[id], 0);
+      const have = order.map((id) => g.stack[id] + g.bet[id]);
+      have[0] += have[1] - 4; have[1] = 4;                                   // B의 칩을 선에게 옮겨 합계는 그대로 둔다
+      if (have.reduce((x, y) => x + y, 0) !== total) throw new Error('칩 합계가 달라졌습니다');
+      [A, B, C, D, E] = await deal(10, [[4, 3, 3], [5, 4, 3], [2, 2, 1], [1, 1, 1], [3, 2, 2]], [-1], { stacks: have });
+    }
+    for (const i of [A, B, C, D, E]) await pick(i, 0);
+    await phones[A].click('.ip-raise .btn:has-text("최대")');
+    await snap(tag, '11-cap', room, [A, B]);
+    await press(A, MAIN);
+    await press(B, OK);                                                   // 남은 칩을 모두 걸어 맞춘다
+    for (const i of [C, D, E]) await press(i, WARN);
+    await snap(tag, '12-all-in', room, [B, A]);                           // B가 칩을 모두 걸었다. 두 번째 베팅은 건너뛴다
+    await press(A, WARN);
+    await press(B, MAIN);                                                 // 12에서 −1을 받아도 11
+    await press(B, WARN);
+    await snap(tag, '13-bust', room, [B, A]);
+    await nextHand();
+    await snap(tag, '14-out', room, [B, C]);
+
+    // 마지막 판(판 번호를 80으로 옮겨 놓고 본다): 80판이 지나면 칩이 많은 순서로 순위를 정한다
+    const last = await deal(8, [[3, 3, 2], [4, 2, 1], [1, 1, 1], [2, 2, 2]], [], { hand: 80 });
+    for (const i of last) await pick(i, 0);
+    await press(last[0], OK);
+    await press(last[1], OK); await press(last[2], OK); await press(last[3], OK);
+    for (const i of last) await press(i, WARN);                           // 모두 멈춤
+    for (const i of last) await press(i, OK);
+    await snap(tag, '15-last-hand', room, [last[0], B]);
+    await hurry(host, 10000);
+    await host.waitForSelector('.result');
+    await snap(tag, '16-result', room, [last[0], B]);
+  },
 };
 
 for (const [id, scene] of Object.entries(SCENES)) {

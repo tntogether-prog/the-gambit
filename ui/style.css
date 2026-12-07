@@ -422,6 +422,36 @@ body.host .nm-board { width: min(100%, calc(100dvh - 15.2 * var(--u))); font-siz
 body.phone .nm-board { width: min(100%, 21.5em); } body.phone .nm-status { font-size: 1em; margin: .1em 0 .3em; } body.phone .nm-status .timer.xl { font-size: 1.25em; } body.phone .nm-players { font-size: .88em; }
 .final.g-nine-mens-morris { font-size: .85em; } body.host .final.g-nine-mens-morris .nm-board { width: min(100%, calc(100dvh - 24 * var(--u))); font-size: 1em; }
 
+/* 힛스테이 */
+.hs-card { display: inline-grid; place-items: center; width: 1.55em; height: 2.1em; font-size: 1.5em; font-style: normal; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.04em; border-radius: .2em; border: 2px solid #8a93a5; background: #f3f5f8; color: #0c0e13; box-shadow: 0 .08em .25em #0009; }
+.hs-card.back { background: repeating-linear-gradient(45deg, #2a3350 0 .22em, #1e2640 .22em .44em); }
+.hs-card.hid { border-style: dashed; border-color: #b0791a; background: #fff3d6; }   /* 가렸다가 연 두 장 */
+.hs-card.mine { border-color: var(--blue); box-shadow: 0 0 0 2px var(--blue); }       /* 나만 보는 두 장 */
+.hs-card.tiny { font-size: .85em; vertical-align: middle; box-shadow: none; }
+.hs-cards { grid-area: cards; display: flex; flex-wrap: wrap; gap: .25em; align-items: center; } .hs-cards.big { justify-content: center; gap: .4em; } .hs-cards.big .hs-card { font-size: 2.1em; } .hs-cards.big.n4 .hs-card { font-size: 1.6em; } .hs-cards.big.n6 .hs-card { font-size: 1.2em; }
+.hs-seats { display: flex; flex-direction: column; gap: .45em; }
+.hs-seats li { display: grid; grid-template-columns: 6.5em minmax(0, 1fr) auto 5.2em 4.6em; grid-template-areas: "who cards tags bet stack"; align-items: center; gap: .6em; padding: .45em .7em; background: var(--panel); border: 2px solid var(--line); border-radius: var(--r); }
+.hs-seats li.cur { border-color: var(--amber); } .hs-seats li.won { border-color: var(--mint); } .hs-seats li.me .hs-who b::after { content: " (나)"; color: var(--dim); font-weight: 400; }
+.hs-seats li.folded .hs-cards, .hs-seats li.out .hs-cards { opacity: .4; } .hs-seats li.out .hs-who b { color: var(--dim); }
+.hs-who { grid-area: who; display: flex; flex-direction: column; line-height: 1.2; min-width: 0; } .hs-who small { color: var(--dim); font-size: .72em; } .hs-who em { font-style: normal; color: var(--amber); font-weight: 700; } .hs-who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hs-tags { grid-area: tags; display: flex; flex-wrap: wrap; gap: .25em; justify-content: flex-end; }
+.hs-bet { grid-area: bet; color: var(--dim); font-size: .9em; } .hs-stack { grid-area: stack; } .hs-bet, .hs-stack { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; } .hs-stack b { font-size: 1.35em; } .hs-bet b { color: var(--ink); }
+.hs-nums { display: flex; gap: .6em; margin-bottom: .7em; } .hs-nums > div { flex: 1; display: flex; flex-direction: column; align-items: center; padding: .35em .5em; background: var(--panel); border: 2px solid var(--line); border-radius: var(--r); } .hs-nums b { font-size: 3em; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.hs-nums .hs-limit { border-color: var(--red); } .hs-limit b { color: var(--red); } .hs-pot b { color: var(--amber); }
+.hs-acts { display: flex; flex-direction: column; gap: .25em; margin-bottom: .6em; } .hs-acts li { padding: .22em .7em; background: var(--panel); border-radius: .5em; }
+.hs-cols { grid-template-columns: minmax(0, 5fr) minmax(0, 2fr); }
+.hs-mine { align-items: center; gap: .3em; padding: .6em .8em; } .hs-over { color: var(--red); }
+.hs-open { gap: .5em; } .hs-picks { display: flex; justify-content: center; gap: .7em; }
+.hs-pick { padding: .3em; border: 3px solid transparent; border-radius: .6em; background: none; font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; } .hs-pick .hs-card { font-size: 2.6em; } .hs-pick.sel { border-color: var(--amber); background: #3a2c0c; }
+body.host .hs-card { font-size: 1.5em; } body.host .hs-card.tiny { font-size: .8em; } body.host .hs-nums b { font-size: 3em; }
+body.host .hs-seats { gap: .35em; } body.host .hs-seats li { padding: .3em .7em; } body.host .hs-status { margin: .2em 0 .45em; }
+body.host .hs-nums { margin-bottom: .5em; } body.host .hs-nums > div { padding: .2em .5em; } body.host .hs-acts { font-size: .88em; gap: .2em; margin-bottom: .4em; } body.host .hs-acts li { padding: .14em .7em; } body.host .hs-note { font-size: .78em; margin: 0; }
+body.phone .hs-status { font-size: 1em; margin: .1em 0 .2em; } body.phone .hs-status .timer.xl { font-size: 1.25em; }
+body.phone .hs-nums { margin-bottom: 0; } body.phone .hs-nums > div { flex-direction: row; justify-content: center; align-items: baseline; gap: .5em; padding: .15em .5em; } body.phone .hs-nums b { font-size: 1.9em; }
+body.phone .hs-seats { gap: .3em; } body.phone .hs-seats li { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "who bet stack" "cards cards tags"; gap: .2em .6em; padding: .35em .55em; }
+body.phone .hs-seats .hs-card { font-size: 1.15em; } body.phone .hs-who { flex-direction: row; align-items: baseline; gap: .4em; } body.phone .hs-stack b { font-size: 1.15em; } body.phone .hs-acts { font-size: .88em; margin: 0; }
+.final.g-hit-stay { font-size: .85em; } .final .hs-cols { grid-template-columns: 1fr; } body.host .final .hs-card { font-size: 1.4em; } body.host .final .hs-nums b { font-size: 2.2em; }
+
 /* 십이장기 */
 .tj-wrap { display: flex; flex-direction: column; align-items: center; gap: .5em; }
 .tj-side { display: flex; align-items: center; gap: 1em; }

@@ -5,7 +5,7 @@ import { beep, primeSound } from './sound.js';
 export { esc };
 
 /** 올린 판을 구분하는 표시. 공용 화면 오른쪽 위에 보인다. 새로 올린 뒤 이 값이 바뀌어 보이면 새 파일이 열린 것이다. */
-export const BUILD = '12.07-1';
+export const BUILD = '12.08-1';
 
 /** 객체를 HTML 속성에 넣을 수 있는 글자로. */
 export const attr = (obj) => esc(JSON.stringify(obj));
