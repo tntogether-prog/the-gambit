@@ -28,6 +28,9 @@ import * as gr from '../games/gradation.logic.js';
 import * as ip from '../games/indian-poker.logic.js';
 import * as nm from '../games/nine-mens-morris.logic.js';
 import * as hs from '../games/hit-stay.logic.js';
+import * as sh from '../games/sniper-holdem.logic.js';
+import * as ft from '../games/formula-tower.logic.js';
+import * as w2 from '../games/wall-baduk-2.logic.js';
 
 const T0 = 1_800_000_000_000;
 // 무작위 판 수. 기본은 빠른 확인용이고, GAMBIT_SCALE=1 로 돌리면 본문에 적힌 판 수(네모 세기 1만 판 등)를 전부 돈다.
@@ -2507,6 +2510,155 @@ test('벽바둑: 2명이면 네 말씩의 대결만 하고 보상은 없다. 무
   assert.ok(broke > 0 && rested > 0 && moves > 0, '철거권 사용과 쉬는 차례가 한 번은 나와야 한다');
 });
 
+// ───────────────────────── 벽바둑 II ─────────────────────────
+// 판, 벽, 땅 세기, 순위는 벽바둑과 같다(위의 벽바둑 시험). 여기서는 말의 종류와 가는 길, 놓는 순서, 재대결의 고정 말, 보상을 본다.
+function w2Open(n = 3, config = {}) {
+  const box = { st: w2.createState({ players: people(n), config, seed: 5, now: T0 }) };
+  let now = T0;
+  const cell = w2.cellOf;
+  return {
+    box, cell,
+    get st() { return box.st; },
+    get now() { return now; },
+    place: (name, kind, by = null) => { now += 1000; return act(w2, box, by || box.st.cur, { t: 'place', s: box.st.stage, k: box.st.placeNo, c: cell(name), kind }, now); },
+    move: (pid, from, path, wall, brk = false) => { now += 1000; return act(w2, box, pid, { t: 'move', s: box.st.stage, k: box.st.turnNo, p: box.st.pieces.findIndex((q) => q.c === cell(from)), path, wall, brk }, now); },
+    fire: () => { const t = nextTimer(w2, box.st); now = t.at; tick(w2, box, t.id, now); },
+    wall: (name, d, by = 'X') => { const e = w2.edgeOf(cell(name), d); assert.ok(e >= 0); box.st.walls[e] = by; },
+    at: (name) => box.st.pieces.find((q) => q.c === cell(name)) || null,
+  };
+}
+
+test('벽바둑 II: 3인전은 1·2·3·3·2·1로 사각과 원형을 하나씩 놓는다(어느 것을 먼저 놓을지 고른다). 같은 종류를 두 번은 못 놓는다', () => {
+  const g = w2Open(3);
+  const [a, b, c] = g.st.order;
+  assert.deepEqual(g.st.seq, [a, b, c, c, b, a]);
+  assert.equal(g.place('C3', 'tri').ok, false, '없는 종류');
+  assert.equal(g.place('C3').ok, false, '종류를 고르지 않음');
+  assert.equal(g.place('C3', 'sq').ok, true);
+  assert.equal(g.place('D3', 'ci').ok, true);
+  assert.equal(g.place('E5', 'ci').ok, true);
+  assert.match(g.place('E6', 'ci').error, /원형 말은 이미/);
+  assert.equal(g.place('E6', 'sq').ok, true);
+  assert.deepEqual(w2.publicView(g.st).players.find((p) => p.id === b).kinds, ['sq'], 'b는 사각만 남았다');
+  assert.equal(g.place('D5', 'sq').ok, true);
+  assert.equal(g.place('C5', 'ci').ok, true);
+  assert.deepEqual(['C3', 'D3', 'E5', 'E6', 'D5', 'C5'].map((n) => [g.at(n).o, g.at(n).k]), [[a, 'sq'], [b, 'ci'], [c, 'ci'], [c, 'sq'], [b, 'sq'], [a, 'ci']]);
+  assert.equal(g.st.phase, 'move');
+  assert.equal(g.st.cur, a);
+});
+
+test('벽바둑 II: 매뉴얼 손계산 (원형 말 C3→C4→D4는 꺾어서 되고, 사각 말은 같은 길이 안 되어 한 방향으로 다시 정한다). 사각은 곧게 두 칸, 원형은 곧게 두 칸이 안 된다. 둘 다 제자리 벽은 된다', () => {
+  const g = w2Open(3);
+  const [a, b, c] = g.st.order;
+  for (const [name, kind] of [['C3', 'ci'], ['G1', 'ci'], ['G7', 'ci'], ['A7', 'sq'], ['G4', 'sq'], ['A1', 'sq']]) assert.equal(g.place(name, kind).ok, true);
+  assert.equal(g.move(a, 'C3', [2, 2], 1).ok, false, '원형 말은 곧게 두 칸을 못 간다');
+  assert.equal(g.move(a, 'C3', [2, 0], 1).ok, false, '원형 말은 되돌아올 수 없다');
+  assert.equal(g.move(a, 'C3', [2, 1], 1).ok, true, '원형 C3 → C4 → D4');
+  assert.equal(g.at('D4').o, a);
+  assert.deepEqual(g.st.last.cells.map(w2.cellName), ['C3', 'C4', 'D4']);
+  assert.equal(g.st.last.k, 'ci');
+  // b의 차례(사각 G4)
+  assert.equal(g.st.cur, b);
+  assert.match(g.move(b, 'G4', [3, 0], 0).error, /사각 말은 한 방향/, '사각 말은 꺾지 못한다');
+  assert.equal(g.move(b, 'G4', [3, 3], 0).ok, true, '사각 G4 → F4 → E4');
+  assert.equal(g.at('E4').k, 'sq');
+  // c의 차례(원형 G7): 제자리에서 벽만 세운다
+  assert.equal(g.move(c, 'G7', [], 0).ok, true);
+  assert.equal(g.at('G7').o, c);
+  // a의 사각 말 A1: 곧게 한 칸도 된다
+  assert.equal(g.move(a, 'A1', [1], 2).ok, true);
+  assert.equal(g.at('B1').k, 'sq');
+  assert.equal(w2.shapeError('sq', [1, 1]), null);
+  assert.equal(w2.shapeError('ci', [0, 3]), null);
+  assert.ok(w2.shapeError('ci', [3, 1]));
+});
+
+test('벽바둑 II: 재대결은 원형 둘(선 B2·F6, 후 F2·B6)을 고정하고 사각 둘씩을 선·후·후·선으로 놓는다. 3인전 1위와 재대결 승자가 피스 1개씩', () => {
+  const g = w2Open(3);
+  const [a, b, c] = g.st.order;
+  for (const [name, kind] of [['B3', 'sq'], ['D4', 'ci'], ['G7', 'ci'], ['F1', 'sq'], ['D5', 'sq'], ['A1', 'ci']]) assert.equal(g.place(name, kind).ok, true);
+  for (let r = 1; r <= 7; r++) { if (r !== 4) g.wall('B' + r, 1); g.wall('E' + r, 1); }   // 벽바둑 시험과 같은 판: B4와 C4 사이만 열어 둔다
+  assert.equal(g.move(a, 'B3', [2], 1).ok, true);                          // 사각 B3 → B4, 오른쪽을 막는다
+  assert.equal(g.st.phase, 'between');
+  const rows = g.st.r1.rows;
+  assert.equal(rows[0].id, b);
+  const [second, third] = rows.slice(1).map((r) => r.id);
+  g.fire();
+  assert.equal(g.st.stage, 2);
+  assert.deepEqual(['B2', 'F6', 'F2', 'B6'].map((n) => [g.at(n).o, g.at(n).k]), [[second, 'ci'], [second, 'ci'], [third, 'ci'], [third, 'ci']]);
+  assert.deepEqual(g.st.seq, [second, third, third, second]);
+  assert.match(g.place('A1', 'ci').error, /사각 말만/);
+  for (const name of ['A1', 'G1', 'A7', 'G7']) assert.equal(g.place(name, 'sq').ok, true);
+  assert.equal(g.st.phase, 'move');
+  assert.equal(g.st.cur, second);
+  assert.ok(w2.publicView(g.st).players.every((p) => !p.ticket), '재대결에는 철거권이 없다');
+  for (const col of 'ABCDEF') g.wall(col + '3', 2);
+  g.st.pieces = [{ o: second, c: g.cell('B2'), k: 'ci' }, { o: second, c: g.cell('G2'), k: 'sq' }, { o: third, c: g.cell('B6'), k: 'ci' }, { o: third, c: g.cell('F6'), k: 'ci' }];
+  assert.equal(g.move(second, 'G2', [2], 2).ok, true);                     // 사각 G2 → G3, 아래쪽을 막아 끝낸다
+  assert.equal(g.st.phase, 'over');
+  const res = w2.getResult(g.st);
+  assert.deepEqual(res.rankings.map((r) => [r.ids[0], r.rank]), [[b, 1], [third, 2], [second, 3]]);
+  assert.deepEqual(res.eliminated, [second]);
+  assert.deepEqual(res.rewards, [
+    { ids: [b], amount: 1, unit: '피스', note: '매뉴얼 기준(3인전 1위)' },
+    { ids: [third], amount: 1, unit: '피스', note: '매뉴얼 기준(재대결 승리)' },
+  ]);
+});
+
+test('벽바둑 II: 시간 초과면 첫 빈칸에 남은 종류 가운데 사각부터 놓고, 말의 종류에 맞는 정해진 첫 수를 둔다', () => {
+  const g = w2Open(3);
+  const first = g.st.cur;
+  g.fire();
+  assert.equal(g.at('A1').o, first);
+  assert.equal(g.at('A1').k, 'sq');
+  for (let k = 0; k < 4; k++) g.fire();
+  g.fire();                                                                 // 마지막(순서 1번의 두 번째 말). 칸 이름 순서는 A1, A2, …, A7, B1, …
+  assert.equal(g.at('A6').o, first);
+  assert.equal(g.at('A6').k, 'ci', '사각을 이미 놓았으면 원형');
+  assert.equal(g.st.phase, 'move');
+  const expect = w2.legalMoves(g.st, g.st.cur, { ticket: true })[0];
+  g.fire();
+  assert.equal(g.st.last.auto, true);
+  assert.deepEqual([g.st.last.p, g.st.last.wall, g.st.last.cells.length - 1], [expect.p, expect.wall, expect.path.length], '정해진 순서의 첫 수');
+  assert.equal(g.st.walls.filter((w) => w !== null).length, 1);
+});
+
+test('벽바둑 II: 2명이면 재대결만 하고 승자가 피스 1개. 무작위 자동 플레이(전체 2,000판), 모든 수가 말의 종류에 맞고 말은 겹치지 않는다', () => {
+  const g = w2Open(2);
+  assert.equal(g.st.stage, 2);
+  assert.deepEqual(g.st.pieces.map((p) => p.k), ['ci', 'ci', 'ci', 'ci']);
+  let moves = 0, bent = 0, straight2 = 0, broke = 0;
+  for (const n of [2, 3]) {
+    for (let seed = 1; seed <= runs(1000); seed++) {
+      let lastTurn = '';
+      const { st, result } = playOut(w2, n, seed, { maxSteps: 60000, check: (s, pub) => {
+        const cells = s.pieces.map((p) => p.c);
+        assert.equal(new Set(cells).size, cells.length, '말이 겹치지 않는다');
+        for (const id of s.players) {
+          const mine = s.pieces.filter((p) => p.o === id).map((p) => p.k).sort().join();
+          if (s.phase !== 'place') assert.equal(mine, s.stage === 1 ? 'ci,sq' : 'ci,ci,sq,sq', '3인전은 사각·원형 하나씩, 재대결은 원형 둘과 사각 둘');
+        }
+        if (s.phase === 'move') assert.ok(!w2.separated(s) && w2.legalMoves(s, s.cur, { ticket: s.stage === 1 && s.tickets[s.cur] }).length > 0, '차례인 사람은 둘 수 있다');
+        const key = `${s.stage}:${s.turnNo}`;
+        if (key !== lastTurn && s.last && s.last.cells) {
+          lastTurn = key;
+          moves++;
+          const dirs = s.last.cells.slice(1).map((c, i) => [0, 1, 2, 3].find((d) => w2.neighbor(s.last.cells[i], d) === c));
+          assert.equal(w2.shapeError(s.last.k, dirs), null, '둔 수는 말의 종류에 맞는다');
+          if (dirs.length === 2) { if (dirs[0] === dirs[1]) straight2++; else bent++; }
+          if (s.last.broke !== null) broke++;
+        }
+        assert.equal(JSON.stringify(pub.pieces), JSON.stringify(s.pieces));
+      } });
+      assert.equal(result.eliminated.length, 1);
+      assert.equal(result.rankings.length, n);
+      assert.equal(result.rewards.length, n === 3 ? 2 : 1);
+      assert.equal(st.final.why, 'split');
+    }
+  }
+  assert.ok(moves > 0 && bent > 0 && straight2 > 0 && broke > 0, '꺾는 수, 곧게 두 칸, 철거권이 한 번은 나와야 한다');
+});
+
 // ───────────────────────── 그라데이션 ─────────────────────────
 // 통 번호는 왼쪽부터 0~6. 색은 0·6 진한 회색, 1·5 회색, 2·4 연한 회색, 3 흰색.
 function grOpen(n = 3, config = {}) {
@@ -3628,6 +3780,729 @@ test('힛스테이: 무작위 자동 플레이(전체 2,000판, 2~5명). 칩과 
   }
   assert.ok(hows.last > 0 && hows.cap > 0, `끝나는 길 두 가지가 모두 나와야 한다: ${JSON.stringify(hows)}`);
   assert.ok(whys.fold > 0 && whys.sum > 0 && whys.count > 0 && whys.split > 0 && whys.allover > 0 && skipped > 0, `판이 끝나는 여러 길이 모두 나와야 한다: ${JSON.stringify(whys)} 베팅 건너뜀 ${skipped}, 카드 떨어짐 ${emptied}`);
+});
+
+// ───────────────────────── 저격 홀덤 ─────────────────────────
+// order는 이번 판의 순서(선부터)다. 시험에서는 순서대로 a, b, c, d, e라고 부른다.
+function shOpen(n = 5, config = {}) {
+  const box = { st: sh.createState({ players: people(n), config, seed: 7, now: T0 }) };
+  let now = T0;
+  const g = {
+    box,
+    get st() { return box.st; },
+    get now() { return now; },
+    get order() { return box.st.inHand.slice(); },
+    send: (pid, a) => { now += 1000; return act(sh, box, pid, { ...a, h: box.st.hand, k: box.st.k }, now); },
+    raise: (pid, n) => g.send(pid, { t: 'raise', n }),
+    call: (pid) => g.send(pid, { t: 'call' }),
+    fold: (pid) => g.send(pid, { t: 'fold' }),
+    snipe: (pid, rank, num) => g.send(pid, { t: 'snipe', rank, num }),
+    pass: (pid) => g.send(pid, { t: 'pass' }),
+    give: (pid, gift) => g.send(pid, { t: 'give', g: gift }),
+    fire: () => { const t = nextTimer(sh, box.st); now = t.at; tick(sh, box, t.id, now); },
+    /** 시험용: 이번 판의 공용 카드 넉 장과 손패를 정한다(손패는 선부터 순서대로). */
+    cards: (board, ...holes) => { box.st.board = board; box.st.inHand.forEach((id, i) => { box.st.hole[id] = holes[i]; }); },
+    /** 시험용: 기본금을 낸 뒤의 칩을 정한다(선부터 순서대로). 이번 판의 한도도 거기에 맞춘다. */
+    stacks: (...list) => { box.st.inHand.forEach((id, i) => { box.st.stack[id] = list[i]; }); box.st.cap = Math.min(...list) + box.st.cfg.ante; },
+    /** 시험용: 지금 판을 버리고, safe에 적은 사람이 이미 생존한 것으로 해서 새 판을 연다. 남은 사람의 칩은 똑같이 나눠 둔다(그 뒤 stacks로 고친다). */
+    redeal: (safe) => {
+      const s = box.st;
+      const rest = s.seats.filter((id) => !safe.includes(id));
+      const each = (s.line * (rest.length - 1)) / rest.length;
+      for (const id of s.seats) { s.stack[id] = safe.includes(id) ? 0 : each; s.bet[id] = 0; }
+      Object.assign(s, { safe: safe.slice(), phase: 'show', cur: null, seq: s.seq + 1, deadline: now + 10, show: { kind: 'fold', pot: 0, win: [], share: {}, hands: null, sniped: [], allSniped: false, reach: [] } });
+      g.fire();
+    },
+    sum: () => { const s = box.st; return Object.values(s.stack).reduce((x, y) => x + y, 0) + sh.potOf(s) + s.safe.length * s.line + (s.give ? s.give.left : 0); },
+  };
+  return g;
+}
+
+test('저격 홀덤: 족보 판정 (공용 4장 + 손패 2장으로 만드는 가장 높은 조합. 10에서 1로는 이어지지 않는다)', () => {
+  const e = (cards) => { const r = sh.evaluate(cards); return [r.rank, ...r.nums]; };
+  assert.deepEqual(e([4, 4, 4, 4, 9, 9]), ['four', 4]);
+  assert.deepEqual(e([3, 3, 3, 8, 8, 1]), ['full', 3, 8]);
+  assert.deepEqual(e([3, 3, 3, 8, 8, 8]), ['full', 8, 3], '트리플이 둘이면 큰 쪽이 트리플, 작은 쪽이 페어');
+  assert.deepEqual(e([2, 3, 4, 5, 6, 9]), ['straight', 6]);
+  assert.deepEqual(e([1, 2, 3, 4, 5, 5]), ['straight', 5], '1·2·3·4·5가 가장 낮은 스트레이트');
+  assert.deepEqual(e([5, 6, 7, 8, 9, 10]), ['straight', 10]);
+  assert.deepEqual(e([7, 8, 9, 10, 1, 2]), ['high', 10], '10에서 1로는 이어지지 않는다');
+  assert.deepEqual(e([6, 6, 6, 1, 2, 9]), ['triple', 6]);
+  assert.deepEqual(e([2, 2, 5, 5, 9, 9]), ['twopair', 9, 5], '페어가 셋이면 큰 두 개');
+  assert.deepEqual(e([2, 2, 5, 5, 9, 1]), ['twopair', 5, 2]);
+  assert.deepEqual(e([1, 1, 3, 5, 7, 9]), ['pair', 1]);
+  assert.deepEqual(e([1, 2, 3, 4, 6, 7]), ['high', 7], '하이카드의 가장 작은 경우');
+  assert.deepEqual(e([2, 2, 2, 2, 3, 3]), ['four', 2], '포카드가 풀하우스보다 높다');
+  assert.deepEqual(e([4, 4, 4, 5, 6, 7]), ['triple', 4]);
+  assert.deepEqual(e([4, 4, 4, 5, 6, 7, 8]), ['straight', 8], '스트레이트가 트리플보다 높다');
+  assert.deepEqual(sh.RANKS, ['high', 'pair', 'twopair', 'triple', 'straight', 'full', 'four']);
+  // 겨루는 순서: 족보, 족보의 숫자, 손패의 높은 수, 손패의 낮은 수
+  const k = (board, hole) => sh.handOf(board, hole).key;
+  assert.ok(sh.cmpKey(k([2, 2, 9, 9], [9, 1]), k([2, 2, 9, 9], [2, 10])) > 0, '풀하우스는 트리플의 숫자부터');
+  assert.ok(sh.cmpKey(k([8, 8, 2, 3], [10, 1]), k([8, 8, 2, 3], [9, 7])) > 0, '같은 8 원페어면 손패의 높은 수');
+  assert.ok(sh.cmpKey(k([8, 8, 2, 3], [10, 5]), k([8, 8, 2, 3], [10, 4])) > 0, '그것도 같으면 손패의 낮은 수');
+  assert.equal(sh.cmpKey(k([8, 8, 2, 3], [10, 5]), k([8, 8, 2, 3], [5, 10])), 0);
+  assert.ok(sh.cmpKey(k([8, 8, 2, 3], [2, 1]), k([8, 8, 2, 3], [10, 9])) > 0, '투페어가 원페어보다 높다');
+  assert.deepEqual([sh.lineOf(60, 5), sh.lineOf(60, 4), sh.lineOf(60, 3)], [75, 80, 90]);
+  assert.equal(sh.freshDeck().length, 40);
+  assert.ok([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].every((v) => sh.freshDeck().filter((c) => c === v).length === 4));
+});
+
+test('저격 홀덤: 한 판의 흐름 (기본금, 손패는 내 폰에만, 1차 베팅, 공용 2장 더, 2차 베팅, 선부터 저격, 공개, 75개를 채우면 생존하고 남는 칩을 나눠 준다)', () => {
+  const g = shOpen(5);
+  const [a, b, c, d, e] = g.order;
+  assert.deepEqual(g.order, g.st.seats, '첫 판은 자리 1이 선');
+  assert.deepEqual([g.st.line, g.st.hand, g.st.phase, g.st.round, g.st.cur, g.st.cap, g.st.deadline], [75, 1, 'bet', 1, a, 60, T0 + 45000]);
+  assert.ok(g.order.every((id) => g.st.stack[id] === 59 && g.st.bet[id] === 1));
+  g.cards([2, 4, 7, 9], [7, 7], [9, 1], [9, 3], [10, 10], [10, 8]);
+  let pub = sh.publicView(g.st);
+  assert.deepEqual([pub.pot, pub.board, pub.show], [5, [2, 4], null], '공용 카드는 두 장만 열려 있다');
+  assert.ok(!/hole/.test(JSON.stringify(pub)), '공용 화면에는 손패가 나가지 않는다');
+  assert.deepEqual([sh.playerView(g.st, a), sh.playerView(g.st, 'X')], [{ hole: [7, 7], best: null }, { hole: null, best: null }]);
+  // 1차 베팅
+  assert.match(g.call(a).error, /처음 거는 사람/);
+  assert.equal(g.raise(a, 0).ok, false);
+  assert.equal(g.raise(a, 1.5).ok, false);
+  assert.equal(g.raise(a, 60).ok, false, '한도는 기본금까지 더해 60개');
+  assert.match(g.raise(b, 1).error, /내 차례가 아닙니다/);
+  assert.equal(g.raise(a, 2).ok, true);                                     // a 모두 3개
+  assert.deepEqual([g.st.bet[a], g.st.stack[a], g.st.high, g.st.cur, g.st.k], [3, 57, 3, b, 2]);
+  assert.equal(act(sh, g.box, b, { t: 'call', h: 1, k: 1 }, g.now + 1).ok, false, '지난 차례의 입력');
+  assert.equal(g.call(b).ok, true);
+  assert.equal(g.raise(c, 3).ok, true);                                     // c 모두 6개
+  assert.equal(g.fold(d).ok, true);
+  assert.equal(g.call(e).ok, true);
+  assert.deepEqual([g.st.cur, g.st.round], [a, 1], '더 건 사람이 있으면 앞사람들이 다시 고른다');
+  assert.equal(g.call(a).ok, true);
+  assert.equal(g.call(b).ok, true);
+  // 모두 6개를 걸었다: 공용 두 장이 더 열리고 2차 베팅(다시 선부터, 처음 거는 사람은 1개 이상)
+  pub = sh.publicView(g.st);
+  assert.deepEqual([g.st.round, g.st.cur, pub.board, pub.pot, g.st.live], [2, a, [2, 4, 7, 9], 25, [a, b, c, e]]);
+  assert.deepEqual(sh.playerView(g.st, a).best, { rank: 'triple', num: 7, nums: [7] }, '넉 장이 열리면 내 폰에 지금 내 족보가 나온다');
+  assert.equal(sh.playerView(g.st, d).hole.length, 2, '포기한 사람도 그 판이 끝날 때까지 자기 손패는 본다');
+  assert.match(g.call(a).error, /처음 거는 사람/);
+  assert.equal(g.raise(a, 1).ok, true);
+  for (const id of [b, c, e]) assert.equal(g.call(id).ok, true);
+  // 저격: 남은 사람이 선부터 한 번씩
+  assert.deepEqual([g.st.phase, g.st.cur, g.st.deadline], ['snipe', a, g.now + 30000]);
+  assert.equal(g.pass(a).ok, true);
+  assert.equal(g.snipe(b, 'pair', 11).ok, false);
+  assert.equal(g.snipe(b, 'high', 6).ok, false, '하이카드는 7부터');
+  assert.equal(g.snipe(b, 'straight', 4).ok, false, '스트레이트는 5부터');
+  assert.equal(g.snipe(b, 'flush', 4).ok, false);
+  assert.equal(g.snipe(c, 'triple', 7).ok, false, '내 차례가 아니다');
+  assert.equal(g.snipe(b, 'triple', 7).ok, true);
+  assert.equal(g.pass(c).ok, true);
+  assert.deepEqual([g.st.phase, g.st.cur], ['snipe', e], '포기한 d는 저격하지 않는다');
+  assert.equal(sh.publicView(g.st).show, null);
+  assert.equal(g.pass(e).ok, true);
+  // 공개: a는 7 트리플이 저격당했고, b와 c는 같은 9 원페어에 손패 높은 수도 9. 낮은 수가 3인 c가 이긴다
+  const s = g.st.show;
+  assert.deepEqual([g.st.phase, s.kind, s.pot, s.win, s.sniped, s.allSniped, s.reach], ['show', 'showdown', 29, [c], [a], false, [c]]);
+  assert.deepEqual(Object.keys(s.hands).sort(), [a, b, c, e].sort(), '포기한 사람의 손패는 공개하지 않는다');
+  assert.deepEqual([s.hands[a].rank, s.hands[a].num, s.hands[b].rank, s.hands[b].num, s.hands[c].hole, s.hands[e].rank, s.hands[e].num], ['triple', 7, 'pair', 9, [9, 3], 'high', 10]);
+  assert.deepEqual([g.st.stack[a], g.st.stack[b], g.st.stack[c], g.st.stack[d], g.st.stack[e], g.sum()], [53, 53, 82, 59, 53, 300]);
+  assert.equal(g.st.deadline, g.now + 12000);
+  // 결과를 보여 준 뒤: c는 75개를 내고 생존, 남는 7개를 나눠 준다
+  g.fire();
+  assert.deepEqual([g.st.phase, g.st.cur, g.st.safe, g.st.stack[c], g.st.give], ['give', c, [c], 0, { by: c, left: 7, to: [a, b, d, e], must: [] }]);
+  assert.equal(g.st.deadline, g.now + 60000);
+  assert.equal(g.give(a, { [a]: 7 }).ok, false, '생존한 사람만 나눈다');
+  assert.match(g.give(c, { [a]: 3, [b]: 3 }).error, /7개를 모두/);
+  assert.equal(g.give(c, { [a]: 8, [b]: -1 }).ok, false);
+  assert.equal(g.give(c, { [a]: 6, [c]: 1 }).ok, false, '자기에게는 줄 수 없다');
+  assert.equal(g.give(c, { [a]: 3, [b]: 4 }).ok, true);
+  assert.deepEqual(g.st.gifts, [{ by: c, g: { [a]: 3, [b]: 4, [d]: 0, [e]: 0 }, auto: false }]);
+  // 다음 판: 선이 한 자리 넘어가고 c는 빠진다
+  assert.deepEqual([g.st.hand, g.st.phase, g.st.dealer, g.order, g.st.cur], [2, 'bet', b, [b, d, e, a], b]);
+  assert.deepEqual([g.st.stack[a], g.st.stack[b], g.st.stack[d], g.st.stack[e], g.st.cap, g.sum()], [55, 56, 58, 52, 53, 300]);
+  assert.deepEqual(sh.playerView(g.st, c), { hole: null, best: null });
+});
+
+test('저격 홀덤: 매뉴얼 손계산 (공용 2·3·4·5, A 손패 6·9는 6 스트레이트, B 손패 5·9는 5 원페어. 6 스트레이트만 저격되면 B가 판돈을 가져간다)', () => {
+  for (const [num, winner] of [[6, 'b'], [5, 'a']]) {
+    const g = shOpen(3);
+    const [a, b, c] = g.order;
+    g.cards([2, 3, 4, 5], [6, 9], [5, 9], [8, 8]);
+    assert.equal(g.st.line, 90);
+    g.raise(a, 1); g.call(b); g.fold(c);
+    g.raise(a, 1); g.call(b);
+    assert.equal(g.pass(a).ok, true);
+    assert.equal(g.snipe(b, 'straight', num).ok, true);
+    const s = g.st.show;
+    assert.deepEqual([s.hands[a].rank, s.hands[a].num, s.hands[b].rank, s.hands[b].num, s.pot], ['straight', 6, 'pair', 5, 7]);
+    assert.deepEqual([s.win, s.sniped], winner === 'b' ? [[b], [a]] : [[a], []], num === 6 ? '6 스트레이트가 저격당해 꼴찌가 된다' : '숫자가 다르면 빗나간다');
+    assert.deepEqual([g.st.stack[winner === 'b' ? b : a], g.sum()], [64, 180]);
+  }
+});
+
+test('저격 홀덤: 매뉴얼 손계산 (3인 전원 저격, 판돈 14 → 4개씩 나눈 뒤 선부터 두 사람이 1개씩 더: 5·5·4). 끝까지 같아도 똑같이 나눈다', () => {
+  const g = shOpen(5);
+  const [a, b, c, d, e] = g.order;
+  g.cards([1, 3, 5, 7], [1, 10], [3, 10], [5, 10], [2, 2], [4, 4]);
+  g.raise(a, 1); g.call(b); g.call(c); g.fold(d); g.fold(e);
+  g.raise(a, 2); g.call(b); g.call(c);
+  assert.equal(sh.publicView(g.st).pot, 14);
+  g.snipe(a, 'pair', 3); g.snipe(b, 'pair', 5); g.snipe(c, 'pair', 1);
+  const s = g.st.show;
+  assert.deepEqual([s.allSniped, s.sniped, s.win, s.share], [true, [a, b, c], [a, b, c], { [a]: 5, [b]: 5, [c]: 4 }]);
+  assert.deepEqual([g.st.stack[a], g.st.stack[b], g.st.stack[c], g.st.stack[d], g.st.stack[e], g.sum()], [61, 61, 60, 59, 59, 300]);
+  // 같은 족보는 한 번의 저격으로 모두 내려간다. 자기 족보를 지목해도 된다
+  g.fire();
+  const [p, q, r, t, u] = g.order;
+  g.cards([8, 8, 2, 3], [10, 5], [5, 10], [9, 9], [1, 1], [6, 6]);
+  g.raise(p, 1); g.call(q); g.call(r); g.fold(t); g.fold(u);
+  g.raise(p, 1); g.call(q); g.call(r);
+  g.pass(p); g.pass(q);
+  assert.equal(g.snipe(r, 'twopair', 9).ok, true);                          // r이 자기 족보(9·8 투페어)를 저격했다
+  const s2 = g.st.show;
+  assert.deepEqual([s2.sniped, s2.win, s2.pot, s2.share], [[r], [p, q], 11, { [p]: 6, [q]: 5 }], '손패까지 같으면 똑같이 나누고 남은 1개는 선부터');
+  assert.equal(g.sum(), 300);
+});
+
+test('저격 홀덤: 한 판에 걸 수 있는 칩은 칩이 가장 적은 사람의 칩 수까지. 1차에 거기까지 걸면 2차 베팅은 건너뛴다. 한 사람만 남으면 저격 없이 판돈을 가져가고 손패는 공개하지 않는다', () => {
+  const g = shOpen(5);
+  const [a, b, c, d, e] = g.order;
+  g.stacks(59, 59, 59, 59, 9);                                              // e가 10개로 시작했다고 치면 한도는 10
+  g.st.stack[a] += 50;                                                      // (시험용: 합계 300을 맞춘다)
+  g.cards([2, 2, 9, 9], [9, 9], [1, 3], [1, 4], [1, 5], [2, 5]);
+  assert.equal(sh.publicView(g.st).cap, 10);
+  assert.match(g.raise(a, 10).error, /10개까지만/);
+  assert.equal(g.raise(a, 9).ok, true);                                     // 모두 10개: 한도
+  assert.equal(g.raise(b, 1).ok, false, '한도까지 걸렸으면 더 걸 수 없다');
+  g.fold(b); g.fold(c); g.fold(d);
+  assert.equal(g.call(e).ok, true);
+  assert.deepEqual([g.st.phase, g.st.round, sh.publicView(g.st).board.length, g.st.stack[e]], ['snipe', 1, 4, 0], '넉 장을 열고 바로 저격으로 간다');
+  g.pass(a); g.pass(e);
+  assert.deepEqual([g.st.show.win, g.st.show.pot], [[a], 23]);
+  // 모두 포기하고 한 사람만 남으면 저격 없이 끝난다
+  const h = shOpen(4);
+  const [p, q, r, t] = h.order;
+  assert.equal(h.st.line, 80);
+  h.raise(p, 5); h.fold(q); h.fold(r);
+  assert.equal(h.fold(t).ok, true);
+  assert.deepEqual([h.st.phase, h.st.show.kind, h.st.show.win, h.st.show.pot, h.st.show.hands, h.st.snipes], ['show', 'fold', [p], 9, null, []]);
+  assert.ok(!/hole/.test(JSON.stringify(sh.publicView(h.st))), '포기로 끝난 판은 아무 손패도 공개하지 않는다');
+  assert.deepEqual([h.st.stack[p], h.sum()], [63, 240]);
+  // 첫 사람이 포기해도 다음 사람은 "처음 거는 사람"이다
+  h.fire();
+  const [q2, r2] = h.order;
+  h.fold(q2);
+  assert.match(h.call(r2).error, /처음 거는 사람/);
+});
+
+test('저격 홀덤: 매뉴얼 손계산 (정산 뒤 79개이고 다른 한 명이 0개 → 75개를 내고 남는 4개 가운데 1개 이상을 0개인 사람에게. 칩 합계는 그대로). 마지막 한 사람이 탈락한다', () => {
+  const g = shOpen(5);
+  const [, , , d0, e0] = g.order;
+  g.redeal([d0, e0]);                                                       // 두 사람이 이미 생존: 남은 세 사람이 150개를 나눠 갖고 있다
+  const [a, b, c] = g.order;
+  g.stacks(67, 9, 71);                                                      // 기본금을 내기 전: a 68, b 10, c 72
+  g.cards([2, 2, 9, 9], [9, 9], [2, 5], [1, 3]);
+  assert.deepEqual([g.st.line, g.st.cap, g.sum()], [75, 10, 300]);
+  g.raise(a, 9); g.call(b); g.fold(c);
+  g.pass(a); g.pass(b);
+  assert.deepEqual([g.st.show.win, g.st.show.pot, g.st.show.reach, g.st.stack[a], g.st.stack[b], g.st.stack[c]], [[a], 21, [a], 79, 0, 71]);
+  g.fire();
+  assert.deepEqual([g.st.phase, g.st.safe, g.st.give], ['give', [d0, e0, a], { by: a, left: 4, to: [b, c], must: [b] }]);
+  assert.match(g.give(a, { [c]: 4 }).error, /0개인 사람에게는 1개 이상/);
+  assert.equal(g.give(a, { [b]: 1, [c]: 2 }).ok, false);
+  assert.equal(g.give(a, { [b]: 1, [c]: 3 }).ok, true);
+  assert.deepEqual([g.st.stack[b] + g.st.bet[b], g.st.stack[c] + g.st.bet[c], g.sum()], [1, 74, 300]);
+  // 다음 판: b는 기본금 1개가 전부다. 기본금만으로 한도가 차서 베팅 없이 넉 장을 열고 저격으로 간다
+  assert.deepEqual([g.st.hand, g.st.phase, g.st.cap, sh.publicView(g.st).board.length, sh.publicView(g.st).pot], [3, 'snipe', 1, 4, 2]);
+  const [x, y] = g.order;
+  g.cards([1, 2, 3, 4], ...(x === c ? [[10, 10], [6, 7]] : [[6, 7], [10, 10]]));   // c가 10 원페어로 이긴다
+  g.pass(x); g.pass(y);
+  assert.deepEqual([g.st.show.win, g.st.stack[c], g.st.stack[b]], [[c], 75, 0]);
+  g.fire();
+  assert.deepEqual([g.st.phase, g.st.how, g.st.out, g.st.safe, g.sum()], ['over', 'line', b, [d0, e0, a, c], 300]);
+  const res = sh.getResult(g.st);
+  assert.deepEqual([res.rankings.map((r) => r.rank), res.rankings[4].ids, res.eliminated, res.rewards], [[1, 1, 1, 1, 5], [b], [b], []]);
+  assert.match(res.rankings[2].label, /생존 · 3번째로 75개를 채움/);
+  assert.match(res.rankings[4].label, /탈락 · 75개를 못 채움/);
+  assert.equal(sh.timers(g.st).length, 0);
+  assert.equal(sh.publicView(g.st).out, b);
+});
+
+test('저격 홀덤: 여러 사람이 한꺼번에 75개를 채우면 선부터 차례로 생존한다. 받은 칩으로 75개가 된 사람도 바로 생존한다', () => {
+  const g = shOpen(5);
+  const [a, b, c, d, e] = g.order;
+  g.stacks(69, 69, 44, 73, 40);                                             // 기본금을 내기 전: 70, 70, 45, 74, 41
+  g.cards([8, 8, 2, 3], [10, 5], [5, 10], [1, 4], [1, 6], [1, 7]);
+  g.raise(a, 4); g.call(b); g.call(c); g.fold(d); g.fold(e);                // a, b, c가 5개씩
+  g.raise(a, 5); g.call(b); g.call(c);                                      // a, b, c가 10개씩: 판돈 32
+  g.pass(a); g.pass(b); g.pass(c);
+  assert.deepEqual([g.st.show.win, g.st.show.pot, g.st.show.reach, g.st.stack[a], g.st.stack[b], g.st.stack[c], g.sum()], [[a, b], 32, [a, b], 76, 76, 35, 300]);
+  g.fire();
+  assert.deepEqual([g.st.phase, g.st.safe, g.st.give], ['give', [a], { by: a, left: 1, to: [b, c, d, e], must: [] }], '선인 a부터');
+  assert.equal(g.give(a, { [d]: 1 }).ok, true);                             // d는 74개가 된다
+  assert.deepEqual([g.st.phase, g.st.safe, g.st.give], ['give', [a, b], { by: b, left: 1, to: [c, d, e], must: [] }], '이어서 b');
+  assert.equal(g.give(b, { [d]: 1 }).ok, true);                             // d는 75개: 바로 생존한다
+  assert.deepEqual([g.st.safe, g.st.stack[d], g.st.gifts.length], [[a, b, d], 0, 2]);
+  assert.deepEqual([g.st.hand, g.st.phase, g.order, g.st.cap, g.sum()], [2, 'bet', [c, e], 35, 300], '남은 두 사람이 75개를 놓고 겨룬다');
+});
+
+test('저격 홀덤: 시간 안에 고르지 않으면 베팅은 포기, 저격은 지나감, 남는 칩 나누기는 칩이 적은 사람부터 고르게. 공용 화면의 대신 진행도 같다', () => {
+  const g = shOpen(5);
+  const [a, b, c, d, e] = g.order;
+  g.fire();                                                                 // a가 45초를 넘김
+  assert.equal(g.now, T0 + 45000);
+  assert.deepEqual([g.st.acts[0], g.st.cur, g.st.live], [{ by: a, t: 'fold', round: 1, n: 0, total: 1, auto: true }, b, [b, c, d, e]]);
+  assert.equal(act(sh, g.box, '@host', { t: 'force' }, g.now + 5).ok, true); // 차례 넘기기: b도 포기로 처리
+  assert.deepEqual([g.st.acts[1].by, g.st.acts[1].auto, g.st.cur], [b, true, c]);
+  g.stacks(59, 59, 59, 59, 59);
+  g.st.stack[c] = 70;                                                       // (시험용: c가 이 판을 이기면 75개를 넘는다)
+  g.st.stack[a] = 48;
+  g.cards([1, 2, 3, 4], [9, 9], [9, 8], [10, 10], [6, 7], [6, 8]);
+  g.raise(c, 1); g.call(d); g.call(e);
+  g.raise(c, 1); g.call(d); g.call(e);
+  assert.equal(g.st.phase, 'snipe');
+  g.fire();                                                                 // c가 30초를 넘김: 지나감
+  assert.deepEqual([g.st.snipes, g.st.cur], [[{ by: c, pass: true, auto: true }], d]);
+  assert.equal(act(sh, g.box, '@host', { t: 'force' }, g.now + 5).ok, true);
+  assert.equal(g.pass(e).ok, true);
+  assert.deepEqual([g.st.show.win, g.st.show.pot, g.st.stack[c]], [[c], 11, 79]);
+  assert.equal(act(sh, g.box, '@host', { t: 'force' }, g.now + 5).ok, true, '결과 보여 주는 시간을 바로 넘긴다');
+  assert.deepEqual([g.st.phase, g.st.give.left, g.st.give.to], ['give', 4, [a, b, d, e]]);
+  const before = { ...g.st.stack };
+  g.fire();                                                                 // c가 60초를 넘김: 칩이 적은 사람부터 한 개씩
+  assert.deepEqual(g.st.gifts, [{ by: c, g: { [a]: 4, [b]: 0, [d]: 0, [e]: 0 }, auto: true }]);
+  assert.equal(g.st.stack[a], before[a] + 4 - 1, '48개이던 a가 넉 장을 모두 받고 다음 판 기본금을 냈다');
+  assert.deepEqual(sh.evenGift({ p: 0, q: 0, r: 5 }, ['p', 'q', 'r'], 5), { p: 3, q: 2, r: 0 });
+  assert.deepEqual(sh.evenGift({ p: 3, q: 1, r: 2 }, ['p', 'q', 'r'], 4), { p: 1, q: 2, r: 1 });
+});
+
+test('저격 홀덤: 아무도 누르지 않아도 끝난다. 50판이 지나면 칩이 많은 순서로 남은 자리를 채우고, 같으면 추첨한다', () => {
+  const g = shOpen(5);
+  let guard = 0;
+  while (!sh.isOver(g.st)) { assert.ok(guard++ < 2000); g.fire(); }
+  assert.deepEqual([g.st.hand, g.st.how, g.st.safe, g.st.byChips.length, g.st.lot, g.sum()], [50, 'cap', [], 4, true, 300]);
+  assert.ok(g.now - T0 < 170 * 60000, '50판 × (네 명이 45초씩 포기 + 결과 12초)');
+  const res = sh.getResult(g.st);
+  assert.match(res.rankings[4].label, /탈락 · 칩 60개\(같은 칩이라 추첨\)/);
+  assert.match(res.note, /50판이 지나/);
+  // 판 수 한도를 2판으로 줄여서: 칩이 가장 적은 사람이 탈락한다
+  const h = shOpen(3, { maxHands: 2 });
+  const [a, b, c] = h.order;
+  h.raise(a, 3); h.fold(b); h.call(c);
+  h.fold(a);                                                                // 2차 베팅에서 a가 포기: c가 판돈 9개
+  h.fire();
+  const [b2] = h.order;
+  assert.equal(b2, b, '선이 한 자리 넘어갔다');
+  h.raise(b, 1); h.fold(c); h.fold(a);
+  h.fire();
+  assert.deepEqual([h.st.phase, h.st.how, h.st.out, h.st.byChips, h.st.lot], ['over', 'cap', a, [c, b], false]);
+  assert.deepEqual([h.st.stack[a], h.st.stack[b], h.st.stack[c], h.sum()], [55, 61, 64, 180]);
+  const r2 = sh.getResult(h.st);
+  assert.deepEqual([r2.rankings.map((r) => r.ids[0]), r2.eliminated], [[c, b, a], [a]]);
+  assert.match(r2.rankings[0].label, /생존 · 칩 64개/);
+  assert.match(r2.rankings[2].label, /탈락 · 칩 55개로 가장 적음/);
+});
+
+test('저격 홀덤: 무작위 자동 플레이(전체 2,000판). 칩 합계는 늘 60 × 인원이고, 손패는 끝까지 간 사람 것만 공개된다', () => {
+  const hows = {};
+  const kinds = {};
+  for (const n of [3, 4, 5]) {
+    for (let seed = 1; seed <= runs(700); seed++) {
+      const rng = makeRng(seed * 10 + n);
+      const players = people(n);
+      let now = T0;
+      const box = { st: sh.createState({ players, seed: rng.int(4294967296), now }) };
+      let steps = 0, lastSeq = 0;
+      while (!sh.isOver(box.st)) {
+        assert.ok(steps++ < 60000, '끝나지 않습니다');
+        const s0 = box.st;
+        const pub = clone(sh.publicView(s0));
+        const timer = nextTimer(sh, s0);
+        const pid = s0.cur && rng.next() < 0.8 ? s0.cur : rng.pick(players).id;   // 대개는 차례인 사람이 누른다
+        if (rng.next() < 0.03) {                                              // 엉뚱한 입력은 거절되고 상태가 그대로여야 한다
+          const r = act(sh, box, pid, junkAction(rng), now);
+          assert.ok(!r || !r.ok, '엉뚱한 입력이 받아들여졌습니다');
+        } else {
+          const a = BOTS['sniper-holdem'](pub, clone(sh.playerView(s0, pid)), pid, rng, now);
+          if (a) {
+            now += 50 + rng.int(1500);
+            if (now >= timer.at) { now = timer.at; tick(sh, box, timer.id, now); }
+            else { const r = act(sh, box, pid, a, now, false); assert.equal(r.ok, true, `${r.error} ${JSON.stringify(a)}`); }
+          } else if (rng.next() < 0.1) { now = Math.max(now, timer.at); tick(sh, box, timer.id, now); }
+          else now += 20 + rng.int(400);
+        }
+        const s = box.st;
+        const v = sh.publicView(s);
+        const waiting = s.seats.filter((id) => !s.safe.includes(id));
+        const total = Object.values(s.stack).reduce((x, y) => x + y, 0) + sh.potOf(s) + s.safe.length * s.line + (s.give ? s.give.left : 0);
+        assert.equal(total, 60 * n, '칩은 생기거나 사라지지 않는다');
+        assert.ok(s.seats.every((id) => s.stack[id] >= 0 && (s.bet[id] || 0) >= 0 && (s.bet[id] || 0) <= s.cap));
+        assert.ok(s.safe.every((id) => s.stack[id] === 0));
+        assert.ok(s.hand <= 50);
+        if (s.phase === 'bet' || s.phase === 'snipe') {
+          assert.equal(v.show, null);
+          assert.ok(!/hole/.test(JSON.stringify(v)), '고르는 동안 공용 화면에 손패가 없다');
+          assert.equal(v.board.length, s.phase === 'bet' && s.round === 1 ? 2 : 4);
+          assert.deepEqual(s.inHand.slice().sort(), waiting.slice().sort(), '생존하지 않은 사람은 모두 판에 낀다(칩이 0개로 남는 사람은 없다)');
+          assert.ok(waiting.every((id) => s.stack[id] + s.bet[id] < s.line), '생존선을 채운 사람은 판에 없다');
+          assert.deepEqual(sh.playerView(s, s.cur).hole, s.hole[s.cur]);
+          assert.ok(s.live.includes(s.cur));
+        }
+        if (v.show && v.show.hands) assert.deepEqual(Object.keys(v.show.hands).sort(), s.live.slice().sort(), '끝까지 간 사람의 손패만 공개된다');
+        if (s.phase === 'give') assert.ok(s.give.left > s.give.must.length && s.give.to.length >= 2 && s.cur === s.give.by);
+        if (s.seq !== lastSeq) {
+          lastSeq = s.seq;
+          const w = s.show;
+          assert.equal(Object.values(w.share).reduce((x, y) => x + y, 0), w.pot);
+          const key = w.kind + (w.allSniped ? ':모두 저격' : w.sniped.length ? ':저격' : '') + (w.win.length > 1 && !w.allSniped ? ':나눔' : '');
+          kinds[key] = (kinds[key] || 0) + 1;
+        }
+        if (s.gifts.some((x) => !x.auto)) kinds.give = (kinds.give || 0) + 1;
+      }
+      const st = box.st, result = sh.getResult(st);
+      hows[st.how] = (hows[st.how] || 0) + 1;
+      assert.equal(st.safe.length + (st.byChips || []).length, n - 1, '한 명만 빼고 모두 생존한다');
+      assert.deepEqual(result.eliminated, [st.out]);
+      assert.ok(!st.safe.includes(st.out));
+      assert.deepEqual(result.rankings.flatMap((r) => r.ids).sort(), st.seats.slice().sort());
+      if (st.how === 'line') assert.equal(st.safe.length, n - 1);
+    }
+  }
+  assert.ok(hows.line > 0 && hows.cap > 0 && !hows.alone, `끝나는 길: ${JSON.stringify(hows)}`);
+  assert.ok(kinds.fold > 0 && kinds.showdown > 0 && kinds['showdown:저격'] > 0 && kinds['showdown:모두 저격'] > 0 && kinds['showdown:나눔'] > 0 && kinds.give > 0, `여러 판정이 모두 나와야 한다: ${JSON.stringify(kinds)}`);
+});
+
+// ───────────────────────── 수식의 탑 ─────────────────────────
+// 참가자는 들어온 순서대로 a, b, c라고 부른다. 받침은 글자(A~D)로 적는다.
+function ftOpen(n = 3, config = {}) {
+  const box = { st: ft.createState({ players: people(n), config, seed: 3, now: T0 }) };
+  let now = T0;
+  const base = (x) => 'ABCD'.indexOf(x);
+  const g = {
+    box,
+    get st() { return box.st; },
+    get now() { return now; },
+    send: (pid, a) => { now += 1000; return act(ft, box, pid, { ...a, q: box.st.no }, now); },
+    bid: (pid, n) => g.send(pid, { t: 'bid', n }),
+    pass: (pid) => g.send(pid, { t: 'pass' }),
+    move: (pid, from, k, to, flip = false) => g.send(pid, { t: 'move', i: box.st.demo ? box.st.demo.moves.length : 0, from: base(from), k, flip, to: base(to) }),
+    quit: (pid) => g.send(pid, { t: 'quit' }),
+    fire: () => { const t = nextTimer(ft, box.st); now = t.at; tick(ft, box, t.id, now); },
+    /** 시험용: 지금 문제를 부록의 첫 문제로 바꾼다(탑도 처음 모양으로). */
+    first: () => { Object.assign(box.st, { towers: ft.START.map((t) => t.slice()), target: { value: 10, height: 3 }, sol: ft.FIRST.sol }); },
+    /** 부록의 2수 해법: A의 맨 위 2를 D로, B의 맨 위 4를 A로. */
+    solve: (pid) => { g.move(pid, 'A', 1, 'D'); return g.move(pid, 'B', 1, 'A'); },
+  };
+  return g;
+}
+
+test('수식의 탑: 부록의 처음 모양과 값 계산 (매뉴얼 손계산: 위에서 2, +3, ×2는 2+3×2=8이고 3층). 곱셈을 먼저 계산하고, 맨 위만 숫자여야 탑이다', () => {
+  assert.deepEqual(ft.START, [['2', '+3', '*2'], ['4', '-1', '+2'], ['3', '*3', '-2'], ['5', '+1', '*2']]);
+  assert.deepEqual(ft.START.map(ft.valueOf), [8, 5, 7, 7]);
+  assert.equal(ft.hitOf(ft.START, { value: 8, height: 3 }), 0, '목표 8, 3층이면 A가 맞는다');
+  assert.equal(ft.hitOf(ft.START, { value: 8, height: 2 }), -1, '값이 같아도 층수가 다르면 아니다');
+  assert.equal(ft.hitOf(ft.START, { value: 7, height: 3 }), 2, '어느 받침이든 된다(같은 것이 둘이면 앞의 것)');
+  assert.equal(ft.valueOf(['2', '+3', '*2', '*2']), 14);
+  assert.equal(ft.valueOf(['3', '*3', '-2', '*2']), 5);
+  assert.equal(ft.valueOf(['2', '-1', '*2']), 0);
+  assert.equal(ft.valueOf(['4', '*2', '*3', '-1', '+2']), 25);
+  assert.equal(ft.valueOf(['2']), null, '숫자 하나만으로는 탑이 아니다');
+  assert.equal(ft.valueOf(['+3', '2']), null, '맨 위가 숫자여야 한다');
+  assert.equal(ft.valueOf(['2', '5', '+1']), null, '숫자가 둘이면 탑이 아니다');
+  assert.equal(ft.valueOf(['2', '+1', '5']), null);
+  assert.equal(ft.valueOf([]), null);
+  assert.deepEqual(['*2', '-1', '+3', '4'].map(ft.blockText), ['×2', '−1', '+3', '4']);
+});
+
+test('수식의 탑: 한 번의 이동 (맨 위부터 한 묶음을 다른 받침으로, 뒤집어 얹기, 두 개 이상을 제자리에서 뒤집기). 부록의 첫 문제는 2수로 값 10, 3층이 된다', () => {
+  let t = ft.moved(ft.START, { from: 0, k: 1, flip: false, to: 3 });     // ① A의 맨 위 2를 D 위에
+  assert.deepEqual([t[0], t[3]], [['+3', '*2'], ['2', '5', '+1', '*2']]);
+  assert.equal(ft.hitOf(t, { value: 10, height: 3 }), -1);
+  t = ft.moved(t, { from: 1, k: 1, flip: false, to: 0 });               // ② B의 맨 위 4를 A에
+  assert.deepEqual(t[0], ['4', '+3', '*2']);
+  assert.deepEqual([ft.valueOf(t[0]), ft.hitOf(t, { value: 10, height: 3 })], [10, 0]);
+  assert.deepEqual(ft.START[0], ['2', '+3', '*2'], '넘겨받은 탑은 고치지 않는다');
+  assert.deepEqual(ft.FIRST.sol.reduce((x, m) => ft.moved(x, m), ft.START), t);
+  // 묶음은 순서 그대로 얹거나 뒤집어 얹는다
+  assert.deepEqual(ft.moved(ft.START, { from: 2, k: 2, flip: false, to: 1 })[1], ['3', '*3', '4', '-1', '+2']);
+  const u = ft.moved(ft.START, { from: 2, k: 2, flip: true, to: 1 });
+  assert.deepEqual([u[1], u[2]], [['*3', '3', '4', '-1', '+2'], ['-2']]);
+  assert.deepEqual(ft.moved(ft.START, { from: 0, k: 3, flip: true, to: 0 })[0], ['*2', '+3', '2'], '제자리에서 뒤집기');
+  // 안 되는 이동
+  assert.match(ft.moveError(ft.START, { from: 0, k: 1, flip: true, to: 0 }), /두 개 이상을 뒤집을 때만/);
+  assert.match(ft.moveError(ft.START, { from: 0, k: 2, flip: false, to: 0 }), /두 개 이상을 뒤집을 때만/);
+  assert.match(ft.moveError([['*2', '*2', '5'], [], [], []], { from: 0, k: 2, flip: true, to: 0 }), /순서가 그대로/);
+  assert.equal(ft.moveError([['*2', '*2', '5'], [], [], []], { from: 0, k: 3, flip: true, to: 0 }), null);
+  assert.ok(ft.moveError(ft.START, { from: 0, k: 4, flip: false, to: 1 }), '탑에 있는 것보다 많이 들 수 없다');
+  assert.ok(ft.moveError(ft.START, { from: 0, k: 0, flip: false, to: 1 }));
+  assert.ok(ft.moveError(ft.START, { from: 4, k: 1, flip: false, to: 1 }));
+  assert.ok(ft.moveError(ft.START, { from: 0, k: 1, flip: false, to: -1 }));
+  assert.ok(ft.moveError(ft.START, { from: 0, k: 1, flip: 'yes', to: 1 }));
+  assert.ok(ft.moveError([[], ['2'], [], []], { from: 0, k: 1, flip: false, to: 1 }), '빈 받침에서는 들 것이 없다');
+  assert.equal(ft.moveError([['2'], [], [], []], { from: 0, k: 1, flip: false, to: 2 }), null, '탑을 다 들어 빈 받침에 놓아도 된다');
+  assert.equal(ft.allMoves(ft.START).length, 68, '탑마다 1개 묶음 3가지, 2개와 3개 묶음은 7가지씩');
+  assert.ok(ft.allMoves(ft.START).every((m) => ft.moveError(ft.START, m) === null));
+  assert.deepEqual([{ from: 0, k: 1, flip: false, to: 3 }, { from: 2, k: 2, flip: true, to: 1 }, { from: 0, k: 3, flip: true, to: 0 }].map(ft.moveText), ['A의 위 1개를 D로', 'C의 위 2개를 뒤집어 B로', 'A의 위 3개를 제자리에서 뒤집음']);
+});
+
+test('수식의 탑: 한 문제의 흐름 (가장 먼저 부르기, 2분 동안 한 번씩 낮춰 부르기, 가장 적게 부른 사람이 그 횟수에 딱 맞춰 보여 주기). 매뉴얼 손계산: A가 4수, B가 3수로 가져간 뒤 2수에 끝내면 B는 −2', () => {
+  const g = ftOpen(3);
+  const [a, b, c] = g.st.pids;
+  assert.deepEqual([g.st.no, g.st.phase, g.st.target, g.st.made, g.st.deadline, g.st.towers], [1, 'bid', { value: 10, height: 3 }, 'first', T0 + 300000, ft.START]);
+  assert.ok(!/"sol"/.test(JSON.stringify(ft.publicView(g.st))), '문제를 만든 수순은 끝나기 전에는 나가지 않는다');
+  assert.equal(g.bid(a, 0).ok, false);
+  assert.equal(g.bid(a, 2.5).ok, false);
+  assert.match(g.bid(a, 11).error, /1부터 10까지/);
+  assert.equal(g.pass(a).ok, false, '아직 아무도 부르지 않았다');
+  assert.equal(g.move(a, 'A', 1, 'D').ok, false);
+  assert.equal(g.bid(a, 4).ok, true);
+  assert.deepEqual([g.st.phase, g.st.deadline, g.st.bids], ['under', g.now + 120000, [{ by: a, n: 4 }]]);
+  assert.match(g.bid(a, 3).error, /한 번만/);
+  assert.match(g.bid(b, 4).error, /4번보다 적게/);
+  assert.equal(act(ft, g.box, b, { t: 'bid', q: 0, n: 3 }, g.now + 1).ok, false, '지난 문제의 입력');
+  assert.equal(g.bid(b, 3).ok, true);
+  assert.match(g.bid(b, 2).error, /한 번만/);
+  assert.match(g.bid(c, 3).error, /3번보다 적게/);
+  assert.equal(g.st.phase, 'under');
+  assert.equal(g.pass(c).ok, true);                                         // 낮춰 부를 사람이 더 없다: 바로 보여 줄 차례
+  assert.deepEqual([g.st.phase, g.st.demo, g.st.deadline], ['demo', { by: b, n: 3, first: false, moves: [] }, g.now + 120000]);
+  assert.match(g.move(a, 'A', 1, 'D').error, /보여 주는 사람만/);
+  assert.match(g.bid(c, 1).error, /이미 마감/);
+  assert.equal(g.move(b, 'A', 1, 'A', true).ok, false, '규칙에 어긋난 이동');
+  assert.equal(g.move(b, 'A', 1, 'D').ok, true);
+  assert.equal(act(ft, g.box, b, { t: 'move', q: 1, i: 0, from: 1, k: 1, flip: false, to: 0 }, g.now + 1).ok, false, '같은 수를 두 번 보내도 한 번만 둔다');
+  assert.equal(g.move(b, 'B', 1, 'A').ok, true);
+  assert.deepEqual([g.st.phase, ft.hitOf(g.st.towers, g.st.target), g.st.demo.moves.length], ['demo', 0, 2], '목표 탑이 생겼지만 부른 세 번을 채워야 한다');
+  assert.equal(g.quit(b).ok, true);
+  assert.deepEqual([g.st.phase, g.st.last.why, g.st.last.delta, g.st.last.hit, g.st.last.done, g.st.last.n, g.st.score], ['show', 'quit', -2, 0, 2, 3, { [a]: 0, [b]: -2, [c]: 0 }]);
+  assert.deepEqual(ft.publicView(g.st).last.sol, ft.FIRST.sol, '끝난 뒤에는 문제를 만든 수순이 나간다');
+  assert.equal(g.st.deadline, g.now + 12000);
+  // 옮긴 탑은 실패해도 그대로 다음 문제로 이어진다
+  const kept = clone(g.st.towers);
+  g.fire();
+  assert.deepEqual([g.st.no, g.st.phase, g.st.made, g.st.towers, g.st.bids, g.st.demo], [2, 'bid', 'walk', kept, [], null]);
+  assert.equal(ft.hitOf(g.st.towers, g.st.target), -1, '처음부터 맞는 목표는 내지 않는다');
+
+  // 처음 부른 사람이 그대로 보여 준다: 2수로 만든 뒤 제자리 뒤집기 두 번으로 네 번을 채우면 성공 +1
+  g.first();
+  g.bid(c, 4); g.pass(a);
+  assert.equal(g.st.phase, 'under');
+  g.pass(b);
+  assert.deepEqual(g.st.demo, { by: c, n: 4, first: true, moves: [] });
+  g.solve(c);
+  assert.equal(g.move(c, 'C', 2, 'C', true).ok, true);
+  assert.equal(g.st.phase, 'demo');
+  assert.equal(g.move(c, 'C', 2, 'C', true).ok, true);
+  assert.deepEqual([g.st.phase, g.st.last.why, g.st.last.delta, g.st.last.hit, g.st.score[c]], ['show', 'ok', 1, 0, 1]);
+
+  // 다 옮겼는데 목표 탑이 없으면 실패 −1
+  g.fire(); g.first();
+  g.bid(a, 2); g.pass(b); g.pass(c);
+  g.move(a, 'A', 1, 'D'); g.move(a, 'A', 1, 'B');
+  assert.deepEqual([g.st.phase, g.st.last.why, g.st.last.delta, g.st.last.hit, g.st.score[a]], ['show', 'wrong', -1, -1, -1]);
+
+  // 낮춰 가져간 사람이 성공하면 +2. 1번을 부르면 더 낮출 수 없으므로 바로 보여 준다
+  g.fire(); g.first();
+  g.bid(a, 3); g.bid(b, 2); g.pass(c);
+  assert.equal(g.solve(b).ok, true);
+  assert.deepEqual([g.st.last.why, g.st.last.delta, g.st.last.first, g.st.score[b]], ['ok', 2, false, 0]);
+  g.fire(); g.first();
+  g.bid(a, 3); g.bid(b, 2);
+  assert.equal(g.bid(c, 1).ok, true);
+  assert.deepEqual([g.st.phase, g.st.demo.by, g.st.demo.n], ['demo', c, 1]);
+  g.move(c, 'A', 1, 'D');
+  assert.deepEqual([g.st.last.why, g.st.last.delta, g.st.score], ['wrong', -2, { [a]: -1, [b]: 0, [c]: -1 }]);
+});
+
+test('수식의 탑: 5분 동안 아무도 부르지 않으면 0점, 낮춰 부르기는 2분, 보여 주기는 2분(넘기면 실패). 공용 화면의 대신 진행도 같다', () => {
+  const g = ftOpen(3);
+  const [a, b] = g.st.pids;
+  g.fire();                                                                 // 5분 동안 아무도 부르지 않음
+  assert.equal(g.now, T0 + 300000);
+  assert.deepEqual([g.st.phase, g.st.last.why, g.st.last.delta, g.st.last.by, g.st.score, g.st.towers], ['show', 'none', 0, null, { P1: 0, P2: 0, P3: 0 }, ft.START]);
+  g.fire();
+  assert.deepEqual([g.st.no, g.st.phase], [2, 'bid']);
+  g.first();
+  g.bid(a, 2);
+  const t1 = g.now;
+  g.fire();                                                                 // 2분 동안 아무도 낮춰 부르지 않음
+  assert.deepEqual([g.now, g.st.phase, g.st.demo.by, g.st.demo.first], [t1 + 120000, 'demo', a, true]);
+  g.move(a, 'A', 1, 'D');
+  const t2 = g.now - 1000;
+  g.fire();                                                                 // 2분 안에 다 옮기지 못함
+  assert.deepEqual([g.now, g.st.phase, g.st.last.why, g.st.last.delta, g.st.last.done, g.st.score[a]], [t2 + 120000, 'show', 'time', -1, 1, -1]);
+  assert.deepEqual(g.st.towers[3], ['2', '5', '+1', '*2'], '옮긴 것은 그대로 남는다');
+  // 대신 진행
+  const force = () => act(ft, g.box, '@host', { t: 'force' }, g.now + 5);
+  assert.equal(force().ok, true);                                           // 결과 보여 주는 시간을 바로 넘김
+  assert.deepEqual([g.st.no, g.st.phase], [3, 'bid']);
+  assert.equal(force().ok, true);                                           // 이 문제 넘기기
+  assert.deepEqual([g.st.phase, g.st.last.why], ['show', 'none']);
+  force(); g.first();
+  g.bid(b, 3);
+  assert.equal(force().ok, true);                                           // 낮춰 부르기 마감
+  assert.deepEqual([g.st.phase, g.st.demo.by], ['demo', b]);
+  assert.equal(force().ok, true);                                           // 시간 초과로 처리
+  assert.deepEqual([g.st.phase, g.st.last.why, g.st.score[b]], ['show', 'time', -1]);
+});
+
+test('수식의 탑: 매뉴얼 손계산 (먼저 불러 성공해서 6점에서 7점, 다른 두 사람은 3점과 1점 → 1점인 사람이 탈락하고 1위는 피스 3개)', () => {
+  const g = ftOpen(3);
+  const [a, b, c] = g.st.pids;
+  Object.assign(g.st.score, { [a]: 6, [b]: 3, [c]: 1 });
+  g.bid(a, 2); g.pass(b); g.pass(c);
+  g.solve(a);
+  assert.deepEqual([g.st.phase, g.st.score], ['show', { [a]: 7, [b]: 3, [c]: 1 }]);
+  g.fire();
+  assert.deepEqual([g.st.phase, g.st.how, g.st.winner, g.st.out, g.st.extra], ['over', 'goal', a, c, null]);
+  const res = ft.getResult(g.st);
+  assert.deepEqual([res.rankings.map((r) => [r.ids[0], r.rank, r.label]), res.eliminated], [[[a, 1, '1위 · 7점'], [b, 2, '생존 · 3점'], [c, 3, '탈락 · 1점']], [c]]);
+  assert.deepEqual(res.rewards, [{ ids: [a], amount: 3, unit: '피스', note: '매뉴얼 기준(1위)' }]);
+  assert.equal(ft.timers(g.st).length, 0);
+});
+
+test('수식의 탑: 꼴찌가 둘이면 둘이서 추가 문제를 풀어 먼저 성공한 사람이 생존한다. 추가 문제에서는 점수가 바뀌지 않는다', () => {
+  const g = ftOpen(3);
+  const [a, b, c] = g.st.pids;
+  Object.assign(g.st.score, { [a]: 6, [b]: 2, [c]: 2 });
+  g.bid(a, 2); g.pass(b); g.pass(c);
+  g.solve(a);
+  g.fire();
+  assert.deepEqual([g.st.phase, g.st.winner, g.st.extra, g.st.askers, g.st.no], ['bid', a, { ids: [b, c], n: 0 }, [b, c], 2]);
+  g.first();
+  assert.match(g.bid(a, 2).error, /지켜봅니다/);
+  g.bid(b, 2);
+  assert.equal(g.pass(a).ok, false);
+  g.pass(c);
+  g.move(b, 'A', 1, 'D'); g.move(b, 'A', 1, 'B');                           // b는 실패: 아직 정해지지 않는다
+  assert.deepEqual([g.st.last.why, g.st.last.delta, g.st.last.extra, g.st.score], ['wrong', 0, true, { [a]: 7, [b]: 2, [c]: 2 }]);
+  g.fire();
+  assert.deepEqual([g.st.phase, g.st.extra], ['bid', { ids: [b, c], n: 1 }]);
+  g.first();
+  g.bid(c, 2); g.pass(b);
+  g.solve(c);                                                               // c가 먼저 성공: c 생존, b 탈락
+  g.fire();
+  assert.deepEqual([g.st.phase, g.st.how, g.st.out, g.st.score], ['over', 'extra', b, { [a]: 7, [b]: 2, [c]: 2 }]);
+  const res = ft.getResult(g.st);
+  assert.deepEqual(res.rankings.map((r) => [r.ids[0], r.label]), [[a, '1위 · 7점'], [c, '생존 · 2점 · 추가 문제 성공'], [b, '탈락 · 2점']]);
+  // 추가 문제를 다섯 번 해도 아무도 성공하지 못하면 추첨한다
+  const h = ftOpen(3);
+  const [p, q, r] = h.st.pids;
+  Object.assign(h.st.score, { [p]: 6, [q]: 0, [r]: 0 });
+  h.bid(p, 2); h.pass(q); h.pass(r);
+  h.solve(p);
+  let guard = 0;
+  while (!ft.isOver(h.st)) { assert.ok(guard++ < 50); h.fire(); }
+  assert.deepEqual([h.st.how, h.st.extra.n, h.st.lot, h.st.no], ['extra-lot', 5, true, 6]);
+  assert.ok([q, r].includes(h.st.out));
+  assert.match(ft.getResult(h.st).rankings[1].label, /추가 문제 뒤 추첨/);
+});
+
+test('수식의 탑: 20문제까지 7점이 나오지 않으면 그때의 점수로 순위를 정하고 같으면 추첨한다. 아무도 누르지 않아도 끝난다', () => {
+  const g = ftOpen(3);
+  let guard = 0;
+  while (!ft.isOver(g.st)) { assert.ok(guard++ < 100); g.fire(); }
+  assert.deepEqual([g.st.no, g.st.how, g.st.lot, g.st.out, g.st.winner], [20, 'cap', true, g.st.order[2], g.st.order[0]]);
+  assert.equal(g.now - T0, 20 * (300000 + 12000));
+  const res = ft.getResult(g.st);
+  assert.ok(res.rankings.every((r) => r.label === '0점 · 같은 점수라 추첨'));
+  assert.deepEqual([res.eliminated, res.rewards[0].ids, res.rankings.map((r) => r.rank)], [[g.st.order[2]], [g.st.order[0]], [1, 2, 3]]);
+  assert.match(res.note, /20문제까지 7점이 나오지 않아/);
+  // 2문제로 줄여서: 1점인 사람이 1위, 0점인 두 사람은 추첨
+  const h = ftOpen(3, { maxProblems: 2 });
+  const [a, b, c] = h.st.pids;
+  h.bid(a, 2); h.pass(b); h.pass(c);
+  h.solve(a);
+  h.fire(); h.fire(); h.fire();
+  assert.deepEqual([h.st.phase, h.st.how, h.st.order[0], h.st.lot], ['over', 'cap', a, true]);
+  assert.deepEqual(ft.getResult(h.st).rankings.map((r) => r.label), ['1점', '0점 · 같은 점수라 추첨', '0점 · 같은 점수라 추첨']);
+});
+
+test('수식의 탑: 2명이 하면 7점을 먼저 낸 사람이 이기고 탈락과 피스는 없다', () => {
+  const g = ftOpen(2);
+  const [a, b] = g.st.pids;
+  g.st.score[a] = 5;
+  g.bid(b, 3);
+  assert.equal(g.bid(a, 2).ok, true);
+  assert.deepEqual([g.st.phase, g.st.demo.by], ['demo', a], '상대가 낮춰 불렀으니 더 부를 사람이 없다');
+  g.solve(a);
+  g.fire();
+  assert.deepEqual([g.st.phase, g.st.how, g.st.winner, g.st.out, g.st.score], ['over', 'goal', a, null, { [a]: 7, [b]: 0 }]);
+  const res = ft.getResult(g.st);
+  assert.deepEqual([res.rankings.map((r) => r.label), res.eliminated, res.rewards], [['승리 · 7점', '패배 · 0점'], [], []]);
+});
+
+test('수식의 탑: 무작위 자동 플레이(전체 2,000판). 문제를 만든 수순대로 두면 늘 목표 탑이 나오고, 블록 12개는 그대로이며, 점수는 문제마다의 결과를 더한 값이다', () => {
+  const hows = {};
+  const whys = {};
+  const mades = {};
+  const blocks = ft.START.flat().sort().join();
+  for (const n of [2, 3]) {
+    for (let seed = 1; seed <= runs(1000); seed++) {
+      const rng = makeRng(seed * 10 + n);
+      const players = people(n);
+      let now = T0;
+      const box = { st: ft.createState({ players, seed: rng.int(4294967296), now }) };
+      const sum = Object.fromEntries(players.map((p) => [p.id, 0]));
+      let steps = 0, seenNo = 0, counted = 0;
+      while (!ft.isOver(box.st)) {
+        assert.ok(steps++ < 100000, '끝나지 않습니다');
+        const s0 = box.st;
+        if (s0.no !== seenNo) {                                             // 새 문제: 만든 수순을 그대로 두어 본다
+          seenNo = s0.no;
+          mades[s0.made] = (mades[s0.made] || 0) + 1;
+          assert.ok(s0.sol.length >= 1 && s0.sol.length <= 4);
+          assert.equal(ft.hitOf(s0.towers, s0.target), -1, '처음부터 맞는 목표는 내지 않는다');
+          let t = s0.towers;
+          for (const m of s0.sol) { assert.equal(ft.moveError(t, m), null); t = ft.moved(t, m); }
+          assert.ok(ft.hitOf(t, s0.target) >= 0, '만든 수순대로 두면 목표 탑이 나온다');
+          assert.ok(s0.target.height >= 2);
+        }
+        const pub = clone(ft.publicView(s0));
+        const timer = nextTimer(ft, s0);
+        const pid = rng.pick(players).id;
+        if (rng.next() < 0.03) {                                            // 엉뚱한 입력은 거절되고 상태가 그대로여야 한다
+          const r = act(ft, box, pid, junkAction(rng), now);
+          assert.ok(!r || !r.ok, '엉뚱한 입력이 받아들여졌습니다');
+        } else {
+          const a = BOTS['formula-tower'](pub, clone(ft.playerView(s0, pid)), pid, rng, now);
+          if (a) {
+            now += 50 + rng.int(1500);
+            if (now >= timer.at) { now = timer.at; tick(ft, box, timer.id, now); }
+            else act(ft, box, pid, a, now, false);
+          } else if (rng.next() < 0.02) { now = Math.max(now, timer.at); tick(ft, box, timer.id, now); }
+          else now += 200 + rng.int(4000);
+        }
+        const s = box.st;
+        const v = ft.publicView(s);
+        assert.equal(s.towers.flat().sort().join(), blocks, '블록은 생기거나 사라지지 않는다');
+        assert.ok(s.no <= 20 + 5 + 1);
+        if (s.phase !== 'show' && s.phase !== 'over') {
+          assert.equal(v.last, null);
+          assert.ok(!/"sol"/.test(JSON.stringify(v)), '문제가 끝나기 전에는 만든 수순이 나가지 않는다');
+        }
+        if (s.phase === 'under') assert.ok(s.bids.every((b, i) => i === 0 || b.n < s.bids[i - 1].n), '뒤에 부른 사람이 늘 더 적다');
+        if (s.phase === 'demo') assert.ok(s.demo.by === s.bids[s.bids.length - 1].by && s.demo.moves.length < s.demo.n);
+        if (s.last && s.last.no > counted) {                                // 문제 하나가 끝났다
+          counted = s.last.no;
+          const w = s.last;
+          if (w.by) sum[w.by] += w.delta;
+          const key = w.why + (w.extra ? ':추가' : w.first === false ? ':낮춤' : '');
+          whys[key] = (whys[key] || 0) + 1;
+          if (w.why === 'ok') assert.ok(w.hit >= 0 && w.done === w.n);
+          if (w.why === 'wrong') assert.ok(w.hit < 0 && w.done === w.n);
+          if (!w.extra) assert.equal(Math.abs(w.delta), w.by ? (w.first ? 1 : 2) : 0);
+        }
+        assert.deepEqual(s.score, sum, '점수는 문제마다의 결과를 더한 값이다');
+      }
+      const st = box.st, result = ft.getResult(st);
+      hows[st.how] = (hows[st.how] || 0) + 1;
+      assert.deepEqual(result.rankings.flatMap((r) => r.ids).sort(), st.pids.slice().sort());
+      assert.deepEqual(result.eliminated, n === 3 ? [st.out] : []);
+      if (st.how === 'goal' || st.how === 'extra' || st.how === 'extra-lot') assert.ok(st.score[st.winner] >= 7);
+      if (st.how === 'goal' && n === 3) assert.ok(st.pids.every((id) => id === st.out || st.score[id] > st.score[st.out]), '혼자 꼴찌인 사람이 탈락한다');
+      if (st.how === 'cap') assert.ok(st.pids.every((id) => st.score[id] < 7) && st.no === 20);
+    }
+  }
+  assert.ok(hows.goal > 0 && hows.cap > 0 && hows.extra > 0, `끝나는 길: ${JSON.stringify(hows)}`);
+  assert.ok(whys.ok > 0 && whys['ok:낮춤'] > 0 && whys.wrong > 0 && whys.none > 0 && whys.time > 0 && whys.quit > 0, `문제가 끝나는 모양: ${JSON.stringify(whys)}`);
+  assert.ok(mades.first > 0 && mades.walk > mades.first * 5 && (mades.reset || 0) < mades.walk / 20, `문제를 낸 방식: ${JSON.stringify(mades)}`);
 });
 
 // ───────────────────────── 공통 ─────────────────────────
