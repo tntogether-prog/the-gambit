@@ -2219,7 +2219,7 @@ function wbOpen(n = 3, config = {}) {
 /** 세로줄 사이에 위에서 아래까지 벽을 친다(col의 오른쪽 변). skip에 적은 행은 비워 둔다. */
 function wbColumnWall(g, col, skip = []) { for (let r = 1; r <= 7; r++) if (!skip.includes(r)) g.wall(col + r, 1); }
 
-test('벽바둑: 놓는 순서는 1·2·3·3·2·1이고 순서 1번부터 둔다. 한두 걸음, 꺾기, 말과 벽은 못 지나감, 바깥 변과 이미 벽이 있는 변에는 못 세움', () => {
+test('벽바둑: 놓는 순서는 1·2·3·3·2·1이고 순서 1번부터 둔다. 두 걸음까지, 꺾기, 말과 벽은 못 지나감, 바깥 변과 이미 벽이 있는 변에는 못 세움', () => {
   const g = wbOpen(3);
   const [a, b, c] = g.st.order;
   assert.deepEqual(g.st.seq, [a, b, c, c, b, a]);
@@ -2235,7 +2235,7 @@ test('벽바둑: 놓는 순서는 1·2·3·3·2·1이고 순서 1번부터 둔�
 
   assert.equal(g.move(b, 'D3', [0], 0).ok, false, '차례가 아닌 사람');
   assert.equal(g.move(a, 'D3', [0], 0).ok, false, '남의 말');
-  assert.equal(g.move(a, 'C3', [], 0).ok, false, '제자리에서 벽만 세울 수는 없다(최소 한 걸음)');
+  assert.equal(g.move(a, 'C3', [], 0, true).ok, false, '제자리에서는 철거권을 쓸 수 없다(가는 길을 막은 벽에만)');
   assert.equal(g.move(a, 'C3', [0, 0, 0], 1).ok, false, '세 걸음');
   assert.equal(g.move(a, 'C3', [1], 0).ok, false, '남의 말이 있는 칸(D3)');
   assert.equal(g.move(a, 'C3', [2, 2], 0).ok, false, '내 다른 말이 있는 칸(C5)');
@@ -2376,14 +2376,14 @@ test('벽바둑: 혼자 갇힌 사람은 차례를 쉬고, 철거권으로 벽�
   assert.equal(h.st.walls.filter((w) => w !== null).length, 1);
 });
 
-test('벽바둑: 시간 초과면 칸 이름 순서의 첫 빈칸에 놓고, 도착칸·출발칸·벽 방향(위·오른쪽·아래·왼쪽) 순의 첫 수를 둔다. 아무도 둘 수 없으면 혼자만의 땅만 센다', () => {
+test('벽바둑: 시간 초과면 칸 이름 순서의 첫 빈칸에 놓고, 도착칸·출발칸·벽 방향(위·오른쪽·아래·왼쪽) 순의 첫 수를 둔다', () => {
   const g = wbOpen(3);
   const [a, b, c] = g.st.order;
   for (let k = 0; k < 6; k++) g.fire();
   assert.deepEqual(['A1', 'A2', 'A3', 'A4', 'A5', 'A6'].map(g.at), [a, b, c, c, b, a]);
   assert.equal(g.st.last.auto, true);
-  g.fire();                                                                 // a의 첫 수: 도착칸 A1(B1에 갔다가 돌아옴), 위는 바깥이라 오른쪽에 벽
-  assert.deepEqual(g.st.last.cells.map(wb.cellName), ['A1', 'B1', 'A1']);
+  g.fire();                                                                 // a의 첫 수: 도착칸 A1(제자리), 위는 바깥이라 오른쪽에 벽
+  assert.deepEqual(g.st.last.cells.map(wb.cellName), ['A1']);
   assert.equal(g.st.last.wall, 1);
   assert.ok(g.hasWall('A1', 1) && g.st.last.auto);
   assert.deepEqual(g.st.tickets, { [a]: true, [b]: true, [c]: true }, '대신 두는 수는 철거권을 쓰지 않는다');
@@ -2391,21 +2391,50 @@ test('벽바둑: 시간 초과면 칸 이름 순서의 첫 빈칸에 놓고, 도
   assert.equal(g.st.last.by, b);
   assert.equal(g.st.last.auto, true);
 
-  // 둘 수 있는 수가 없는 사람은 넘어가고, 모두 그러면 그 자리에서 정산한다
+});
+
+test('벽바둑: 제자리에서 벽만 세울 수 있다(26-마). 두 칸 주머니에 서로 막혀 있던 두 사람이 둘 사이에 벽을 세워 갈라지고, 넘어가는 차례 없이 끝난다', () => {
+  const g = wbOpen(3);
+  const [a, b] = g.st.order;
+  for (const name of ['C3', 'D3', 'G7', 'A7', 'E5', 'A1']) g.place(name);   // a: C3·A1
+  assert.equal(g.move(a, 'A1', [], 0).ok, false, '바깥 변에는 제자리에서도 못 세운다');
+  assert.equal(g.move(a, 'C3', [], 1).ok, true, '옮기지 않고 C3의 오른쪽(C3와 D3 사이)에 벽');
+  assert.equal(g.at('C3'), a);
+  assert.ok(g.hasWall('C3', 1) && g.hasWall('D3', 3));
+  assert.deepEqual(g.st.last.cells.map(wb.cellName), ['C3']);
+  assert.equal(g.st.walls.filter((w) => w !== null).length, 1);
+  assert.equal(g.st.cur, b);
+  assert.equal(g.move(b, 'D3', [], 3).ok, false, '이미 벽이 있는 변');
+  assert.ok(wb.legalMoves(g.st, b).some((m) => m.path.length === 0), '둘 수 있는 수 목록에 제자리 수가 있다');
+
+  // 26-마의 자리: A1·A2 주머니에 q와 r, G1·G2 주머니에 r과 q가 한 칸씩. 한 걸음도 갈 수 없지만 제자리에서 벽을 세울 수 있다
   const h = wbOpen(3);
   const [p, q, r] = h.st.order;
   for (const name of ['D4', 'A1', 'A2', 'G1', 'G2', 'G4']) h.place(name);   // p: D4·G4, q: A1·G2, r: A2·G1
-  h.wall('A1', 1); h.wall('A2', 1); h.wall('A2', 2);                        // A1·A2 두 칸 주머니(q와 r이 한 칸씩)
+  h.wall('A1', 1); h.wall('A2', 1); h.wall('A2', 2);                        // A1·A2 두 칸 주머니
   h.wall('G1', 3); h.wall('G2', 3);                                         // G1·G2 주머니는 아래쪽만 열려 있다
   Object.assign(h.st.tickets, { [q]: false, [r]: false });
-  assert.ok(wb.canMove(h.st, q) && wb.canMove(h.st, p));
-  assert.equal(h.move(p, 'G4', [0], 0).ok, true);                           // G3으로 올라가 위쪽을 막는다
+  assert.equal(h.move(p, 'G4', [0], 0).ok, true);                           // p가 G3으로 올라가 위쪽을 막는다
+  assert.equal(h.st.phase, 'move', '전에는 여기서 아무도 둘 수 없어 끝났다');
+  assert.equal(h.st.cur, q);
+  assert.deepEqual(h.st.skipped, []);
+  assert.ok(wb.legalMoves(h.st, q).every((m) => m.path.length === 0), 'q는 어느 말도 한 걸음을 갈 수 없다');
+  assert.equal(h.move(q, 'A1', [2], 0).ok, false, '남의 말이 있는 칸으로는 못 간다');
+  assert.equal(h.move(q, 'A1', [], 2).ok, true, 'A1과 A2 사이에 벽');
+  assert.equal(h.st.cur, r, 'r은 G1에서 아직 q와 같은 땅에 있다');
+  assert.equal(h.move(r, 'G1', [], 2).ok, true, 'G1과 G2 사이에 벽');
   assert.equal(h.st.phase, 'between');
-  assert.equal(h.st.r1.why, 'stuck');
-  assert.deepEqual(h.st.skipped, [{ id: q, why: 'pass' }, { id: r, why: 'pass' }, { id: p, why: 'rest' }]);
-  assert.deepEqual(h.st.r1.rows.map((row) => [row.id, row.total]), [[p, 45], ...[q, r].sort((x, y) => h.st.lot.indexOf(x) - h.st.lot.indexOf(y)).map((id) => [id, 0])]);
-  // 철거권이 남아 있으면 둘 수 있는 수가 있는 것이다
-  assert.ok(wb.canMove(h.st, q, { ticket: true }) && !wb.canMove(h.st, q));
+  assert.equal(h.st.r1.why, 'split');
+  assert.deepEqual(h.st.r1.rows.map((row) => [row.id, row.total]), [[p, 45], ...[q, r].sort((x, y) => h.st.lot.indexOf(x) - h.st.lot.indexOf(y)).map((id) => [id, 2])]);
+
+  // 사방이 막힌 말은 제자리에서도 둘 수 없다. 철거권이 있고 벽 너머 칸이 비어 있으면 둘 수 있다
+  const k = wbOpen(3);
+  const [u] = k.st.order;
+  for (const name of ['D4', 'A1', 'G7', 'A7', 'G1', 'E5']) k.place(name);
+  k.st.pieces = k.st.pieces.filter((x) => x.o !== u || x.c === k.cell('D4'));   // u의 말을 D4 하나만 남긴다
+  for (const d of [0, 1, 2, 3]) k.wall('D4', d);
+  assert.ok(!wb.canMove(k.st, u) && wb.canMove(k.st, u, { ticket: true }));
+  assert.equal(wb.legalMoves(k.st, u).length, 0);
 });
 
 test('벽바둑: 2명이면 네 말씩의 대결만 하고 보상은 없다. 무작위 자동 플레이(전체 2,000판), 벽은 84개를 넘지 않고 말은 겹치지 않는다', () => {
@@ -2439,6 +2468,7 @@ test('벽바둑: 2명이면 네 말씩의 대결만 하고 보상은 없다. 무
       for (const res of [st.r1, st.final]) {
         if (!res) continue;
         if (res.why === 'stuck') stuck++;
+        assert.equal(res.why, 'split', '제자리 벽을 허용한 뒤로는 아무도 못 둬서 끝나는 판이 없다');
         assert.ok(res.rows.every((r, i) => i === 0 || res.rows[i - 1].total >= r.total));
         assert.ok(res.rows.reduce((sum, r) => sum + r.total, 0) <= 49);
       }

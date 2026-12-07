@@ -73,6 +73,9 @@ body.urgent.is-paused::after { display: none; }
 .timer.xl { font-size: 1.5em; } .timer.hot { color: var(--red); } .timer.calm, .timer.calm.hot { color: inherit; font-weight: 700; padding: 0; }   /* 급하지 않은 안내용 시계 */
 
 .join-box { text-align: center; padding: 1em; border: 1px dashed var(--line); border-radius: var(--r); }
+.join-box.has-qr { display: flex; align-items: center; justify-content: center; gap: 2.2em; }
+.join-qr .qr { display: block; width: clamp(9em, 28vh, 16em); height: auto; border-radius: .35em; }   /* 흰 바탕과 빈 테두리는 그림 안에 들어 있다 */
+.join-text { display: flex; flex-direction: column; gap: .2em; min-width: 0; }
 .roster { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5em, 1fr)); gap: .5em; }
 .roster li, .roster .pick { display: flex; align-items: center; gap: .45em; padding: .5em .7em; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); min-width: 0; }
 .roster .pick { width: 100%; font: inherit; color: inherit; cursor: pointer; } .roster .pick.sel { border-color: var(--blue); background: color-mix(in srgb, var(--blue) 22%, var(--panel)); }
@@ -510,6 +513,7 @@ section.check > .panel:first-child { grid-column: 1 / -1; }
   .g-cols, .g-cols.even, section.check { grid-template-columns: 1fr; }
   body.host .rules-body.split { display: flex; }          /* 공용 화면을 폰으로 열었을 때: 규칙과 예시를 위아래로 */
   body.host .topbar .url { display: none; }               /* 좁은 화면에서는 주소를 감추고 방 코드만 보인다 */
+  .join-box.has-qr { flex-direction: column; gap: .8em; } /* 공용 화면을 폰으로 열었을 때: QR 아래에 방 코드 */
   .controls .btn { white-space: nowrap; padding-left: .8em; padding-right: .8em; } .controls .wide { display: none; }
   .bw-left .wide { display: none; } .b2-band .wide { display: none; } .b2-bar i { width: 1.1em; }
   .fs-reveal { grid-template-columns: 1fr; }

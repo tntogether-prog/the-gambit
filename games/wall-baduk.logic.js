@@ -1,5 +1,5 @@
 // 벽바둑 (매뉴얼 16, 시즌 2 방식: 모든 말이 같은 종류) 규칙.
-// 7×7 판에서 말을 한두 걸음 옮긴 뒤 그 말 옆에 벽을 하나 세운다. 서로 다른 사람의 말이 더는 닿을 수 없게 되면 끝나고,
+// 7×7 판에서 말을 두 걸음까지 옮긴 뒤(제자리에 둬도 된다) 그 말 옆에 벽을 하나 세운다. 서로 다른 사람의 말이 더는 닿을 수 없게 되면 끝나고,
 // 내 말이 있는 땅의 넓이로 겨룬다. 3명이면 먼저 두 말씩으로 겨뤄 1위가 빠지고, 남은 둘이 네 말씩으로 한 번 더 겨룬다.
 
 import { rngOf } from '../core/rng.js';
@@ -10,14 +10,14 @@ export const meta = {
   summary: '말을 옮길 때마다 벽을 하나씩 세워 판을 나눕니다. 끝났을 때 내 말이 있는 땅이 가장 넓은 사람이 이깁니다.',
   rules: [
     '7×7 판에 추첨한 순서 1·2·3·3·2·1로 말을 두 개씩 놓고 시작합니다. 판과 순서는 모두에게 보입니다.',
-    '내 차례(90초)에 말 하나를 상하좌우로 한 걸음이나 두 걸음 옮깁니다. 꺾어도 되고, 한 걸음 갔다가 제자리로 돌아와도 됩니다.',
-    '다른 말(내 말도)과 벽은 지나갈 수 없습니다. 옮긴 뒤에는 그 말이 선 칸의 비어 있는 안쪽 변 하나에 벽을 세웁니다.',
+    '내 차례(90초)에 말 하나를 상하좌우로 한 걸음이나 두 걸음 옮깁니다. 꺾어도 되고, 옮기지 않고 제자리에 둬도 됩니다.',
+    '다른 말(내 말도)과 벽은 지나갈 수 없습니다. 옮긴 뒤에는(제자리여도) 그 말이 선 칸의 비어 있는 안쪽 변 하나에 벽을 세웁니다.',
     '벽 철거권은 3인전에서 한 사람에 한 번입니다. 가는 길을 막은 벽 하나를 지우고 지나갑니다.',
     '벽이 없는 길로 서로 다른 사람의 말이 더는 닿을 수 없으면 바로 끝납니다. 먼저 혼자 갇힌 사람은 그때부터 차례를 쉽니다.',
     '내 말이 있는 땅의 칸 수를 모두 더한 것이 점수입니다. 한 땅에 내 말이 둘이어도 한 번만 세고, 말이 없는 땅은 버립니다.',
     '점수가 같으면 가장 큰 땅이 넓은 쪽이 앞섭니다. 그것도 같으면 다음으로 큰 땅을 차례로 비교하고, 끝까지 같으면 미리 뽑아 둔 추첨으로 가립니다.',
     '3인전 1위는 살아남고 피스 1개를 받습니다. 남은 두 사람은 판을 비우고 네 말씩(철거권 없음)으로 한 번 더 겨뤄, 진 사람이 탈락합니다.',
-    '90초를 넘기면 정해진 순서의 첫 수가 대신 놓입니다. 둘 수 있는 수가 없으면 차례가 넘어갑니다. 2명이면 네 말씩의 대결만 합니다.',
+    '90초를 넘기면 정해진 순서의 첫 수가 대신 놓입니다. 2명이면 네 말씩의 대결만 합니다.',
   ],
 };
 
@@ -82,13 +82,14 @@ export function scoreOf(b, pid) {
 }
 
 /**
- * 말 p를 path(방향 한두 개)대로 옮기고 도착한 칸의 wall 방향 변에 벽을 세울 수 있는지 본다.
+ * 말 p를 path(방향 0~2개. 비어 있으면 제자리)대로 옮기고 도착한 칸의 wall 방향 변에 벽을 세울 수 있는지 본다.
+ * 제자리에서 벽만 세우는 수는 12월 6일에 사용자가 허용했다(QUESTIONS 26-마. 매뉴얼은 최소 한 걸음).
  * ticket: 철거권이 남아 있다. brk: 이번에 철거권을 쓴다(길을 막은 벽 하나를 지우고 지나간다).
  */
 export function tryMove(b, p, path, wall, { ticket = false, brk = false } = {}) {
   const piece = b.pieces[p];
   if (!piece) return fail('없는 말입니다');
-  if (!Array.isArray(path) || path.length < 1 || path.length > 2 || path.some((d) => !DIRS[d])) return fail('한 걸음이나 두 걸음만 갈 수 있습니다');
+  if (!Array.isArray(path) || path.length > 2 || path.some((d) => !DIRS[d])) return fail('두 걸음까지만 갈 수 있습니다');
   if (brk && !ticket) return fail('벽 철거권이 없습니다');
   let pos = piece.c, broke = null;
   const cells = [pos];
@@ -115,7 +116,7 @@ export function tryMove(b, p, path, wall, { ticket = false, brk = false } = {}) 
 /** pid가 둘 수 있는 모든 (말, 경로, 벽) 조합. 도착칸, 출발칸, 벽 방향(위·오른쪽·아래·왼쪽) 순으로 늘어놓고, 철거권을 쓰는 수는 맨 뒤에 둔다. */
 export function legalMoves(b, pid, { ticket = false } = {}) {
   const out = [];
-  const paths = [];
+  const paths = [[]];                                                 // 제자리에서 벽만 세우는 수
   for (let a = 0; a < 4; a++) { paths.push([a]); for (let c = 0; c < 4; c++) paths.push([a, c]); }
   b.pieces.forEach((piece, p) => {
     if (piece.o !== pid) return;
@@ -132,13 +133,17 @@ export function legalMoves(b, pid, { ticket = false } = {}) {
   return out;
 }
 
-/** 둘 수 있는 수가 하나라도 있는가. 한 걸음만 갈 수 있으면 방금 지나온 변에 벽을 세울 수 있으므로 한 걸음만 본다. */
+/**
+ * 둘 수 있는 수가 하나라도 있는가. 말이 선 칸에 벽이 없는 안쪽 변이 하나라도 있으면 제자리에서 거기에 벽을 세울 수 있다.
+ * 사방이 막힌 말은 철거권이 있고 벽 너머 칸이 비어 있을 때만 둘 수 있다(지나온 변에 다시 벽을 세운다).
+ */
 export function canMove(b, pid, { ticket = false } = {}) {
   return b.pieces.some((piece, p) => piece.o === pid && [0, 1, 2, 3].some((d) => {
     const e = edgeOf(piece.c, d);
-    if (e < 0 || (b.walls[e] !== null && !ticket)) return false;
+    if (e < 0) return false;
+    if (b.walls[e] === null) return true;
     const nx = neighbor(piece.c, d);
-    return !b.pieces.some((q, k) => k !== p && q.c === nx);
+    return ticket && !b.pieces.some((q, k) => k !== p && q.c === nx);
   }));
 }
 
@@ -181,7 +186,11 @@ function openStage(st, stage, players, now) {
 
 const hasTicket = (st, pid) => st.stage === 1 && !!st.tickets[pid];
 
-/** 다음 차례를 연다. 혼자 갇힌 사람은 쉬고, 둘 수 있는 수가 없는 사람은 넘어간다. 아무도 둘 수 없으면 그대로 정산한다. */
+/**
+ * 다음 차례를 연다. 혼자 갇힌 사람은 쉰다.
+ * 제자리에서 벽을 세울 수 있게 된 뒤로는 남과 같은 땅에 있는 말에 열린 변이 늘 하나는 있어서, 둘 수 없어 넘어가는 일(pass)과
+ * 전원 연속 패스(stuck)는 생기지 않는다. 그래도 그 처리는 그대로 남겨 둔다.
+ */
 function nextTurn(st, after, now) {
   const n = st.players.length;
   const at = st.players.indexOf(after);
@@ -244,7 +253,7 @@ function autoPlace(st, now) {
   doPlace(st, st.cur, free[0], now, true);
 }
 
-/** 시간 초과로 대신 두는 수: 도착칸, 출발칸, 벽 방향(위·오른쪽·아래·왼쪽) 순의 첫 수. 철거권은 다른 수가 없을 때만 쓴다. */
+/** 시간 초과로 대신 두는 수: 도착칸, 출발칸, 벽 방향(위·오른쪽·아래·왼쪽) 순의 첫 수(같으면 걸음이 적은 수). 철거권은 다른 수가 없을 때만 쓴다. */
 function autoMove(st, now) {
   const pid = st.cur;
   const m = legalMoves(st, pid, { ticket: hasTicket(st, pid) })[0];
