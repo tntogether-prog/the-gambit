@@ -401,7 +401,24 @@ button.nm-pt { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .nm-p.s0 { background: #14171d; border: .12em solid #000; } .nm-p.s1 { background: #faf7ef; border: .12em solid #6b5a3c; }
 .nm-p.mini { display: inline-block; width: .8em; box-shadow: none; border-width: .08em; }
 .nm-tray { display: inline-flex; align-items: center; gap: .14em; padding: .16em .22em; background: #c9a36b; border-radius: .35em; vertical-align: middle; }
-.nm-pt.to .nm-p { outline: .16em solid #1257d6; outline-offset: .08em; } .nm-pt.from .nm-hole { background: #1257d6; width: 34%; }
+/* 방금 둔 수(보라): 지나간 길과 가운데 화살촉, 떠난 자리의 점선 고리, 도착한 말의 고리. 내가 고르는 표시(파랑·초록·빨강)와 섞이지 않는 색 */
+.nm-board { --nm-mv: #7b2ff2; }
+.nm-pt > i { grid-area: 1 / 1; }
+.nm-trail { pointer-events: none; } .nm-trail line { stroke: var(--nm-mv); stroke-width: 22; stroke-linecap: round; opacity: .55; } .nm-trail polygon { fill: #4b14a8; }
+.nm-pt.to .nm-p { outline: .2em solid var(--nm-mv); outline-offset: .08em; }
+.nm-pt.from::before { content: ''; position: absolute; inset: 10%; border: .14em dashed var(--nm-mv); border-radius: 50%; }
+.nm-pt.from .nm-hole { background: var(--nm-mv); }
+/* 수가 막 왔을 때 한 번: 옮긴 말은 떠난 자리에서 미끄러져 오고, 놓은 말은 내려앉고, 떼인 말은 흐려지며 사라진다 */
+.nm-pt.arr { z-index: 3; }
+.nm-pt.arr.slide .nm-p { animation: nm-slide .9s cubic-bezier(.45, 0, .25, 1) both; }
+.nm-pt.arr.drop .nm-p { animation: nm-drop .45s ease-out both; }
+.nm-trail.fresh { animation: nm-fade .5s ease-out both; }
+.nm-p.vanish { pointer-events: none; animation: nm-vanish .8s .7s ease-in both; }
+@keyframes nm-slide { from { transform: translate(var(--fx), var(--fy)); } }
+@keyframes nm-drop { from { transform: scale(1.8); opacity: 0; } }
+@keyframes nm-fade { from { opacity: 0; } }
+@keyframes nm-vanish { to { transform: scale(.5); opacity: 0; } }
+.nm-last { margin: 0 0 .35em; min-height: 1.5em; } .nm-key { display: inline-block; width: 1.3em; height: .42em; margin-right: .4em; vertical-align: middle; border-radius: .21em; background: #7b2ff2; opacity: .8; }
 .nm-pt.mill .nm-p { box-shadow: 0 0 0 .12em #fff, 0 0 0 .28em #e8590c; }
 .nm-pt.gone::after, .nm-pt.out::after { content: '✕'; position: absolute; color: #c81e1e; font-weight: 800; font-size: 1.15em; line-height: 1; }
 .nm-pt.go .nm-hole { width: 46%; background: #0b7a52; box-shadow: 0 0 0 .22em #0b7a5240; }

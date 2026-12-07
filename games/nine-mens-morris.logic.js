@@ -171,7 +171,7 @@ export function applyAction(st, pid, a, ctx) {
   if (place) st.hand[side]--;
   st.ply++;
   st.quiet = take === null ? st.quiet + 1 : 0;
-  st.last = { side, from, to, mills, take, skip: mills.length > 0 && !can.length };
+  st.last = { side, from, to, mills, take, skip: mills.length > 0 && !can.length, at: now };   // at: 둔 시각(화면이 방금 온 수에만 움직임을 붙이려고 쓴다)
   st.log.push({ n: st.ply, side, from, to, take, mill: mills.length > 0 });
   if (st.log.length > 12) st.log.shift();
   afterMove(st, side, take !== null, now);

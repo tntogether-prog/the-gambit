@@ -20,18 +20,46 @@ const LINES_SVG = `<svg class="nm-lines" viewBox="0 0 700 700" aria-hidden="true
   <path d="M350 50V250M350 450V650M50 350H250M450 350H650"/></g></svg>`;
 const AXES = `${'ABCDEFG'.split('').map((c, k) => `<small class="nm-ax col" style="left:${colX(k)}%">${c}</small>`).join('')}${[1, 2, 3, 4, 5, 6, 7].map((r) => `<small class="nm-ax row" style="top:${rowY(r)}%">${r}</small>`).join('')}`;
 
+// 방금 둔 수: 옮긴 수는 떠난 자리에서 도착한 자리까지 보라색 길(가운데 화살촉)을 깔고, 떠난 자리에 점선 고리, 도착한 말에 고리를 두른다.
+// 내가 고르는 표시(파랑·초록·빨강)와 섞이지 않게 보라색이고, 내 차례에 고르는 동안에도 보인다.
+// 수가 막 왔을 때(FRESH_MS 안에 그린 화면)만 말이 떠난 자리에서 미끄러져 오고(놓은 수는 내려앉고), 떼인 말이 흐려지며 사라진다.
+const FRESH_MS = 2500;
+const PIECE = 0.8 * 12;                                                // 말 지름(판 너비에 대한 %): 점 12%의 80%
+// 선 그림(nm-lines, 0~700) 안의 좌표
+const sx = (i) => ('ABCDEFG'.indexOf(POINTS[i][0]) + 0.5) * 100;
+const sy = (i) => (7 - Number(POINTS[i][1]) + 0.5) * 100;
+
+/**
+ * 옮긴 수가 지나간 길. 놓은 수에는 길이 없어 빈 그림이다.
+ * 판의 자식 수가 늘 같도록 그림 자체는 늘 두고(화면을 고쳐 그릴 때 점들이 한 칸씩 밀려 갈아 끼워지지 않게), 수마다 data-k를 바꿔 새로 끼운다.
+ */
+function trailSvg(v, fresh) {
+  const m = v.last;
+  const head = `<svg class="nm-lines nm-trail${fresh ? ' fresh' : ''}" data-k="nm-trail-${v.seq}-${v.ply}" viewBox="0 0 700 700" aria-hidden="true">`;
+  if (!m || m.from === null) return `${head}</svg>`;
+  const [x1, y1, x2, y2] = [sx(m.from), sy(m.from), sx(m.to), sy(m.to)];
+  const len = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / len, uy = (y2 - y1) / len;
+  const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+  const at = (a, b) => `${(mx + ux * a - uy * b).toFixed(1)},${(my + uy * a + ux * b).toFixed(1)}`;   // 가운데에서 길 방향으로 a, 옆으로 b
+  return `${head}<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/><polygon points="${at(13, 0)} ${at(-10, 15)} ${at(-10, -15)}"/></svg>`;
+}
+
 /**
  * 판.
  * pick: 폰에서 고르는 중인 것 { side, from, to, take, go(누를 수 있는 빈 점), mine(누를 수 있는 내 말), can(뗄 수 있는 상대 말) }. 없으면 보기만 하는 판.
  */
-function boardHtml(v, pick = null) {
+function boardHtml(v, x, pick = null) {
   const last = v.last;
   const inLastMill = new Set(last ? last.mills.flat() : []);
+  const choosing = pick && (pick.from !== null || pick.to !== null);  // 고르기 시작하면 움직임을 다시 틀지 않는다(누를 때마다 되풀이되지 않게)
+  const fresh = !!(last && last.at && x.now - last.at < FRESH_MS) && !choosing;
   const pts = POINTS.map((name, i) => {
-    const [x, y] = xy(i);
+    const [px, py] = xy(i);
     let s = v.board[i];
     const cls = [];
     let ui = null;
+    let move = '';
+    let vanish = '';
     if (pick) {
       if (pick.from === i && pick.to !== null) { cls.push('leaving'); }
       else if (pick.from === i) cls.push('sel');
@@ -40,17 +68,27 @@ function boardHtml(v, pick = null) {
       if (pick.can.includes(i)) { cls.push('can'); ui = { k: 'take', p: i }; }
       else if (pick.mine.includes(i)) { cls.push('mine'); ui = { k: 'from', p: i }; }
       else if (pick.go.includes(i)) { cls.push('go'); ui = { k: 'to', p: i }; }
-    } else if (last) {
-      if (last.to === i) cls.push('to');
+    }
+    if (last) {
+      if (last.to === i) {
+        cls.push('to');
+        if (fresh) {
+          cls.push('arr', last.from === null ? 'drop' : 'slide');
+          if (last.from !== null) { const [fx, fy] = xy(last.from); move = ` style="--fx:${((fx - px) / PIECE * 100).toFixed(1)}%;--fy:${((fy - py) / PIECE * 100).toFixed(1)}%"`; }
+        }
+      }
       if (last.from === i) cls.push('from');
-      if (last.take === i) cls.push('gone');
+      if (last.take === i && !(pick && (pick.go.includes(i) || pick.to === i))) {   // 내가 갈 수 있는 점이 되면 ✕를 치우고 초록 점만
+        cls.push('gone');
+        if (fresh) vanish = `<i class="nm-p s${1 - last.side} vanish"></i>`;
+      }
       if (inLastMill.has(i) && v.board[i] === last.side) cls.push('mill');
     }
-    const piece = s === null ? '<i class="nm-hole"></i>' : `<i class="nm-p s${s}"></i>`;
-    const style = `style="left:${x}%;top:${y}%"`;
+    const piece = s === null ? `<i class="nm-hole"></i>${vanish}` : `<i class="nm-p s${s}"${move}></i>`;
+    const style = `style="left:${px}%;top:${py}%"`;
     return ui ? `<button class="nm-pt ${cls.join(' ')}" ${style} data-ui='${attr(ui)}' aria-label="${name}">${piece}</button>` : `<span class="nm-pt ${cls.join(' ')}" ${style}>${piece}</span>`;
   });
-  return `<div class="nm-board">${LINES_SVG}${AXES}${pts.join('')}</div>`;
+  return `<div class="nm-board">${LINES_SVG}${trailSvg(v, fresh)}${AXES}${pts.join('')}</div>`;
 }
 
 /** 두 사람의 말과 이긴 판 수. */
@@ -128,7 +166,7 @@ export function publicHtml(v, x) {
   const pills = `<span class="pill">${gameLabel(v)}</span><span class="pill quiet">${placing(v) ? '놓는 단계' : '옮기는 단계'}</span>${countersHtml(v)}`;
   return `<header class="g-head"><h2>나인 멘스 모리스</h2>${v.phase === 'over' ? '' : pills}</header>
     <p class="status nm-status">${statusText(v, x)}</p>
-    <div class="g-cols nm-cols"><div class="nm-main">${boardHtml(v)}</div>
+    <div class="g-cols nm-cols"><div class="nm-main">${boardHtml(v, x)}</div>
       <aside>${playersHtml(v, x)}${historyHtml(v, 3)}${v.phase === 'over' ? '' : `<h4>둔 수</h4>${logHtml(v, v.history.length ? 2 : 3)}`}</aside></div>`;
 }
 
@@ -160,10 +198,12 @@ export function phoneHtml(v, pv, x) {
   const me = sideOf(v, x.me);
   const head = `<p class="status nm-status">${statusText(v, x)}</p>`;
   const foot = `${playersHtml(v, x)}<p class="hint center">${gameLabel(v)}</p>${countersHtml(v) ? `<p class="center">${countersHtml(v)}</p>` : ''}`;
-  if (v.phase === 'over') return `${head}${boardHtml(v)}${playersHtml(v, x)}${historyHtml(v)}`;
-  if (v.phase === 'show') return `${head}${boardHtml(v)}${playersHtml(v, x)}${historyHtml(v)}`;
-  const lastLine = v.last ? `<p class="hint center">방금: ${moveText(v, v.last)}</p>` : '';
-  if (me < 0 || v.cur !== me) return `${head}${boardHtml(v)}${lastLine}${foot}`;
+  if (v.phase === 'over') return `${head}${boardHtml(v, x)}${playersHtml(v, x)}${historyHtml(v)}`;
+  if (v.phase === 'show') return `${head}${boardHtml(v, x)}${playersHtml(v, x)}${historyHtml(v)}`;
+  // 방금 둔 수는 판 바로 위에 판의 보라색 길과 같은 색 표시를 붙여 적는다(예전에는 버튼 아래에 흐린 글씨로 있었다).
+  // 아직 둔 수가 없어도 빈 줄로 자리를 잡아 둔다. 첫 수가 올 때 판이 아래로 밀리지 않게 하려는 것이다
+  const lastLine = `<p class="nm-last center">${v.last ? `<i class="nm-key" aria-hidden="true"></i>방금: ${moveText(v, v.last)}` : ''}</p>`;
+  if (me < 0 || v.cur !== me) return `${head}${lastLine}${boardHtml(v, x)}${foot}`;
 
   // 내 차례: 놓을 점(옮길 말과 갈 점)을 고르고, 밀이 되면 뗄 말을 고른 뒤 맨 아래 버튼으로 둔다
   const isPt = (p) => Number.isInteger(p) && p >= 0 && p < POINTS.length;
@@ -189,9 +229,9 @@ export function phoneHtml(v, pv, x) {
   const label = to === null ? (place ? '놓을 점을 고르세요' : '옮길 말과 갈 점을 고르세요')
     : `${place ? `${POINTS[to]}에 놓기` : `${POINTS[from]} → ${POINTS[to]} 옮기기`}${take !== null ? ` · ${POINTS[take]} 떼기` : can.length ? ' · 뗄 말을 고르세요' : ''}`;
   const anything = from !== null || to !== null;
-  return `${urgent(v.deadline)}${head}${boardHtml(v, pick)}
+  return `${urgent(v.deadline)}${head}${lastLine}${boardHtml(v, x, pick)}
     <p class="hint center nm-hint">${hint}</p>
     <div class="nm-acts"><button class="btn primary wide" ${ready && !x.busy ? '' : 'disabled'} data-send='${attr(action)}' data-clear="1">${label}</button>
       <button class="btn" ${anything ? '' : 'disabled'} data-ui='${attr({ k: 'clr' })}'>다시 고르기</button></div>
-    ${lastLine}${foot}`;
+    ${foot}`;
 }
