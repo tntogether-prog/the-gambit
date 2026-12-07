@@ -39,6 +39,9 @@ export function publicHtml(v, x) {
     <div class="g-cols"><div>${pedestals(v)}${logHtml(v.log, x, '이번 라운드')}${v.phase === 'submit' && v.prev ? logHtml(v.prev.log, x, `${v.prev.round}라운드 결과`) : ''}</div><aside>${seatsHtml(v, x)}</aside></div>`;
 }
 
+/** 공용 화면의 "기다리지 않고 넘기기" 버튼: 바위를 놓는 차례를 시간 초과와 똑같이 지금 처리한다. */
+export function forceInfo(v) { return v.phase === 'place' && v.cur ? { label: '차례 넘기기 (바위를 자동으로 놓음)', confirm: true } : null; }
+
 export const localKey = (v) => `h13:${v.round}:${v.phase}`;
 export function reduceLocal(local, msg) { return msg.k === 'n' ? { ...local, n: msg.n } : { ...local, c: msg.c }; }
 

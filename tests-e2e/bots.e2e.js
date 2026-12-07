@@ -84,6 +84,7 @@ log(`순서 점검: 연습 상대 ${BOTS}명 응답`);
 await hostClick('대기실로');
 
 // ───── 게임 15개 ─────
+let autoSeen = false;
 async function playGame(title, pick, capSec) {
   await hostClick('게임 고르기');
   await host.click(`.game-card:has(h3:text-is("${title}"))`);
@@ -91,7 +92,11 @@ async function playGame(title, pick, capSec) {
   for (const name of pick) await host.click(`.roster .pick:has(.who:text-is("${name}"))`);
   await hostClick('규칙 안내로');
   await host.waitForSelector('.rule-list');
-  await hostClick('게임 시작');
+  if (!autoSeen) {                                                             // 첫 게임: 연습 상대가 "준비됐어요"를 눌러 과반이 되면 저절로 시작한다
+    await host.waitForFunction(() => window.__engine.s.phase === 'play', null, { timeout: 60000 });
+    autoSeen = true;
+    log(`${title}: 규칙 안내에서 연습 상대가 준비 → 자동 시작`);
+  } else await host.click('button:has-text("지금 시작")', { timeout: 5000 }).catch(() => {});   // 그사이 연습 상대가 준비해서 시작됐으면 버튼이 없다
   await host.waitForFunction(() => window.__engine.s.phase === 'play');
   const t0 = Date.now();
   let shotDone = false;

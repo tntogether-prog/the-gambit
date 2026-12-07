@@ -282,6 +282,75 @@ test('점검: 소리·진동 점검은 폰마다 보낸 결과가 공용 화면�
 });
 
 // ───────────────────────── 순서와 마감 ─────────────────────────
+test('규칙 안내: 참가자가 폰에서 준비하면 명단에 모이고, 설명을 다 읽은 뒤 과반이 준비되면 게임이 시작된다', async () => {
+  const w = await openEvening(131, 5);
+  const ids = w.pub.roster.map((r) => r.id);
+  const picked = ids.slice(0, 4);                                    // 4명 게임, 5번째 사람은 관전
+  assert.equal(w.cmd('setup.open').ok, true);
+  assert.equal(w.cmd('setup.game', { id: 'heavy13' }).ok, true);
+  w.cmd('setup.none');
+  for (const uid of picked) w.cmd('setup.toggle', { uid });
+  assert.equal(w.cmd('setup.rules').ok, true);
+  await w.idle(1000);
+  assert.deepEqual(w.pub.rules, { n: 1, read: false, ok: [] });
+  const phone = (uid) => w.phones.find((p) => p.uid === uid).session;
+  // 관전하는 사람은 준비할 수 없다
+  phone(ids[4]).send('rulesOk', { on: true });
+  await w.idle(1500);
+  assert.deepEqual([phone(ids[4]).lastAck.ok, phone(ids[4]).lastAck.msg], [false, '이번 게임 참가자가 아닙니다']);
+  // 설명을 읽는 동안에는 3명(과반)이 준비해도 시작하지 않는다
+  for (const uid of picked.slice(0, 3)) phone(uid).send('rulesOk', { on: true });
+  await w.idle(1500);
+  assert.equal(w.s.phase, 'rules');
+  assert.deepEqual(w.pub.rules.ok, picked.slice(0, 3));
+  assert.equal(phone(picked[0]).pub.rules.ok.length, 3, '폰에도 준비한 사람이 보인다');
+  // 한 사람이 취소해서 2명(절반)이 된 뒤 설명이 끝나면 아직 시작하지 않는다
+  phone(picked[2]).send('rulesOk', { on: false });
+  await w.idle(1500);
+  assert.equal(w.cmd('rules.read', { n: 0 }).ok, false, '지난 안내의 끝 알림은 받지 않는다');
+  assert.equal(w.cmd('rules.read', { n: 1 }).ok, true);
+  assert.deepEqual([w.s.phase, w.pub.rules.read, w.pub.rules.ok.length], ['rules', true, 2]);
+  // 다시 읽기를 누르면 다 읽을 때까지 다시 기다린다
+  assert.equal(w.cmd('rules.reread').ok, true);
+  assert.deepEqual([w.pub.rules.n, w.pub.rules.read], [2, false]);
+  phone(picked[2]).send('rulesOk', { on: true });
+  await w.idle(1500);
+  assert.equal(w.s.phase, 'rules');
+  assert.equal(w.cmd('rules.read', { n: 2 }).ok, true);           // 설명이 끝났고 3/4명이 준비 → 바로 시작
+  assert.equal(w.s.phase, 'play');
+  assert.deepEqual(w.pub.game.players, picked);
+  assert.equal(w.pub.rules, null);
+  await w.idle(1500);
+  assert.equal(phone(picked[3]).pub.phase, 'play');
+  w.cmd('game.abort');
+  // 설명이 먼저 끝나 있으면 과반이 되는 순간(폰의 입력)에 시작한다. 뒤로 가면 준비가 지워진다
+  w.cmd('setup.open'); w.cmd('setup.game', { id: 'heavy13' }); w.cmd('setup.none');
+  for (const uid of picked) w.cmd('setup.toggle', { uid });
+  w.cmd('setup.rules');
+  for (const uid of picked.slice(0, 2)) phone(uid).send('rulesOk', { on: true });
+  await w.idle(1500);
+  assert.equal(w.cmd('rules.back').ok, true);
+  assert.equal(w.cmd('setup.rules').ok, true);
+  assert.deepEqual(w.pub.rules, { n: 1, read: false, ok: [] }, '다시 들어오면 준비를 처음부터 받는다');
+  assert.equal(w.cmd('rules.read', { n: 1 }).ok, true);
+  for (const uid of picked.slice(0, 2)) phone(uid).send('rulesOk', { on: true });
+  await w.idle(1500);
+  assert.equal(w.s.phase, 'rules');
+  phone(picked[3]).send('rulesOk', { on: true });
+  await w.idle(1500);
+  assert.equal(w.s.phase, 'play');
+  assert.equal(phone(picked[3]).lastAck.msg, '준비한 사람이 과반이 되어 게임을 시작합니다');
+  // 공용 화면의 "지금 시작"은 준비와 상관없이 바로 시작한다
+  w.cmd('game.abort');
+  w.cmd('setup.open'); w.cmd('setup.game', { id: 'heavy13' }); w.cmd('setup.none');
+  for (const uid of picked) w.cmd('setup.toggle', { uid });
+  w.cmd('setup.rules');
+  assert.equal(w.cmd('rules.start').ok, true);
+  assert.equal(w.s.phase, 'play');
+  await w.idle(1500);
+  assert.deepEqual(w.mismatches(), []);
+});
+
 test('제출 순서: 늦게 닿은 입력이 서버 시각으로는 더 이르면 그쪽이 득점한다', async () => {
   const w = await openEvening(303, 3);
   const uids = w.pub.roster.map((r) => r.id);

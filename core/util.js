@@ -77,3 +77,6 @@ export const ceilHalf = (n) => Math.ceil(n / 2);
 export function esc(text) {
   return String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 }
+
+/** 과반(절반 초과)이 되는 사람 수. 규칙 안내에서 이만큼 준비하면 자동으로 시작한다. */
+export const majorityOf = (n) => Math.floor(n / 2) + 1;
