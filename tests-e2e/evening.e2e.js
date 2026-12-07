@@ -53,6 +53,10 @@ await host.goto(`${base}/host.html?new=1`);
 await host.waitForSelector('.code.xl');
 const code = (await host.textContent('.code.xl')).trim();
 log(`방 ${code} 생성`);
+// 대기실의 QR 코드: 이 방의 참가 주소로 만든 그림이 보여야 한다(그림을 찍어 읽는 것은 tests/qr.test.js의 설명 참고)
+const joinAddr = await host.getAttribute('.join-qr', 'data-url');
+assert.equal(joinAddr, `${base}/play.html?room=${code}`, '대기실 QR 코드는 이 방의 참가 주소여야 한다');
+assert.ok(await host.$('.join-qr svg.qr path'), '대기실에 QR 코드 그림이 있어야 한다');
 const hostState = () => host.evaluate(() => ({ phase: window.__engine.s.phase, pub: JSON.stringify(window.__engine.pub), game: window.__engine.s.game && window.__engine.s.game.id, players: window.__engine.s.game ? window.__engine.s.game.players : [] }));
 const hostClick = async (text) => { await host.click(`button:has-text("${text}")`); };
 
@@ -62,7 +66,7 @@ for (let i = 0; i < N; i++) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const page = await ctx.newPage();
   watch(page, `폰${i + 1}`);
-  await page.goto(`${base}/play.html?room=${code}`);
+  await page.goto(joinAddr);                                          // QR 코드를 찍은 것처럼 그 주소로 들어온다
   await page.fill('input[name=name]', NAMES[i]);
   await page.click('button:has-text("참가하기")');
   await page.waitForSelector('text=대기실');
