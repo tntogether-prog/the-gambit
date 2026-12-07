@@ -434,6 +434,32 @@ body.host .nm-board { width: min(100%, calc(100dvh - 15.2 * var(--u))); font-siz
 body.phone .nm-board { width: min(100%, 21.5em); } body.phone .nm-status { font-size: 1em; margin: .1em 0 .3em; } body.phone .nm-status .timer.xl { font-size: 1.25em; } body.phone .nm-players { font-size: .88em; }
 .final.g-nine-mens-morris { font-size: .85em; } body.host .final.g-nine-mens-morris .nm-board { width: min(100%, calc(100dvh - 24 * var(--u))); font-size: 1em; }
 
+/* 모노레일 */
+.mr-wrap { max-width: 100%; overflow: auto; display: flex; justify-content: center; }
+.mr-board { --cell: clamp(1.9em, calc((100vw - 1.6em) / var(--cols)), 3.4em); display: grid; grid-template-columns: repeat(var(--cols), var(--cell)); grid-auto-rows: var(--cell); gap: 2px; padding: 2px; margin: 0 auto; }
+body.host .mr-board { --cell: min(calc((100dvh - 16.5 * var(--u)) / var(--rows)), calc(54vw / var(--cols)), 4.6em); }
+.mr-c { position: relative; padding: 0; border: 1px dashed color-mix(in srgb, var(--line) 70%, transparent); border-radius: .2em; background: transparent; font: inherit; color: inherit; }
+.mr-c.on { border: 1px solid var(--line); background: var(--panel2); }
+.mr-c.st { background: color-mix(in srgb, var(--mint) 22%, var(--panel2)); border-color: color-mix(in srgb, var(--mint) 60%, transparent); }
+.mr-c.o0 { background: color-mix(in srgb, var(--amber) 16%, var(--panel2)); } .mr-c.o1 { background: color-mix(in srgb, var(--blue) 18%, var(--panel2)); }
+.mr-c.last { outline: 2px solid var(--amber); outline-offset: -2px; }
+.mr-c.new { border: 2px dashed var(--amber); background: color-mix(in srgb, var(--amber) 10%, transparent); }
+.mr-c.bad { border: 2px dashed var(--red); background: color-mix(in srgb, var(--red) 10%, transparent); }
+button.mr-c.can { cursor: pointer; } button.mr-c.can:active, button.mr-c.new:active { background: var(--panel2); }
+.mr-t { position: absolute; inset: 0; width: 100%; height: 100%; }
+.mr-t .bed { fill: none; stroke: #0c0e13; stroke-width: 2.6; stroke-linecap: butt; } .mr-t .rail { fill: none; stroke: #e6e9ef; stroke-width: 1.3; stroke-linecap: butt; }
+.mr-c.new .mr-t .rail { stroke: var(--amber); } .mr-c.bad .mr-t .rail { stroke: var(--red); }
+.mr-t .stn { fill: var(--mint); } .mr-t text { font-size: 3px; font-weight: 800; text-anchor: middle; fill: #0c0e13; }
+.mr-players { display: flex; flex-direction: column; gap: .35em; } .mr-players li { display: flex; flex-direction: column; gap: .1em; padding: .4em .7em; background: var(--panel); border: 1px solid var(--line); border-radius: .5em; }
+.mr-players li.cur { border-color: var(--amber); } .mr-players li.me { outline: 1px solid var(--blue); } .mr-players .who { display: flex; align-items: center; gap: .4em; } .mr-count { color: var(--dim); font-size: .9em; } .mr-count b { color: var(--ink); }
+.mr-dot { width: .8em; height: .8em; border-radius: .2em; display: inline-block; } .mr-dot.o0 { background: color-mix(in srgb, var(--amber) 60%, var(--panel2)); } .mr-dot.o1 { background: color-mix(in srgb, var(--blue) 60%, var(--panel2)); }
+.mr-last { padding: .35em .6em; background: var(--panel); border-radius: .5em; font-size: .92em; }
+.mr-cols { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+.mr-shapes { display: grid; grid-template-columns: repeat(6, 1fr); gap: .3em; } .mr-shapes .btn { position: relative; aspect-ratio: 1; min-height: 0; padding: 0; } .mr-shapes .btn.on { border-color: var(--amber); background: color-mix(in srgb, var(--amber) 15%, var(--panel2)); }
+.mr-row { display: flex; gap: .4em; } .mr-row .btn.wide { flex: 1; } .mr-ask p { margin: 0 0 .4em; } .mr-hint { margin: -.2em 0; min-height: 1.4em; }
+.mr-example { min-width: 0; } body.host .mr-example { width: 19em; max-width: 100%; } body.host .mr-example .mr-board { --cell: 2.4em; }
+body.phone .mr-status { font-size: 1em; margin: .1em 0 -.2em; } body.phone .mr-status .timer.xl { font-size: 1.25em; } body.phone .mr-players { font-size: .88em; }
+.final.g-monorail { font-size: .85em; } body.host .final.g-monorail .mr-board { --cell: min(calc((100dvh - 24 * var(--u)) / var(--rows)), calc(50vw / var(--cols)), 3.6em); }
 /* 레이저 장기 */
 .lj-wrap { display: grid; grid-template-columns: 1.1em minmax(0, 1fr); grid-template-rows: auto 1.2em; width: min(100%, 24em); margin: 0 auto; }
 .lj-rows { display: grid; grid-template-rows: repeat(8, 1fr); } .lj-colnames { grid-column: 2; display: grid; grid-template-columns: repeat(8, 1fr); }
@@ -468,7 +494,7 @@ body.phone .nm-board { width: min(100%, 21.5em); } body.phone .nm-status { font-
 .lj-hint { margin: -.25em 0; min-height: 1.5em; } .lj-rot { display: grid; grid-template-columns: 1fr 1fr auto; gap: .4em; margin: 0 0 -.3em; } .lj-rot.one .btn:first-child { grid-column: span 2; } .lj-rot .btn { min-height: 2.5em; padding: .3em .5em; white-space: nowrap; } .lj-rot .btn.on { border-color: var(--amber); color: var(--amber); }
 .lj-example { min-width: 0; } .lj-example .lj-wrap { width: min(100%, 17em); } body.host .lj-example { width: 19.5em; max-width: 100%; }
 .lj-names { display: flex; flex-wrap: wrap; gap: .2em .9em; font-size: .85em; } .lj-names li { display: inline-flex; align-items: center; gap: .35em; white-space: nowrap; } .lj-names .lj-p { width: 1.5em; height: 1.5em; }
-body.host .lj-wrap { width: min(100%, calc(100dvh - 17.1 * var(--u))); } body.host .lj-legend { font-size: .78em; gap: .2em; } body.host .lj-example .lj-wrap { width: min(100%, 12.5em); } body.host .lj-example { gap: .4em; padding: .7em .9em; }
+body.host .lj-wrap { width: min(100%, calc(100dvh - 17.1 * var(--u))); } body.host .lj-legend { font-size: .78em; gap: .15em; margin-top: .35em; } body.host .lj-legend li { grid-template-columns: 1.6em minmax(0, 1fr); } body.host .lj-legend .lj-p { width: 1.6em; height: 1.6em; } body.host .lj-example .lj-wrap { width: min(100%, 12.5em); } body.host .lj-example { gap: .4em; padding: .7em .9em; }
 body.phone .lj-wrap { width: min(100%, 23em); } body.phone .lj-status { font-size: 1em; margin: .1em 0 -.2em; flex-wrap: nowrap; white-space: nowrap; } body.phone .lj-status .timer.xl { font-size: 1.25em; } body.phone .lj-players { font-size: .88em; }
 .final.g-laser-janggi { font-size: .85em; } body.host .final.g-laser-janggi .lj-wrap { width: min(100%, calc(100dvh - 24 * var(--u))); } .final.g-laser-janggi .lj-legend, .spectate.g-laser-janggi .lj-legend { display: none; }
 

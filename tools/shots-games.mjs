@@ -744,6 +744,75 @@ const SCENES = {
     await host.waitForSelector('.result');
     await snap(tag, '13-result', room, [O, L]);
   },
+  async monorail() {
+    const tag = 'monorail';
+    let room = await open('모노레일', 2);
+    let { host, phones } = room;
+    await snap(tag, '0-rules', room, [0]);
+    await host.click('button:has-text("게임 시작")');
+    await until(host, () => window.__engine.s.phase === 'play');
+    const uids = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
+    const turnPhone = async (h) => { const g = await st(h); return uids.indexOf(g.phase === 'prove' ? g.pids[g.claim.prover] : g.pids[g.cur]); };
+    const shape = (p, s) => p.click(`.mr-shapes .btn[data-shape="${s}"]`);
+    const cell = (p, x, y) => p.click(`.mr-c[data-x="${x}"][data-y="${y}"]`);
+    const lay = async (p, list) => { for (const [x, y, s] of list) { await shape(p, s); await cell(p, x, y); await sleep(60); } };
+    /** 판을 정해 놓는다(장면을 만들려는 것이고 규칙 숫자는 건드리지 않는다): [x, y, 모양, 놓은 자리]. */
+    const setBoard = (h, list, more = {}) => h.evaluate(([l, m]) => {
+      const e = window.__engine, g = e.s.game.st;
+      g.tiles = [{ x: 0, y: 0, s: 'A', by: null }, { x: 1, y: 0, s: 'B', by: null }, ...l.map(([x, y, s, by]) => ({ x, y, s, by }))];
+      g.used = l.length; Object.assign(g, m); e.dirty = true; e.pump();
+    }, [list, more]);
+    const moved = async (h, n) => until(h, (k) => { const e = window.__engine.s; return e.phase !== 'play' || e.game.st.n !== k || e.game.st.phase !== 'play'; }, n);
+
+    // 첫 차례: 모양을 골라 빈칸 두 곳에 깔아 본다(세로 한 줄)
+    let T = await turnPhone(host);
+    await lay(phones[T], [[-1, 0, 'ES'], [-1, 1, 'NE']]);
+    await snap(tag, '1-first', room, [T, 1 - T]);
+    // ㄴ자로 세 장: 놓을 수 없다는 안내
+    await lay(phones[T], [[0, 1, 'H']]);
+    await snap(tag, '2-bent', room, [T]);
+    await cell(phones[T], 0, 1);                                         // 다시 눌러 뺀다
+    let g = await st(host);
+    await phones[T].click('.mr-go');
+    await moved(host, g.n);
+    // 몇 차례 뒤: 판을 정해 두고 다음 사람이 한 줄 세 장을 깔아 본다
+    await setBoard(host, [[-1, 0, 'ES', 0], [-1, 1, 'NE', 0], [3, 0, 'H', 1], [-2, 1, 'V', 0], [-2, 2, 'V', 0], [2, -1, 'H', 1], [3, -1, 'H', 1]], { n: 4, last: { by: 1, tiles: [[2, -1, 'H'], [3, -1, 'H']] } });
+    T = await turnPhone(host);
+    await lay(phones[T], [[0, 1, 'H'], [1, 1, 'H'], [2, 1, 'WN']]);
+    await snap(tag, '3-line', room, [T, 1 - T]);
+    // 고리 완성 직전: 한 장만 남은 둘레에 마지막 장을 깔고 놓는다
+    await setBoard(host, [[-1, 0, 'ES', 0], [-1, 1, 'NE', 0], [0, 1, 'H', 1], [1, 1, 'H', 1], [2, 1, 'WN', 0]], { n: 6, last: { by: 0, tiles: [[2, 1, 'WN']] } });
+    T = await turnPhone(host);
+    await lay(phones[T], [[2, 0, 'SW']]);
+    await snap(tag, '4-closing', room, [T, 1 - T]);
+    await phones[T].click('.mr-go');
+    await host.waitForSelector('.result');
+    await snap(tag, '5-loop-win', room, [T, 1 - T]);
+
+    // 둘째 방: 불가능 선언과 증명
+    room = await open('모노레일', 2);
+    ({ host, phones } = room);
+    await host.click('button:has-text("게임 시작")');
+    await until(host, () => window.__engine.s.phase === 'play');
+    const uids2 = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
+    const turn2 = async () => { const k = await st(host); return uids2.indexOf(k.phase === 'prove' ? k.pids[k.claim.prover] : k.pids[k.cur]); };
+    // 8×4 둘레(철로 18장)에서 아래 줄 가운데 세 칸을 뺀 15장: 남은 1장으로는 메울 수 없다(매뉴얼 손계산)
+    const path = [[-3, 0, 'ES'], [-2, 0, 'H'], [-1, 0, 'H'], [2, 0, 'H'], [3, 0, 'H'], [4, 0, 'SW'], [4, 1, 'V'], [4, 2, 'V'], [4, 3, 'WN'], [3, 3, 'H'], [-1, 3, 'H'], [-2, 3, 'H'], [-3, 3, 'NE'], [-3, 2, 'V'], [-3, 1, 'V']];
+    await setBoard(host, path.map((t, i) => [...t, i % 2]), { n: 9, last: { by: 0, tiles: [[-1, 3, 'H'], [-2, 3, 'H']] } });
+    T = await turn2();
+    await phones[T].click('.mr-ask-btn');
+    await snap(tag, '6-claim-ask', room, [T, 1 - T]);
+    await phones[T].click('.mr-claim');
+    await until(host, () => window.__engine.s.game.st.phase === 'prove');
+    const P = await turn2();
+    await lay(phones[P], [[1, 3, 'H']]);
+    await snap(tag, '7-prove', room, [P, 1 - P]);
+    await phones[P].click('.mr-go');
+    await snap(tag, '8-prove-ask', room, [P]);
+    await phones[P].click('.mr-prove');
+    await host.waitForSelector('.result');
+    await snap(tag, '9-proof-failed', room, [P, 1 - P]);
+  },
   async 'nine-mens-morris'() {
     const room = await open('나인 멘스 모리스', 2);
     const { host, phones } = room;

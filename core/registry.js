@@ -17,6 +17,7 @@ import * as indianPoker from '../games/indian-poker.logic.js';
 import * as nineMensMorris from '../games/nine-mens-morris.logic.js';
 import * as laserJanggi from '../games/laser-janggi.logic.js';
 import * as doubleSidedPoker from '../games/double-sided-poker.logic.js';
+import * as monorail from '../games/monorail.logic.js';
 
-export const GAME_LIST = [squareCount, heavy13, blackWhite, gyeolHap, twelveJanggi, hexagon, blackWhite2, formulaSignal, timeAuction, russianRoulette, piggyBank, wallBaduk, gradation, indianPoker, nineMensMorris, laserJanggi, doubleSidedPoker];
+export const GAME_LIST = [squareCount, heavy13, blackWhite, gyeolHap, twelveJanggi, hexagon, blackWhite2, formulaSignal, timeAuction, russianRoulette, piggyBank, wallBaduk, gradation, indianPoker, nineMensMorris, laserJanggi, doubleSidedPoker, monorail];
 export const GAMES = new Map(GAME_LIST.map((g) => [g.meta.id, g]));

@@ -1,5 +1,5 @@
 // 실제 브라우저 시험. 로컬 시험 서버를 띄우고 크롬에서 공용 화면 1개(iPad 크기)와 폰 화면 여러 개를 열어
-// 화면의 버튼을 실제로 눌러 가며 입장 → 점검 → 만든 게임 모두(지금 15개)를 끝까지 진행한다. 도중에 폰 끊김, 새로고침, 공용 화면 새로고침을 넣는다.
+// 화면의 버튼을 실제로 눌러 가며 입장 → 점검 → 만든 게임 모두(지금 18개)를 끝까지 진행한다. 도중에 폰 끊김, 새로고침, 공용 화면 새로고침을 넣는다.
 //   npm install            (playwright-core 설치)
 //   node tests-e2e/evening.e2e.js          PHONES=17 SHOTS=폴더 CHROME=크롬경로 HOST_VP=1366x768 로 바꿀 수 있다
 
@@ -374,6 +374,45 @@ async function uiStep() {
     if (raise && r < 0.9) return click(raise) ? '더 걸기' : null;
     return click(byText('.ip-ctl .btn', '포기')) ? '포기' : null;
   }
+  if (g.id === 'monorail') {
+    // 내 차례: 가상 참가자의 판단(core/bots.js)으로 놓을 타일을 정한 뒤, 화면에서 모양을 고르고 칸을 한 장씩 눌러 깔고 "놓기"를 누른다.
+    // 가상 참가자가 불가능을 선언하겠다고 하면 "불가능 선언…"과 확인 버튼을 누른다. 증명할 차례면 고리 찾기로 찾은 답을 깔고 판정을 받는다(못 찾으면 그냥 받는다)
+    const me = v.pids.indexOf(s.uid);
+    if (me < 0) return null;
+    const lay = async (tiles, tag) => {
+      const laid = new Set(all('.mr-c.new').map((e) => `${e.dataset.x},${e.dataset.y}`));
+      const next = tiles.find(([x, y]) => !laid.has(`${x},${y}`));
+      if (!next) return null;
+      const [x, y, sh] = next;
+      click(document.querySelector(`.mr-shapes .btn[data-shape="${sh}"]`));
+      return click(document.querySelector(`.mr-c[data-x="${x}"][data-y="${y}"]`)) ? tag : null;
+    };
+    if (v.phase === 'prove') {
+      if (v.claim.prover !== me) return null;
+      const yes = document.querySelector('.mr-prove');
+      if (yes) return click(yes) ? '판정 받기' : null;
+      const mr = await import('/games/monorail.logic.js');
+      const k = `${g.gid}:${v.n}:p`;
+      if (!window.__mr || window.__mr.key !== k) window.__mr = { key: k, tiles: mr.solve(v.tiles, v.left, { budget: 30000 }) || [] };
+      return (await lay(window.__mr.tiles, '증명 타일 깔기')) || (click(document.querySelector('.mr-go')) ? '다 깔았음' : null);
+    }
+    if (v.phase !== 'play' || v.cur !== me) return null;
+    const claim = document.querySelector('.mr-claim');
+    if (claim) return click(claim) ? '불가능 선언' : null;
+    const k = `${g.gid}:${v.n}`;
+    if (!window.__mr || window.__mr.key !== k) {                         // 새로고침하면 깔던 것이 지워지므로 새로 정한다
+      const [{ BOTS }, { makeRng }] = await Promise.all([import('/core/bots.js'), import('/core/rng.js')]);
+      let a = null;
+      for (let i = 0; !a && i < 20; i++) a = BOTS.monorail(v, pv, s.uid, makeRng(Math.floor(Math.random() * 1e9)), Date.now());
+      window.__mr = { key: k, a };
+    }
+    const a = window.__mr.a;
+    if (!a) return null;
+    if (a.t === 'impossible') return click(document.querySelector('.mr-ask-btn')) ? '불가능 선언 열기' : null;
+    const laid = await lay(a.tiles, '타일 깔기');
+    if (laid) return laid;
+    return click(document.querySelector('.mr-go')) ? '놓기' : null;
+  }
   if (g.id === 'nine-mens-morris') {
     // 내 차례: 놓을 점(옮길 말과 갈 점)을 누르고, 밀이 되면 뗄 상대 말을 누른 뒤 맨 아래 버튼으로 둔다. 밀이 되는 수가 있으면 대개 그 수를 고른다
     if (v.phase !== 'play' || v.pids[v.cur] !== s.uid) return null;
@@ -493,7 +532,7 @@ async function reloadHost() {
   assert.equal(await host.evaluate(() => window.__engine.recovered), true);
 }
 
-// ───── 게임 15개 ─────
+// ───── 게임 18개 ─────
 let pending = [];
 const bg = (promise) => pending.push(promise.catch((e) => errors.push(`끼워 넣은 상황 실패: ${e.message}`)));
 let skipped = false;
@@ -875,6 +914,43 @@ if (N >= 6) {
   assert.equal(r17.eliminated.length, 1);
   assert.ok(seenDp, '카드가 보이는 곳을 한 번은 봤어야 한다');
   log(`  양면포커: ${handsDp}판, 끝난 모양 ${[...kindsDp].join('·')}, 차례인 폰 새로고침 ${turnReloadDp ? '함' : '하기 전에 끝남'}, 차례 넘기기 ${forcedDp ? '함' : '하기 전에 끝남'}`);
+}
+
+// 모노레일: 모양을 고르고 칸을 눌러 철로를 깔고 놓는다. 불가능 선언과 증명, 새로고침과 공용 화면의 시간 초과 처리를 본다
+{
+  const two = pair(7, 15);
+  const seenMr = { board: false, claim: false, kinds: new Set() };
+  let forcedMr = false, turnReloadMr = false;
+  const r18 = await playThrough('모노레일', two, { capSec: 240, shotAt: 10, chaos: async (k) => {
+    const st = await host.evaluate(() => { const g = window.__engine.s.game; if (!g || g.id !== 'monorail') return null; const s = g.st; return { phase: s.phase, n: s.n, cur: s.cur === null ? null : s.pids[s.cur], tiles: s.tiles.length, claim: !!s.claim }; }).catch(() => null);
+    if (!st) return;
+    if (st.claim) seenMr.claim = true;
+    if (!seenMr.board && st.phase === 'play') {                           // 공용 화면과 폰에 같은 타일 수가 그려진다(역 두 칸 포함)
+      const counts = [await host.$$eval('.mr-c.on:not(.new)', (els) => els.length), ...await Promise.all(two.map((p) => p.page.$$eval('.mr-c.on:not(.new)', (els) => els.length).catch(() => -1)))];
+      const again = await host.evaluate(() => window.__engine.s.game.st.tiles.length).catch(() => -1);
+      if (again === st.tiles && counts.every((c) => c === st.tiles)) { seenMr.board = true; log(`  공용 화면과 두 폰에 타일 ${st.tiles}칸이 같게 그려짐(역 2칸 포함)`); }
+    }
+    if (k === 12) { await reloadHost(); log('  공용 화면 새로고침 → 같은 판에서 이어짐'); }
+    if (k >= 6 && !turnReloadMr && st.phase === 'play' && st.cur) {
+      const p = two.find((x) => x.uid === st.cur);
+      turnReloadMr = true;
+      await reloadPhone(p);
+      await p.page.waitForSelector('.mr-board .mr-c');
+      log('  차례인 폰 새로고침 → 깔던 것은 지워지고 같은 차례에서 다시 고름');
+    }
+    if (k >= 30 && !forcedMr && (st.phase === 'play' || st.phase === 'prove') && await host.$('button:has-text("시간 초과로 처리")')) {
+      forcedMr = true;
+      await host.click('button:has-text("시간 초과로 처리")');
+      assert.equal(await host.evaluate(() => window.__engine.s.phase), 'play', '한 번 눌러서는 처리되지 않는다');
+      await host.click('button:has-text("한 번 더 누르면 실행")').catch(() => {});   // 그 사이 폰이 눌러서 끝났으면 버튼이 없다
+      await host.waitForFunction(() => window.__engine.s.phase !== 'play');
+      log('  공용 화면에서 시간 초과로 처리 → 차례인 사람이 짐(증명 중이면 선언한 사람이 이김)');
+    }
+  } });
+  assert.equal(r18.rankings.length, 2);
+  assert.equal(r18.eliminated.length, 1);
+  assert.ok(seenMr.board, '공용 화면과 폰의 판을 한 번은 맞춰 봤어야 한다');
+  log(`  모노레일: ${r18.rankings[0].label}, ${r18.note}, 불가능 선언 ${seenMr.claim ? '있음' : '없음'}, 차례인 폰 새로고침 ${turnReloadMr ? '함' : '하기 전에 끝남'}, 시간 초과 처리 ${forcedMr ? '함' : '하기 전에 끝남'}`);
 }
 
 await settle('마지막 확인');

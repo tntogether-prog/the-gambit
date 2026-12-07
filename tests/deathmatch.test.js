@@ -9,6 +9,7 @@ import { makeRng } from '../core/rng.js';
 import { BOTS, junkAction } from '../core/bots.js';
 import * as lj from '../games/laser-janggi.logic.js';
 import * as dp from '../games/double-sided-poker.logic.js';
+import * as mr from '../games/monorail.logic.js';
 
 const T0 = 1_800_000_000_000;
 // 무작위 판 수. 기본은 빠른 확인용이고, GAMBIT_SCALE=1 로 돌리면 본문에 적힌 판 수를 전부 돈다.
@@ -653,4 +654,225 @@ test('양면포커: 무작위 자동 플레이(전체 1,000경기). 칩 합계�
   }
   for (const k of ['showdown', 'fold', 'double:성공', 'double:실패']) assert.ok(kinds[k] > 0, `${k}로 끝난 판이 나와야 한다: ${JSON.stringify(kinds)}`);
   assert.ok(hows.bust > 0, JSON.stringify(hows));
+});
+
+// ───────────────────────── 모노레일 ─────────────────────────
+/** 시험용 판: 역 두 칸에 [x, y, 모양] 타일들을 더한다(놓은 사람은 0번 자리로 둔다). */
+const mrTiles = (list) => [...mr.startTiles(), ...list.map(([x, y, s]) => ({ x, y, s, by: 0 }))];
+// 매뉴얼 손계산 1의 4×2 둘레: 역 두 칸이 위쪽 가운데, 나머지 둘레 6칸에 철로
+const RECT = [[-1, 0, 'ES'], [2, 0, 'SW'], [-1, 1, 'NE'], [0, 1, 'H'], [1, 1, 'H'], [2, 1, 'WN']];
+
+function mrOpen(config = {}, seed = 4) {
+  const box = { st: mr.createState({ players: people(2), config, seed, now: T0 }) };
+  let now = T0;
+  const g = {
+    box,
+    get st() { return box.st; },
+    get now() { return now; },
+    get a() { return box.st.cur; },                                    // 지금 차례인 자리
+    send: (side, a) => { now += 1000; return act(mr, box, box.st.pids[side], { ...a, n: box.st.n }, now); },
+    place: (side, tiles) => g.send(side, { t: 'place', tiles }),
+    fire: () => { const t = nextTimer(mr, box.st); now = t.at; tick(mr, box, t.id, now); },
+    /** 시험용: 판과 놓은 장수, 차례 수를 정해 놓는다. */
+    set: (list, more = {}) => { Object.assign(box.st, { tiles: mrTiles(list), used: list.length, n: Math.max(1, box.st.n), ...more }); },
+  };
+  return g;
+}
+
+test('모노레일: 처음에는 역 두 칸만 가로로 붙어 있다. 매뉴얼 손계산 (4×2 둘레에서 역 2칸과 철로 6장이면 고리가 완성되고, 마지막으로 놓은 사람이 바로 이긴다)', () => {
+  const g = mrOpen();
+  assert.deepEqual(g.st.tiles.map((t) => [t.x, t.y, t.s]), [[0, 0, 'A'], [1, 0, 'B']]);
+  assert.deepEqual([g.st.phase, g.st.used, g.st.n, mr.publicView(g.st).left], ['play', 0, 0, 16]);
+  assert.ok(g.st.cur === g.st.first && [0, 1].includes(g.st.first), '선은 추첨');
+  assert.deepEqual(mr.loopCheck(mrTiles([])), { ok: false, why: 'open' });
+  assert.deepEqual(mr.loopCheck(mrTiles(RECT)), { ok: true, why: null });
+  assert.deepEqual(mr.loopCheck(mrTiles(RECT.slice(0, 5))), { ok: false, why: 'open' });
+  // 번갈아 놓는다: 세로 두 장, 가로 세 장(아래 줄), 마지막 한 장
+  const a = g.a, b = 1 - a;
+  assert.equal(g.place(a, [[-1, 0, 'ES'], [-1, 1, 'NE']]).ok, true);
+  assert.deepEqual([g.st.cur, g.st.used, g.st.n, g.st.phase], [b, 2, 1, 'play']);
+  assert.equal(g.place(b, [[0, 1, 'H'], [1, 1, 'H'], [2, 1, 'WN']]).ok, true);
+  assert.equal(g.st.phase, 'play', '아직 한 칸이 비어 있다');
+  assert.equal(g.place(a, [[2, 0, 'SW']]).ok, true);
+  assert.deepEqual([g.st.phase, g.st.winner, g.st.why, g.st.used], ['over', a, 'loop', 6]);
+  const r = mr.getResult(g.st);
+  assert.deepEqual([r.rankings[0].ids[0], r.eliminated[0], r.rankings[0].label], [g.st.pids[a], g.st.pids[b], '승리 (고리를 완성함)']);
+});
+
+test('모노레일: 한 번에 1~3장, 두 장 이상이면 빈틈 없는 한 줄, 놓인 타일과 변이 닿아야 한다. 매뉴얼 손계산 (세 장을 ㄴ자로 접어 놓기는 안 된다). 길끼리 이어질 필요는 없다', () => {
+  const g = mrOpen();
+  const a = g.a;
+  const bad = (tiles, re) => assert.match(g.place(a, tiles).error, re, JSON.stringify(tiles));
+  bad([[-1, 0, 'H'], [-1, 1, 'H'], [0, 1, 'H']], /한 줄/);                // ㄴ자
+  bad([[-1, 0, 'H'], [-3, 0, 'H']], /한 줄/);                             // 사이가 빔
+  bad([[-1, 0, 'H'], [-2, 0, 'H'], [-3, 0, 'H'], [-4, 0, 'H']], /3장까지/);
+  bad([], /놓을 칸/);
+  bad([[3, 3, 'H']], /변이 닿아야/);                                      // 대각선 이웃도 닿은 것이 아니다
+  bad([[2, 1, 'H']], /변이 닿아야/);
+  bad([[0, 0, 'H']], /이미 타일이/);
+  bad([[-1, 0, 'H'], [-1, 0, 'V']], /이미 타일이/);
+  bad([[-1, 0, 'X']], /모양/);
+  bad([[-1.5, 0, 'H']], /칸/);
+  bad([[-1, 0]], /알 수 없는/);
+  assert.match(g.send(a, { t: 'place' }).error, /놓을 타일이 없습니다/);
+  assert.match(g.place(1 - a, [[-1, 0, 'H']]).error, /내 차례가 아닙니다/);
+  assert.match(g.send(a, { t: 'impossible' }).error, /아직 아무도/, '아무도 놓지 않았을 때는 불가능을 선언할 수 없다');
+  assert.equal(g.st.used, 0, '거절된 입력은 아무것도 바꾸지 않는다');
+  // 역의 위쪽에 길과 이어지지 않는 세로 타일 세 장을 한 줄로: 변만 닿으면 된다
+  assert.equal(g.place(a, [[0, -1, 'H'], [1, -1, 'H'], [2, -1, 'V']]).ok, true);
+  assert.deepEqual(g.st.last, { by: a, tiles: [[0, -1, 'H'], [1, -1, 'H'], [2, -1, 'V']] });
+  // 새 줄의 한 장만 놓인 타일에 닿아도 된다(바깥으로 뻗는 한 줄)
+  assert.equal(g.place(1 - a, [[2, 0, 'H'], [3, 0, 'H'], [4, 0, 'H']]).ok, true);
+  assert.equal(g.place(a, [[0, -4, 'H']]).error, '이미 놓인 타일과 변이 닿아야 합니다');
+  assert.equal(g.place(a, [[0, -2, 'V'], [0, -3, 'V'], [0, -4, 'V']]).ok, true, '세로 한 줄');
+});
+
+test('모노레일: 매뉴얼 손계산 (역을 지나는 고리와 떨어진 둘째 고리가 남으면 완성이 아니다)', () => {
+  const ring = [[4, 0, 'ES'], [5, 0, 'SW'], [4, 1, 'NE'], [5, 1, 'WN']];   // 역과 떨어진 작은 고리(2×2)
+  assert.deepEqual(mr.loopCheck(mrTiles([...RECT, ...ring])), { ok: false, why: 'split' });
+  const g = mrOpen();
+  const a = g.a;
+  g.set([...RECT.slice(0, 5), ...ring]);
+  assert.equal(g.place(a, [[2, 1, 'WN']]).ok, true, '둘레의 마지막 칸');   // 역의 고리는 닫혔지만 둘째 고리가 남는다
+  assert.deepEqual([g.st.phase, g.st.cur], ['play', 1 - a], '완성이 아니므로 차례가 넘어간다');
+  assert.equal(mr.solve(g.st.tiles, mr.publicView(g.st).left), null, '떨어진 고리는 남은 타일로도 이을 수 없다');
+});
+
+test('모노레일: 매뉴얼 손계산 (15장을 썼고 열린 두 끝 사이를 메우는 데 2칸 넘게 필요하면 남은 1장으로는 안 된다 → 불가능 선언, 증명 실패로 선언한 사람이 이긴다)', () => {
+  // 8×4 둘레(철로 18장)에서 아래 줄 가운데 세 칸을 뺀 15장. 고리의 칸 수는 늘 짝수라서, 열린 두 끝 사이는 2장으로도 메울 수 없고 3장이 든다
+  const path = [[-3, 0, 'ES'], [-2, 0, 'H'], [-1, 0, 'H'], [2, 0, 'H'], [3, 0, 'H'], [4, 0, 'SW'], [4, 1, 'V'], [4, 2, 'V'], [4, 3, 'WN'],
+    [3, 3, 'H'], [-1, 3, 'H'], [-2, 3, 'H'], [-3, 3, 'NE'], [-3, 2, 'V'], [-3, 1, 'V']];
+  assert.equal(path.length, 15);
+  assert.equal(mr.loopCheck(mrTiles(path)).ok, false);
+  const g = mrOpen();
+  g.set(path);
+  const declarer = g.a, prover = 1 - declarer;
+  assert.equal(mr.publicView(g.st).left, 1);
+  assert.equal(mr.solve(g.st.tiles, 1), null, '남은 1장으로는 안 된다');
+  assert.equal(mr.solve(g.st.tiles, 2), null, '2장으로도 안 된다(짝수)');
+  assert.deepEqual(mr.solve(g.st.tiles, 3), [[0, 3, 'H'], [1, 3, 'H'], [2, 3, 'H']], '3장이면 된다');
+  // 차례인 사람이 놓기 전에 불가능을 선언한다 → 방금 놓은 상대가 5분 안에 증명
+  assert.equal(g.send(declarer, { t: 'impossible' }).ok, true);
+  assert.deepEqual([g.st.phase, g.st.claim, g.st.cur, g.st.deadline - g.now], ['prove', { by: declarer, prover }, null, 300000]);
+  assert.match(g.send(declarer, { t: 'place', tiles: [[2, -1, 'H']] }).error, /증명을 기다리는/);
+  assert.match(g.send(declarer, { t: 'prove', tiles: [] }).error, /증명할 사람이 아닙니다/);
+  assert.match(g.send(prover, { t: 'prove', tiles: [[2, 3, 'H'], [1, 3, 'H']] }).error, /남은 타일은 1장/, '남은 장수보다 많이는 낼 수 없다(판정하지 않고 되돌린다)');
+  assert.match(g.send(prover, { t: 'prove', tiles: [[4, 0, 'H']] }).error, /이미 타일이/);
+  assert.equal(g.st.phase, 'prove');
+  assert.equal(g.send(prover, { t: 'prove', tiles: [[2, 3, 'H']] }).ok, true);
+  assert.deepEqual([g.st.phase, g.st.winner, g.st.why, g.st.proof.ok, g.st.proof.why], ['over', declarer, 'failed', false, 'open']);
+  assert.equal(g.st.used, 15, '실패한 증명의 타일은 판에 더하지 않는다');
+  assert.match(mr.getResult(g.st).rankings[0].label, /불가능 선언 뒤 .* 완성해 보이지 못함/);
+});
+
+test('모노레일: 증명할 때는 장수와 한 줄 제한이 없다. 완성해 보이면 증명한 사람이 이긴다. 떨어진 곳에 놓아도 고리만 되면 된다', () => {
+  const g = mrOpen();
+  g.set([[-1, 0, 'ES']]);
+  const declarer = g.a, prover = 1 - declarer;
+  assert.equal(g.send(declarer, { t: 'impossible' }).ok, true);
+  const rest = RECT.slice(1);                                             // 다섯 장, 한 줄이 아님
+  assert.equal(g.send(prover, { t: 'prove', tiles: rest }).ok, true);
+  assert.deepEqual([g.st.winner, g.st.why, g.st.proof.ok, g.st.used], [prover, 'proved', true, 6]);
+  assert.match(mr.getResult(g.st).rankings[0].label, /불가능 선언에 고리를 완성해 보임/);
+});
+
+test('모노레일: 16장을 다 놓았는데 고리가 아니면 마지막에 놓은 사람이 진다. 16번째로 완성하면 이긴다', () => {
+  const g = mrOpen({ rails: 8 });                                         // 시험에서는 철로를 8장으로 줄여 본다
+  g.set(RECT.slice(0, 5).concat([[3, 0, 'H'], [-2, 0, 'H']]));         // 7장
+  const a = g.a;
+  assert.equal(g.place(a, [[2, -1, 'V']]).ok, true);                       // 8번째, 미완성
+  assert.deepEqual([g.st.phase, g.st.winner, g.st.why, g.st.used], ['over', 1 - a, 'out', 8]);
+  assert.match(mr.getResult(g.st).rankings[0].label, /8장을 다 놓았는데|16장을 다 놓았는데/);
+  const h = mrOpen({ rails: 6 });
+  h.set(RECT.slice(0, 5));
+  assert.equal(h.place(h.a, [[2, 1, 'WN'], [3, 1, 'H']]).error, '남은 타일은 1장입니다');
+  const b = h.a;
+  assert.equal(h.place(b, [[2, 1, 'WN']]).ok, true);
+  assert.deepEqual([h.st.winner, h.st.why], [b, 'loop'], '마지막 장으로 완성하면 완성이 먼저다');
+});
+
+test('모노레일: 90초를 넘기면 차례인 사람이 지고, 증명 5분을 넘기면 선언한 사람이 이긴다. 공용 화면의 대신 진행도 같고, 참가자는 보낼 수 없다', () => {
+  const g = mrOpen();
+  const a = g.a;
+  assert.equal(nextTimer(mr, g.st).at - T0, 90000);
+  assert.match(g.send(a, { t: 'force' }).error, /공용 화면에서만/);
+  g.fire();
+  assert.deepEqual([g.st.phase, g.st.winner, g.st.why], ['over', 1 - a, 'time']);
+  assert.match(mr.getResult(g.st).rankings[0].label, /시간 초과/);
+  const h = mrOpen();
+  h.set([[-1, 0, 'ES']]);
+  const d = h.a;
+  h.send(d, { t: 'impossible' });
+  h.fire();
+  assert.deepEqual([h.st.winner, h.st.why, h.st.proof.why], [d, 'proofTime', 'time']);
+  // 대신 진행
+  const k = mrOpen();
+  assert.equal(act(mr, k.box, '@host', { t: 'force' }, T0 + 5).ok, true);
+  assert.equal(k.st.why, 'time');
+  const m = mrOpen();
+  m.set([[-1, 0, 'ES']]);
+  const d2 = m.a;
+  m.send(d2, { t: 'impossible' });
+  assert.equal(act(mr, m.box, '@host', { t: 'force' }, m.now + 5).ok, true);
+  assert.deepEqual([m.st.winner, m.st.why], [d2, 'proofTime']);
+  // 지난 차례의 입력과 시간이 끝난 뒤의 입력은 받지 않는다
+  const q = mrOpen();
+  assert.match(act(mr, q.box, q.st.pids[q.a], { t: 'place', n: 3, tiles: [[-1, 0, 'H']] }, T0 + 1).error, /지난 차례/);
+  assert.match(act(mr, q.box, q.st.pids[q.a], { t: 'place', n: 0, tiles: [[-1, 0, 'H']] }, T0 + 90000).error, /제한시간/);
+});
+
+test('모노레일: 고리 찾기 (빈 판에서 6장이면 되고 5장이면 안 된다. 어긋나게 붙은 타일이 있으면 어떻게 해도 안 된다)', () => {
+  const six = mr.solve(mr.startTiles(), 6);
+  assert.equal(six.length, 6);
+  assert.equal(mr.loopCheck(mrTiles(six)).ok, true);
+  assert.equal(mr.solve(mr.startTiles(), 5), null);
+  assert.equal(mr.solve(mrTiles([[-1, 0, 'V']]), 16), null, '역의 서쪽 출구를 막는 세로 타일');
+  assert.equal(mr.solve(mrTiles([[0, 1, 'V']]), 16), null, '역 아래에서 역을 향하는 타일');
+  // 한 줄 조건을 붙여 찾기: 남은 세 칸이 한 줄이면 찾고, ㄱ자면 못 찾는다
+  assert.deepEqual(mr.solve(mrTiles(RECT.slice(0, 3)), 3, { filter: mr.inLine }), [[0, 1, 'H'], [1, 1, 'H'], [2, 1, 'WN']]);
+  const bent = [[-1, 0, 'ES'], [-1, 1, 'NE'], [0, 1, 'H']];
+  assert.deepEqual(mr.solve(mrTiles(bent), 3), [[1, 1, 'H'], [2, 1, 'WN'], [2, 0, 'SW']]);
+  assert.equal(mr.solve(mrTiles(bent), 3, { filter: mr.inLine }), null);
+});
+
+test('모노레일: 무작위 자동 플레이(전체 1,000경기). 타일은 겹치지 않고, 한 차례에 한 줄 1~3장이며, 이긴 까닭이 판과 맞는다', () => {
+  const whys = {};
+  for (let game = 0; game < runs(1000); game++) {
+    const rng = makeRng(9100 + game);
+    const box = { st: mr.createState({ players: people(2), seed: 300 + game, now: T0 }) };
+    let now = T0;
+    for (let steps = 0; !mr.isOver(box.st); steps++) {
+      assert.ok(steps < 5000, '끝나지 않습니다');
+      const s = box.st;
+      assert.equal(new Set(s.tiles.map((t) => mr.key(t.x, t.y))).size, s.tiles.length, '타일이 겹치면 안 된다');
+      assert.equal(s.tiles.length, s.used + 2);
+      assert.ok(s.used < s.cfg.rails);
+      if (rng.next() < 0.01) { const t = nextTimer(mr, s); now = Math.max(now, t.at); tick(mr, box, t.id, now); continue; }
+      if (rng.next() < 0.03) {
+        const r = act(mr, box, rng.pick(s.pids), junkAction(rng), now);
+        assert.ok(!r || !r.ok, '엉뚱한 입력이 받아들여졌습니다');
+        continue;
+      }
+      const side = s.phase === 'prove' ? s.claim.prover : s.cur;
+      const a = BOTS.monorail(clone(mr.publicView(s)), mr.playerView(s, s.pids[side]), s.pids[side], rng, now);
+      if (!a) continue;
+      now += 500 + rng.int(3000);
+      if (now >= s.deadline) { const t = nextTimer(mr, s); tick(mr, box, t.id, now); continue; }
+      const n = s.n;
+      const r = act(mr, box, s.pids[side], a, now, false);
+      assert.equal(r.ok, true, `${r.error} ${JSON.stringify(a)}`);
+      if (a.t === 'place') {
+        assert.ok(a.tiles.length >= 1 && a.tiles.length <= 3 && mr.inLine(a.tiles));
+        assert.equal(box.st.n, n + 1);
+      }
+    }
+    const st = box.st, result = mr.getResult(st);
+    whys[st.why] = (whys[st.why] || 0) + 1;
+    if (st.why === 'loop' || st.why === 'proved') assert.equal(mr.loopCheck(st.tiles).ok, true);
+    else assert.equal(mr.loopCheck(st.tiles).ok, false);
+    if (st.why === 'failed') assert.equal(mr.loopCheck([...st.tiles, ...st.proof.tiles.map(([x, y, s]) => ({ x, y, s }))]).ok, false);
+    if (st.why === 'loop') assert.equal(st.winner, st.last.by, '마지막으로 놓은 사람이 완성해서 이긴다');
+    assert.deepEqual([result.rankings[0].ids[0], result.eliminated[0]], [st.pids[st.winner], st.pids[1 - st.winner]]);
+  }
+  for (const k of ['loop', 'failed']) assert.ok(whys[k] > 0, `${k}로 끝난 판이 나와야 한다: ${JSON.stringify(whys)}`);
 });

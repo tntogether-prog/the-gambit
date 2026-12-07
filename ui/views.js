@@ -17,6 +17,7 @@ import * as indianPoker from '../games/indian-poker.view.js';
 import * as nineMensMorris from '../games/nine-mens-morris.view.js';
 import * as laserJanggi from '../games/laser-janggi.view.js';
 import * as doubleSidedPoker from '../games/double-sided-poker.view.js';
+import * as monorail from '../games/monorail.view.js';
 
 export const VIEWS = {
   'square-count': squareCount,
@@ -36,4 +37,5 @@ export const VIEWS = {
   'nine-mens-morris': nineMensMorris,
   'laser-janggi': laserJanggi,
   'double-sided-poker': doubleSidedPoker,
+  monorail,
 };

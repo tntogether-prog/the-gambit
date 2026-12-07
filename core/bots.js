@@ -9,6 +9,7 @@ import { BOARDS as HX_BOARDS } from '../games/hexagon.boards.js';
 import { SPARES as FS_SPARES, SYMBOLS as FS_SYMBOLS, judge as fsJudge } from '../games/formula-signal.logic.js';
 import { N as WB_N, legalMoves as wbMoves, edgeOf as wbEdge, neighbor as wbNeighbor } from '../games/wall-baduk.logic.js';
 import { legalActions as ljActions, tryAction as ljTry } from '../games/laser-janggi.logic.js';
+import * as MR from '../games/monorail.logic.js';
 import { POINTS as NM_POINTS, legalMoves as nmMoves, millsAfter as nmMills, boardAfter as nmAfter, removable as nmRemovable } from '../games/nine-mens-morris.logic.js';
 
 const COLORS = ['R', 'G', 'B'];
@@ -191,6 +192,55 @@ export const BOTS = {
     return { t: 'raise', ...base, ...withSide, n: 1 + rng.int(Math.min(room, mine >= 8 ? 5 : 2)) };
   },
 
+  // 모노레일: 한 줄 3장 안에 고리를 완성할 수 있으면 대개 완성한다. 남은 타일로 완성할 수 없다고 확인되면 대개 불가능을 선언한다.
+  // 나머지는 끊긴 끝에 타일을 하나(가끔 곧은 길 두세 장)를 잇거나, 아무 데나 붙인다. 증명할 차례면 찾은 답을 낸다. 가끔 시간을 넘겨 진다.
+  monorail(pub, priv, me, rng) {
+    if (!priv || priv.side === null || pub.phase === 'over') return null;
+    const side = priv.side;
+    if (pub.phase === 'prove') {
+      if (pub.claim.prover !== side || rng.next() < 0.3) return null;
+      const found = MR.solve(pub.tiles, pub.left, { budget: 30000 });
+      return { t: 'prove', n: pub.n, tiles: Array.isArray(found) && rng.next() < 0.9 ? found : [] };
+    }
+    if (pub.cur !== side || rng.next() < 0.15) return null;
+    const base = { n: pub.n };
+    const win = MR.solve(pub.tiles, Math.min(3, pub.left), { budget: 3000, filter: MR.inLine });
+    if (Array.isArray(win) && rng.next() < 0.85) return { t: 'place', ...base, tiles: win };
+    if (pub.n >= 1) {
+      const can = pub.left <= 10 ? MR.solve(pub.tiles, pub.left, { budget: 4000 }) : undefined;
+      if ((can === null && rng.next() < 0.85) || (pub.n >= 3 && rng.next() < 0.03)) return { t: 'impossible', ...base };
+    }
+    const taken = new Set(pub.tiles.map((t) => MR.key(t.x, t.y)));
+    const ends = [];
+    for (const t of pub.tiles) for (const d of MR.dirsOf(MR.exitsOf(t.s))) {
+      const x = t.x + MR.STEP[d][0], y = t.y + MR.STEP[d][1];
+      if (!taken.has(MR.key(x, y))) ends.push({ x, y, d });
+    }
+    let tiles;
+    if (ends.length && rng.next() < 0.8) {
+      const { x, y, d } = rng.pick(ends);
+      const out = rng.pick([d, MR.LEFT[d], MR.RIGHT[d]]);
+      tiles = [[x, y, MR.SHAPE_OF[MR.OPP[d] | out]]];
+      if (out === d && rng.next() < 0.3) {                            // 곧게 두세 장
+        for (let i = 1; i < 1 + rng.int(2) + 1 && tiles.length < pub.left; i++) {
+          const nx = x + MR.STEP[d][0] * i, ny = y + MR.STEP[d][1] * i;
+          if (taken.has(MR.key(nx, ny))) break;
+          tiles.push([nx, ny, MR.SHAPE_OF[MR.OPP[d] | d]]);
+        }
+      }
+    }
+    if (!tiles || MR.checkTiles(pub.tiles, tiles, pub.left, true)) {  // 아무 데나 붙인다: 놓인 타일 옆 빈칸에 아무 모양
+      const free = [];
+      for (const t of pub.tiles) for (const d of [1, 2, 4, 8]) {
+        const x = t.x + MR.STEP[d][0], y = t.y + MR.STEP[d][1];
+        if (!taken.has(MR.key(x, y))) free.push([x, y]);
+      }
+      const [x, y] = rng.pick(free);
+      tiles = [[x, y, rng.pick(Object.keys(MR.SHAPES))]];
+    }
+    return { t: 'place', ...base, tiles };
+  },
+
   // 나인 멘스 모리스: 밀을 만들 수 있으면 대개 만들고, 놓는 단계에서는 상대의 밀을 대개 막는다. 나머지는 무작위. 가끔 90초를 넘겨 그 판을 진다.
   'nine-mens-morris'(pub, priv, me, rng) {
     if (!priv || pub.phase !== 'play' || pub.pids[pub.cur] !== me) return null;
@@ -349,6 +399,7 @@ export function junkAction(rng) {
     { t: 'place', g: -1, n: 0, to: 'A1' }, { t: 'place', g: 1, n: 0, to: 'D4' }, { t: 'place', g: 1, n: -1, to: 'A1' }, { t: 'move', g: 1, n: -1, from: 'A1', to: 'D1' }, { t: 'move', g: 1, n: 0, from: 'A1', to: 'D1', take: 'G7' },
     { t: 'move', g: 1, n: 0, from: 'A1', to: 'B2' }, { t: 'move', g: 1, n: 0, from: 'C3', to: 'C4' }, { t: 'turn', g: 1, n: 0, at: 'A4', cw: true }, { t: 'turn', g: 1, n: 0, at: 'H5', cw: true }, { t: 'turn', g: -1, n: 0, at: 'A1', cw: true }, { t: 'turn', g: 1, n: 0, at: 'Z9' },
     { t: 'double', h: -1, k: 0 }, { t: 'double', h: 1, k: 0 }, { t: 'open', h: 1, k: 0 },
+    { t: 'place', n: -1, tiles: [[-1, 0, 'H']] }, { t: 'place', n: 0, tiles: [[5, 5, 'H']] }, { t: 'place', n: 0, tiles: [[-1, 0, 'Q']] }, { t: 'impossible', n: -1 }, { t: 'impossible', n: 0 }, { t: 'prove', n: 0, tiles: [] },
     { t: 'nope' }, {},
   ]);
 }
