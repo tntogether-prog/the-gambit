@@ -116,7 +116,7 @@ const anteText = (v) => (v.ante < v.anteFull ? `기본금 ${v.ante}개 (칩이 �
 export function publicHtml(v, x) {
   const pills = `<span class="pill">${v.hand} / ${v.maxHands}번째 판</span><span class="pill">${anteText(v)}</span><span class="pill">남은 카드 ${v.deckLeft}장</span><span class="pill quiet">35장 · 판마다 새로 섞음</span>`;
   const side = v.phase === 'over' ? `<p class="hint">마지막 판: ${showText(v)}</p>`
-    : `${actsHtml(v, 6) || `<p class="hint">모두 기본금 ${v.ante}개를 냈습니다.</p>`}
+    : `${actsHtml(v, 5) || `<p class="hint">모두 기본금 ${v.ante}개를 냈습니다.</p>`}
       <p class="hint hs-note">가린 두 장은 각자의 폰에만 보입니다. 포기한 사람의 카드는 열지 않습니다.</p>`;
   return `<header class="g-head"><h2>힛스테이</h2>${v.phase === 'over' ? '' : pills}</header>
     <p class="status hs-status">${statusText(v, x)}</p>
@@ -154,14 +154,14 @@ export function reduceLocal(local, msg) {
 }
 
 /** 내 카드와 합. 가린 두 장에는 파란 테두리를 둔다. */
-function mineHtml(v, pv) {
+function mineHtml(v, pv, opened = false) {
   if (!pv || !pv.cards) return '';
   const over = pv.sum > v.limit;
   const picked = Number.isInteger(pv.pick);
   const size = pv.cards.length >= 6 ? ' n6' : pv.cards.length >= 4 ? ' n4' : '';   // 카드가 늘면 한 줄에 들어가게 줄인다
-  return `<div class="panel hs-mine"><div class="hs-cards big${size}">${pv.cards.map((c, i) => card(c, picked && i < 3 && i !== pv.pick ? 'mine' : '')).join('')}</div>
+  return `<div class="panel hs-mine"><div class="hs-cards big${size}">${pv.cards.map((c, i) => card(c, picked && !opened && i < 3 && i !== pv.pick ? 'mine' : '')).join('')}</div>
     <p>내 합 <b class="${over ? 'hs-over' : ''}">${num(pv.sum)}</b> / 한계 <b>${v.limit}</b>${over ? ' · <span class="hs-over">넘었습니다</span>' : ''}</p>
-    <p class="hint">${picked ? '파란 테두리 두 장은 나만 봅니다' : '아직 아무 카드도 공개되지 않았습니다'}</p></div>`;
+    <p class="hint">${opened ? '카드를 모두 열었습니다' : picked ? '파란 테두리 두 장은 나만 봅니다' : '아직 아무 카드도 공개되지 않았습니다'}</p></div>`;
 }
 
 export function phoneHtml(v, pv, x) {
@@ -173,7 +173,7 @@ export function phoneHtml(v, pv, x) {
   const foot = `${table}${actsHtml(v, 5)}${info}`;
   if (!me) return `${head}${foot}`;
   if (me.out) return `${head}<div class="panel center"><p>칩을 모두 잃었습니다. 남은 판은 지켜볼 수 있습니다.</p></div>${foot}`;
-  if (v.phase === 'show') return `${head}${mineHtml(v, pv)}${foot}`;
+  if (v.phase === 'show') return `${head}${mineHtml(v, pv, !!(v.show && v.show.hands && v.show.hands[x.me]))}${foot}`;
   const dis = x.busy ? 'disabled' : '';
   const base = { h: v.hand, k: v.k };
 
