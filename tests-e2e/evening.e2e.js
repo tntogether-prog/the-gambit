@@ -23,6 +23,7 @@ const original = await readFile(new URL('../config.js', import.meta.url), 'utf8'
 // 돼지 저금통은 의심하는 10초를 1.5초로, 연 컵을 보여 주는 8초를 0.5초로, 40차례를 8차례로 줄인다. 벽바둑은 3인전 결과를 보여 주는 15초를 0.8초로 줄인다.
 // 그라데이션은 공개한 숫자를 보여 주는 6초를 0.5초로, 대국 결과를 보여 주는 12초를 0.8초로 줄인다. 인디언 포커는 판 결과를 보여 주는 8초를 0.7초로, 60판을 12판으로 줄인다. 나인 멘스 모리스는 판 결과를 보여 주는 12초를 0.9초로 줄인다.
 // 힛스테이는 판 결과를 보여 주는 10초를 0.8초로, 80판을 5판으로 줄인다(칩을 모두 잃어 끝나는 흐름은 tests/의 규칙 시험이 본다).
+// 저격 홀덤은 판 결과를 보여 주는 12초를 0.7초로, 50판을 8판으로 줄인다. 벽바둑 II는 3인전 결과를 보여 주는 15초를 0.8초로 줄인다. 수식의 탑은 문제 결과를 보여 주는 12초를 0.7초로, 끝나는 점수 7점을 3점으로, 20문제를 6문제로 줄인다.
 const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 6000, countMs: 700').replaceAll("gapMs: 6000 }", "gapMs: 900 }")
   .replace('hexagon: { memoMs: 30000,', 'hexagon: { mainBoards: 3, memoMs: 1200,')
   .replace("'time-auction': { readyMs: 5000,", "'time-auction': { rounds: 5, readyMs: 1500,")
@@ -32,9 +33,12 @@ const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 6000, cou
   .replace('gradation: { placeMs: 300000, pickMs: 30000, showMs: 6000, betweenMs: 12000 }', 'gradation: { placeMs: 300000, pickMs: 30000, showMs: 500, betweenMs: 800 }')
   .replace("'indian-poker': { betMs: 60000, showMs: 8000 }", "'indian-poker': { betMs: 60000, showMs: 700, maxHands: 12 }")
   .replace("'nine-mens-morris': { turnMs: 90000, showMs: 12000 }", "'nine-mens-morris': { turnMs: 90000, showMs: 900 }")
-  .replace("'hit-stay': { openMs: 45000, turnMs: 45000, showMs: 10000 }", "'hit-stay': { openMs: 45000, turnMs: 45000, showMs: 800, maxHands: 5 }");
+  .replace("'hit-stay': { openMs: 45000, turnMs: 45000, showMs: 10000 }", "'hit-stay': { openMs: 45000, turnMs: 45000, showMs: 800, maxHands: 5 }")
+  .replace("'sniper-holdem': { betMs: 45000, snipeMs: 30000, giveMs: 60000, showMs: 12000 }", "'sniper-holdem': { betMs: 45000, snipeMs: 30000, giveMs: 60000, showMs: 700, maxHands: 8 }")
+  .replace("'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 15000 }", "'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 800 }")
+  .replace("'formula-tower': { bidMs: 300000, underMs: 120000, demoMs: 120000, showMs: 12000 }", "'formula-tower': { bidMs: 300000, underMs: 120000, demoMs: 120000, showMs: 700, goal: 3, maxProblems: 6 }");
 assert.ok(config.includes('showMs: 800, maxHands: 5 }'), '힛스테이 설정을 줄이지 못했습니다');
-assert.ok(config.includes('gapMs: 6000, countMs: 700') && config.includes('gapMs: 900 }') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes('doubtMs: 1500, maxTurns: 8 }') && config.includes('placeMs: 90000, showMs: 800 }') && config.includes('showMs: 500, betweenMs: 800 }') && config.includes('showMs: 700, maxHands: 12 }') && config.includes('turnMs: 90000, showMs: 900 }'), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
+assert.ok(config.includes('gapMs: 6000, countMs: 700') && config.includes('gapMs: 900 }') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes('doubtMs: 1500, maxTurns: 8 }') && config.includes("'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 800 }") && config.includes('placeMs: 90000, showMs: 800 }') && config.includes('showMs: 500, betweenMs: 800 }') && config.includes('showMs: 700, maxHands: 12 }') && config.includes('turnMs: 90000, showMs: 900 }') && config.includes('showMs: 700, maxHands: 8 }') && config.includes('showMs: 700, goal: 3, maxProblems: 6 }'), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
 const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
 const base = `http://127.0.0.1:${relay.port}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
@@ -301,11 +305,12 @@ async function uiStep() {
     if (v.phase === 'put' && v.resets < 2 && !pv.ticket && Math.random() < 0.2) return click(document.querySelector('.pb-ticket .btn')) ? '리셋표 꺼내기' : null;
     return null;
   }
-  if (g.id === 'wall-baduk') {
-    // 내 차례: 빈칸을 골라 말을 놓는다. 옮길 때는 말을 고르고, 밝게 표시된 칸으로 한두 걸음 간 뒤(가끔은 제자리에서), 벽을 세울 쪽을 고르고 맨 아래 버튼을 누른다
+  if (g.id === 'wall-baduk' || g.id === 'wall-baduk-2') {
+    // 내 차례: 빈칸을 골라 말을 놓는다(벽바둑 II는 놓을 말의 종류도 고른다). 옮길 때는 말을 고르고, 밝게 표시된 칸으로 한두 걸음 간 뒤(가끔은 제자리에서), 벽을 세울 쪽을 고르고 맨 아래 버튼을 누른다
     if (v.cur !== s.uid) return null;
     const go = document.querySelector('.btn.primary.wide[data-send]');
     if (go && !go.disabled) return click(go) ? (v.phase === 'place' ? '말 놓기' : '수 두기') : null;
+    if (v.phase === 'place' && document.querySelector('.w2-kinds') && !document.querySelector('.w2-kinds .btn.sel')) return click(any(all('.w2-kinds .btn'))) ? '말 종류 선택' : null;
     if (v.phase === 'place') return click(any(all('.wb-cell[data-ui]'))) ? '빈칸 선택' : null;
     if (v.phase !== 'move') return null;
     const steps = all('.wb-cell[data-go]');
@@ -400,6 +405,63 @@ async function uiStep() {
     }
     if (v.phase === 'hit') return click(byText('.ip-ctl .btn', pv.sum < v.limit ? '한 장 더 받기' : '멈추기')) ? (pv.sum < v.limit ? '한 장 더' : '멈추기') : null;
     return null;
+  }
+  if (g.id === 'sniper-holdem') {
+    // 내 차례: 베팅은 맞추기, 걸기(가끔 +5나 최대를 눌러 개수를 바꾼다), 포기 가운데 하나. 저격은 족보와 숫자를 골라 저격하거나 지나간다. 남는 칩은 +, +5, 모두를 눌러 다 나눈 뒤 보낸다
+    if (v.cur !== s.uid) return null;
+    if (v.phase === 'bet') {
+      const call = byText('.sh-ctl .btn', '맞추기 (');
+      const raise = document.querySelector('.sh-ctl .btn.primary.wide[data-send]');
+      const r = Math.random();
+      if (call && r < 0.55) return click(call) ? '맞추기' : null;
+      if (raise && r < (call ? 0.65 : 0.3)) return click(byText('.sh-raise .btn', v.hand >= 3 && Math.random() < 0.5 ? '최대' : '+5')) ? '개수 바꾸기' : null;
+      if (raise && r < 0.92) return click(raise) ? '걸기' : null;
+      return click(byText('.sh-ctl .btn', '포기')) ? '포기' : null;
+    }
+    if (v.phase === 'snipe') {
+      const go = document.querySelector('.sh-go .btn.primary');
+      if (go && !go.disabled) return click(go) ? '저격' : null;
+      if (Math.random() < 0.5) return click(byText('.sh-go .btn', '지나가기')) ? '지나가기' : null;
+      if (!document.querySelector('.sh-ranks .btn.sel')) return click(any(all('.sh-ranks .btn'))) ? '족보 선택' : null;
+      return click(any(all('.sh-nums .btn:not(:disabled)'))) ? '숫자 선택' : null;
+    }
+    if (v.phase === 'give') {
+      const go = document.querySelector('.sh-give .btn.primary.wide');
+      if (go && !go.disabled) return click(go) ? '나눠 주기' : null;
+      return click(any(all('.sh-give-row .btn:not(:disabled)').filter((e) => e.textContent.trim() !== '−'))) ? '줄 칩 고르기' : null;
+    }
+    return null;
+  }
+  if (g.id === 'formula-tower') {
+    // 부르기: 두 번 안쪽의 수순을 찾아 그 횟수를 누르고 부른다(못 찾으면 1~3 가운데 아무거나). 낮춰 부르기: 더 짧은 수순이 있으면 부르고 없으면 안 부름.
+    // 보여 주기: 찾아 둔 수순대로 블록 → (뒤집기) → 받침 → 두기를 누른다. 수순이 없으면 아무 수나 두고, 가끔 그만둔다
+    const ft = await import('/games/formula-tower.logic.js');
+    const find = (towers, n) => { const go = (t, left) => { if (!left) return ft.hitOf(t, v.target) >= 0 ? [] : null; for (const m of ft.allMoves(t)) { const r = go(ft.moved(t, m), left - 1); if (r) return [m, ...r]; } return null; }; return go(towers, n); };
+    if (v.phase === 'bid' || v.phase === 'under') {
+      if (!v.askers.includes(s.uid) || v.bids.some((b) => b.by === s.uid) || v.passed.includes(s.uid) || Math.random() < 0.4) return null;
+      const send = document.querySelector('.ft-go .btn.primary[data-send]');
+      if (send) return click(send) ? '부르기' : null;
+      const low = v.bids.length ? v.bids[v.bids.length - 1].n : 99;
+      const n = [1, 2].find((k) => find(v.towers, k)) || 0;
+      if (v.phase === 'under' && !(n && n < low)) return click(byText('.ft-go .btn', '안 부름')) ? '안 부름' : null;
+      const pick = n || 1 + Math.floor(Math.random() * 3);
+      return click(all('.ft-nums .btn').find((e) => e.textContent.trim() === String(pick))) ? '횟수 선택' : null;
+    }
+    if (v.phase !== 'demo' || v.demo.by !== s.uid) return null;
+    const go = document.querySelector('.ft-ctl .btn.primary.wide[data-send]');
+    if (go) return click(go) ? '두기' : null;
+    const key = `${g.gid}:${v.no}:${v.demo.moves.length}`;
+    if (!window.__ft || window.__ft.key !== key) {                       // 새로고침하면 고르던 것이 지워지므로 새로 정한다
+      const left = v.demo.n - v.demo.moves.length;
+      const path = left <= 2 ? find(v.towers, left) : null;
+      if (!path && Math.random() < 0.15) return click(byText('.ft-ctl .btn', '그만두기')) ? '그만두기' : null;
+      window.__ft = { key, m: path ? path[0] : any(ft.allMoves(v.towers)) };
+    }
+    const m = window.__ft.m;
+    const tower = all('.ft-towers .ft-tower')[m.from];
+    if (document.querySelector('.ft-tower.from') !== tower || tower.querySelectorAll('.ft-b.sel').length !== m.k) return click(tower.querySelectorAll('button.ft-b')[m.k - 1]) ? '블록 선택' : null;
+    if (m.flip !== !!byText('.ft-tos .btn', '뒤집어서')) return click(byText('.ft-tos .btn', '뒤집')) ? '뒤집기' : null;
+    return click(all('.ft-tos .btn')[m.to]) ? '받침 선택' : null;
   }
   return null;
 }
@@ -645,6 +707,51 @@ if (N >= 6) {
   log(`  벽바둑: 제자리에서 벽만 세운 수 있음, 철거권 사용 ${seenWb.broke ? '있음' : '없음'}, 갇혀서 쉰 차례 ${seenWb.rest ? '있음' : '없음'}`);
 }
 
+// 벽바둑 II: 사각·원형 말을 하나씩 놓고 3인전, 1위를 뺀 두 명이 원형 둘(고정)과 사각 둘씩으로 재대결. 둔 수가 말의 종류에 맞는지, 차례 넘기기와 새로고침을 본다
+{
+  const three = N >= 9 ? phones.slice(6, 9) : phones.slice(0, Math.min(3, N));
+  const seenW2 = { stages: new Set(), bent: false, straight: false };
+  let forcedW2 = false, reloadW2 = false, lastKey = '';
+  const w2 = await import('../games/wall-baduk-2.logic.js');
+  const r12b = await playThrough('벽바둑 II', three, { capSec: 300, shotAt: 30, chaos: async (k) => {
+    const st = await host.evaluate(() => { const g = window.__engine.s.game; return g && g.id === 'wall-baduk-2' ? { phase: g.st.phase, stage: g.st.stage, cur: g.st.cur, turnNo: g.st.turnNo, last: g.st.last, kinds: g.st.pieces.map((p) => `${p.o}:${p.k}`) } : null; }).catch(() => null);
+    if (!st) return;
+    seenW2.stages.add(st.stage);
+    const key = `${st.stage}:${st.turnNo}`;
+    if (st.last && st.last.cells && key !== lastKey) {
+      lastKey = key;
+      const dirs = st.last.cells.slice(1).map((c, i) => [0, 1, 2, 3].find((d) => w2.neighbor(st.last.cells[i], d) === c));
+      assert.equal(w2.shapeError(st.last.k, dirs), null, '둔 수는 말의 종류에 맞아야 한다');
+      if (dirs.length === 2) { if (dirs[0] === dirs[1]) seenW2.straight = true; else seenW2.bent = true; }
+    }
+    if (st.phase === 'move' && st.stage === 2) {
+      const per = {};
+      for (const x of st.kinds) { const [o, kind] = x.split(':'); per[o] = (per[o] || '') + kind; }
+      assert.ok(Object.values(per).every((x) => x.split('ci').length - 1 === 2 && x.split('sq').length - 1 === 2), '재대결은 원형 둘과 사각 둘씩');
+    }
+    if (k === 20) { await reloadHost(); log('  공용 화면 새로고침 → 같은 차례에서 이어짐'); }
+    if (k >= 30 && !forcedW2 && st.phase === 'move' && await host.$('button:has-text("차례 넘기기")')) {
+      forcedW2 = true;
+      await host.click('button:has-text("차례 넘기기")');
+      await host.click('button:has-text("한 번 더 누르면 실행")');
+      await host.waitForFunction(() => { const l = window.__engine.s.game.st.last; return l && l.auto; });
+      log('  공용 화면에서 차례 넘기기 → 정해진 순서의 첫 수를 대신 둠');
+    }
+    if (k >= 45 && !reloadW2 && st.phase === 'move') {
+      const p = three.find((x) => x.uid === st.cur);
+      if (p) { reloadW2 = true; await reloadPhone(p); log('  차례인 폰 새로고침 → 같은 차례에서 다시 고름'); }
+    }
+  } });
+  assert.equal(r12b.rankings.length, three.length);
+  assert.equal(r12b.eliminated.length, 1);
+  if (three.length === 3) {
+    assert.deepEqual([...seenW2.stages].sort(), [1, 2], '3인전과 재대결을 모두 거쳐야 한다');
+    assert.equal(r12b.rewards.length, 2, '3인전 1위와 재대결 승자에게 피스 1개씩');
+  }
+  assert.ok(forcedW2, '차례 넘기기를 한 번은 해 봤어야 한다');
+  log(`  벽바둑 II: 꺾어 간 수 ${seenW2.bent ? '있음' : '없음'}, 곧게 두 칸 간 수 ${seenW2.straight ? '있음' : '없음'}`);
+}
+
 // 그라데이션: 세 명 가운데 두 명씩 숫자를 배치하고 통을 하나씩 내서 겨룬다. 이어서 두 대국을 이긴 사람이 나올 때까지 간다. 차례 넘기기와 새로고침을 본다
 {
   const three = N >= 6 ? phones.slice(3, 6) : phones.slice(0, Math.min(3, N));
@@ -832,6 +939,97 @@ if (N >= 6) {
   assert.equal(r16.eliminated.length, five.length === 5 ? 1 : 0);
   assert.ok(seenHs && turnReloadHs && forcedHs, '카드가 보이는 곳, 차례인 폰 새로고침, 차례 넘기기를 한 번씩은 봤어야 한다');
   log(`  힛스테이: ${handsHs}판, 판이 끝난 모양 ${[...whys].join('·')}`);
+}
+
+// 저격 홀덤: 손패는 각자의 폰에만 보이고 공용 화면에는 뒷면만 나온다. 차례인 폰 새로고침, 공용 화면 새로고침, 차례 넘기기를 본다
+if (N >= 3) {
+  const five = phones.slice(0, Math.min(5, N));
+  let seenSh = false, forcedSh = false, turnReloadSh = false, handsSh = 0, gaveSh = false;
+  const kindsSh = new Set();
+  const r16 = await playThrough('저격 홀덤', five, { capSec: 300, shotAt: 10, chaos: async (k) => {
+    const st = await host.evaluate(() => { const g = window.__engine.s.game; return g && g.id === 'sniper-holdem' ? { phase: g.st.phase, hand: g.st.hand, k: g.st.k, cur: g.st.cur, hole: g.st.hole, inHand: g.st.inHand, kind: g.st.show && g.st.show.kind } : null; }).catch(() => null);
+    if (!st) return;
+    handsSh = Math.max(handsSh, st.hand);
+    if (st.kind) kindsSh.add(st.kind);
+    if (st.phase === 'give') gaveSh = true;
+    if (!seenSh && st.phase === 'bet') {                                     // 고르는 동안: 공용 화면의 손패는 모두 뒷면, 폰에는 내 손패만
+      const faces = await host.$$eval('.sh-seat .sh-hole .sh-card', (els) => els.map((e) => e.className));
+      const again = await host.evaluate(() => { const s = window.__engine.s.game.st; return { phase: s.phase, hand: s.hand, k: s.k }; });
+      if (again.phase === 'bet' && again.hand === st.hand && again.k === st.k) {   // 보는 사이에 차례가 넘어갔으면 다음에 다시 본다
+        assert.ok(faces.length === st.inHand.length * 2 && faces.every((c) => /back/.test(c)), '패를 열기 전에는 공용 화면의 손패가 모두 뒷면이어야 한다');
+        assert.ok(!/hole/.test(await host.evaluate(() => JSON.stringify(window.__engine.pub.game.view))), '패를 열기 전에는 공용 정보에 손패가 없어야 한다');
+        for (const p of five) {
+          const mine = await p.page.evaluate(() => ({ hole: window.__session.priv.view.hole, hand: window.__session.pub.game.view.hand, faces: [...document.querySelectorAll('.sh-mine .sh-card')].map((e) => e.textContent.trim()) }));
+          if (mine.hand !== st.hand) return;
+          assert.deepEqual(mine.hole, st.hole[p.uid], '내 폰에는 내 손패가 보여야 한다');
+          assert.deepEqual(mine.faces, st.hole[p.uid].map(String));
+        }
+        seenSh = true;
+        log('  고르는 동안 공용 화면의 손패는 모두 뒷면, 폰에는 자기 손패만 보임');
+      }
+    }
+    if (k >= 8 && !turnReloadSh && st.phase === 'bet') {                      // 차례인 폰을 새로고침해도 내 손패가 다시 보인다
+      const p = five.find((x) => x.uid === st.cur);
+      turnReloadSh = true;
+      await reloadPhone(p);
+      assert.equal((await p.page.evaluate(() => window.__session.priv.view.hole || [])).length, 2, '새로고침 뒤에도 내 손패가 보여야 한다');
+      log('  차례인 폰 새로고침 → 내 손패가 다시 보임');
+    }
+    if (k === 16) { await reloadHost(); log('  공용 화면 새로고침 → 같은 판에서 이어짐'); }
+    if (k >= 22 && !forcedSh && (st.phase === 'bet' || st.phase === 'snipe') && await host.$('button:has-text("차례 넘기기")')) {
+      forcedSh = true;
+      const key = await host.evaluate(() => { const s = window.__engine.s.game.st; return `${s.hand}:${s.k}:${s.seq}`; });
+      await host.click('button:has-text("차례 넘기기")');
+      await host.click('button:has-text("한 번 더 누르면 실행")').catch(() => {});   // 그 사이 폰이 눌러서 차례가 넘어갔으면 버튼이 바뀌어 있다
+      await host.waitForFunction((was) => { const e = window.__engine.s; if (e.phase !== 'play') return true; const s = e.game.st; return `${s.hand}:${s.k}:${s.seq}` !== was; }, key);
+      log('  공용 화면에서 차례 넘기기 → 포기(저격이면 지나감)로 처리');
+    }
+  } });
+  assert.equal(r16.rankings.length, five.length);
+  assert.equal(r16.eliminated.length, 1);
+  assert.equal(r16.rankings.filter((r) => r.rank === 1).length, five.length - 1, '한 명만 빼고 모두 생존한다');
+  assert.ok(seenSh && turnReloadSh && forcedSh, '손패가 보이는 곳, 차례인 폰 새로고침, 차례 넘기기를 한 번씩은 봤어야 한다');
+  log(`  저격 홀덤: ${handsSh}판, 끝난 모양 ${[...kindsSh].join('·')}, 남는 칩 나누기 ${gaveSh ? '있음' : '없음'}`);
+}
+
+// 수식의 탑: 부르기, 낮춰 부르기, 보여 주기. 문제를 낸 수순은 문제가 끝나기 전에는 공용 정보에 없고 끝나면 공개된다. 보여 주는 폰 새로고침, 공용 화면 새로고침, 시간 초과 처리를 본다
+if (N >= 3) {
+  const three = phones.slice(N - 3);
+  let hiddenFt = false, solFt = false, forcedFt = false, demoReloadFt = false, problemsFt = 0;
+  const whysFt = new Set();
+  const r17 = await playThrough('수식의 탑', three, { capSec: 300, shotAt: 10, chaos: async (k) => {
+    const st = await host.evaluate(() => { const g = window.__engine.s.game; if (!g || g.id !== 'formula-tower') return null; const s = g.st; return { phase: s.phase, no: s.no, by: s.demo && s.demo.by, done: s.demo ? s.demo.moves.length : 0, why: s.last && s.last.why }; }).catch(() => null);
+    if (!st) return;
+    problemsFt = Math.max(problemsFt, st.no);
+    if (st.why) whysFt.add(st.why);
+    if (['bid', 'under', 'demo'].includes(st.phase) && !hiddenFt) {
+      const pub = await host.evaluate(() => JSON.stringify(window.__engine.pub.game.view));
+      assert.ok(!/"sol"/.test(pub), '문제가 끝나기 전에는 문제를 낸 수순이 공용 정보에 없어야 한다');
+      hiddenFt = true;
+    }
+    if (st.phase === 'show' && !solFt && /이 문제를 낼 때 둔 수|매뉴얼 부록의 풀이/.test(await host.textContent('.ft-cols aside').catch(() => ''))) { solFt = true; log('  문제가 끝나면 공용 화면에 문제를 낸 수순이 나옴'); }
+    if (k === 12) { await reloadHost(); log('  공용 화면 새로고침 → 같은 문제에서 이어짐'); }
+    if (!demoReloadFt && st.phase === 'demo') {                             // 보여 주는 폰을 새로고침해도 같은 차례에서 다시 옮긴다
+      const p = three.find((x) => x.uid === st.by);
+      demoReloadFt = true;
+      await reloadPhone(p);
+      await p.page.waitForSelector('.ft-towers button.ft-b, .ft-target');
+      log('  보여 주는 폰 새로고침 → 같은 차례에서 다시 고름');
+    }
+    if (k >= 20 && !forcedFt && st.phase === 'demo' && await host.$('button:has-text("시간 초과로 처리")')) {
+      const no = st.no;
+      forcedFt = true;
+      await host.click('button:has-text("시간 초과로 처리")');
+      await host.click('button:has-text("한 번 더 누르면 실행")').catch(() => {});   // 그 사이 다 옮겼으면 버튼이 바뀌어 있다
+      await host.waitForFunction((n) => { const e = window.__engine.s; return e.phase !== 'play' || e.game.st.phase !== 'demo' || e.game.st.no !== n; }, no);
+      log('  공용 화면에서 시간 초과로 처리 → 보여 주던 사람의 실패');
+    }
+  } });
+  assert.equal(r17.rankings.length, 3);
+  assert.equal(r17.eliminated.length, 1);
+  assert.equal(r17.rewards.length, 1, '1위에게 피스 3개');
+  assert.ok(hiddenFt && solFt && demoReloadFt && forcedFt, '수순이 숨는 것과 공개되는 것, 보여 주는 폰 새로고침, 시간 초과 처리를 한 번씩은 봤어야 한다');
+  log(`  수식의 탑: ${problemsFt}문제, 문제가 끝난 모양 ${[...whysFt].join('·')}`);
 }
 
 await settle('마지막 확인');

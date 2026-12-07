@@ -24,9 +24,12 @@ const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 1500, cou
   .replace('gradation: { placeMs: 300000, pickMs: 30000, showMs: 6000, betweenMs: 12000 }', 'gradation: { placeMs: 300000, pickMs: 30000, showMs: 500, betweenMs: 800 }')
   .replace("'indian-poker': { betMs: 60000, showMs: 8000 }", "'indian-poker': { betMs: 60000, showMs: 700 }")
   .replace("'nine-mens-morris': { turnMs: 90000, showMs: 12000 }", "'nine-mens-morris': { turnMs: 90000, showMs: 900 }")
-  .replace("'hit-stay': { openMs: 45000, turnMs: 45000, showMs: 10000 }", "'hit-stay': { openMs: 45000, turnMs: 45000, showMs: 800, maxHands: 8 }");   // 힛스테이는 판 결과를 보여 주는 10초를 0.8초로, 80판을 8판으로 줄인다
+  .replace("'hit-stay': { openMs: 45000, turnMs: 45000, showMs: 10000 }", "'hit-stay': { openMs: 45000, turnMs: 45000, showMs: 800, maxHands: 8 }")   // 힛스테이는 판 결과를 보여 주는 10초를 0.8초로, 80판을 8판으로 줄인다
+  .replace("'sniper-holdem': { betMs: 45000, snipeMs: 30000, giveMs: 60000, showMs: 12000 }", "'sniper-holdem': { betMs: 45000, snipeMs: 30000, giveMs: 60000, showMs: 600, maxHands: 12 }")
+  .replace("'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 15000 }", "'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 800 }")
+  .replace("'formula-tower': { bidMs: 300000, underMs: 120000, demoMs: 120000, showMs: 12000 }", "'formula-tower': { bidMs: 300000, underMs: 120000, demoMs: 120000, showMs: 600, goal: 3, maxProblems: 8 }");
 assert.ok(config.includes('showMs: 800, maxHands: 8 }'), '힛스테이 설정을 줄이지 못했습니다');
-assert.ok(config.includes('gapMs: 1500, countMs: 700') && config.includes('gapMs: 900') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes('doubtMs: 1500, maxTurns: 8 }') && config.includes('placeMs: 90000, showMs: 800 }') && config.includes('showMs: 500, betweenMs: 800 }') && config.includes('showMs: 700 }') && config.includes('turnMs: 90000, showMs: 900 }'), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
+assert.ok(config.includes('gapMs: 1500, countMs: 700') && config.includes('gapMs: 900') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes('doubtMs: 1500, maxTurns: 8 }') && config.includes('placeMs: 90000, showMs: 800 }') && config.includes('showMs: 500, betweenMs: 800 }') && config.includes('showMs: 700 }') && config.includes('turnMs: 90000, showMs: 900 }') && config.includes('showMs: 600, maxHands: 12 }') && config.includes('showMs: 600, goal: 3, maxProblems: 8 }') && config.includes("'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 800 }"), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
 const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
 const base = `http://127.0.0.1:${relay.port}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
@@ -151,6 +154,15 @@ const r16 = await playGame('힛스테이', [1, 2, 3, 4, 5].map(bot), 300);
 assert.equal(r16.rankings.length, 5);
 assert.equal(r16.eliminated.length, 1);
 assert.equal(r9.eliminated.length, 1);
+const r17 = await playGame('저격 홀덤', [1, 2, 3, 4, 5].map(bot), 300);       // 판 결과를 보여 주는 12초를 0.6초로, 50판을 12판으로 줄였다
+assert.equal(r17.rankings.length, 5);
+assert.equal(r17.eliminated.length, 1);
+const r18 = await playGame('벽바둑 II', [9, 1, 2].map(bot), 300);            // 3인전 결과를 보여 주는 15초를 0.8초로 줄였다
+assert.equal(r18.rankings.length, 3);
+assert.equal(r18.eliminated.length, 1);
+const r19 = await playGame('수식의 탑', [6, 7, 8].map(bot), 300);              // 문제 결과를 보여 주는 12초를 0.6초로, 7점을 3점으로, 20문제를 8문제로 줄였다
+assert.equal(r19.rankings.length, 3);
+assert.equal(r19.eliminated.length, 1);
 
 // ───── 빠르기 바꾸기, 한 명 더, 모두 내보내기 ─────
 await botsPage.selectOption('select[data-act=speed]', 'normal');
