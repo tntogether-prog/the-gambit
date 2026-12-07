@@ -833,7 +833,7 @@ if (N >= 6) {
     if (k >= 30 && !forcedW2 && st.phase === 'move' && await host.$('button:has-text("차례 넘기기")')) {
       forcedW2 = true;
       await host.click('button:has-text("차례 넘기기")');
-      await host.click('button:has-text("한 번 더 누르면 실행")');
+      await host.click('.controls.ask button.danger');
       await host.waitForFunction(() => { const l = window.__engine.s.game.st.last; return l && l.auto; });
       log('  공용 화면에서 차례 넘기기 → 정해진 순서의 첫 수를 대신 둠');
     }
@@ -1030,7 +1030,7 @@ if (N >= 6) {
     if (k >= 26 && !forcedHs && turn && await host.$('button:has-text("차례 넘기기")')) {
       forcedHs = true;
       await host.click('button:has-text("차례 넘기기")');
-      await host.click('button:has-text("한 번 더 누르면 실행")').catch(() => {});   // 그 사이 폰이 눌러서 차례가 넘어갔으면 버튼이 바뀌어 있다
+      await host.click('.controls.ask button.danger', { timeout: 3000 }).catch(() => {});   // 그 사이 폰이 눌러서 차례가 넘어갔으면 버튼이 바뀌어 있다
       await host.waitForFunction((b) => { const g = window.__engine.s.game; return window.__engine.s.phase !== 'play' || !g || g.st.k !== b.k || g.st.hand !== b.hand || g.st.seq !== b.seq; }, { hand: st.hand, k: st.k, seq: st.seq });
       log('  공용 화면에서 차례 넘기기 → 포기 또는 멈춤으로 처리');
     }
@@ -1080,7 +1080,7 @@ if (N >= 3) {
       forcedSh = true;
       const key = await host.evaluate(() => { const s = window.__engine.s.game.st; return `${s.hand}:${s.k}:${s.seq}`; });
       await host.click('button:has-text("차례 넘기기")');
-      await host.click('button:has-text("한 번 더 누르면 실행")').catch(() => {});   // 그 사이 폰이 눌러서 차례가 넘어갔으면 버튼이 바뀌어 있다
+      await host.click('.controls.ask button.danger', { timeout: 3000 }).catch(() => {});   // 그 사이 폰이 눌러서 차례가 넘어갔으면 버튼이 바뀌어 있다
       await host.waitForFunction((was) => { const e = window.__engine.s; if (e.phase !== 'play') return true; const s = e.game.st; return `${s.hand}:${s.k}:${s.seq}` !== was; }, key);
       log('  공용 화면에서 차례 넘기기 → 포기(저격이면 지나감)로 처리');
     }
@@ -1120,7 +1120,7 @@ if (N >= 3) {
       const no = st.no;
       forcedFt = true;
       await host.click('button:has-text("시간 초과로 처리")');
-      await host.click('button:has-text("한 번 더 누르면 실행")').catch(() => {});   // 그 사이 다 옮겼으면 버튼이 바뀌어 있다
+      await host.click('.controls.ask button.danger', { timeout: 3000 }).catch(() => {});   // 그 사이 다 옮겼으면 버튼이 바뀌어 있다
       await host.waitForFunction((n) => { const e = window.__engine.s; return e.phase !== 'play' || e.game.st.phase !== 'demo' || e.game.st.no !== n; }, no);
       log('  공용 화면에서 시간 초과로 처리 → 보여 주던 사람의 실패');
     }
@@ -1158,7 +1158,7 @@ if (N >= 3) {
       forcedLj = true;
       await host.click('button:has-text("시간 초과로 처리")');
       assert.equal(await host.evaluate(() => window.__engine.s.phase), 'play', '한 번 눌러서는 처리되지 않는다');
-      await host.click('button:has-text("한 번 더 누르면 실행")').catch(() => {});   // 그 사이 폰이 눌러서 판이 끝났으면 버튼이 없다
+      await host.click('.controls.ask button.danger', { timeout: 3000 }).catch(() => {});   // 그 사이 폰이 눌러서 판이 끝났으면 버튼이 없다
       await host.waitForFunction(() => window.__engine.s.phase !== 'play');
       log('  공용 화면에서 시간 초과로 처리 → 차례였던 사람이 짐');
     }
@@ -1210,7 +1210,7 @@ if (N >= 3) {
       forcedDp = true;
       const seq = await host.evaluate(() => window.__engine.s.game.st.seq);
       await host.click('button:has-text("차례 넘기기")');
-      await host.click('button:has-text("한 번 더 누르면 실행")').catch(() => {});   // 그 사이 폰이 눌러서 판이 넘어갔으면 버튼이 바뀌어 있다
+      await host.click('.controls.ask button.danger', { timeout: 3000 }).catch(() => {});   // 그 사이 폰이 눌러서 판이 넘어갔으면 버튼이 바뀌어 있다
       await host.waitForFunction((n) => window.__engine.s.game.st.seq > n || window.__engine.s.phase !== 'play', seq);
       log('  공용 화면에서 차례 넘기기 → 포기(양면 선언에 답할 차례였으면 공개)로 처리');
     }
@@ -1247,7 +1247,7 @@ if (N >= 3) {
       forcedMr = true;
       await host.click('button:has-text("시간 초과로 처리")');
       assert.equal(await host.evaluate(() => window.__engine.s.phase), 'play', '한 번 눌러서는 처리되지 않는다');
-      await host.click('button:has-text("한 번 더 누르면 실행")').catch(() => {});   // 그 사이 폰이 눌러서 끝났으면 버튼이 없다
+      await host.click('.controls.ask button.danger', { timeout: 3000 }).catch(() => {});   // 그 사이 폰이 눌러서 끝났으면 버튼이 없다
       await host.waitForFunction(() => window.__engine.s.phase !== 'play');
       log('  공용 화면에서 시간 초과로 처리 → 차례인 사람이 짐(증명 중이면 선언한 사람이 이김)');
     }
