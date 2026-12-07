@@ -168,6 +168,34 @@ export const BOTS = {
     return { t: 'raise', ...base, n: 1 + rng.int(Math.min(room, priv.see <= 4 ? 5 : 2)) };
   },
 
+  // 힛스테이: 공개할 카드는 대개 가장 작은 것을 고른다. 합이 한계에 못 미치면 더 받고, 넘었으면 −1을 바라고 반쯤 더 받는다.
+  // 합이 한계에 가까우면 더 걸고, 넘었으면 자주 포기한다. 가끔 45초를 넘겨 포기나 멈춤이 된다.
+  'hit-stay'(pub, priv, me, rng) {
+    if (!priv || !priv.cards) return null;
+    const seat = pub.seats.find((x) => x.id === me);
+    if (!seat || seat.out) return null;
+    if (pub.phase === 'open') {
+      if (priv.pick !== null || rng.next() < 0.3) return null;
+      const low = priv.cards.indexOf(Math.min(...priv.cards.slice(0, 3)));
+      return { t: 'open', h: pub.hand, i: rng.next() < 0.6 ? low : rng.int(3) };
+    }
+    if ((pub.phase !== 'bet' && pub.phase !== 'hit') || pub.cur !== me) return null;
+    if (rng.next() < 0.2) return null;
+    const base = { h: pub.hand, k: pub.k };
+    const gap = pub.limit - priv.sum;                                // 0이면 꼭 맞고, 음수면 한계를 넘었다
+    if (pub.phase === 'hit') {
+      if (gap === 0) return { t: 'stay', ...base };
+      const more = gap < 0 ? 0.5 : Math.min(0.95, 0.25 + gap * 0.2);
+      return { t: rng.next() < more ? 'hit' : 'stay', ...base };
+    }
+    const need = pub.top - seat.bet;                                 // 맞추려면 더 내야 하는 칩
+    const room = pub.cap - pub.top;                                  // 더 걸 수 있는 칩
+    const good = gap >= 0 && gap <= 2;
+    if (rng.next() < (gap < 0 ? 0.45 : good ? 0.03 : 0.12)) return { t: 'fold', ...base };
+    if (room >= 1 && rng.next() < (good ? 0.45 : 0.15)) return { t: 'raise', ...base, n: 1 + rng.int(Math.min(room, good ? 4 : 2)) };
+    return { t: need > 0 ? 'call' : 'check', ...base };
+  },
+
   // 나인 멘스 모리스: 밀을 만들 수 있으면 대개 만들고, 놓는 단계에서는 상대의 밀을 대개 막는다. 나머지는 무작위. 가끔 90초를 넘겨 그 판을 진다.
   'nine-mens-morris'(pub, priv, me, rng) {
     if (!priv || pub.phase !== 'play' || pub.pids[pub.cur] !== me) return null;
@@ -309,6 +337,7 @@ export function junkAction(rng) {
     { t: 'place', m: -1, nums: [0, 1, 2, 3, 4, 5, 6] }, { t: 'place', m: 1, nums: [9, 9, 9, 9, 9, 9, 9] }, { t: 'place', m: 1, nums: [0, 1, 2, 3, 7, 9, 9] }, { t: 'pick', m: -1, r: 0, i: 0 }, { t: 'pick', m: 1, r: 0, i: 7 },
     { t: 'raise', h: -1, k: 0, n: 1 }, { t: 'raise', h: 1, k: 0, n: 0 }, { t: 'raise', h: 1, k: 0, n: 999 }, { t: 'call', h: -1, k: 0 }, { t: 'fold', h: -1, k: 0 }, { t: 'fold', h: 1, k: -1 },
     { t: 'place', g: -1, n: 0, to: 'A1' }, { t: 'place', g: 1, n: 0, to: 'D4' }, { t: 'place', g: 1, n: -1, to: 'A1' }, { t: 'move', g: 1, n: -1, from: 'A1', to: 'D1' }, { t: 'move', g: 1, n: 0, from: 'A1', to: 'D1', take: 'G7' },
+    { t: 'open', h: -1, i: 0 }, { t: 'open', h: 1, i: 5 }, { t: 'hit', h: -1, k: 0 }, { t: 'stay', h: 1, k: -1 }, { t: 'check', h: -1, k: 0 },
     { t: 'nope' }, {},
   ]);
 }
