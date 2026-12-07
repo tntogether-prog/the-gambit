@@ -8,23 +8,22 @@ import { rngOf } from '../core/rng.js';
 export const meta = {
   id: 'formula-tower', name: '수식의 탑', kind: 'prison', source: '매뉴얼 07',
   minPlayers: 2, maxPlayers: 3, parity: 'any', needsOrder: true,
-  summary: '블록을 옮겨 목표 값과 층수가 모두 맞는 탑을 만듭니다. 몇 번에 만들지 먼저 부르고, 부른 횟수에 딱 맞춰 보여 줘야 합니다.',
+  summary: '몇 번 옮겨 목표 값과 층수의 탑을 만들지 먼저 부르고, 딱 그 횟수로 옮겨 보여 줍니다.',
   rules: [
-    '받침 A~D에 블록 12개가 쌓여 있습니다. 맨 위가 숫자이고 그 아래가 모두 연산 블록(+3, ×2 등)인 탑은 위에서부터 읽어 값을 냅니다. 곱셈을 먼저 계산합니다. 예: 2, +3, ×2는 2+3×2=8이고 3층.',
-    '문제마다 목표 값과 층수가 나옵니다. 탑 하나를 그 값과 층수로 만들 수 있는 이동 횟수를 찾아, 5분 안에 가장 먼저 부릅니다. 아무도 부르지 않으면 0점으로 넘어갑니다.',
-    '한 번의 이동: 한 탑의 맨 위부터 원하는 개수만큼 한 묶음으로 들어 다른 받침에 얹습니다. 묶음을 뒤집어 얹어도 됩니다. 두 개 이상을 제자리에서 뒤집는 것도 한 번입니다.',
-    '누가 부르면 2분 동안 다른 사람이 한 번씩 더 적은 횟수를 부를 수 있습니다. 가장 적게 부른 사람이 2분 안에 직접 옮겨 보여 줍니다.',
-    '부른 횟수와 정확히 같게 옮겨야 합니다. 더 적게 옮겨 만들어도 실패이고, 다 옮겼을 때 목표 탑이 없어도 실패입니다. 한 번 둔 수는 물릴 수 없습니다.',
-    '처음 부른 사람이 보여 주면 성공 +1점, 실패 −1점입니다. 낮춰 불러 가져간 사람은 성공 +2점, 실패 −2점입니다. 옮긴 탑은 실패해도 그대로 다음 문제로 이어집니다.',
-    '누가 7점이 되면 끝납니다. 3명이면 혼자 꼴찌인 사람이 탈락하고 1위가 피스 3개를 받습니다. 꼴찌가 둘이면 둘이서 추가 문제를 풀어 먼저 성공한 사람이 생존합니다.',
-    '20문제까지 7점이 나오지 않으면 그때의 점수로 순위를 정하고, 같으면 추첨합니다. 2명이 하면 7점을 먼저 낸 사람이 이기고 탈락은 없습니다.',
+    '받침 A~D에 블록 12개가 있습니다. 맨 위가 숫자이고 그 아래가 모두 연산 블록인 탑만 값을 가집니다. 위에서부터 읽고 곱셈을 먼저 합니다.',
+    '문제마다 목표 값과 층수가 나옵니다. 그 탑을 몇 번 옮겨 만들 수 있는지 5분 안에 가장 먼저 부릅니다. 아무도 안 부르면 0점입니다.',
+    '한 번 옮기기: 한 탑의 맨 위부터 원하는 개수를 한 묶음으로 다른 받침에 얹습니다. 뒤집어 얹어도 되고, 두 개 이상을 제자리에서 뒤집어도 한 번입니다.',
+    '누가 부르면 2분 동안 다른 사람이 한 번씩 더 적게 부를 수 있습니다. 가장 적게 부른 사람이 2분 안에 딱 그 횟수만큼 옮겨 보여 줍니다(더 적게 옮겨도 실패).',
+    '처음 부른 사람은 성공 +1점, 실패 −1점. 낮춰 가져간 사람은 +2점, −2점. 옮긴 탑은 다음 문제로 이어집니다.',
+    '7점이 나오면 혼자 꼴찌인 사람이 탈락하고 1위가 피스 3개를 받습니다. 꼴찌가 둘이면 둘이서 추가 문제를 풀어 먼저 성공한 사람이 생존합니다.',
+    '20문제까지 7점이 없으면 그때 점수로 순위를 정합니다(같으면 추첨). 2명이면 7점을 먼저 낸 사람이 이기고 탈락은 없습니다.',
   ],
 };
 
 // bidMs: 첫 사람이 부를 때까지(매뉴얼 5분). underMs: 낮춰 부르는 시간(매뉴얼 2분). demoMs: 보여 주는 시간(매뉴얼 2분). showMs: 결과를 보여 주는 시간.
 // goal: 끝나는 점수(매뉴얼 7점). maxProblems: 문제 수 한도(매뉴얼 20문제). maxBid: 부를 수 있는 가장 큰 횟수(매뉴얼에 없어 정한 값).
 // extraMax: 꼴찌를 가리는 추가 문제 수 한도(매뉴얼에 없어 정한 값. 넘으면 추첨). pieces: 3명일 때 1위가 받는 피스(매뉴얼 3개).
-const DEFAULTS = { bidMs: 300000, underMs: 120000, demoMs: 120000, showMs: 12000, goal: 7, maxProblems: 20, maxBid: 20, extraMax: 5, pieces: 3 };
+const DEFAULTS = { bidMs: 300000, underMs: 120000, demoMs: 120000, showMs: 12000, goal: 7, maxProblems: 20, maxBid: 10, extraMax: 5, pieces: 3 };
 /** 문제를 낼 때 한 번의 시도에서 아무렇게나 옮겨 보는 횟수(제가 정한 값). */
 const WALKS = 40;
 const ok = (note) => ({ ok: true, note });
@@ -163,7 +162,7 @@ function endProblem(st, why, now) {
   const d = st.demo;
   const delta = !d ? 0 : (d.first ? 1 : 2) * (why === 'ok' ? 1 : -1);
   if (d && !st.extra) st.score[d.by] += delta;                         // 추가 문제는 점수를 바꾸지 않는다(먼저 성공한 사람이 생존)
-  st.last = { no: st.no, target: st.target, why, by: d ? d.by : null, n: d ? d.n : null, first: d ? d.first : null, done: d ? d.moves.length : 0, delta: st.extra ? 0 : delta, hit: hitOf(st.towers, st.target), sol: st.sol, made: st.made, extra: !!st.extra };
+  st.last = { no: st.no, target: st.target, why, by: d ? d.by : null, n: d ? d.n : null, first: d ? d.first : null, done: d ? d.moves.length : 0, moves: d ? d.moves : [], delta: st.extra ? 0 : delta, hit: hitOf(st.towers, st.target), sol: st.sol, made: st.made, extra: !!st.extra };
   if (st.extra) st.extra.n++;
   Object.assign(st, { phase: 'show', deadline: now + st.cfg.showMs, demo: null });
 }

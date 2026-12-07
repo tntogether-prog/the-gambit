@@ -28,6 +28,7 @@ import * as ip from '../games/indian-poker.logic.js';
 import * as nm from '../games/nine-mens-morris.logic.js';
 import * as sh from '../games/sniper-holdem.logic.js';
 import * as ft from '../games/formula-tower.logic.js';
+import * as w2 from '../games/wall-baduk-2.logic.js';
 
 const T0 = 1_800_000_000_000;
 // 무작위 판 수. 기본은 빠른 확인용이고, GAMBIT_SCALE=1 로 돌리면 본문에 적힌 판 수(네모 세기 1만 판 등)를 전부 돈다.
@@ -2480,6 +2481,155 @@ test('벽바둑: 2명이면 네 말씩의 대결만 하고 보상은 없다. 무
   assert.ok(broke > 0 && rested > 0 && moves > 0, '철거권 사용과 쉬는 차례가 한 번은 나와야 한다');
 });
 
+// ───────────────────────── 벽바둑 II ─────────────────────────
+// 판, 벽, 땅 세기, 순위는 벽바둑과 같다(위의 벽바둑 시험). 여기서는 말의 종류와 가는 길, 놓는 순서, 재대결의 고정 말, 보상을 본다.
+function w2Open(n = 3, config = {}) {
+  const box = { st: w2.createState({ players: people(n), config, seed: 5, now: T0 }) };
+  let now = T0;
+  const cell = w2.cellOf;
+  return {
+    box, cell,
+    get st() { return box.st; },
+    get now() { return now; },
+    place: (name, kind, by = null) => { now += 1000; return act(w2, box, by || box.st.cur, { t: 'place', s: box.st.stage, k: box.st.placeNo, c: cell(name), kind }, now); },
+    move: (pid, from, path, wall, brk = false) => { now += 1000; return act(w2, box, pid, { t: 'move', s: box.st.stage, k: box.st.turnNo, p: box.st.pieces.findIndex((q) => q.c === cell(from)), path, wall, brk }, now); },
+    fire: () => { const t = nextTimer(w2, box.st); now = t.at; tick(w2, box, t.id, now); },
+    wall: (name, d, by = 'X') => { const e = w2.edgeOf(cell(name), d); assert.ok(e >= 0); box.st.walls[e] = by; },
+    at: (name) => box.st.pieces.find((q) => q.c === cell(name)) || null,
+  };
+}
+
+test('벽바둑 II: 3인전은 1·2·3·3·2·1로 사각과 원형을 하나씩 놓는다(어느 것을 먼저 놓을지 고른다). 같은 종류를 두 번은 못 놓는다', () => {
+  const g = w2Open(3);
+  const [a, b, c] = g.st.order;
+  assert.deepEqual(g.st.seq, [a, b, c, c, b, a]);
+  assert.equal(g.place('C3', 'tri').ok, false, '없는 종류');
+  assert.equal(g.place('C3').ok, false, '종류를 고르지 않음');
+  assert.equal(g.place('C3', 'sq').ok, true);
+  assert.equal(g.place('D3', 'ci').ok, true);
+  assert.equal(g.place('E5', 'ci').ok, true);
+  assert.match(g.place('E6', 'ci').error, /원형 말은 이미/);
+  assert.equal(g.place('E6', 'sq').ok, true);
+  assert.deepEqual(w2.publicView(g.st).players.find((p) => p.id === b).kinds, ['sq'], 'b는 사각만 남았다');
+  assert.equal(g.place('D5', 'sq').ok, true);
+  assert.equal(g.place('C5', 'ci').ok, true);
+  assert.deepEqual(['C3', 'D3', 'E5', 'E6', 'D5', 'C5'].map((n) => [g.at(n).o, g.at(n).k]), [[a, 'sq'], [b, 'ci'], [c, 'ci'], [c, 'sq'], [b, 'sq'], [a, 'ci']]);
+  assert.equal(g.st.phase, 'move');
+  assert.equal(g.st.cur, a);
+});
+
+test('벽바둑 II: 매뉴얼 손계산 (원형 말 C3→C4→D4는 꺾어서 되고, 사각 말은 같은 길이 안 되어 한 방향으로 다시 정한다). 사각은 곧게 두 칸, 원형은 곧게 두 칸이 안 된다. 둘 다 제자리 벽은 된다', () => {
+  const g = w2Open(3);
+  const [a, b, c] = g.st.order;
+  for (const [name, kind] of [['C3', 'ci'], ['G1', 'ci'], ['G7', 'ci'], ['A7', 'sq'], ['G4', 'sq'], ['A1', 'sq']]) assert.equal(g.place(name, kind).ok, true);
+  assert.equal(g.move(a, 'C3', [2, 2], 1).ok, false, '원형 말은 곧게 두 칸을 못 간다');
+  assert.equal(g.move(a, 'C3', [2, 0], 1).ok, false, '원형 말은 되돌아올 수 없다');
+  assert.equal(g.move(a, 'C3', [2, 1], 1).ok, true, '원형 C3 → C4 → D4');
+  assert.equal(g.at('D4').o, a);
+  assert.deepEqual(g.st.last.cells.map(w2.cellName), ['C3', 'C4', 'D4']);
+  assert.equal(g.st.last.k, 'ci');
+  // b의 차례(사각 G4)
+  assert.equal(g.st.cur, b);
+  assert.match(g.move(b, 'G4', [3, 0], 0).error, /사각 말은 한 방향/, '사각 말은 꺾지 못한다');
+  assert.equal(g.move(b, 'G4', [3, 3], 0).ok, true, '사각 G4 → F4 → E4');
+  assert.equal(g.at('E4').k, 'sq');
+  // c의 차례(원형 G7): 제자리에서 벽만 세운다
+  assert.equal(g.move(c, 'G7', [], 0).ok, true);
+  assert.equal(g.at('G7').o, c);
+  // a의 사각 말 A1: 곧게 한 칸도 된다
+  assert.equal(g.move(a, 'A1', [1], 2).ok, true);
+  assert.equal(g.at('B1').k, 'sq');
+  assert.equal(w2.shapeError('sq', [1, 1]), null);
+  assert.equal(w2.shapeError('ci', [0, 3]), null);
+  assert.ok(w2.shapeError('ci', [3, 1]));
+});
+
+test('벽바둑 II: 재대결은 원형 둘(선 B2·F6, 후 F2·B6)을 고정하고 사각 둘씩을 선·후·후·선으로 놓는다. 3인전 1위와 재대결 승자가 피스 1개씩', () => {
+  const g = w2Open(3);
+  const [a, b, c] = g.st.order;
+  for (const [name, kind] of [['B3', 'sq'], ['D4', 'ci'], ['G7', 'ci'], ['F1', 'sq'], ['D5', 'sq'], ['A1', 'ci']]) assert.equal(g.place(name, kind).ok, true);
+  for (let r = 1; r <= 7; r++) { if (r !== 4) g.wall('B' + r, 1); g.wall('E' + r, 1); }   // 벽바둑 시험과 같은 판: B4와 C4 사이만 열어 둔다
+  assert.equal(g.move(a, 'B3', [2], 1).ok, true);                          // 사각 B3 → B4, 오른쪽을 막는다
+  assert.equal(g.st.phase, 'between');
+  const rows = g.st.r1.rows;
+  assert.equal(rows[0].id, b);
+  const [second, third] = rows.slice(1).map((r) => r.id);
+  g.fire();
+  assert.equal(g.st.stage, 2);
+  assert.deepEqual(['B2', 'F6', 'F2', 'B6'].map((n) => [g.at(n).o, g.at(n).k]), [[second, 'ci'], [second, 'ci'], [third, 'ci'], [third, 'ci']]);
+  assert.deepEqual(g.st.seq, [second, third, third, second]);
+  assert.match(g.place('A1', 'ci').error, /사각 말만/);
+  for (const name of ['A1', 'G1', 'A7', 'G7']) assert.equal(g.place(name, 'sq').ok, true);
+  assert.equal(g.st.phase, 'move');
+  assert.equal(g.st.cur, second);
+  assert.ok(w2.publicView(g.st).players.every((p) => !p.ticket), '재대결에는 철거권이 없다');
+  for (const col of 'ABCDEF') g.wall(col + '3', 2);
+  g.st.pieces = [{ o: second, c: g.cell('B2'), k: 'ci' }, { o: second, c: g.cell('G2'), k: 'sq' }, { o: third, c: g.cell('B6'), k: 'ci' }, { o: third, c: g.cell('F6'), k: 'ci' }];
+  assert.equal(g.move(second, 'G2', [2], 2).ok, true);                     // 사각 G2 → G3, 아래쪽을 막아 끝낸다
+  assert.equal(g.st.phase, 'over');
+  const res = w2.getResult(g.st);
+  assert.deepEqual(res.rankings.map((r) => [r.ids[0], r.rank]), [[b, 1], [third, 2], [second, 3]]);
+  assert.deepEqual(res.eliminated, [second]);
+  assert.deepEqual(res.rewards, [
+    { ids: [b], amount: 1, unit: '피스', note: '매뉴얼 기준(3인전 1위)' },
+    { ids: [third], amount: 1, unit: '피스', note: '매뉴얼 기준(재대결 승리)' },
+  ]);
+});
+
+test('벽바둑 II: 시간 초과면 첫 빈칸에 남은 종류 가운데 사각부터 놓고, 말의 종류에 맞는 정해진 첫 수를 둔다', () => {
+  const g = w2Open(3);
+  const first = g.st.cur;
+  g.fire();
+  assert.equal(g.at('A1').o, first);
+  assert.equal(g.at('A1').k, 'sq');
+  for (let k = 0; k < 4; k++) g.fire();
+  g.fire();                                                                 // 마지막(순서 1번의 두 번째 말). 칸 이름 순서는 A1, A2, …, A7, B1, …
+  assert.equal(g.at('A6').o, first);
+  assert.equal(g.at('A6').k, 'ci', '사각을 이미 놓았으면 원형');
+  assert.equal(g.st.phase, 'move');
+  const expect = w2.legalMoves(g.st, g.st.cur, { ticket: true })[0];
+  g.fire();
+  assert.equal(g.st.last.auto, true);
+  assert.deepEqual([g.st.last.p, g.st.last.wall, g.st.last.cells.length - 1], [expect.p, expect.wall, expect.path.length], '정해진 순서의 첫 수');
+  assert.equal(g.st.walls.filter((w) => w !== null).length, 1);
+});
+
+test('벽바둑 II: 2명이면 재대결만 하고 승자가 피스 1개. 무작위 자동 플레이(전체 2,000판), 모든 수가 말의 종류에 맞고 말은 겹치지 않는다', () => {
+  const g = w2Open(2);
+  assert.equal(g.st.stage, 2);
+  assert.deepEqual(g.st.pieces.map((p) => p.k), ['ci', 'ci', 'ci', 'ci']);
+  let moves = 0, bent = 0, straight2 = 0, broke = 0;
+  for (const n of [2, 3]) {
+    for (let seed = 1; seed <= runs(1000); seed++) {
+      let lastTurn = '';
+      const { st, result } = playOut(w2, n, seed, { maxSteps: 60000, check: (s, pub) => {
+        const cells = s.pieces.map((p) => p.c);
+        assert.equal(new Set(cells).size, cells.length, '말이 겹치지 않는다');
+        for (const id of s.players) {
+          const mine = s.pieces.filter((p) => p.o === id).map((p) => p.k).sort().join();
+          if (s.phase !== 'place') assert.equal(mine, s.stage === 1 ? 'ci,sq' : 'ci,ci,sq,sq', '3인전은 사각·원형 하나씩, 재대결은 원형 둘과 사각 둘');
+        }
+        if (s.phase === 'move') assert.ok(!w2.separated(s) && w2.legalMoves(s, s.cur, { ticket: s.stage === 1 && s.tickets[s.cur] }).length > 0, '차례인 사람은 둘 수 있다');
+        const key = `${s.stage}:${s.turnNo}`;
+        if (key !== lastTurn && s.last && s.last.cells) {
+          lastTurn = key;
+          moves++;
+          const dirs = s.last.cells.slice(1).map((c, i) => [0, 1, 2, 3].find((d) => w2.neighbor(s.last.cells[i], d) === c));
+          assert.equal(w2.shapeError(s.last.k, dirs), null, '둔 수는 말의 종류에 맞는다');
+          if (dirs.length === 2) { if (dirs[0] === dirs[1]) straight2++; else bent++; }
+          if (s.last.broke !== null) broke++;
+        }
+        assert.equal(JSON.stringify(pub.pieces), JSON.stringify(s.pieces));
+      } });
+      assert.equal(result.eliminated.length, 1);
+      assert.equal(result.rankings.length, n);
+      assert.equal(result.rewards.length, n === 3 ? 2 : 1);
+      assert.equal(st.final.why, 'split');
+    }
+  }
+  assert.ok(moves > 0 && bent > 0 && straight2 > 0 && broke > 0, '꺾는 수, 곧게 두 칸, 철거권이 한 번은 나와야 한다');
+});
+
 // ───────────────────────── 그라데이션 ─────────────────────────
 // 통 번호는 왼쪽부터 0~6. 색은 0·6 진한 회색, 1·5 회색, 2·4 연한 회색, 3 흰색.
 function grOpen(n = 3, config = {}) {
@@ -3717,7 +3867,7 @@ test('수식의 탑: 한 문제의 흐름 (가장 먼저 부르기, 2분 동안 
   assert.ok(!/"sol"/.test(JSON.stringify(ft.publicView(g.st))), '문제를 만든 수순은 끝나기 전에는 나가지 않는다');
   assert.equal(g.bid(a, 0).ok, false);
   assert.equal(g.bid(a, 2.5).ok, false);
-  assert.match(g.bid(a, 21).error, /1부터 20까지/);
+  assert.match(g.bid(a, 11).error, /1부터 10까지/);
   assert.equal(g.pass(a).ok, false, '아직 아무도 부르지 않았다');
   assert.equal(g.move(a, 'A', 1, 'D').ok, false);
   assert.equal(g.bid(a, 4).ok, true);

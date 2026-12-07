@@ -8,6 +8,7 @@ import { findLines, LINES as HX_LINES } from '../games/hexagon.logic.js';
 import { BOARDS as HX_BOARDS } from '../games/hexagon.boards.js';
 import { SPARES as FS_SPARES, SYMBOLS as FS_SYMBOLS, judge as fsJudge } from '../games/formula-signal.logic.js';
 import { N as WB_N, legalMoves as wbMoves, edgeOf as wbEdge, neighbor as wbNeighbor } from '../games/wall-baduk.logic.js';
+import { legalMoves as w2Moves, kindsLeft as w2Kinds } from '../games/wall-baduk-2.logic.js';
 import { POINTS as NM_POINTS, legalMoves as nmMoves, millsAfter as nmMills, boardAfter as nmAfter, removable as nmRemovable } from '../games/nine-mens-morris.logic.js';
 import { RANKS as SH_RANKS, SNIPE_MIN as SH_MIN, evaluate as shEvaluate } from '../games/sniper-holdem.logic.js';
 import { allMoves as ftMoves, moved as ftMoved, hitOf as ftHit } from '../games/formula-tower.logic.js';
@@ -114,16 +115,19 @@ export const BOTS = {
   },
 
   // 벽바둑: 놓을 때는 아무 빈칸, 옮길 때는 "내 말이 남의 말보다 먼저 닿는 칸"이 가장 많아지는 수를 고른다. 가끔은 아무 수나 둔다(철거권도 그때 쓴다).
-  'wall-baduk'(pub, priv, me, rng) {
+  // 벽바둑 II도 같은 판단을 쓴다(둘 수 있는 수만 말의 종류에 맞게 다르고, 놓을 때 남은 종류 가운데 아무거나 고른다).
+  'wall-baduk'(pub, priv, me, rng, now, memo, ii = false) {
     if (!priv || pub.cur !== me) return null;
     if (rng.next() < 0.3) return null;
     if (pub.phase === 'place') {
       const taken = new Set(pub.pieces.map((p) => p.c));
       const free = Array.from({ length: WB_N * WB_N }, (_, i) => i).filter((i) => !taken.has(i));
-      return { t: 'place', s: pub.stage, k: pub.placeNo, c: rng.pick(free) };
+      const a = { t: 'place', s: pub.stage, k: pub.placeNo, c: rng.pick(free) };
+      if (ii) a.kind = rng.pick(w2Kinds(pub, me));
+      return a;
     }
     if (pub.phase !== 'move') return null;
-    const moves = wbMoves(pub, me, { ticket: priv.ticket });
+    const moves = (ii ? w2Moves : wbMoves)(pub, me, { ticket: priv.ticket });
     if (!moves.length) return null;
     let m = rng.pick(moves);
     if (rng.next() < 0.8) {
@@ -139,6 +143,7 @@ export const BOTS = {
     }
     return { t: 'move', s: pub.stage, k: pub.turnNo, p: m.p, path: m.path, wall: m.wall, brk: m.brk };
   },
+  'wall-baduk-2'(pub, priv, me, rng, now, memo) { return BOTS['wall-baduk'](pub, priv, me, rng, now, memo, true); },
 
   // 그라데이션: 규칙에 맞는 배치를 아무렇게나 고르고(가끔 5분을 넘겨 0~6이 된다), 낼 차례에는 남은 통 가운데 아무거나 낸다.
   gradation(pub, priv, me, rng) {

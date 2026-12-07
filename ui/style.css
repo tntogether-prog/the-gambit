@@ -351,6 +351,11 @@ body.phone .wb-status { font-size: 1em; margin: .1em 0 .3em; flex-wrap: nowrap; 
 body.host .wb-board { width: min(100%, calc(100dvh - 15.6 * var(--u))); font-size: 1.25em; } .wb-cols { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
 body.phone .wb-board { width: min(100%, 21.5em); } body.phone .wb-players { font-size: .9em; }
 .final.g-wall-baduk { font-size: .85em; } .final.g-wall-baduk .wb-board { width: min(100%, calc(100dvh - 17 * var(--u))); }
+/* 벽바둑 II: 판과 벽은 벽바둑(wb-)과 같고, 사각 말은 네모로 그린다 */
+.wb-p.sq { border-radius: .18em; width: 62%; }
+.w2-kinds { display: grid; grid-template-columns: auto 1fr 1fr; align-items: center; gap: .4em; } .w2-kinds .btn { gap: .45em; padding: .55em .3em; } .w2-kinds .btn.sel { border-color: var(--amber); background: #3a2c0c; }
+.w2-shape { width: 1em; height: 1em; border: .14em solid currentColor; border-radius: 50%; } .w2-shape.sq { border-radius: .15em; }
+.final.g-wall-baduk-2 { font-size: .85em; } .final.g-wall-baduk-2 .wb-board { width: min(100%, calc(100dvh - 17 * var(--u))); }
 
 /* 그라데이션 */
 .gr-cup { display: inline-grid; place-items: center; width: 2em; height: 2.4em; padding: 0; border-radius: .3em .3em .6em .6em; border: 2px solid #8a93a5; font: inherit; font-style: normal; font-weight: 800; font-variant-numeric: tabular-nums; vertical-align: middle; }
@@ -447,6 +452,39 @@ body.phone .sh-status { font-size: 1em; margin: .1em 0 .2em; } body.phone .sh-st
 body.phone .sh-seats { grid-template-columns: 1fr; gap: .25em; font-size: .92em; }
 body.phone .sh-seat { flex-direction: row; padding: .25em .6em; gap: .5em; text-align: left; } body.phone .sh-seat .who { flex: 1; } body.phone .sh-hole { font-size: 1em; min-height: 0; } body.phone .sh-what { min-height: 0; } body.phone .sh-stack { min-width: 4.2em; text-align: right; } body.phone .sh-stack b { font-size: 1.15em; }
 .final.g-sniper-holdem { font-size: .85em; } body.host .final .sh-board { font-size: 2.6em; } .final .sh-cols { grid-template-columns: 1fr; }
+
+/* 수식의 탑 */
+.ft-cols { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.ft-target { display: flex; align-items: baseline; justify-content: center; flex-wrap: wrap; gap: .2em .8em; padding: .3em .8em; background: var(--panel); border: 2px solid var(--amber); border-radius: var(--r); }
+.ft-goal { font-size: 1.6em; } .ft-goal b { color: var(--amber); font-size: 1.35em; font-variant-numeric: tabular-nums; } body.host .ft-goal { font-size: 1.8em; }
+.ft-towers { --area: 15em; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6em; margin-top: .6em; align-items: end; } body.host .ft-towers { --area: min(15.5em, 30vh); max-width: 36em; margin-inline: auto; }
+.ft-tower { display: flex; flex-direction: column; align-items: stretch; gap: .25em; padding: .35em .5em .3em; border-radius: var(--r); border: 2px solid transparent; }
+.ft-tower.from { border-color: var(--amber); } .ft-tower.to { border-color: var(--blue); border-style: dashed; } .ft-tower.hit { border-color: var(--mint); background: color-mix(in srgb, var(--mint) 10%, transparent); }
+.ft-stack { display: flex; flex-direction: column; justify-content: flex-end; gap: .12em; }
+.ft-b { font: inherit; display: grid; place-items: center; height: calc(var(--area) / var(--rows)); font-size: min(1.6em, calc(var(--area) / var(--rows) * .55)); font-style: normal; font-weight: 800; font-variant-numeric: tabular-nums; border-radius: .25em; border: 2px solid transparent; padding: 0; color: var(--ink); }
+.ft-b.num { background: #f3f5f8; color: #0c0e13; } .ft-b.op { background: #24406b; border-color: #3a5f96; }
+button.ft-b { cursor: pointer; } .ft-b.sel { outline: .18em solid var(--amber); outline-offset: .05em; } .ft-b.num.sel { background: #ffe3a3; } .ft-b.op.sel { background: #5a4313; border-color: var(--amber); }
+.ft-base { text-align: center; padding: .1em 0; border-top: .25em solid var(--line); font-size: 1.2em; color: var(--dim); } .ft-tower.hit .ft-base { color: var(--mint); }
+.ft-empty { text-align: center; color: var(--dim); font-size: .8em; padding-bottom: .3em; }
+.ft-val { font-size: 1.1em; } .ft-val b { color: var(--mint); font-size: 1.3em; } .ft-val.none { color: var(--red); }
+.ft-preview { display: flex; align-items: center; gap: .25em; flex-wrap: wrap; } .ft-preview .ft-b { height: 1.9em; min-width: 2.2em; padding: 0 .3em; font-size: 1em; }
+.ft-scores { display: flex; flex-direction: column; gap: .2em; } .ft-scores li { display: flex; align-items: center; gap: .45em; padding: .15em .7em; background: var(--panel); border: 1px solid var(--line); border-radius: .6em; }
+.ft-scores .who { flex: 1; min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ft-scores li.me .who::after { content: " (나)"; color: var(--dim); font-weight: 400; }
+.ft-scores.row { flex-direction: row; margin-top: .5em; } .ft-scores.row li { flex: 1; min-width: 0; }
+.ft-score { min-width: 1.6em; text-align: right; font-size: 1.4em; font-variant-numeric: tabular-nums; }
+.ft-log { display: flex; flex-direction: column; gap: .15em; font-size: .85em; } .ft-log li { padding: .08em .6em; background: var(--panel); border-radius: .5em; } .ft-log li.quiet { color: var(--dim); }
+.ft-cols aside h4 { margin: .4em 0 .15em; font-size: .9em; }
+.ft-up { color: var(--mint); } .ft-down { color: var(--red); }
+.ft-ctl { display: flex; flex-direction: column; gap: .45em; margin-top: .2em; }
+.ft-nums { display: grid; grid-template-columns: repeat(5, 1fr); gap: .3em; } .ft-nums .btn { padding: .4em .1em; min-height: 2.4em; }
+.ft-tos { display: grid; grid-template-columns: repeat(5, 1fr); gap: .3em; } .ft-tos .btn { padding: .5em .1em; white-space: nowrap; }
+.ft-nums .btn.sel, .ft-tos .btn.sel { border-color: var(--amber); background: #3a2c0c; }
+.ft-go { display: grid; grid-template-columns: 1fr 2.2fr; gap: .4em; } .ft-go.one { grid-template-columns: 1fr; } .ft-go .btn { padding: .7em .3em; }
+.ft-rules { max-width: 15em; } .ft-rules .ft-towers { --area: 7em; }
+body.phone .ft-status { font-size: 1em; margin: .1em 0 .2em; } body.phone .ft-status .timer.xl { font-size: 1.25em; }
+body.phone .ft-towers { --area: 12.5em; gap: .25em; margin-top: .3em; } body.phone .ft-tower { padding: .2em .25em; }
+body.phone .ft-target { padding: .2em .6em; } body.phone .ft-goal { font-size: 1.3em; }
+.final.g-formula-tower { font-size: .85em; } .final .ft-cols { grid-template-columns: 1fr; }
 
 /* 십이장기 */
 .tj-wrap { display: flex; flex-direction: column; align-items: center; gap: .5em; }

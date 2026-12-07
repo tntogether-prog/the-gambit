@@ -6,7 +6,7 @@ import { clone } from '../core/util.js';
 
 const T0 = 1_800_000_000_000;
 const people = (n) => Array.from({ length: n }, (_, i) => ({ id: 'P' + (i + 1), name: '참가자' + (i + 1) }));
-const sizes = { 'square-count': [2, 9, 17], heavy13: [4, 7], 'black-white': [2], 'gyeol-hap': [2], 'twelve-janggi': [2], hexagon: [2], 'black-white-2': [2], 'formula-signal': [2], 'time-auction': [2, 6], 'russian-roulette': [6], 'piggy-bank': [4], 'wall-baduk': [2, 3], gradation: [2, 3], 'indian-poker': [2], 'nine-mens-morris': [2], 'sniper-holdem': [3, 5] };
+const sizes = { 'square-count': [2, 9, 17], heavy13: [4, 7], 'black-white': [2], 'gyeol-hap': [2], 'twelve-janggi': [2], hexagon: [2], 'black-white-2': [2], 'formula-signal': [2], 'time-auction': [2, 6], 'russian-roulette': [6], 'piggy-bank': [4], 'wall-baduk': [2, 3], gradation: [2, 3], 'indian-poker': [2], 'nine-mens-morris': [2], 'sniper-holdem': [3, 5], 'formula-tower': [2, 3], 'wall-baduk-2': [2, 3] };
 const fmt = (ms) => ms >= 3600e3 ? `${(ms / 3600e3).toFixed(1)}시간` : ms >= 60e3 ? `${(ms / 60e3).toFixed(1)}분` : `${(ms / 1000).toFixed(0)}초`;
 
 /** active: 입력하는 사람 id 집합. 나머지는 가만히 있다. force: 막히면 공용 화면의 "대신 진행"을 누른다. */
