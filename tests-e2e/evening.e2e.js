@@ -1,5 +1,5 @@
 // 실제 브라우저 시험. 로컬 시험 서버를 띄우고 크롬에서 공용 화면 1개(iPad 크기)와 폰 화면 여러 개를 열어
-// 화면의 버튼을 실제로 눌러 가며 입장 → 점검 → 만든 게임 모두(지금 15개)를 끝까지 진행한다. 도중에 폰 끊김, 새로고침, 공용 화면 새로고침을 넣는다.
+// 화면의 버튼을 실제로 눌러 가며 입장 → 점검 → 만든 게임 모두(지금 16개)를 끝까지 진행한다. 도중에 폰 끊김, 새로고침, 공용 화면 새로고침을 넣는다.
 //   npm install            (playwright-core 설치)
 //   node tests-e2e/evening.e2e.js          PHONES=17 SHOTS=폴더 CHROME=크롬경로 HOST_VP=1366x768 로 바꿀 수 있다
 
@@ -22,6 +22,7 @@ const original = await readFile(new URL('../config.js', import.meta.url), 'utf8'
 // 시간 경매는 예고 5초를 1.5초로, 경매 19번을 5번으로 줄인다. 러시안 룰렛은 행동 뒤에 결과를 보여 주는 6초를 0.5초로 줄인다.
 // 돼지 저금통은 의심하는 10초를 1.5초로, 연 컵을 보여 주는 8초를 0.5초로, 40차례를 8차례로 줄인다. 벽바둑은 3인전 결과를 보여 주는 15초를 0.8초로 줄인다.
 // 그라데이션은 공개한 숫자를 보여 주는 6초를 0.5초로, 대국 결과를 보여 주는 12초를 0.8초로 줄인다. 인디언 포커는 판 결과를 보여 주는 8초를 0.7초로, 60판을 12판으로 줄인다. 나인 멘스 모리스는 판 결과를 보여 주는 12초를 0.9초로 줄인다.
+// 힛스테이는 판 결과를 보여 주는 10초를 0.8초로, 80판을 5판으로 줄인다(칩을 모두 잃어 끝나는 흐름은 tests/의 규칙 시험이 본다).
 const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 6000, countMs: 700').replaceAll("gapMs: 6000 }", "gapMs: 900 }")
   .replace('hexagon: { memoMs: 30000,', 'hexagon: { mainBoards: 3, memoMs: 1200,')
   .replace("'time-auction': { readyMs: 5000,", "'time-auction': { rounds: 5, readyMs: 1500,")
@@ -30,7 +31,9 @@ const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 6000, cou
   .replace("'wall-baduk': { turnMs: 90000, placeMs: 90000, showMs: 15000 }", "'wall-baduk': { turnMs: 90000, placeMs: 90000, showMs: 800 }")
   .replace('gradation: { placeMs: 300000, pickMs: 30000, showMs: 6000, betweenMs: 12000 }', 'gradation: { placeMs: 300000, pickMs: 30000, showMs: 500, betweenMs: 800 }')
   .replace("'indian-poker': { betMs: 60000, showMs: 8000 }", "'indian-poker': { betMs: 60000, showMs: 700, maxHands: 12 }")
-  .replace("'nine-mens-morris': { turnMs: 90000, showMs: 12000 }", "'nine-mens-morris': { turnMs: 90000, showMs: 900 }");
+  .replace("'nine-mens-morris': { turnMs: 90000, showMs: 12000 }", "'nine-mens-morris': { turnMs: 90000, showMs: 900 }")
+  .replace("'hit-stay': { openMs: 45000, turnMs: 45000, showMs: 10000 }", "'hit-stay': { openMs: 45000, turnMs: 45000, showMs: 800, maxHands: 5 }");
+assert.ok(config.includes('showMs: 800, maxHands: 5 }'), '힛스테이 설정을 줄이지 못했습니다');
 assert.ok(config.includes('gapMs: 6000, countMs: 700') && config.includes('gapMs: 900 }') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes('doubtMs: 1500, maxTurns: 8 }') && config.includes('placeMs: 90000, showMs: 800 }') && config.includes('showMs: 500, betweenMs: 800 }') && config.includes('showMs: 700, maxHands: 12 }') && config.includes('turnMs: 90000, showMs: 900 }'), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
 const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
 const base = `http://127.0.0.1:${relay.port}`;
@@ -368,6 +371,28 @@ async function uiStep() {
     if (m.from !== null && !document.querySelector('.nm-pt.sel, .nm-pt.leaving')) return click(pt(m.from)) ? '말 선택' : null;
     return click(pt(m.to)) ? '점 선택' : null;
   }
+  if (g.id === 'hit-stay') {
+    // 공개할 카드: 세 장 가운데 하나를 누르고 "공개하기"를 누른다. 베팅 차례에는 넘기기·맞추기를 주로 누르고 가끔 개수를 바꿔 더 걸거나 포기한다. 카드 받기에서는 합이 한계보다 작으면 받고 아니면 멈춘다
+    if (!pv.cards) return null;
+    if (v.phase === 'open') {
+      if (pv.pick !== null) return null;
+      const go = document.querySelector('.hs-open .btn.primary.wide[data-send]');
+      if (go && !go.disabled) return click(go) ? '카드 공개' : null;
+      return click(any(all('.hs-pick'))) ? '공개할 카드 선택' : null;
+    }
+    if (v.cur !== s.uid) return null;
+    if (v.phase === 'bet') {
+      const pass = byText('.ip-ctl .btn', '걸지 않고 넘기기') || byText('.ip-ctl .btn', '맞추기');
+      const raise = document.querySelector('.ip-ctl .btn.primary.wide[data-send]');
+      const r = Math.random();
+      if (pass && r < 0.6) return click(pass) ? '넘기기·맞추기' : null;
+      if (raise && r < 0.7) return click(byText('.ip-raise .btn', '+')) ? '개수 바꾸기' : null;
+      if (raise && r < 0.92) return click(raise) ? '더 걸기' : null;
+      return click(byText('.ip-ctl .btn', '포기')) ? '포기' : null;
+    }
+    if (v.phase === 'hit') return click(byText('.ip-ctl .btn', pv.sum < v.limit ? '한 장 더 받기' : '멈추기')) ? (pv.sum < v.limit ? '한 장 더' : '멈추기') : null;
+    return null;
+  }
   return null;
 }
 
@@ -448,7 +473,7 @@ async function reloadHost() {
   assert.equal(await host.evaluate(() => window.__engine.recovered), true);
 }
 
-// ───── 게임 15개 ─────
+// ───── 게임 16개 ─────
 let pending = [];
 const bg = (promise) => pending.push(promise.catch((e) => errors.push(`끼워 넣은 상황 실패: ${e.message}`)));
 let skipped = false;
@@ -736,6 +761,64 @@ if (N >= 6) {
   assert.ok(forcedNm && turnReloadNm, '시간 초과 처리와 차례인 폰 새로고침을 한 번씩은 해 봤어야 한다');
   assert.ok(seenNm.moved, '옮기는 단계까지 갔어야 한다');
   log(`  나인 멘스 모리스: ${r15.note}, 밀로 말을 뗀 적 ${seenNm.takes ? '있음' : '없음'}, 세 개로 날아다닌 적 ${seenNm.flew ? '있음' : '없음'}`);
+}
+
+// 힛스테이: 공용 화면에는 공개한 한 장과 더 받은 카드만 보이고, 가린 두 장은 그 사람의 폰에만 보인다. 차례 넘기기(포기·멈춤으로 처리)와 새로고침을 본다
+{
+  const five = N >= 6 ? phones.slice(1, 6) : phones.slice(0, Math.min(5, N));
+  const num = (c) => (c < 0 ? `−${-c}` : String(c));
+  let seenHs = false, forcedHs = false, turnReloadHs = false, handsHs = 0;
+  const whys = new Set();
+  const r16 = await playThrough('힛스테이', five, { capSec: 300, shotAt: 30, chaos: async (k) => {
+    const read = () => host.evaluate(() => { const g = window.__engine.s.game; if (!g || g.id !== 'hit-stay') return null; const s = g.st; return { phase: s.phase, hand: s.hand, k: s.k, cur: s.cur, seats: s.seats, cards: s.cards, pick: s.pick, why: s.show && s.show.why, seq: s.seq }; }).catch(() => null);
+    const st = await read();
+    if (!st) return;
+    handsHs = Math.max(handsHs, st.hand);
+    if (st.why) whys.add(st.why);
+    const turn = st.phase === 'bet' || st.phase === 'hit';
+    if (!seenHs && turn) {
+      await sleep(80);                                                       // 화면이 방금 바뀐 상태를 다 그릴 때까지
+      const rows = await host.$$eval('.hs-seats li', (els) => els.map((li) => [...li.querySelectorAll('.hs-card')].map((c) => (c.classList.contains('back') ? '?' : c.textContent.trim()))));
+      const again = await read();
+      if (again && again.phase === st.phase && again.hand === st.hand && again.k === st.k) {   // 보는 사이에 차례가 넘어갔으면 다음에 다시 본다
+        again.seats.forEach((id, i) => {
+          const c = again.cards[id];
+          assert.deepEqual(rows[i], c ? [num(c[again.pick[id]]), '?', '?', ...c.slice(3).map(num)] : [], '공용 화면에는 공개한 한 장과 더 받은 카드만 보여야 한다');
+        });
+        assert.ok(!/"cards":/.test(await host.evaluate(() => JSON.stringify(window.__engine.pub.game.view))), '공용 정보에 가린 카드가 없어야 한다');
+        let ok = true;
+        for (const p of five) {
+          if (!again.cards[p.uid]) continue;
+          const want = JSON.stringify(again.cards[p.uid].map(num));
+          const got = await p.page.waitForFunction((w) => JSON.stringify([...document.querySelectorAll('.hs-mine .hs-card')].map((e) => e.textContent.trim())) === w, want, { timeout: 4000 }).then(() => true, () => false);
+          const now = await read();
+          if (!now || now.hand !== again.hand || now.k !== again.k) { ok = false; break; }   // 기다리는 사이에 차례가 넘어갔다
+          assert.ok(got, '내 폰에는 내 카드가 모두 보여야 한다');
+          assert.deepEqual(await p.page.evaluate(() => window.__session.priv.view.cards), again.cards[p.uid]);
+        }
+        if (ok) { seenHs = true; log('  공용 화면에는 공개한 한 장과 더 받은 카드만, 각자의 폰에는 자기 카드가 모두 보임'); }
+      }
+    }
+    if (k >= 12 && !turnReloadHs && turn && st.cur) {                         // 차례인 폰을 새로고침해도 내 카드가 다시 보인다
+      const p = five.find((x) => x.uid === st.cur);
+      turnReloadHs = true;
+      await reloadPhone(p);
+      await p.page.waitForFunction(() => window.__session.priv && window.__session.priv.view && window.__session.priv.view.cards && document.querySelector('.hs-seats'));
+      log('  차례인 폰 새로고침 → 내 카드가 다시 보임');
+    }
+    if (k === 20) { await reloadHost(); log('  공용 화면 새로고침 → 같은 판에서 이어짐'); }
+    if (k >= 26 && !forcedHs && turn && await host.$('button:has-text("차례 넘기기")')) {
+      forcedHs = true;
+      await host.click('button:has-text("차례 넘기기")');
+      await host.click('button:has-text("한 번 더 누르면 실행")').catch(() => {});   // 그 사이 폰이 눌러서 차례가 넘어갔으면 버튼이 바뀌어 있다
+      await host.waitForFunction((b) => { const g = window.__engine.s.game; return window.__engine.s.phase !== 'play' || !g || g.st.k !== b.k || g.st.hand !== b.hand || g.st.seq !== b.seq; }, { hand: st.hand, k: st.k, seq: st.seq });
+      log('  공용 화면에서 차례 넘기기 → 포기 또는 멈춤으로 처리');
+    }
+  } });
+  assert.equal(r16.rankings.length, five.length);
+  assert.equal(r16.eliminated.length, five.length === 5 ? 1 : 0);
+  assert.ok(seenHs && turnReloadHs && forcedHs, '카드가 보이는 곳, 차례인 폰 새로고침, 차례 넘기기를 한 번씩은 봤어야 한다');
+  log(`  힛스테이: ${handsHs}판, 판이 끝난 모양 ${[...whys].join('·')}`);
 }
 
 await settle('마지막 확인');
