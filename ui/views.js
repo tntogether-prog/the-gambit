@@ -16,6 +16,12 @@ import * as gradation from '../games/gradation.view.js';
 import * as indianPoker from '../games/indian-poker.view.js';
 import * as nineMensMorris from '../games/nine-mens-morris.view.js';
 import * as hitStay from '../games/hit-stay.view.js';
+import * as sniperHoldem from '../games/sniper-holdem.view.js';
+import * as formulaTower from '../games/formula-tower.view.js';
+import * as wallBaduk2 from '../games/wall-baduk-2.view.js';
+import * as laserJanggi from '../games/laser-janggi.view.js';
+import * as doubleSidedPoker from '../games/double-sided-poker.view.js';
+import * as monorail from '../games/monorail.view.js';
 
 export const VIEWS = {
   'square-count': squareCount,
@@ -34,4 +40,10 @@ export const VIEWS = {
   'indian-poker': indianPoker,
   'nine-mens-morris': nineMensMorris,
   'hit-stay': hitStay,
+  'sniper-holdem': sniperHoldem,
+  'formula-tower': formulaTower,
+  'wall-baduk-2': wallBaduk2,
+  'laser-janggi': laserJanggi,
+  'double-sided-poker': doubleSidedPoker,
+  monorail,
 };
