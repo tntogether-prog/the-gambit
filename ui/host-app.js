@@ -9,6 +9,7 @@ import { normalizeCode } from '../core/util.js';
 import { morph, esc, attr, timer, startTicker, keepAwake, browserSched, resultHtml, BUILD } from './dom.js';
 import { speech, primeSpeech, toggleSpeech, say } from './speech.js';
 import { VIEWS } from './views.js';
+import { qrSvg } from './qr.js';
 
 const app = document.getElementById('app');
 const ui = { stage: 'boot', error: null, online: {}, confirm: null, toast: null, awake: false, saved: null };
@@ -54,6 +55,17 @@ async function boot() {
 }
 
 const joinUrl = () => new URL(`play.html?room=${code}`, location.href).href;
+/** 대기실에 띄우는 참가 주소 QR 코드. 주소가 바뀔 때만 새로 만든다. */
+let qrCache = { url: '', svg: '' };
+function joinQr() {
+  const url = joinUrl();
+  if (qrCache.url !== url) {
+    let svg = '';
+    try { svg = qrSvg(url, { label: `참가 주소 QR 코드: ${url}` }); } catch (err) { console.error(err); }   // 만들지 못하면 QR 없이 코드와 주소만 보인다
+    qrCache = { url, svg };
+  }
+  return qrCache.svg;
+}
 /** 화면에 쓰는 현재 시각. 일시정지 중에는 멈춘 시각에 머문다(남은 시간 표시가 흐르지 않게). */
 const screenNow = () => { const pub = engine && engine.pub; return pub && pub.paused && pub.pausedAt ? pub.pausedAt : conn ? conn.serverNow() : Date.now(); };
 const nameOf = (id) => { const r = engine && engine.s && engine.s.roster[id]; return r ? r.name : '?'; };
@@ -153,7 +165,8 @@ const SENSE_SPEECH = '소리와 진동을 점검합니다. 각자 폰에서 경�
 function phaseHtml(pub, x) {
   const online = pub.roster.filter((r) => ui.online[r.id]).length;
   if (pub.phase === 'lobby') {
-    return `<section class="lobby"><div class="join-box"><p>폰으로 들어오세요</p><p class="code xl">${esc(code)}</p><p class="url">${esc(joinUrl())}</p></div>
+    const qr = joinQr();
+    return `<section class="lobby"><div class="join-box ${qr ? 'has-qr' : ''}">${qr ? `<div class="join-qr" data-url="${esc(joinUrl())}">${qr}</div>` : ''}<div class="join-text"><p>폰으로 들어오세요</p>${qr ? '<p class="hint">폰 카메라로 QR 코드를 찍거나, 방 코드를 넣으세요</p>' : ''}<p class="code xl">${esc(code)}</p><p class="url">${esc(joinUrl())}</p></div></div>
       <h2>참가자 ${pub.roster.length}명 <small>(접속 ${online}명)</small></h2>${rosterHtml(pub, { kick: true })}
       ${pub.roster.length && !pub.sensed ? '<p class="hint lobby-tip">게임을 시작하기 전에 <b>시작 전 점검</b>에서 각자 폰의 경고음 볼륨과 진동을 맞춰 주세요.</p>' : ''}</section>
       <footer class="controls"><a class="btn ghost left" href="bots.html?room=${esc(code)}" target="_blank" rel="noopener" title="혼자 시험할 때 쓰는 연습 상대를 새 창에서 들여보냅니다">연습 상대<span class="wide"> (혼자 시험용)</span></a>${btn('시작 전 점검', 'check.open', {}, '', !pub.roster.length)}${btn('게임 고르기', 'setup.open', {}, 'primary', !pub.roster.length)}</footer>`;
