@@ -116,6 +116,7 @@ body.host section.rules .rule-list { font-size: .92em; gap: .38em; }
 .demo-late { animation: var(--demo-late) var(--demo-cycle) linear var(--demo-delay) infinite; }
 .demo-turn { animation: var(--demo-turn) var(--demo-cycle) ease-in-out var(--demo-delay) infinite; }
 .demo-after { animation: var(--demo-after) var(--demo-cycle) linear var(--demo-delay) infinite; }
+.demo-out { animation: var(--demo-out) var(--demo-cycle) linear var(--demo-delay) infinite; }
 .demo-fade { animation: var(--demo-fade) var(--demo-cycle) linear var(--demo-delay) infinite; }
 .demo-veil::before { content: ''; position: absolute; inset: 0; background: var(--veil, #232b3a); box-shadow: inherit; animation: var(--demo-veil) var(--demo-cycle) linear var(--demo-delay) infinite; }
 /* 폰 규칙 안내의 "준비됐어요": 규칙이 길어도 화면 아래에 붙어 있다 */
@@ -696,3 +697,10 @@ body.host .rules .demo .lj-wrap { width: calc(var(--demo-w) - 1em); }
 .demo-gone .lj-p { animation: var(--demo-fade) var(--demo-cycle) linear var(--demo-delay) infinite; }
 .demo-gone::after { content: '✕'; position: absolute; color: #ff3b30; font-weight: 800; font-size: 1.5em; line-height: 1; text-shadow: 0 0 .15em #000; animation: var(--demo-after) var(--demo-cycle) linear var(--demo-delay) infinite; }
 .demo-struck::before { content: ''; position: absolute; inset: 0; box-shadow: inset 0 0 0 .18em var(--red); animation: var(--demo-after) var(--demo-cycle) linear var(--demo-delay) infinite; }
+/* 십이장기 움직이는 예시: 판 위를 미끄러지는 말, 도착한 칸에 겹친 잡힌 말 */
+.demo .tj-board { position: relative; width: min(100%, 13em); font-size: .85em; }
+body.host .rules .demo .tj-board { width: min(100%, calc(var(--demo-w) * .62)); font-size: 1em; }
+.demo .tj-wrap { gap: .25em; } .demo .tj-side { font-size: .8em; gap: .5em; } .demo .tj-hand { min-height: 2.4em; } .demo .tj-side .who { margin: 0; }
+.tj-fly { position: absolute; width: calc((100% - .6em) / 3 * .78); transform: translate(-50%, -50%); display: grid; }
+.tj-fly .tj-piece { width: 100%; }
+.tj-cell > .tj-under { position: absolute; }
