@@ -117,6 +117,7 @@ body.host section.rules .rule-list { font-size: .92em; gap: .38em; }
 .demo-turn { animation: var(--demo-turn) var(--demo-cycle) ease-in-out var(--demo-delay) infinite; }
 .demo-after { animation: var(--demo-after) var(--demo-cycle) linear var(--demo-delay) infinite; }
 .demo-out { animation: var(--demo-out) var(--demo-cycle) linear var(--demo-delay) infinite; }
+.demo-off { animation: var(--demo-off) var(--demo-cycle) linear var(--demo-delay) infinite; }
 .demo-fade { animation: var(--demo-fade) var(--demo-cycle) linear var(--demo-delay) infinite; }
 .demo-veil::before { content: ''; position: absolute; inset: 0; background: var(--veil, #232b3a); box-shadow: inherit; animation: var(--demo-veil) var(--demo-cycle) linear var(--demo-delay) infinite; }
 /* 폰 규칙 안내의 "준비됐어요": 규칙이 길어도 화면 아래에 붙어 있다 */
@@ -688,7 +689,7 @@ body.host .rules .demo .nm-board { width: var(--demo-w); font-size: 1em; }
 /* 벽바둑 움직이는 예시: 판 위를 미끄러지는 말 */
 .demo .wb-board { position: relative; width: min(100%, 17em); font-size: .9em; }
 body.host .rules .demo .wb-board { width: var(--demo-w); font-size: 1em; }
-.wb-fly { position: absolute; width: calc(68% / 7); transform: translate(-50%, -50%); z-index: 1; }
+.wb-fly { position: absolute; width: calc(68% / 7); transform: translate(-50%, -50%); z-index: 1; } .wb-fly.sq { width: calc(62% / 7); }
 /* 레이저 장기 움직이는 예시: 옮기는 말, 빛에 맞은 기사와 왕 표시는 빛이 지나간 뒤에 */
 .demo .lj-wrap { width: min(100%, 17em); }
 body.host .rules .demo .lj-wrap { width: calc(var(--demo-w) - 1em); }

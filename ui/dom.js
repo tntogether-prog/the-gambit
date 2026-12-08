@@ -33,8 +33,9 @@ export function demoHtml(scenes, { sec = 2.8, title = '움직이는 예시', hea
     + `@keyframes demo-turn-${n}{0%,${f(slot * 0.12)}%{transform:rotate(var(--rot0))}${f(slot * 0.32)}%,100%{transform:rotate(0deg)}}`
     + `@keyframes demo-after-${n}{0%,${f(slot * 0.7)}%{opacity:0}${f(slot * 0.74)}%,100%{opacity:1}}`
     + `@keyframes demo-fade-${n}{0%,${f(slot * 0.7)}%{opacity:1}${f(slot * 0.76)}%,100%{opacity:.4}}`
-    + `@keyframes demo-out-${n}{0%,${f(slot * 0.5)}%{opacity:1}${f(slot * 0.55)}%,100%{opacity:0}}`;
-  const vars = ['go', 'pop', 'pulse', 'late', 'veil', 'turn', 'after', 'fade', 'out'].map((a) => `--demo-${a}:demo-${a}-${n}`).join(';');
+    + `@keyframes demo-out-${n}{0%,${f(slot * 0.5)}%{opacity:1}${f(slot * 0.55)}%,100%{opacity:0}}`
+    + `@keyframes demo-off-${n}{0%,${f(slot * 0.08)}%{opacity:1}${f(slot * 0.12)}%,${f(slot * 0.16)}%{opacity:.2}${f(slot * 0.2)}%{opacity:1}${f(slot * 0.26)}%,100%{opacity:0}}`;
+  const vars = ['go', 'pop', 'pulse', 'late', 'veil', 'turn', 'after', 'fade', 'out', 'off'].map((a) => `--demo-${a}:demo-${a}-${n}`).join(';');
   const body = scenes.map((s, k) => `<div class="demo-scene" style="--demo-cycle:${cycle}s;--demo-delay:${f(k * sec - cycle)}s;${vars};animation-name:demo-${n}">${s.html}<p class="demo-cap"><b>${k + 1}/${n}</b> ${esc(s.caption)}</p></div>`).join('');
   return `<figure class="demo"><figcaption class="demo-title">${esc(title)}</figcaption>${head}<style>${css}</style><div class="demo-stage">${body}</div></figure>`;
 }
