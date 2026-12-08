@@ -74,6 +74,9 @@ export function announce(v) {
   return null;
 }
 
+/** 공용 화면의 "기다리지 않고 넘기기" 버튼: 첫 선 지정을 30초 기다리지 않고 바로 추첨한다. */
+export function forceInfo(v) { return v.phase === 'choose' ? { label: '첫 선 추첨하기' } : null; }
+
 export const localKey = (v) => `bw:${v.set}:${v.round}:${v.phase}`;
 export function reduceLocal(local, msg) { return { n: msg.n }; }
 

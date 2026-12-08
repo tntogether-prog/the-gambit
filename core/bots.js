@@ -8,7 +8,12 @@ import { findLines, LINES as HX_LINES } from '../games/hexagon.logic.js';
 import { BOARDS as HX_BOARDS } from '../games/hexagon.boards.js';
 import { SPARES as FS_SPARES, SYMBOLS as FS_SYMBOLS, judge as fsJudge } from '../games/formula-signal.logic.js';
 import { N as WB_N, legalMoves as wbMoves, edgeOf as wbEdge, neighbor as wbNeighbor } from '../games/wall-baduk.logic.js';
+import { legalMoves as w2Moves, kindsLeft as w2Kinds } from '../games/wall-baduk-2.logic.js';
+import { legalActions as ljActions, tryAction as ljTry } from '../games/laser-janggi.logic.js';
+import * as MR from '../games/monorail.logic.js';
 import { POINTS as NM_POINTS, legalMoves as nmMoves, millsAfter as nmMills, boardAfter as nmAfter, removable as nmRemovable } from '../games/nine-mens-morris.logic.js';
+import { RANKS as SH_RANKS, SNIPE_MIN as SH_MIN, evaluate as shEvaluate } from '../games/sniper-holdem.logic.js';
+import { allMoves as ftMoves, moved as ftMoved, hitOf as ftHit } from '../games/formula-tower.logic.js';
 
 const COLORS = ['R', 'G', 'B'];
 /** 수식 신호등에서 가상 참가자가 아는 식. 비밀식도 여기서 고르고, 추측도 여기서 색 힌트에 맞는 것을 고른다. */
@@ -112,16 +117,19 @@ export const BOTS = {
   },
 
   // 벽바둑: 놓을 때는 아무 빈칸, 옮길 때는 "내 말이 남의 말보다 먼저 닿는 칸"이 가장 많아지는 수를 고른다. 가끔은 아무 수나 둔다(철거권도 그때 쓴다).
-  'wall-baduk'(pub, priv, me, rng) {
+  // 벽바둑 II도 같은 판단을 쓴다(둘 수 있는 수만 말의 종류에 맞게 다르고, 놓을 때 남은 종류 가운데 아무거나 고른다).
+  'wall-baduk'(pub, priv, me, rng, now, memo, ii = false) {
     if (!priv || pub.cur !== me) return null;
     if (rng.next() < 0.3) return null;
     if (pub.phase === 'place') {
       const taken = new Set(pub.pieces.map((p) => p.c));
       const free = Array.from({ length: WB_N * WB_N }, (_, i) => i).filter((i) => !taken.has(i));
-      return { t: 'place', s: pub.stage, k: pub.placeNo, c: rng.pick(free) };
+      const a = { t: 'place', s: pub.stage, k: pub.placeNo, c: rng.pick(free) };
+      if (ii) a.kind = rng.pick(w2Kinds(pub, me));
+      return a;
     }
     if (pub.phase !== 'move') return null;
-    const moves = wbMoves(pub, me, { ticket: priv.ticket });
+    const moves = (ii ? w2Moves : wbMoves)(pub, me, { ticket: priv.ticket });
     if (!moves.length) return null;
     let m = rng.pick(moves);
     if (rng.next() < 0.8) {
@@ -137,6 +145,7 @@ export const BOTS = {
     }
     return { t: 'move', s: pub.stage, k: pub.turnNo, p: m.p, path: m.path, wall: m.wall, brk: m.brk };
   },
+  'wall-baduk-2'(pub, priv, me, rng, now, memo) { return BOTS['wall-baduk'](pub, priv, me, rng, now, memo, true); },
 
   // 그라데이션: 규칙에 맞는 배치를 아무렇게나 고르고(가끔 5분을 넘겨 0~6이 된다), 낼 차례에는 남은 통 가운데 아무거나 낸다.
   gradation(pub, priv, me, rng) {
@@ -168,6 +177,167 @@ export const BOTS = {
     return { t: 'raise', ...base, n: 1 + rng.int(Math.min(room, priv.see <= 4 ? 5 : 2)) };
   },
 
+  // 힛스테이: 공개할 카드는 대개 가장 작은 것을 고른다. 합이 한계에 못 미치면 더 받고, 넘었으면 −1을 바라고 반쯤 더 받는다.
+  // 합이 한계에 가까우면 더 걸고, 넘었으면 자주 포기한다. 가끔 45초를 넘겨 포기나 멈춤이 된다.
+  'hit-stay'(pub, priv, me, rng) {
+    if (!priv || !priv.cards) return null;
+    const seat = pub.seats.find((x) => x.id === me);
+    if (!seat || seat.out) return null;
+    if (pub.phase === 'open') {
+      if (priv.pick !== null || rng.next() < 0.3) return null;
+      const low = priv.cards.indexOf(Math.min(...priv.cards.slice(0, 3)));
+      return { t: 'open', h: pub.hand, i: rng.next() < 0.6 ? low : rng.int(3) };
+    }
+    if ((pub.phase !== 'bet' && pub.phase !== 'hit') || pub.cur !== me) return null;
+    if (rng.next() < 0.2) return null;
+    const base = { h: pub.hand, k: pub.k };
+    const gap = pub.limit - priv.sum;                                // 0이면 꼭 맞고, 음수면 한계를 넘었다
+    if (pub.phase === 'hit') {
+      if (gap === 0) return { t: 'stay', ...base };
+      const more = gap < 0 ? 0.5 : Math.min(0.95, 0.25 + gap * 0.2);
+      return { t: rng.next() < more ? 'hit' : 'stay', ...base };
+    }
+    const need = pub.top - seat.bet;                                 // 맞추려면 더 내야 하는 칩
+    const room = pub.cap - pub.top;                                  // 더 걸 수 있는 칩
+    const good = gap >= 0 && gap <= 2;
+    if (rng.next() < (gap < 0 ? 0.45 : good ? 0.03 : 0.12)) return { t: 'fold', ...base };
+    if (room >= 1 && rng.next() < (good ? 0.45 : 0.15)) return { t: 'raise', ...base, n: 1 + rng.int(Math.min(room, good ? 4 : 2)) };
+    return { t: need > 0 ? 'call' : 'check', ...base };
+  },
+
+  // 저격 홀덤: 내 족보가 높을수록 덜 포기하고 더 건다. 저격은 절반쯤 지나가고, 할 때는 대개 공용 카드에 있는 숫자의 페어나 트리플을 부른다.
+  // 남는 칩은 0개인 사람에게 1개씩 준 뒤 나머지를 아무에게나 준다. 가끔 시간을 넘긴다(베팅은 포기, 저격은 지나감, 나누기는 고르게).
+  'sniper-holdem'(pub, priv, me, rng) {
+    if (!priv || pub.cur !== me) return null;
+    const base = { h: pub.hand, k: pub.k };
+    if (pub.phase === 'bet') {
+      if (rng.next() < 0.2) return null;
+      const s = SH_RANKS.indexOf(shEvaluate([...pub.board, ...priv.hole]).rank);   // 지금까지 열린 카드로 본 내 족보의 높이
+      const need = pub.high - pub.bet[me];                             // 맞추려면 더 내야 하는 칩
+      const room = pub.cap - pub.high;                                 // 더 걸 수 있는 칩
+      if (rng.next() < (s === 0 ? (need > 4 ? 0.55 : 0.2) : s === 1 ? 0.1 : 0.02)) return { t: 'fold', ...base };
+      if (pub.opened && (room < 1 || rng.next() < 0.6)) return { t: 'call', ...base };
+      return { t: 'raise', ...base, n: 1 + rng.int(Math.min(room, s >= 2 ? 8 : 3)) };
+    }
+    if (pub.phase === 'snipe') {
+      if (rng.next() < 0.15) return null;
+      if (rng.next() < 0.45) return { t: 'pass', ...base };
+      const roll = rng.next();
+      const rank = roll < 0.35 ? 'pair' : roll < 0.6 ? 'triple' : roll < 0.75 ? 'twopair' : roll < 0.9 ? 'straight' : rng.pick(SH_RANKS);
+      const onBoard = pub.board.filter((n) => n >= SH_MIN[rank]);
+      const num = onBoard.length && rng.next() < 0.8 ? rng.pick(onBoard) : SH_MIN[rank] + rng.int(11 - SH_MIN[rank]);
+      return { t: 'snipe', ...base, rank, num };
+    }
+    if (pub.phase === 'give') {
+      if (rng.next() < 0.2) return null;
+      const g = Object.fromEntries(pub.give.to.map((id) => [id, pub.give.must.includes(id) ? 1 : 0]));
+      for (let left = pub.give.left - pub.give.must.length; left > 0; left--) g[rng.pick(pub.give.to)]++;
+      return { t: 'give', ...base, g };
+    }
+    return null;
+  },
+
+  // 수식의 탑: 지금 모양에서 목표 탑을 만드는 가장 짧은 수순을 찾아 그 횟수를 부르고, 보여 줄 때는 그 수순대로 옮긴다.
+  // 자동 시험에서는 두 번 안쪽의 수순만 찾고(연습 상대는 세 번까지), 가끔 못 찾은 채로 부르거나 한 번 적게 불러서 실패하고, 가끔은 한 번 더 긴 수순을 불러 남이 낮춰 가져갈 틈을 준다. 낮춰 부를 수 없으면 대개 부르지 않겠다고 한다.
+  'formula-tower'(pub, priv, me, rng, now, memo = null) {
+    if (!priv || !priv.playing) return null;
+    const depth = memo ? 3 : 2;
+    const best = () => { for (let n = 1; n <= depth; n++) if (ftPath(pub.towers, pub.target, n)) return n; return 0; };
+    if (pub.phase === 'bid') {
+      if (!pub.askers.includes(me) || rng.next() < (memo ? 0.15 : 0.6)) return null;
+      const n = best();
+      if (!n) return rng.next() < 0.05 ? { t: 'bid', q: pub.no, n: depth + 1 + rng.int(2) } : null;
+      if (n < depth && rng.next() < 0.15 && ftPath(pub.towers, pub.target, n + 1)) return { t: 'bid', q: pub.no, n: n + 1 };   // 가끔 더 긴 길을 먼저 본다(남이 낮춰 가져갈 틈)
+      return { t: 'bid', q: pub.no, n: n > 1 && rng.next() < 0.06 ? n - 1 : n };
+    }
+    if (pub.phase === 'under') {
+      if (!pub.askers.includes(me) || pub.bids.some((b) => b.by === me) || pub.passed.includes(me) || rng.next() < 0.4) return null;
+      const low = pub.bids[pub.bids.length - 1].n;
+      const n = best();
+      if (n && n < low) return { t: 'bid', q: pub.no, n };
+      return rng.next() < 0.04 ? { t: 'bid', q: pub.no, n: low - 1 } : { t: 'pass', q: pub.no };
+    }
+    if (pub.phase === 'demo' && pub.demo.by === me) {
+      if (rng.next() < 0.25) return null;
+      const left = pub.demo.n - pub.demo.moves.length;
+      const path = left <= depth ? ftPath(pub.towers, pub.target, left) : null;
+      if (!path && left <= depth && rng.next() < 0.4) return { t: 'quit', q: pub.no };
+      return { t: 'move', q: pub.no, i: pub.demo.moves.length, ...(path ? path[0] : rng.pick(ftMoves(pub.towers))) };
+    }
+    return null;
+  },
+
+  // 양면포커: 큰 쪽 면을 주로 고른다. 두 숫자가 모두 상대 앞면보다 크면 양면을 자주 선언하고, 아니어도 드물게 선언한다. 가끔 60초를 넘겨 포기가 된다.
+  'double-sided-poker'(pub, priv, me, rng) {
+    if (!priv || !Number.isInteger(priv.f) || pub.cur !== me || (pub.phase !== 'bet' && pub.phase !== 'answer')) return null;
+    if (rng.next() < 0.2) return null;
+    const opp = pub.pids.find((id) => id !== me);
+    const base = { h: pub.hand, k: pub.k };
+    if (pub.phase === 'answer') return { t: rng.next() < 0.92 ? 'open' : 'fold', ...base };   // 양면 선언을 받으면 대개 공개한다
+    const locked = pub.side[me];
+    const side = locked || (rng.next() < 0.8 ? (priv.f >= priv.b ? 'F' : 'B') : rng.pick(['F', 'B']));
+    const mine = side === 'F' ? priv.f : priv.b;
+    const withSide = locked ? {} : { side };
+    const need = pub.bet[opp] - pub.bet[me];                         // 맞추려면 더 내야 하는 칩
+    const room = pub.cap - pub.bet[opp];                             // 더 걸 수 있는 칩
+    // 상대가 앞면으로 정했으면 그 숫자를 알고, 뒷면으로 정했으면 모른다(내 두 숫자가 모두 8 이상일 때만 자주 선언)
+    const sure = pub.side[opp] === 'F' ? Math.min(priv.f, priv.b) > pub.fronts[opp] : Math.min(priv.f, priv.b) >= 8;
+    if (pub.dblCost && pub.dblCost <= pub.stack[me] && rng.next() < (sure ? 0.7 : 0.05)) return { t: 'double', ...base };
+    if (rng.next() < (mine <= 3 ? 0.5 : mine <= 5 ? 0.2 : 0.05)) return { t: 'fold', ...base };
+    if (need > 0 && (room < 1 || rng.next() < 0.55)) return { t: 'call', ...base, ...withSide };
+    if (room < 1) return { t: 'fold', ...base };
+    return { t: 'raise', ...base, ...withSide, n: 1 + rng.int(Math.min(room, mine >= 8 ? 5 : 2)) };
+  },
+
+  // 모노레일: 한 줄 3장 안에 고리를 완성할 수 있으면 대개 완성한다. 남은 타일로 완성할 수 없다고 확인되면 대개 불가능을 선언한다.
+  // 나머지는 끊긴 끝에 타일을 하나(가끔 곧은 길 두세 장)를 잇거나, 아무 데나 붙인다. 증명할 차례면 찾은 답을 낸다. 가끔 시간을 넘겨 진다.
+  monorail(pub, priv, me, rng) {
+    if (!priv || priv.side === null || pub.phase === 'over') return null;
+    const side = priv.side;
+    if (pub.phase === 'prove') {
+      if (pub.claim.prover !== side || rng.next() < 0.3) return null;
+      const found = MR.solve(pub.tiles, pub.left, { budget: 30000 });
+      return { t: 'prove', n: pub.n, tiles: Array.isArray(found) && rng.next() < 0.9 ? found : [] };
+    }
+    if (pub.cur !== side || rng.next() < 0.15) return null;
+    const base = { n: pub.n };
+    const win = MR.solve(pub.tiles, Math.min(3, pub.left), { budget: 3000, filter: MR.inLine });
+    if (Array.isArray(win) && rng.next() < 0.85) return { t: 'place', ...base, tiles: win };
+    if (pub.n >= 1) {
+      const can = pub.left <= 10 ? MR.solve(pub.tiles, pub.left, { budget: 4000 }) : undefined;
+      if ((can === null && rng.next() < 0.85) || (pub.n >= 3 && rng.next() < 0.03)) return { t: 'impossible', ...base };
+    }
+    const taken = new Set(pub.tiles.map((t) => MR.key(t.x, t.y)));
+    const ends = [];
+    for (const t of pub.tiles) for (const d of MR.dirsOf(MR.exitsOf(t.s))) {
+      const x = t.x + MR.STEP[d][0], y = t.y + MR.STEP[d][1];
+      if (!taken.has(MR.key(x, y))) ends.push({ x, y, d });
+    }
+    let tiles;
+    if (ends.length && rng.next() < 0.8) {
+      const { x, y, d } = rng.pick(ends);
+      const out = rng.pick([d, MR.LEFT[d], MR.RIGHT[d]]);
+      tiles = [[x, y, MR.SHAPE_OF[MR.OPP[d] | out]]];
+      if (out === d && rng.next() < 0.3) {                            // 곧게 두세 장
+        for (let i = 1; i < 1 + rng.int(2) + 1 && tiles.length < pub.left; i++) {
+          const nx = x + MR.STEP[d][0] * i, ny = y + MR.STEP[d][1] * i;
+          if (taken.has(MR.key(nx, ny))) break;
+          tiles.push([nx, ny, MR.SHAPE_OF[MR.OPP[d] | d]]);
+        }
+      }
+    }
+    if (!tiles || MR.checkTiles(pub.tiles, tiles, pub.left, true)) {  // 아무 데나 붙인다: 놓인 타일 옆 빈칸에 아무 모양
+      const free = [];
+      for (const t of pub.tiles) for (const d of [1, 2, 4, 8]) {
+        const x = t.x + MR.STEP[d][0], y = t.y + MR.STEP[d][1];
+        if (!taken.has(MR.key(x, y))) free.push([x, y]);
+      }
+      const [x, y] = rng.pick(free);
+      tiles = [[x, y, rng.pick(Object.keys(MR.SHAPES))]];
+    }
+    return { t: 'place', ...base, tiles };
+  },
+
   // 나인 멘스 모리스: 밀을 만들 수 있으면 대개 만들고, 놓는 단계에서는 상대의 밀을 대개 막는다. 나머지는 무작위. 가끔 90초를 넘겨 그 판을 진다.
   'nine-mens-morris'(pub, priv, me, rng) {
     if (!priv || pub.phase !== 'play' || pub.pids[pub.cur] !== me) return null;
@@ -182,6 +352,21 @@ export const BOTS = {
     if (m.from !== null) a.from = NM_POINTS[m.from];
     if (can.length) a.take = NM_POINTS[rng.pick(can)];
     return a;
+  },
+
+  // 레이저 장기: 둘 수 있는 수를 모두 쏘아 보고 고른다. 상대 왕만 맞는 수가 있으면 대개 그 수를 두고, 내 왕이 맞는 수는 대개 피한다.
+  // 내 기사는 잃지 않고 상대 기사만 없애는 수를 조금 더 좋아한다. 가끔 아무 수나 두고(자기 왕을 맞히기도 한다), 드물게 60초를 넘겨 진다.
+  'laser-janggi'(pub, priv, me, rng) {
+    if (!priv || pub.phase !== 'play' || pub.pids[pub.cur] !== me) return null;
+    if (rng.next() < 0.04) return null;
+    const side = pub.cur;
+    const tried = ljActions(pub.cells, side).map((a) => ({ a, r: ljTry(pub.cells, side, a) }));
+    const kill = tried.filter((x) => x.r.beam.kings.length === 1 && x.r.beam.kings[0] !== side);
+    const safe = tried.filter((x) => !x.r.beam.kings.includes(side));
+    const gain = safe.filter((x) => x.r.removed.length && x.r.removed.every((p) => p.o !== side));
+    const roll = rng.next();
+    const pick = kill.length && roll < 0.9 ? rng.pick(kill) : roll > 0.96 || !safe.length ? rng.pick(tried) : gain.length && roll < 0.6 ? rng.pick(gain) : rng.pick(safe);
+    return { ...pick.a, g: pub.gameNo, n: pub.ply };
   },
 
   // 돼지 저금통: 컵 안은 봇도 볼 수 없다. 연습 상대는 memo에 "넣었다고 알려진 것"을 컵 번호별로 더해 두고(OBSERVE) 그것으로 답하고 의심한다.
@@ -251,6 +436,22 @@ export const BOTS = {
   },
 };
 
+/** 수식의 탑: 지금 모양에서 정확히 n번 옮겨 목표 탑을 만드는 수순(없으면 null). 같은 것을 여러 번 묻기 때문에 답을 적어 둔다. */
+const FT_SEEN = new Map();
+function ftPath(towers, target, n) {
+  const key = `${JSON.stringify(towers)}|${target.value}|${target.height}|${n}`;
+  if (FT_SEEN.has(key)) return FT_SEEN.get(key);
+  const search = (t, left) => {
+    if (left === 0) return ftHit(t, target) >= 0 ? [] : null;
+    for (const m of ftMoves(t)) { const rest = search(ftMoved(t, m), left - 1); if (rest) return [m, ...rest]; }
+    return null;
+  };
+  const path = search(towers, n);
+  if (FT_SEEN.size > 400) FT_SEEN.clear();
+  FT_SEEN.set(key, path);
+  return path;
+}
+
 /** 규칙에 어긋나거나 때늦은 입력. 거절되어야 한다. */
 /** 벽바둑: 벽을 넘지 않고 걸어서, me의 말이 다른 사람의 말보다 먼저 닿는 칸 수에서 남들 중 가장 많은 사람의 칸 수를 뺀 값. */
 function wbReach(b, me) {
@@ -308,7 +509,13 @@ export function junkAction(rng) {
     { t: 'place', s: -1, k: 0, c: 3 }, { t: 'place', s: 1, k: -1, c: 3 }, { t: 'move', s: 1, k: -1, p: 0, path: [1], wall: 1 }, { t: 'move', s: 2, k: -1, p: 0, path: [], wall: 0 },
     { t: 'place', m: -1, nums: [0, 1, 2, 3, 4, 5, 6] }, { t: 'place', m: 1, nums: [9, 9, 9, 9, 9, 9, 9] }, { t: 'place', m: 1, nums: [0, 1, 2, 3, 7, 9, 9] }, { t: 'pick', m: -1, r: 0, i: 0 }, { t: 'pick', m: 1, r: 0, i: 7 },
     { t: 'raise', h: -1, k: 0, n: 1 }, { t: 'raise', h: 1, k: 0, n: 0 }, { t: 'raise', h: 1, k: 0, n: 999 }, { t: 'call', h: -1, k: 0 }, { t: 'fold', h: -1, k: 0 }, { t: 'fold', h: 1, k: -1 },
+    { t: 'snipe', h: -1, k: 0, rank: 'pair', num: 3 }, { t: 'snipe', h: 1, k: -1, rank: 'four', num: 11 }, { t: 'give', h: -1, k: 0, g: {} }, { t: 'give', h: 1, k: -1, g: { P1: 999 } },
+    { t: 'bid', q: -1, n: 2 }, { t: 'bid', q: 1, n: 0 }, { t: 'bid', q: 1, n: 99 }, { t: 'move', q: 1, i: -1, from: 0, k: 1, flip: false, to: 1 }, { t: 'quit', q: -1 },
     { t: 'place', g: -1, n: 0, to: 'A1' }, { t: 'place', g: 1, n: 0, to: 'D4' }, { t: 'place', g: 1, n: -1, to: 'A1' }, { t: 'move', g: 1, n: -1, from: 'A1', to: 'D1' }, { t: 'move', g: 1, n: 0, from: 'A1', to: 'D1', take: 'G7' },
+    { t: 'open', h: -1, i: 0 }, { t: 'open', h: 1, i: 5 }, { t: 'hit', h: -1, k: 0 }, { t: 'stay', h: 1, k: -1 }, { t: 'check', h: -1, k: 0 },
+    { t: 'move', g: 1, n: 0, from: 'A1', to: 'B2' }, { t: 'move', g: 1, n: 0, from: 'C3', to: 'C4' }, { t: 'turn', g: 1, n: 0, at: 'A4', cw: true }, { t: 'turn', g: 1, n: 0, at: 'H5', cw: true }, { t: 'turn', g: -1, n: 0, at: 'A1', cw: true }, { t: 'turn', g: 1, n: 0, at: 'Z9' },
+    { t: 'double', h: -1, k: 0 }, { t: 'double', h: 1, k: 0 }, { t: 'open', h: 1, k: 0 },
+    { t: 'place', n: -1, tiles: [[-1, 0, 'H']] }, { t: 'place', n: 0, tiles: [[5, 5, 'H']] }, { t: 'place', n: 0, tiles: [[-1, 0, 'Q']] }, { t: 'impossible', n: -1 }, { t: 'impossible', n: 0 }, { t: 'prove', n: 0, tiles: [] },
     { t: 'nope' }, {},
   ]);
 }

@@ -55,6 +55,9 @@ export function publicHtml(v, x) {
     <div class="g-cols"><div>${boardHtml(v.phase === 'gap' ? v.last.tiles : v.tiles)}${lastHtml(v)}</div><aside>${sideHtml(v, x)}</aside></div>`;
 }
 
+/** 공용 화면의 "기다리지 않고 넘기기" 버튼: 판 사이 6초를 기다리지 않는다. */
+export function forceInfo(v) { return v.phase === 'gap' ? { label: '바로 다음 판' } : null; }
+
 export const localKey = (v) => `gh:${v.bi}:${v.phase}:${v.turn}:${v.deadline}`;
 
 export function reduceLocal(local, msg) {

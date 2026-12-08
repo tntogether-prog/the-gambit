@@ -4,13 +4,14 @@ import { CONFIG } from '../config.js';
 import { connect } from '../core/transport.js';
 import { PlayerSession } from '../core/client.js';
 import { GAMES } from '../core/registry.js';
+import { majorityOf } from '../core/util.js';
 import { normalizeCode } from '../core/util.js';
 import { morph, esc, attr, startTicker, keepAwake, browserSched, inAppBrowser, resultHtml, demoAlert, BUILD } from './dom.js';
 import { sound, primeSound } from './sound.js';
 import { VIEWS } from './views.js';
 
 const app = document.getElementById('app');
-const ui = { stage: 'boot', error: null, local: {}, localKey: null, toast: null, toastKey: null, busyName: false, awake: false };
+const ui = { stage: 'boot', error: null, local: {}, localKey: null, toast: null, toastKey: null, busyName: false, awake: false, sheet: false };
 let conn = null, session = null, code = '';
 
 async function boot() {
@@ -43,6 +44,8 @@ function render() {
   showAck();
   document.body.classList.toggle('is-paused', !!(session && session.pub && session.pub.paused));   // 멈춘 동안에는 마감 임박 경고도 멈춘다
   document.body.classList.toggle('is-holding', !!hold);
+  if (ui.sheet && !(session && session.pub && session.pub.game && (session.pub.phase === 'play' || session.pub.phase === 'result'))) ui.sheet = false;   // 게임이 끝나 대기실로 가면 설명 창을 닫는다
+  document.body.classList.toggle('sheet-open', ui.sheet);
   morph(app, html());
   settleHold();
 }
@@ -111,7 +114,30 @@ function runHtml() {
   const x = { me, now: screenNow(), name: nameOf, local: ui.local, busy: session.busy };
   const paused = pub.paused ? `<div class="banner hot">일시정지 중입니다</div>` : '';
   const toast = ui.toast ? `<div class="toast ${ui.toast.ok ? 'ok' : 'bad'}">${esc(ui.toast.msg)}</div>` : '';
-  return `${bar}${paused}<main class="phone phase-${pub.phase}">${phaseHtml(pub, priv, x, mine)}</main>${toast}`;
+  // 게임 중에는 위쪽에 게임 이름과 "게임 설명" 버튼을 둔다. 누르면 규칙 안내와 같은 내용이 화면 위에 열린다(게임은 그대로 흐른다)
+  const meta = pub.game && (pub.phase === 'play' || pub.phase === 'result') ? GAMES.get(pub.game.id).meta : null;
+  const gameBar = meta ? `<div class="gamebar"><b class="gname">${esc(meta.name)}</b><button class="btn small" data-act="sheet">게임 설명</button></div>` : '';
+  const sheet = meta && ui.sheet ? `<div class="sheet" role="dialog" aria-label="${esc(meta.name)} 게임 설명"><div class="sheet-head"><b>${esc(meta.name)} 설명</b><button class="btn small" data-act="sheet-close">닫기</button></div>
+    ${rulesContent(meta)}<button class="btn primary wide" data-act="sheet-close">닫고 게임으로</button></div>` : '';
+  return `${bar}${gameBar}${paused}<main class="phone phase-${pub.phase}">${phaseHtml(pub, priv, x, mine)}</main>${sheet}${toast}`;
+}
+
+/** 게임 설명: 요약, 규칙 목록, 예시(있는 게임만). 규칙 안내 화면과 게임 중의 "게임 설명"이 같이 쓴다. */
+function rulesContent(meta) {
+  const example = VIEWS[meta.id].rulesHtml ? VIEWS[meta.id].rulesHtml() : '';
+  return `<p>${esc(meta.summary)}</p><ol class="rule-list">${meta.rules.map((r) => `<li>${esc(r)}</li>`).join('')}</ol>${example}`;
+}
+
+/** 규칙 안내의 "준비됐어요" 줄. 이번 게임 참가자에게만 버튼이 있고, 관전하는 사람은 명수만 본다. */
+function readyBar(pub, x, inGame) {
+  const r = pub.rules;
+  if (!r) return '';
+  const total = pub.setup.picked.length, ok = r.ok.length, need = majorityOf(total);
+  const mine = r.ok.includes(x.me);
+  const note = !r.read ? `공용 화면에서 설명을 읽는 중 · 다 읽은 뒤 ${need}명 이상 준비되면 시작합니다`
+    : ok >= need ? '곧 시작합니다' : `${need - ok}명 더 준비되면 시작합니다`;
+  const button = inGame ? `<button class="btn ${mine ? 'ok' : 'primary'} wide" ${x.busy ? 'disabled' : ''} data-act="rulesOk">${mine ? '준비 완료 (누르면 취소)' : '설명 확인, 준비됐어요'}</button>` : '';
+  return `<div class="ready-bar">${button}<p class="hint center"><b>준비 ${ok} / ${total}명</b> · ${note}</p></div>`;
 }
 
 function phaseHtml(pub, priv, x, mine) {
@@ -137,8 +163,9 @@ function phaseHtml(pub, priv, x, mine) {
     const meta = pub.setup && pub.setup.gameId ? GAMES.get(pub.setup.gameId).meta : null;
     if (!meta) return `<div class="panel center"><p class="big">게임을 고르는 중</p><p class="hint">공용 화면을 봐 주세요</p></div>`;
     const inGame = pub.setup.picked.includes(x.me);
-    return `<div class="panel"><p class="big">${esc(meta.name)}</p><p>${esc(meta.summary)}</p><p class="tag ${inGame ? 'ok' : ''}">${inGame ? '이번 게임 참가자입니다' : '이번 게임은 관전합니다'}</p>
-      ${pub.phase === 'rules' ? `<ol class="rule-list">${meta.rules.map((r) => `<li>${esc(r)}</li>`).join('')}</ol>${VIEWS[meta.id].rulesHtml ? VIEWS[meta.id].rulesHtml() : ''}` : ''}</div>`;
+    if (pub.phase !== 'rules') return `<div class="panel"><p class="big">${esc(meta.name)}</p><p>${esc(meta.summary)}</p><p class="tag ${inGame ? 'ok' : ''}">${inGame ? '이번 게임 참가자입니다' : '이번 게임은 관전합니다'}</p></div>`;
+    return `<div class="panel"><p class="big">${esc(meta.name)}</p><p class="tag ${inGame ? 'ok' : ''}">${inGame ? '이번 게임 참가자입니다' : '이번 게임은 관전합니다'}</p>
+      ${rulesContent(meta)}</div>${readyBar(pub, x, inGame)}`;
   }
   if (pub.phase === 'play' || pub.phase === 'result') {
     const game = pub.game;
@@ -209,6 +236,9 @@ app.addEventListener('click', (ev) => {
   if (!act || act.disabled) return;
   const kind = act.getAttribute('data-act');
   if (kind === 'ready') { const mine = session.pub.roster.find((r) => r.id === session.uid); session.send('ready', { on: !(mine && mine.ready) }); }
+  if (kind === 'rulesOk' && session.pub.rules) session.send('rulesOk', { on: !session.pub.rules.ok.includes(session.uid) });
+  if (kind === 'sheet') ui.sheet = true;
+  if (kind === 'sheet-close') ui.sheet = false;
   if (kind === 'tap') session.send('tap', {});
   if (kind === 'ring') demoAlert();                                   // 경고를 시험 삼아 울린다(깜빡임, 진동, 소리)
   if (kind === 'sense') {

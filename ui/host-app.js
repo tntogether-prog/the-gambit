@@ -2,12 +2,12 @@
 
 import { CONFIG } from '../config.js';
 import { connect, transportName } from '../core/transport.js';
-import { HostEngine, problemWith } from '../core/engine.js';
+import { HostEngine, problemWith, majorityOf } from '../core/engine.js';
 import { GAMES, GAME_LIST } from '../core/registry.js';
 import { createRoom, P } from '../core/room.js';
 import { normalizeCode } from '../core/util.js';
 import { morph, esc, attr, timer, startTicker, keepAwake, browserSched, resultHtml, BUILD } from './dom.js';
-import { speech, primeSpeech, toggleSpeech, say } from './speech.js';
+import { speech, primeSpeech, toggleSpeech, say, sayAll, stopReading, isReading } from './speech.js';
 import { VIEWS } from './views.js';
 import { qrSvg } from './qr.js';
 
@@ -72,9 +72,26 @@ const nameOf = (id) => { const r = engine && engine.s && engine.s.roster[id]; re
 function toast(text) { ui.toast = text; render(); setTimeout(() => { if (ui.toast === text) { ui.toast = null; render(); } }, 3500); }
 const cmd = (type, payload) => `data-cmd='${attr({ type, payload })}'`;
 const btn = (label, type, payload, cls = '', off = false) => `<button class="btn ${cls}" ${off ? 'disabled' : ''} ${cmd(type, payload)}>${label}</button>`;
-const sure = (label, key, type, payload, cls = '') => `<button class="btn ${cls} ${ui.confirm === key ? 'danger' : ''}" data-confirm="${esc(key)}" ${cmd(type, payload)}>${ui.confirm === key ? '한 번 더 누르면 실행' : label}</button>`;
 
-function render() { morph(app, html()); announce(); }
+function render() { morph(app, html()); announce(); readRules(); }
+
+/**
+ * 규칙 안내에 들어오면 게임 설명을 소리 내어 읽는다. 다 읽으면(또는 음성 안내가 꺼져 있거나 이 브라우저가 읽을 수 없으면 바로) 엔진에 알린다.
+ * 엔진은 설명이 끝났고 참가자의 과반이 폰에서 "준비됐어요"를 눌렀을 때 게임을 시작한다.
+ */
+let rulesKey = null;
+function readRules() {
+  const pub = engine && engine.pub;
+  const r = pub && pub.phase === 'rules' && !engine.yielded ? pub.rules : null;
+  if (!r) { if (rulesKey) { rulesKey = null; stopReading(); } return; }
+  const key = `${pub.setup.gameId}:${r.n}`;
+  if (key === rulesKey || r.read) { rulesKey = key; return; }
+  rulesKey = key;
+  const meta = GAMES.get(pub.setup.gameId).meta;
+  const done = () => setTimeout(() => { if (engine && engine.pub && engine.pub.rules && engine.pub.rules.n === r.n) { engine.command('rules.read', { n: r.n }); } }, 0);
+  const parts = [`${meta.name}. ${meta.summary}`, ...meta.rules, '설명을 마쳤습니다. 다 읽었으면 각자 폰에서 준비됐어요를 눌러 주세요.'];
+  if (!sayAll(parts, () => { render(); done(); })) done();
+}
 
 /** 게임 화면이 정해 둔 안내 문장을 소리 내어 읽는다. 같은 안내는 한 번만 읽는다. */
 let spokenKey = null;
@@ -152,12 +169,56 @@ function senseHtml(pub) {
     ${btn('처음부터 다시', 'check.sense', {})}`;
 }
 
-/** 게임 중의 "대신 진행" 버튼. 게임 화면이 forceInfo를 내놓으면 지금 하는 일의 이름으로 보여 주고, 할 일이 없으면 눌리지 않게 한다. */
-function forceBtn(view, pub) {
-  if (!view.forceInfo) return btn('대신 진행', 'game.force', {});
-  const info = pub.paused ? null : view.forceInfo(pub.game.view);
-  if (!info) return btn('대신 진행', 'game.force', {}, '', true);
-  return info.confirm ? sure(info.label, 'force', 'game.force', {}) : btn(info.label, 'game.force', {});
+/**
+ * 게임 중 공용 화면 아래의 버튼.
+ * - 일시정지/재개
+ * - 기다리지 않고 넘기기: 제한시간이 끝났을 때 앱이 하는 일을 지금 한다(예: "바로 다음 판", "시간 초과로 처리"). 지금 할 일이 있을 때만 그 일의 이름으로 보인다.
+ * - 게임 중단: 결과 없이 대기실로.
+ * 되돌릴 수 없는 버튼은 처음 누르면 아래 줄 전체가 "정말 할까요?" 확인 줄로 바뀐다(다른 버튼은 그동안 숨긴다).
+ */
+function forceInfoOf(view, pub) {
+  if (pub.paused || !view.forceInfo) return null;
+  return view.forceInfo(pub.game.view) || null;
+}
+function playControls(view, pub) {
+  const info = forceInfoOf(view, pub);
+  if (ui.confirm && ui.confirm.key === 'force' && !(info && info.confirm && info.label === ui.confirm.label)) ui.confirm = null;   // 그사이 할 일이 바뀌었으면 확인 줄을 닫는다
+  const c = ui.confirm;
+  if (c && c.key === 'abort') {
+    return `<footer class="controls ask"><p class="ask-text"><b>게임을 중단할까요?</b> 결과 없이 대기실로 돌아갑니다.</p>${btn('취소', 'ui.cancel', {})}${btn('중단하기', 'game.abort', {}, 'danger')}</footer>`;
+  }
+  if (c && c.key === 'force') {
+    return `<footer class="controls ask"><p class="ask-text"><b>${esc(info.label)}</b> · 제한시간이 끝난 것처럼 지금 처리합니다. 실행할까요?</p>${btn('취소', 'ui.cancel', {})}${btn('실행', 'game.force', {}, 'danger')}</footer>`;
+  }
+  const force = !info ? '' : info.confirm ? askBtn(info.label, { key: 'force', label: info.label }) : btn(info.label, 'game.force', {});
+  return `<footer class="controls">${pub.paused ? btn('재개', 'game.resume', {}, 'primary') : btn('일시정지', 'game.pause', {})}${force}${askBtn('게임 중단', { key: 'abort' }, 'ghost')}</footer>`;
+}
+/** 누르면 확인 줄을 여는 버튼. */
+const askBtn = (label, ask, cls = '') => `<button class="btn ${cls}" data-ask='${attr(ask)}'>${esc(label)}</button>`;
+
+/** 규칙 안내의 준비한 사람 칸: 명수, 과반 기준, 이름마다 준비 표시. */
+function readyHtml(pub) {
+  const picked = pub.setup.picked;
+  const r = pub.rules;
+  if (!r) return `<p class="hint">참가자 ${picked.length}명: ${esc(picked.map(nameOf).join(', '))}</p>`;
+  const ok = new Set(r.ok);
+  const need = majorityOf(picked.length);
+  const note = !r.read ? `설명이 끝난 뒤 ${need}명 이상 준비되면 시작합니다`
+    : ok.size >= need ? '곧 시작합니다' : `${need - ok.size}명 더 준비되면 시작합니다`;
+  return `<div class="ready-box"><p class="ready-count"><b>준비 ${ok.size} / ${picked.length}명</b> <span class="hint">${note}</span></p>
+    <ul class="ready-list">${picked.map((id) => `<li class="${ok.has(id) ? 'ok' : ''}"><i class="dot ${ui.online[id] ? 'on' : ''}"></i>${esc(nameOf(id))}${ok.has(id) ? '<b>✓</b>' : ''}</li>`).join('')}</ul></div>`;
+}
+
+/** 규칙 안내에서 설명을 읽고 있는지. */
+function voiceState(pub) {
+  if (!pub.rules) return '';
+  if (!speech.supported) return '<span class="pill quiet">이 브라우저는 소리로 읽지 못합니다</span>';
+  if (!speech.on) return '<span class="pill quiet">음성 안내 꺼짐 · 읽지 않음</span>';
+  if (!pub.rules.read) return `<span class="pill hot">🔊 설명을 읽는 중</span>`;
+  const why = speech.lastEnd;                       // 소리가 안 났을 때 원인을 화면에 남긴다(실제 기기에서 확인할 때 쓴다)
+  const trouble = why === 'blocked' ? '<span class="pill hot" title="브라우저가 소리를 막았습니다. 화면을 한 번 누른 뒤 설명 다시 읽기를 누르세요.">소리가 막힘 · 화면을 누르고 다시 읽기</span>'
+    : why === 'error' ? '<span class="pill hot" title="이 기기의 브라우저가 소리로 읽지 못했습니다. 크롬이나 사파리로 열어 보세요.">이 기기에서 소리로 읽지 못함</span>' : '';
+  return `<span class="pill ok">설명 끝</span>${trouble}`;
 }
 
 const SENSE_SPEECH = '소리와 진동을 점검합니다. 각자 폰에서 경고 울려 보기를 눌러 주세요. 경고음이 본인에게 들릴 만큼만 볼륨을 맞추고, 진동이 오는지 확인해 주세요. 아이폰은 진동이 되지 않아 소리와 화면 깜빡임으로만 알립니다. 확인했으면 폰에서 결과를 눌러 주세요.';
@@ -198,16 +259,15 @@ function phaseHtml(pub, x) {
     const meta = GAMES.get(pub.setup.gameId).meta;
     const example = VIEWS[meta.id].rulesHtml ? VIEWS[meta.id].rulesHtml() : '';
     const list = `<ol class="rule-list">${meta.rules.map((r) => `<li>${esc(r)}</li>`).join('')}</ol>`;
-    const who = `<p class="hint">참가자 ${pub.setup.picked.length}명: ${esc(pub.setup.picked.map(nameOf).join(', '))}</p>`;
-    // 예시가 있는 게임은 규칙과 참가자 줄을 왼쪽에, 예시를 오른쪽에 둔다(노트북 화면에서 한 번에 보이게)
-    const body = example ? `<div class="rules-body split"><div class="rules-left">${list}${who}</div>${example}</div>` : `<div class="rules-body">${list}</div>${who}`;
-    return `<section class="rules"><h2>${esc(meta.name)}</h2><p class="big">${esc(meta.summary)}</p>${body}</section>
-      <footer class="controls">${btn('뒤로', 'rules.back', {})}${btn('게임 시작', 'rules.start', {}, 'primary')}</footer>`;
+    // 예시가 있는 게임은 규칙을 왼쪽에, 예시를 오른쪽에 둔다. 준비한 사람 칸은 위쪽 오른편에 둔다(노트북 화면에서 규칙이 길어도 가려지지 않게)
+    const body = example ? `<div class="rules-body split"><div class="rules-left">${list}</div>${example}</div>` : `<div class="rules-body">${list}</div>`;
+    return `<section class="rules"><div class="rules-top"><div class="rules-title"><div class="g-head"><h2>${esc(meta.name)}</h2>${voiceState(pub)}</div><p class="big">${esc(meta.summary)}</p></div>${readyHtml(pub)}</div>${body}</section>
+      <footer class="controls">${btn('뒤로', 'rules.back', {}, 'left')}${speech.supported && speech.on && pub.rules ? btn('설명 다시 읽기', 'rules.reread', {}) : ''}${btn('지금 시작', 'rules.start', {}, 'primary')}</footer>`;
   }
   if (pub.phase === 'play') {
     const view = VIEWS[pub.game.id];
     return `<section class="game g-${pub.game.id}">${view.publicHtml(pub.game.view, x)}</section>
-      <footer class="controls">${pub.paused ? btn('재개', 'game.resume', {}, 'primary') : btn('일시정지', 'game.pause', {})}${forceBtn(view, pub)}${sure('게임 중단', 'abort', 'game.abort', {})}</footer>`;
+      ${playControls(view, pub)}`;
   }
   if (pub.phase === 'result') {
     const view = VIEWS[pub.game.id];
@@ -219,7 +279,15 @@ function phaseHtml(pub, x) {
 
 app.addEventListener('click', (ev) => {
   primeSpeech();                                                      // 브라우저는 화면을 누른 뒤에만 소리를 내게 한다
-  if (ev.target.closest('[data-act="voice"]')) { if (toggleSpeech()) say('음성 안내를 켰습니다.'); render(); return; }
+  if (ev.target.closest('[data-act="voice"]')) { if (toggleSpeech() && !isReading()) say('음성 안내를 켰습니다.'); render(); return; }
+  const ask = ev.target.closest('[data-ask]');
+  if (ask) {                                                          // 되돌릴 수 없는 버튼: 확인 줄을 연다. 8초 안에 고르지 않으면 닫힌다
+    const c = JSON.parse(ask.getAttribute('data-ask'));
+    ui.confirm = c;
+    render();
+    setTimeout(() => { if (ui.confirm === c) { ui.confirm = null; render(); } }, 8000);
+    return;
+  }
   const el = ev.target.closest('[data-cmd]');
   if (!el || el.disabled || !engine) return;
   const key = el.getAttribute('data-confirm');
@@ -231,6 +299,7 @@ app.addEventListener('click', (ev) => {
   }
   ui.confirm = null;
   const { type, payload } = JSON.parse(el.getAttribute('data-cmd'));
+  if (type === 'ui.cancel') return render();
   const result = engine.command(type, payload || {});
   if (!result.ok) toast(result.error || '실행하지 못했습니다');
   else { if (type === 'check.sense') say(SENSE_SPEECH); render(); }

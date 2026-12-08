@@ -1,7 +1,7 @@
 // 나인 멘스 모리스 화면. 판은 누구에게나 같은 방향(A~G가 왼쪽에서 오른쪽, 1~7이 아래에서 위)으로 그린다.
 // 첫 번째 사람이 검은 말, 두 번째 사람이 흰 말이다. 판과 남은 말은 모두 공개한다.
 
-import { esc, attr, timer, urgent } from '../ui/dom.js';
+import { esc, attr, timer, urgent, demoHtml } from '../ui/dom.js';
 import { POINTS, legalMoves, millsAfter, boardAfter, removable, placing, flying, countOn } from './nine-mens-morris.logic.js';
 
 const COLOR = ['검은 말', '흰 말'];
@@ -36,7 +36,7 @@ const sy = (i) => (7 - Number(POINTS[i][1]) + 0.5) * 100;
 function trailSvg(v, fresh) {
   const m = v.last;
   const head = `<svg class="nm-lines nm-trail${fresh ? ' fresh' : ''}" data-k="nm-trail-${v.seq}-${v.ply}" viewBox="0 0 700 700" aria-hidden="true">`;
-  if (!m || m.from === null) return `${head}</svg>`;
+  if (!m || m.from === null || m.to === null) return `${head}</svg>`;   // 규칙 안내의 예시는 도착한 말을 따로 그려서 to가 비어 있다
   const [x1, y1, x2, y2] = [sx(m.from), sy(m.from), sx(m.to), sy(m.to)];
   const len = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / len, uy = (y2 - y1) / len;
   const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
@@ -234,4 +234,35 @@ export function phoneHtml(v, pv, x) {
     <div class="nm-acts"><button class="btn primary wide" ${ready && !x.busy ? '' : 'disabled'} data-send='${attr(action)}' data-clear="1">${label}</button>
       <button class="btn" ${anything ? '' : 'disabled'} data-ui='${attr({ k: 'clr' })}'>다시 고르기</button></div>
     ${foot}`;
+}
+
+// ----- 규칙 안내의 움직이는 예시 -----
+// 실제 게임과 같은 판 그림(boardHtml)으로 장면을 만든다. 방금 둔 자리, 밀, 뗀 자리 표시도 게임 중과 같다.
+const P = (name) => POINTS.indexOf(name);
+/** 장면 하나: 판(검은 말 b, 흰 말 w), 방금 둔 수(move: { side, from, to }), 밀, 뗀 말. 옮기는 말은 출발점에서 미끄러져 오고, 놓는 말은 커지며 나타난다. */
+function demoScene({ b, w, move = null, mill = null, take = null }) {
+  const board = POINTS.map((name) => (b.includes(name) ? 0 : w.includes(name) ? 1 : null));
+  const to = move ? P(move.to) : null, from = move && move.from ? P(move.from) : null;
+  if (to !== null) board[to] = null;                          // 옮겨 오는 말은 따로 그린다
+  const last = { side: move ? move.side : 0, to: null, from, take: take ? P(take) : null, mills: mill ? [mill.map(P)] : [] };
+  const v = { board, last };
+  let html = boardHtml(v, { now: 0 });
+  if (move) {
+    const [x1, y1] = xy(to), [x0, y0] = from !== null ? xy(from) : [x1, y1];
+    const cls = `nm-pt to ${mill && mill.includes(move.to) ? 'mill' : ''} ${from !== null ? 'demo-go' : 'demo-pop'}`;
+    html = html.replace(/<\/div>$/, `<span class="${cls}" style="left:${x1}%;top:${y1}%;--x0:${x0}%;--y0:${y0}%;--x1:${x1}%;--y1:${y1}%"><i class="nm-p s${move.side}"></i></span></div>`);
+  }
+  return html;
+}
+
+export function rulesHtml() {
+  const scenes = [
+    { caption: '빈 점에 번갈아 하나씩 놓습니다. 각자 아홉 개.', html: demoScene({ b: ['A7', 'D6'], w: ['G7'], move: { side: 1, to: 'F4' } }) },
+    { caption: '내 말 세 개가 한 줄이 되면 밀입니다.', html: demoScene({ b: ['A7', 'D7', 'D6'], w: ['G7', 'F4', 'B4'], move: { side: 0, to: 'D5' }, mill: ['D7', 'D6', 'D5'] }) },
+    { caption: '밀을 만들면 상대 말 하나를 뗍니다(✕).', html: demoScene({ b: ['A7', 'D7', 'D6', 'D5'], w: ['G7', 'F4'], mill: ['D7', 'D6', 'D5'], take: 'B4' }) },
+    { caption: '다 놓은 뒤에는 말 하나를 선을 따라 옆 빈 점으로 한 칸 옮깁니다.', html: demoScene({ b: ['D7', 'D6', 'D5', 'A1', 'B2'], w: ['G7', 'F4', 'G1', 'D3'], move: { side: 1, from: 'E4', to: 'E3' } }) },
+    { caption: '내 말이 세 개만 남으면 어느 빈 점으로나 옮길 수 있습니다.', html: demoScene({ b: ['D7', 'A1'], w: ['G7', 'F4', 'E3', 'G1', 'D2', 'F6'], move: { side: 0, from: 'A4', to: 'E5' } }) },
+    { caption: '상대 말이 두 개가 되거나 옮길 곳이 없으면 그 판을 이깁니다.', html: demoScene({ b: ['D7', 'E5'], w: ['G7', 'F4', 'E3', 'G1', 'F6'], move: { side: 1, from: 'D2', to: 'F2' }, mill: ['F2', 'F4', 'F6'], take: 'A1' }) },
+  ];
+  return demoHtml(scenes);
 }
