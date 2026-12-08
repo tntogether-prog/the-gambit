@@ -651,7 +651,7 @@ test('컬러 링크: 길 판정 (매뉴얼 손계산: A가 A1·F1이고 다른 �
   assert.equal(cl.checkProof(b, null).ok, false);
 });
 
-test('컬러 링크: 매뉴얼 손계산 (서로 다른 글자가 9종 나오면 최소 9×6=54칸이 필요해 49칸 판에서는 증명할 수 없다). 길 찾기는 빈 판의 글자 8종까지는 찾는다', () => {
+test('컬러 링크: 매뉴얼 손계산 (서로 다른 글자가 9종 나오면 최소 9×6=54칸이 필요해 49칸 판에서는 증명할 수 없다). 길 찾기는 이어지는 판과 막힌 판을 가린다', () => {
   const nine = clBoard({ A: 'A1', B: 'C1', C: 'E1', D: 'G1', E: 'A4', F: 'D4', G: 'G4', H: 'B7', I: 'F7' });
   assert.deepEqual(cl.solve(nine), { impossible: true });
   const one = cl.solve(clBoard({ A: 'A1 F1' }));

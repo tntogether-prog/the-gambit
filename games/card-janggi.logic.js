@@ -81,7 +81,7 @@ export function destsOf(board, from, card) {
 /** side가 card로 둘 수 있는 수 모두: [from, to]. 좌표 순서(1행 A~E, 2행 …)로 말을 보고, 말마다 도착 칸도 같은 순서다. 첫 항목이 "좌표 순서로 첫 수"다. */
 export function movesOf(board, side, card) {
   const out = [];
-  for (let i = 0; i < W * H; i++) if (board[i] && board[i].o === side) for (const to of destsOf(board, i, card)) out.push([i, to]);
+  for (let i = 0; i < W * H; i++) if (board[i] && board[i].o === side) for (const to of destsOf(board, i, card).sort((a, b) => a - b)) out.push([i, to]);   // 좌표 순서: 옮길 말도 갈 칸도 A1부터 가로로
   return out;
 }
 

@@ -108,7 +108,7 @@ function gamesText(v) {
   return `<p class="hint cj-games">${v.games.map((g) => `${g.no}판 ${nameOf(v, g.winner)} 승(${whyText(g.why)}, ${g.ply}수)`).join(' / ')}</p>`;
 }
 
-function statusText(v, x) {
+function statusText(v, x, short = false) {
   const t = timer(v.deadline, x.now, 'xl');
   if (v.phase === 'over') return `<span><b>${nameOf(v, v.winner)}</b> 님 승리 · ${v.score[v.winner]}:${v.score[1 - v.winner]}</span>`;
   if (v.phase === 'show') {
@@ -121,7 +121,9 @@ function statusText(v, x) {
     return `<span><b>${nameOf(v, s)}</b> 님이 카드를 다 써서 다섯 장의 순서를 다시 짜는 중</span>${t}`;
   }
   const s = v.turn;
-  if (v.phase === 'assist') return `<span><b>${nameOf(v, s)}</b> 님이 시간을 넘겨 <b>${nameOf(v, 1 - s)}</b> 님이 대신 고르는 중</span>${t}`;
+  if (v.phase === 'assist') return short   // 폰: 작은 폰에서 확인 버튼까지 첫 화면에 들어가게 한 줄로
+    ? `<span><b>${nameOf(v, s)}</b> 님 대신 고르는 중</span>${t}`
+    : `<span><b>${nameOf(v, s)}</b> 님이 시간을 넘겨 <b>${nameOf(v, 1 - s)}</b> 님이 대신 고르는 중</span>${t}`;
   return `<span><b>${nameOf(v, s)}</b> 님 차례 · ${CARD_NAME[v.cur[s]]} 카드</span>${t}`;
 }
 
@@ -198,7 +200,7 @@ function myDeckHtml(v, pv) {
 export function phoneHtml(v, pv, x) {
   const me = pv.side;
   const flip = me === 1;
-  const head = `<p class="status cj-status">${statusText(v, x)}</p>`;
+  const head = `<p class="status cj-status">${statusText(v, x, true)}</p>`;
   const last = lastText(v);
   const foot = `${last ? `<p class="cj-last">방금: ${last}</p>` : ''}${myDeckHtml(v, pv)}${playersHtml(v, x)}${gamesText(v)}`;
   if (me === null) return `${head}${boardHtml(v, { flip })}${foot}`;
@@ -229,9 +231,9 @@ export function phoneHtml(v, pv, x) {
   if (sel === null) hint = `옮길 ${whose} 말(초록 테두리)을 누르세요`;
   else if (to === null) hint = '갈 칸(초록 점)을 누르세요';
   else hint = v.board[to] ? `${cellName(to)}의 ${v.board[to].big ? '큰 말' : '작은 말'}을 잡습니다` : `아래 버튼을 누르면 ${assist ? '옮깁니다' : '둡니다'}`;
-  const label = action ? `${assist ? '상대 말 ' : ''}${cellName(sel)} → ${cellName(to)} ${assist ? '옮기기' : '두기'}` : '말과 칸을 고르세요';
+  const label = action ? `${cellName(sel)} → ${cellName(to)} ${assist ? '옮기기' : '두기'}` : '말과 칸을 고르세요';
   const top = assist
-    ? `<div class="cj-turn">${cardHtml(card, { size: 'lg' })}<p class="hint"><b>상대가 시간을 넘김</b><br>이 카드로 상대 말을<br>대신 옮겨 주세요</p></div>`
+    ? `<div class="cj-turn">${cardHtml(card, { size: 'lg' })}<p class="hint"><b>대신 두기</b><br>상대 말을<br>옮겨 주세요</p></div>`
     : `<div class="cj-turn">${cardHtml(card, { size: 'lg' })}<p class="hint">상대 카드<br>${v.cur[1 - me] ? `<b>${CARD_NAME[v.cur[1 - me]]}</b>` : '이미 씀'}</p></div>`;
   return `${urgent(v.deadline)}${head}${top}${boardHtml(v, { flip, pick })}
     <p class="hint center cj-hint">${hint}</p>
