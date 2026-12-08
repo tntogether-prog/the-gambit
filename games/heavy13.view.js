@@ -48,7 +48,7 @@ function orderHtml(v, x) {
 
 /** 내기 단계에서 보여 주는 자리 순서(선부터). */
 function tieHtml(v, x) {
-  return `<div class="h13-tie"><h4>자리 순서 (선 ★부터 시계 방향 · 같은 숫자끼리는 이 순서로 먼저 놓음)</h4><p>${fromLead(v).map((id) => `<span class="${id === x.me ? 'me' : ''}">${id === v.lead ? '★ ' : ''}${who(id, x)}</span>`).join('<i class="arrow">→</i>')}</p></div>`;
+  return `<div class="h13-tie"><h4>자리 순서 (같은 숫자면 이 순서로 먼저 놓음)</h4><p>${fromLead(v).map((id) => `<span class="${id === x.me ? 'me' : ''}">${id === v.lead ? '★ ' : ''}${who(id, x)}</span>`).join('<i class="arrow">→</i>')}</p></div>`;
 }
 
 function logHtml(log, x, title) {

@@ -222,6 +222,8 @@ body.phone .rock { font-size: 1em; width: 1.75em; height: 1.75em; } body.phone .
 .h13-order li.done { opacity: .6; } .h13-order li.cur { border-color: var(--amber); } .h13-order li.cur .no { background: var(--amber); color: #111; }
 .h13-order li.held { border-style: dashed; } .h13-order li.me .who, .h13-tie .me { color: var(--blue); font-weight: 700; }
 .h13-tie p { display: flex; flex-wrap: wrap; align-items: center; gap: .3em; } .h13-tie .arrow { color: var(--dim); font-style: normal; }
+/* 키가 작은 폰(360×640 등): 고르는 화면의 내기 버튼까지 한 화면에 들어오게 조금 줄인다 */
+@media (max-height: 700px) { body.phone .h13-deal .say > b { font-size: 1.2em; } body.phone .h13-deal .clock .timer { font-size: 2em; } body.phone .h13-deal .body { font-size: .93em; } body.phone .ped { min-height: 0; } }
 body.phone .h13-order h4, body.phone .h13-tie h4 { font-size: .8em; margin-bottom: .2em; } body.phone .h13-order li { font-size: .9em; } body.phone .h13-order .hint { font-size: .78em; } body.phone .h13-tie p { font-size: .9em; }
 .h13-log { margin-top: .7em; } .h13-log ol { display: flex; flex-direction: column; gap: .15em; font-size: .9em; } .h13-log li.bad { color: var(--red); }
 .cards { display: grid; grid-template-columns: repeat(7, 1fr); gap: .35em; }

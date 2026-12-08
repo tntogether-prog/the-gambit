@@ -7,6 +7,22 @@ export { esc };
 /** 올린 판을 구분하는 표시. 공용 화면 오른쪽 위에 보인다. 새로 올린 뒤 이 값이 바뀌어 보이면 새 파일이 열린 것이다. */
 export const BUILD = '__H13_BUILD__';
 
+/**
+ * 움직이는 예시(규칙 안내와 폰의 "게임 설명"에 붙인다). 장면 [{ html, caption }]을 sec초씩 차례로 되풀이해 보여 준다.
+ * CSS 애니메이션만 쓰므로 화면을 다시 그려도(morph) 끊기지 않는다. 장면 안에서
+ *  - class="demo-go"인 것은 style의 --x0/--y0 자리에서 --x1/--y1 자리로 미끄러진다(말 옮기기),
+ *  - class="demo-pop"인 것은 작게 시작해 커지며 나타난다(말 놓기). 둘 다 장면이 열릴 때마다 한 번씩.
+ */
+export function demoHtml(scenes, { sec = 2.8, title = '움직이는 예시' } = {}) {
+  const n = scenes.length, cycle = n * sec, slot = 100 / n;
+  const f = (x) => x.toFixed(3);
+  const css = `@keyframes demo-${n}{0%,${f(slot - 0.01)}%{visibility:visible}${f(slot)}%,100%{visibility:hidden}}`
+    + `@keyframes demo-go-${n}{0%,${f(slot * 0.18)}%{left:var(--x0);top:var(--y0)}${f(slot * 0.5)}%,100%{left:var(--x1);top:var(--y1)}}`
+    + `@keyframes demo-pop-${n}{0%,${f(slot * 0.12)}%{transform:translate(-50%,-50%) scale(0)}${f(slot * 0.3)}%,100%{transform:translate(-50%,-50%) scale(1)}}`;
+  const body = scenes.map((s, k) => `<div class="demo-scene" style="--demo-cycle:${cycle}s;--demo-delay:${f(k * sec - cycle)}s;--demo-go:demo-go-${n};--demo-pop:demo-pop-${n};animation-name:demo-${n}">${s.html}<p class="demo-cap"><b>${k + 1}/${n}</b> ${esc(s.caption)}</p></div>`).join('');
+  return `<figure class="demo"><figcaption class="demo-title">${esc(title)}</figcaption><style>${css}</style><div class="demo-stage">${body}</div></figure>`;
+}
+
 /** 객체를 HTML 속성에 넣을 수 있는 글자로. */
 export const attr = (obj) => esc(JSON.stringify(obj));
 
