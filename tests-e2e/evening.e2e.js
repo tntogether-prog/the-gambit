@@ -456,6 +456,34 @@ async function uiStep() {
     if (i === undefined) return click(document.querySelector('.po-send')) ? '이대로 걸기' : null;
     return click(rows[i].querySelector(cur[i] < a.amounts[i] ? '.po-plus' : '.po-minus')) ? '금액 바꾸기' : null;
   }
+  if (g.id === 'card-janggi') {
+    // 순서 짜기: 남은 카드를 아무거나 하나씩 눌러 채우고 잠근다.
+    // 둘 차례(또는 시간을 넘긴 상대 대신 고를 차례): 가상 참가자의 판단(core/bots.js)으로 수를 정해 말과 갈 칸을 누르고 맨 아래 버튼을 누른다
+    const me = v.pids.indexOf(s.uid);
+    if (me < 0) return null;
+    if (v.phase === 'arrange') {
+      if (!v.arranging.includes(me) || pv.order) return null;
+      const lock = document.querySelector('.cj-lock');
+      if (lock && !lock.disabled) return click(lock) ? '순서 잠그기' : null;
+      return click(any(all('.cj-pickcard:not(:disabled)'))) ? '카드 고르기' : null;
+    }
+    const mover = v.turn;
+    if (!((v.phase === 'play' && mover === me) || (v.phase === 'assist' && mover === 1 - me))) return null;
+    const go = document.querySelector('.cj-go');
+    if (go && !go.disabled) return click(go) ? (v.phase === 'assist' ? '대신 옮기기' : '두기') : null;
+    const key = `${g.gid}:${v.seq}`;
+    if (!window.__cj || window.__cj.key !== key) {                       // 새로고침하면 고르던 것이 지워지므로 새로 정한다
+      const [{ BOTS }, { makeRng }] = await Promise.all([import('/core/bots.js'), import('/core/rng.js')]);
+      let a = null;
+      for (let i = 0; !a && i < 30; i++) a = BOTS['card-janggi'](v, pv, s.uid, makeRng(Math.floor(Math.random() * 1e9)), Date.now());
+      window.__cj = { key, a };
+    }
+    const a = window.__cj.a;
+    if (!a) return null;
+    const sel = document.querySelector('.cj-c.sel');
+    if (!sel || sel.dataset.cell !== a.from) return click(document.querySelector(`.cj-c[data-cell="${a.from}"]`)) ? '말 고르기' : null;
+    return click(document.querySelector(`.cj-c[data-cell="${a.to}"]`)) ? '갈 칸 고르기' : null;
+  }
   if (g.id === 'nine-mens-morris') {
     // 내 차례: 놓을 점(옮길 말과 갈 점)을 누르고, 밀이 되면 뗄 상대 말을 누른 뒤 맨 아래 버튼으로 둔다. 밀이 되는 수가 있으면 대개 그 수를 고른다
     if (v.phase !== 'play' || v.pids[v.cur] !== s.uid) return null;
@@ -1337,6 +1365,52 @@ if (N >= 3) {
   assert.equal(r19.eliminated.length, 1);
   assert.ok(seenPo.board, '공용 화면과 폰의 판을 한 번은 맞춰 봤어야 한다');
   log(`  포인트 오목: ${r19.rankings[0].label}, ${r19.note}, 한 사람만 낸 동안 금액 숨김 ${seenPo.hidden ? '확인' : '확인 못 함'}, 고르는 폰 새로고침 ${turnReloadPo ? '함' : '하기 전에 끝남'}, 시간 초과 처리 ${forcedPo ? '함' : '하기 전에 끝남'}`);
+}
+
+// 카드 장기: 카드를 눌러 순서를 짜고 잠근 뒤, 말과 갈 칸을 눌러 둔다. 위편 폰은 판이 뒤집히는지, 열지 않은 카드 순서가 상대 폰에 가지 않는지,
+// 공용 화면의 시간 초과 처리(상대가 대신 고름)와 새로고침을 본다
+{
+  const two = pair(10, 2);
+  const seenCj = { flip: false, hidden: false, assist: false, rearrange: false };
+  let forcedCj = false, turnReloadCj = false;
+  const r20 = await playThrough('카드 장기', two, { capSec: 300, shotAt: 20, chaos: async (k) => {
+    const st = await host.evaluate(() => { const g = window.__engine.s.game; if (!g || g.id !== 'card-janggi') return null; const s = g.st; return { phase: s.phase, seq: s.seq, turn: s.pids[s.turn], round: s.round, need: s.need.map((i) => s.pids[i]), deck: s.deck.map((d) => d.slice()), pids: s.pids, last: s.last && s.last.by }; }).catch(() => null);
+    if (!st) return;
+    if (st.phase === 'assist') seenCj.assist = true;
+    if (st.phase === 'arrange' && st.need.length === 1) seenCj.rearrange = true;
+    if (!seenCj.flip && (st.phase === 'play' || st.phase === 'arrange')) {     // 위편 폰은 판 맨 위가 1행, 아래편 폰과 공용 화면은 맨 위가 6행
+      const top = await Promise.all([host, ...two.map((p) => p.page)].map((pg) => pg.$eval('.cj-board .cj-c', (e) => e.dataset.cell).catch(() => null)));
+      const up = two.map((p) => st.pids.indexOf(p.uid));
+      if (top.every(Boolean)) { assert.deepEqual(top, ['A6', ...up.map((side) => (side === 1 ? 'E1' : 'A6'))]); seenCj.flip = true; log('  위편 폰에서는 판이 180도 돌아 내 말이 아래에 옴'); }
+    }
+    if (!seenCj.hidden && st.phase === 'play' && st.deck.some((d) => d.length >= 2)) {   // 열지 않은 카드 순서: 내 폰에만 있고 상대 폰의 공개 정보에는 없다
+      const side = st.deck.findIndex((d) => d.length >= 2);
+      const owner = two.find((p) => p.uid === st.pids[side]), other = two.find((p) => p.uid !== st.pids[side]);
+      const [mine, pub] = await Promise.all([owner.page.evaluate(() => window.__session.priv && window.__session.priv.view.deck), other.page.evaluate(() => JSON.stringify(window.__session.pub.game.view))]).catch(() => [null, '']);
+      const now = await host.evaluate((n) => window.__engine.s.game.st.seq === n, st.seq).catch(() => false);
+      if (now && JSON.stringify(mine) === JSON.stringify(st.deck[side]) && pub && !JSON.parse(pub).deck && !pub.includes(JSON.stringify(st.deck[side]))) { seenCj.hidden = true; log(`  열지 않은 카드 ${mine.length}장의 순서는 그 사람 폰에만 있고 상대 폰의 공개 정보에는 없음`); }
+    }
+    if (k === 16) { await reloadHost(); log('  공용 화면 새로고침 → 같은 판에서 이어짐'); }
+    if (k >= 6 && !turnReloadCj && st.phase === 'play') {
+      const p = two.find((x) => x.uid === st.turn);
+      turnReloadCj = true;
+      await reloadPhone(p);
+      await p.page.waitForSelector('.cj-board .cj-c');
+      log('  둘 차례인 폰 새로고침 → 고르던 것은 지워지고 같은 차례에서 다시 고름');
+    }
+    if (k >= 12 && !forcedCj && st.phase === 'play' && await host.$('button:has-text("시간 초과로 처리")')) {
+      forcedCj = true;
+      await host.click('button:has-text("시간 초과로 처리")');
+      assert.equal(await host.evaluate(() => window.__engine.s.game.st.phase), 'play', '한 번 눌러서는 처리되지 않는다');
+      await host.click('.controls.ask button.danger', { timeout: 3000 }).catch(() => {});   // 그 사이 폰이 눌러서 차례가 넘어갔으면 버튼이 바뀌어 있다
+      await host.waitForFunction((n) => !window.__engine.s.game || window.__engine.s.game.st.seq > n, st.seq);
+      log('  공용 화면에서 시간 초과로 처리 → 상대 폰에서 대신 고름');
+    }
+  } });
+  assert.equal(r20.rankings.length, 2);
+  assert.equal(r20.eliminated.length, 1);
+  assert.ok(seenCj.flip, '위편 폰의 판이 뒤집히는지 한 번은 봤어야 한다');
+  log(`  카드 장기: ${r20.rankings[0].label}, ${r20.note}, 열지 않은 순서 숨김 ${seenCj.hidden ? '확인' : '확인 못 함'}, 혼자 다시 짜기 ${seenCj.rearrange ? '있음' : '없음'}, 대신 고르기 ${seenCj.assist ? '있음' : '없음'}, 둘 차례 폰 새로고침 ${turnReloadCj ? '함' : '하기 전에 끝남'}, 시간 초과 처리 ${forcedCj ? '함' : '하기 전에 끝남'}`);
 }
 
 await settle('마지막 확인');

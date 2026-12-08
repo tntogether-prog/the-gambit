@@ -902,6 +902,94 @@ const SCENES = {
     g = await st(host);
     await snap(tag, '8-win', room, [phoneOf(g, g.winner), 1 - phoneOf(g, g.winner)]);
   },
+  async 'card-janggi'() {
+    const tag = 'card-janggi';
+    const room = await open('카드 장기', 2);
+    const { host, phones } = room;
+    await snap(tag, '0-rules', room, [0]);
+    await host.click('button:has-text("지금 시작")');
+    await until(host, () => window.__engine.s.phase === 'play');
+    const uids = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
+    const phoneOf = (g, side) => uids.indexOf(g.pids[side]);
+    const cards = async (p, list) => { for (const c of list) await p.click(`.cj-pickcard[data-card="${c}"]`); };
+    const cell = (p, n) => p.click(`.cj-c[data-cell="${n}"]`);
+    /** 판을 정해 놓는다(장면을 만들려는 것이고 규칙 숫자는 건드리지 않는다). */
+    const setSt = (patch) => host.evaluate((m) => { const e = window.__engine, g = e.s.game.st; if (m.deadlineIn) { m.deadline = Date.now() + m.deadlineIn; delete m.deadlineIn; } if (m.seqUp) { g.seq++; delete m.seqUp; } Object.assign(g, m); e.dirty = true; e.pump(); }, patch);
+    const pieces = (list) => { const b = Array(30).fill(null); for (const [n, o, big = false] of list) b['ABCDE'.indexOf(n[0]) + (Number(n.slice(1)) - 1) * 5] = { o, big }; return b; };
+
+    // 첫 순서 짜기: 선은 다섯 장, 후공은 네 장. 선은 세 장까지 골랐고 후공은 아직
+    let g = await st(host);
+    const F = g.first, L = 1 - F, PF = phoneOf(g, F), PL = phoneOf(g, L);
+    await cards(phones[PF], ['monkey', 'rat', 'giraffe']);
+    await cards(phones[PL], ['horse']);
+    await snap(tag, '1-arrange', room, [PF, PL]);
+    await cards(phones[PF], ['elephant', 'horse']);
+    await phones[PF].click('.cj-lock');
+    await until(host, () => window.__engine.s.game.st.orders.filter(Boolean).length === 1);
+    await cards(phones[PL], ['giraffe', 'rat', 'monkey']);
+    await snap(tag, '2-arrange-four', room, [PL, PF]);
+    await phones[PL].click('.cj-lock');
+    await until(host, () => window.__engine.s.game.st.phase === 'play');
+    // 선의 첫 수: 원숭이 카드. 작은 말을 골라 갈 칸을 눌렀다
+    g = await st(host);
+    const fwd = F === 0 ? ['C2', 'C3'] : ['C5', 'C4'];
+    await cell(phones[PF], fwd[0]);
+    await cell(phones[PF], fwd[1]);
+    await snap(tag, '3-move', room, [PF, PL]);
+    await phones[PF].click('.cj-go');
+    await until(host, (s) => window.__engine.s.game.st.turn !== s, F);
+    // 몇 수 뒤: 후공 차례, 말 카드로 상대 작은 말을 잡을 수 있다
+    await setSt({ board: pieces([['C1', 0, true], ['B1', 0], ['D2', 0], ['C3', 0], ['C6', 1, true], ['B6', 1], ['B4', 1], ['D5', 1]]), round: 3, ply: 5, turn: L, phase: 'play', cur: F === 0 ? [null, 'horse'] : ['horse', null], used: F === 0 ? [['monkey', 'rat', 'giraffe'], ['giraffe', 'rat']] : [['giraffe', 'rat'], ['monkey', 'rat', 'giraffe']], deck: F === 0 ? [['elephant', 'horse'], ['monkey']] : [['monkey'], ['elephant', 'horse']], last: { side: F, card: 'giraffe', from: F === 0 ? 10 : 17, to: F === 0 ? 12 : 23, took: null, pass: false, by: null, ply: 5 }, seqUp: true, deadlineIn: 90000 });
+    await sleep(200);
+    const sq = L === 0 ? ['D2', 'C4'] : ['B4', 'C2'];
+    await cell(phones[PL], sq[0]);
+    await snap(tag, '4-dests', room, [PL, PF]);
+    // 시간을 넘김: 공용 화면에서 시간 초과로 처리하면 상대가 대신 고른다
+    await host.click('button:has-text("시간 초과로 처리")');
+    await host.click('.controls.ask button.danger');
+    await until(host, () => window.__engine.s.game.st.phase === 'assist');
+    const help = L === 0 ? ['D2', 'E4'] : ['B4', 'A2'];
+    await cell(phones[PF], help[0]);
+    await cell(phones[PF], help[1]);
+    await snap(tag, '5-assist', room, [PF, PL]);
+    await phones[PF].click('.cj-go');
+    await until(host, () => window.__engine.s.game.st.phase !== 'assist');
+    // 후공이 네 장을 다 써서 혼자 다섯 장을 다시 짠다(그동안 판은 기다림)
+    g = await st(host);
+    await setSt({ phase: 'arrange', need: [L], size: [5, 5], orders: [null, null], round: 4, ply: 8, cur: [null, null], used: F === 0 ? [['monkey', 'rat', 'giraffe', 'elephant'], ['giraffe', 'rat', 'monkey', 'horse']] : [['giraffe', 'rat', 'monkey', 'horse'], ['monkey', 'rat', 'giraffe', 'elephant']], deck: F === 0 ? [['horse'], []] : [[], ['horse']], seqUp: true, deadlineIn: 180000 });
+    await sleep(200);
+    await cards(phones[PL], ['rat', 'elephant']);
+    await snap(tag, '6-rearrange', room, [PL, PF]);
+    await cards(phones[PL], ['horse', 'monkey', 'giraffe']);
+    await phones[PL].click('.cj-lock');
+    await until(host, () => window.__engine.s.game.st.phase === 'play');
+    // 아래편 큰 말이 위편 큰 말의 출발 칸(C6)에 들어가 그 판을 이긴다(매뉴얼 손계산)
+    await setSt({ board: pieces([['C5', 0, true], ['B2', 0], ['E5', 1, true], ['A4', 1], ['D6', 1]]), turn: 0, phase: 'play', cur: ['rat', 'monkey'], last: null, seqUp: true, deadlineIn: 90000 });
+    await sleep(200);
+    const P0 = phoneOf(g, 0);
+    await cell(phones[P0], 'C5');
+    await cell(phones[P0], 'C6');
+    await snap(tag, '7-enter', room, [P0, 1 - P0]);
+    await phones[P0].click('.cj-go');
+    await until(host, () => window.__engine.s.game.st.phase === 'show');
+    await snap(tag, '8-game-won', room, [P0, 1 - P0]);
+    // 둘째 판도 아래편이 이긴다: 위편 큰 말을 잡는다
+    await hurry(host, 20000);
+    await until(host, () => window.__engine.s.game.st.phase === 'arrange');
+    await setSt({ board: pieces([['B3', 0, true], ['C2', 0], ['C4', 1, true], ['A5', 1]]), phase: 'play', need: [], turn: 0, round: 6, ply: 11, cur: ['rat', null], used: [['horse', 'giraffe'], ['elephant', 'rat', 'monkey']], deck: [['monkey', 'elephant'], ['giraffe']], seqUp: true, deadlineIn: 90000 });
+    await sleep(200);
+    await cell(phones[P0], 'C2');
+    await cell(phones[P0], 'C3');
+    await phones[P0].click('.cj-go');
+    await sleep(200);
+    await setSt({ turn: 0, phase: 'play', cur: ['monkey', 'horse'], seqUp: true, deadlineIn: 90000 });
+    await sleep(200);
+    await cell(phones[P0], 'C3');
+    await cell(phones[P0], 'C4');
+    await phones[P0].click('.cj-go');
+    await host.waitForSelector('.result');
+    await snap(tag, '9-win', room, [P0, 1 - P0]);
+  },
   async 'nine-mens-morris'() {
     const room = await open('나인 멘스 모리스', 2);
     const { host, phones } = room;
