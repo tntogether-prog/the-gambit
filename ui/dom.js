@@ -10,16 +10,23 @@ export const BUILD = '12.08-4';
 /**
  * 움직이는 예시(규칙 안내와 폰의 "게임 설명"에 붙인다). 장면 [{ html, caption }]을 sec초씩 차례로 되풀이해 보여 준다.
  * CSS 애니메이션만 쓰므로 화면을 다시 그려도(morph) 끊기지 않는다. 장면 안에서
- *  - class="demo-go"인 것은 style의 --x0/--y0 자리에서 --x1/--y1 자리로 미끄러진다(말 옮기기),
- *  - class="demo-pop"인 것은 작게 시작해 커지며 나타난다(말 놓기). 둘 다 장면이 열릴 때마다 한 번씩.
+ *  - class="demo-go"인 것은 style의 --x0/--y0 자리에서 --xm/--ym 자리를 거쳐 --x1/--y1 자리로 미끄러진다(말 옮기기. 곧게 갈 때는 가운데를 --xm/--ym으로),
+ *  - class="demo-pop"인 것은 작게 시작해 커지며 나타난다(말 놓기),
+ *  - class="demo-pulse"인 것은 한 번 커졌다 돌아온다(제자리에 둔 말),
+ *  - class="demo-late"인 것은 말이 도착한 뒤에 나타난다(새 벽),
+ *  - class="demo-veil"인 것은 그 위를 덮은 판 색이 그다음에 걷힌다(새로 생긴 땅의 색). 모두 장면이 열릴 때마다 한 번씩.
  */
 export function demoHtml(scenes, { sec = 2.8, title = '움직이는 예시' } = {}) {
   const n = scenes.length, cycle = n * sec, slot = 100 / n;
   const f = (x) => x.toFixed(3);
   const css = `@keyframes demo-${n}{0%,${f(slot - 0.01)}%{visibility:visible}${f(slot)}%,100%{visibility:hidden}}`
-    + `@keyframes demo-go-${n}{0%,${f(slot * 0.18)}%{left:var(--x0);top:var(--y0)}${f(slot * 0.5)}%,100%{left:var(--x1);top:var(--y1)}}`
-    + `@keyframes demo-pop-${n}{0%,${f(slot * 0.12)}%{transform:translate(-50%,-50%) scale(0)}${f(slot * 0.3)}%,100%{transform:translate(-50%,-50%) scale(1)}}`;
-  const body = scenes.map((s, k) => `<div class="demo-scene" style="--demo-cycle:${cycle}s;--demo-delay:${f(k * sec - cycle)}s;--demo-go:demo-go-${n};--demo-pop:demo-pop-${n};animation-name:demo-${n}">${s.html}<p class="demo-cap"><b>${k + 1}/${n}</b> ${esc(s.caption)}</p></div>`).join('');
+    + `@keyframes demo-go-${n}{0%,${f(slot * 0.18)}%{left:var(--x0);top:var(--y0)}${f(slot * 0.34)}%{left:var(--xm);top:var(--ym)}${f(slot * 0.5)}%,100%{left:var(--x1);top:var(--y1)}}`
+    + `@keyframes demo-pop-${n}{0%,${f(slot * 0.12)}%{transform:translate(-50%,-50%) scale(0)}${f(slot * 0.3)}%,100%{transform:translate(-50%,-50%) scale(1)}}`
+    + `@keyframes demo-pulse-${n}{0%,${f(slot * 0.12)}%,${f(slot * 0.36)}%,100%{transform:scale(1)}${f(slot * 0.24)}%{transform:scale(1.3)}}`
+    + `@keyframes demo-late-${n}{0%,${f(slot * 0.54)}%{opacity:0}${f(slot * 0.6)}%,100%{opacity:1}}`
+    + `@keyframes demo-veil-${n}{0%,${f(slot * 0.62)}%{opacity:1}${f(slot * 0.72)}%,100%{opacity:0}}`;
+  const vars = ['go', 'pop', 'pulse', 'late', 'veil'].map((a) => `--demo-${a}:demo-${a}-${n}`).join(';');
+  const body = scenes.map((s, k) => `<div class="demo-scene" style="--demo-cycle:${cycle}s;--demo-delay:${f(k * sec - cycle)}s;${vars};animation-name:demo-${n}">${s.html}<p class="demo-cap"><b>${k + 1}/${n}</b> ${esc(s.caption)}</p></div>`).join('');
   return `<figure class="demo"><figcaption class="demo-title">${esc(title)}</figcaption><style>${css}</style><div class="demo-stage">${body}</div></figure>`;
 }
 

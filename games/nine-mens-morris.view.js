@@ -210,7 +210,7 @@ function demoScene({ b, w, move = null, mill = null, take = null }) {
   if (move) {
     const [x1, y1] = xy(to), [x0, y0] = from !== null ? xy(from) : [x1, y1];
     const cls = `nm-pt to ${mill && mill.includes(move.to) ? 'mill' : ''} ${from !== null ? 'demo-go' : 'demo-pop'}`;
-    html = html.replace(/<\/div>$/, `<span class="${cls}" style="left:${x1}%;top:${y1}%;--x0:${x0}%;--y0:${y0}%;--x1:${x1}%;--y1:${y1}%"><i class="nm-p s${move.side}"></i></span></div>`);
+    html = html.replace(/<\/div>$/, `<span class="${cls}" style="left:${x1}%;top:${y1}%;--x0:${x0}%;--y0:${y0}%;--xm:${(x0 + x1) / 2}%;--ym:${(y0 + y1) / 2}%;--x1:${x1}%;--y1:${y1}%"><i class="nm-p s${move.side}"></i></span></div>`);
   }
   return html;
 }

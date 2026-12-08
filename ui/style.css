@@ -92,7 +92,7 @@ body.urgent.is-paused::after { display: none; }
 .game-card.sel { border-color: var(--blue); background: color-mix(in srgb, var(--blue) 18%, var(--panel)); } .game-card p { color: var(--dim); font-size: .85em; }
 .rules-body { display: flex; flex-direction: column; gap: .7em; }
 body.host .rules-body.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16em, auto); gap: 1.4em; align-items: start; }
-body.host .rules-body.split .rule-list { font-size: .92em; gap: .38em; }   /* 규칙이 일곱 줄이어도 노트북 화면(1366×768)에 참가자 줄까지 한 번에 보이게 */
+body.host .rules-body.split .rule-list { font-size: .88em; gap: .34em; }   /* 규칙이 일곱 줄이어도 노트북 화면(1366×768)에 참가자 줄까지 한 번에 보이게 */
 .rules-left { display: flex; flex-direction: column; gap: .7em; min-width: 0; }
 /* 규칙 안내의 준비한 사람 칸(공용 화면): 위쪽 오른편에 명수와 이름. 준비한 사람은 초록 테두리와 ✓ */
 .rules-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(14em, 46%); gap: 1em; align-items: start; }
@@ -112,6 +112,9 @@ body.host section.rules .rule-list { font-size: .92em; gap: .38em; }
 .demo-cap { text-align: center; font-weight: 600; min-height: 3em; } .demo-cap b { color: var(--amber); margin-right: .3em; }
 .demo-go { animation: var(--demo-go) var(--demo-cycle) ease-in-out var(--demo-delay) infinite; }
 .demo-pop { animation: var(--demo-pop) var(--demo-cycle) ease-out var(--demo-delay) infinite; }
+.demo-pulse { animation: var(--demo-pulse) var(--demo-cycle) ease-in-out var(--demo-delay) infinite; }
+.demo-late { animation: var(--demo-late) var(--demo-cycle) linear var(--demo-delay) infinite; }
+.demo-veil::before { content: ''; position: absolute; inset: 0; background: var(--veil, #232b3a); box-shadow: inherit; animation: var(--demo-veil) var(--demo-cycle) linear var(--demo-delay) infinite; }
 /* 폰 규칙 안내의 "준비됐어요": 규칙이 길어도 화면 아래에 붙어 있다 */
 .ready-bar { position: sticky; bottom: 0; z-index: 5; display: flex; flex-direction: column; gap: .35em; padding: .6em .2em .4em; background: color-mix(in srgb, var(--bg) 92%, transparent); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 /* 폰 게임 중: 위쪽의 게임 이름과 "게임 설명" 버튼, 누르면 열리는 설명 창 */
@@ -678,3 +681,7 @@ section.check > .panel:first-child { grid-column: 1 / -1; }
 body.host .rules .demo { --demo-w: min(calc(100dvh - 24 * var(--u)), 34vw); width: calc(var(--demo-w) + 5em); }
 body.host .rules .demo-cap { font-size: .9em; }
 body.host .rules .demo .nm-board { width: var(--demo-w); font-size: 1em; }
+/* 벽바둑 움직이는 예시: 판 위를 미끄러지는 말 */
+.demo .wb-board { position: relative; width: min(100%, 17em); font-size: .9em; }
+body.host .rules .demo .wb-board { width: var(--demo-w); font-size: 1em; }
+.wb-fly { position: absolute; width: calc(68% / 7); transform: translate(-50%, -50%); z-index: 1; }
