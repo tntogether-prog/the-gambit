@@ -810,6 +810,7 @@ body.host .rules .demo .tj-board { width: min(100%, calc(var(--demo-w) * .62)); 
 .tj-fly { position: absolute; width: calc((100% - .6em) / 3 * .78); transform: translate(-50%, -50%); display: grid; }
 .tj-fly .tj-piece { width: 100%; }
 .tj-cell > .tj-under { position: absolute; }
+/* 모노레일·헥사곤 움직이는 예시 */
 .demo .mr-wrap { overflow: visible; }
 .demo .mr-board { position: relative; --cell: min(2.7em, calc((100vw - 5em) / var(--cols))); }
 body.host .rules .demo .mr-board { --cell: calc((var(--demo-w) + 1.6em) / var(--cols)); }
