@@ -22,6 +22,9 @@ import * as wallBaduk2 from '../games/wall-baduk-2.logic.js';
 import * as laserJanggi from '../games/laser-janggi.logic.js';
 import * as doubleSidedPoker from '../games/double-sided-poker.logic.js';
 import * as monorail from '../games/monorail.logic.js';
+import * as pointOmok from '../games/point-omok.logic.js';
+import * as cardJanggi from '../games/card-janggi.logic.js';
+import * as colorLink from '../games/color-link.logic.js';
 
-export const GAME_LIST = [squareCount, heavy13, blackWhite, gyeolHap, twelveJanggi, hexagon, blackWhite2, formulaSignal, timeAuction, russianRoulette, piggyBank, wallBaduk, gradation, indianPoker, nineMensMorris, hitStay, sniperHoldem, formulaTower, wallBaduk2, laserJanggi, doubleSidedPoker, monorail];
+export const GAME_LIST = [squareCount, heavy13, blackWhite, gyeolHap, twelveJanggi, hexagon, blackWhite2, formulaSignal, timeAuction, russianRoulette, piggyBank, wallBaduk, gradation, indianPoker, nineMensMorris, hitStay, sniperHoldem, formulaTower, wallBaduk2, laserJanggi, doubleSidedPoker, monorail, pointOmok, cardJanggi, colorLink];
 export const GAMES = new Map(GAME_LIST.map((g) => [g.meta.id, g]));

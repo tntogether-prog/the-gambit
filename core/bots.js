@@ -11,6 +11,9 @@ import { N as WB_N, legalMoves as wbMoves, edgeOf as wbEdge, neighbor as wbNeigh
 import { legalMoves as w2Moves, kindsLeft as w2Kinds } from '../games/wall-baduk-2.logic.js';
 import { legalActions as ljActions, tryAction as ljTry } from '../games/laser-janggi.logic.js';
 import * as MR from '../games/monorail.logic.js';
+import { N as PO_N, allTriples as poTriples } from '../games/point-omok.logic.js';
+import { CARDS as CJ_CARDS, movesOf as cjMoves, targetOf as cjTarget } from '../games/card-janggi.logic.js';
+import { LETTERS as CL_LETTERS, cellName as clName, solve as clSolve, tokensOf as clTokens } from '../games/color-link.logic.js';
 import { POINTS as NM_POINTS, legalMoves as nmMoves, millsAfter as nmMills, boardAfter as nmAfter, removable as nmRemovable } from '../games/nine-mens-morris.logic.js';
 import { RANKS as SH_RANKS, SNIPE_MIN as SH_MIN, evaluate as shEvaluate } from '../games/sniper-holdem.logic.js';
 import { allMoves as ftMoves, moved as ftMoved, hitOf as ftHit } from '../games/formula-tower.logic.js';
@@ -289,6 +292,116 @@ export const BOTS = {
     return { t: 'raise', ...base, ...withSide, n: 1 + rng.int(Math.min(room, mine >= 8 ? 5 : 2)) };
   },
 
+  // 포인트 오목: 고를 때는 내 돌(가끔 상대 돌) 곁의 세 점을 대개 고르고, 걸 때는 가진 포인트의 절반 이상을 돌이 많이 모인 점에 더 건다.
+  // 가끔 아무 세 점이나 고르거나 시간을 넘긴다(그러면 앱이 첫 세 점을 고르고 1·1·1로 건다).
+  'point-omok'(pub, priv, me, rng) {
+    if (!priv || priv.side === null || (pub.phase !== 'pick' && pub.phase !== 'bid')) return null;
+    const side = priv.side;
+    const near = (c, who) => {
+      const x = c % PO_N, y = Math.floor(c / PO_N);
+      let n = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const a = x + dx, b = y + dy;
+        if ((dx || dy) && a >= 0 && a < PO_N && b >= 0 && b < PO_N && pub.board[b * PO_N + a] === who) n++;
+      }
+      return n;
+    };
+    if (pub.phase === 'pick') {
+      if (pub.picker !== side || rng.next() < 0.15) return null;
+      const all = poTriples(pub.board);
+      const mid = (PO_N - 1) / 2;
+      const scored = all.map((t) => ({ t, v: t.reduce((s, c) => s + near(c, side) + 0.5 * near(c, 1 - side), 0) + rng.next() * 1.5 - 0.05 * t.reduce((s, c) => s + Math.abs(c % PO_N - mid) + Math.abs(Math.floor(c / PO_N) - mid), 0) }));
+      scored.sort((a, b) => b.v - a.v);
+      const pick = rng.next() < 0.85 ? scored[rng.int(Math.min(3, scored.length))].t : rng.pick(all);
+      return { t: 'pick', s: pub.seq, cells: pick };
+    }
+    if (priv.bid || rng.next() < 0.2) return null;
+    const budget = pub.budget[side];
+    const spend = rng.next() < 0.3 ? budget : Math.max(3, Math.min(budget, 3 + Math.floor((budget - 3) * (0.4 + 0.6 * rng.next()))));
+    const w = pub.triple.map((c) => 1 + 2 * (near(c, side) + near(c, 1 - side)) + rng.next() * 2);
+    const amounts = [1, 1, 1];
+    for (let k = 0; k < spend - 3; k++) {                                // 남은 포인트를 무게에 따라 하나씩 나눈다
+      let r = rng.next() * w.reduce((a, b) => a + b, 0), i = 0;
+      while (i < 2 && r > w[i]) { r -= w[i]; i++; }
+      amounts[i]++;
+    }
+    return { t: 'bid', s: pub.seq, amounts };
+  },
+
+  // 카드 장기: 순서는 아무렇게나 짠다. 둘 때는 이기는 수가 있으면 대개 그 수를, 아니면 상대 말을 잡는 수를 고르고,
+  // 상대의 지금 카드가 보이면(내가 선일 때) 그 카드로 상대가 바로 이길 수 있게 되는 수는 대개 피한다. 대신 골라 줄 때는 상대가 바로 이기지 않는 수를 고른다.
+  'card-janggi'(pub, priv, me, rng) {
+    if (!priv || priv.side === null) return null;
+    const side = priv.side;
+    if (pub.phase === 'arrange') {
+      if (!pub.arranging.includes(side) || priv.order || rng.next() < 0.2) return null;
+      return { t: 'order', s: pub.seq, cards: rng.shuffle(CJ_CARDS).slice(0, pub.size[side]) };
+    }
+    const mover = pub.turn;
+    if (!((pub.phase === 'play' && mover === side) || (pub.phase === 'assist' && mover === 1 - side)) || rng.next() < 0.1) return null;
+    const name = (i) => 'ABCDE'[i % 5] + (Math.floor(i / 5) + 1);
+    const wins = (board, who, [from, to]) => (board[to] && board[to].big) || (board[from].big && to === cjTarget(who));
+    const after = (board, [from, to]) => { const b = board.slice(); b[to] = b[from]; b[from] = null; return b; };
+    const moves = cjMoves(pub.board, mover, pub.cur[mover]);
+    if (!moves.length) return null;
+    let pick;
+    if (pub.phase === 'assist') {
+      const safe = moves.filter((m) => !wins(pub.board, mover, m));
+      pick = rng.pick(safe.length ? safe : moves);
+    } else {
+      const opp = 1 - side, oc = pub.cur[opp];
+      const scored = moves.map((m) => {
+        let v = rng.next() * 3;
+        if (wins(pub.board, side, m)) v += 100;
+        else if (pub.board[m[1]]) v += 6;
+        if (oc) { const b = after(pub.board, m); if (cjMoves(b, opp, oc).some((x) => wins(b, opp, x))) v -= 40; }
+        return { m, v };
+      }).sort((a, b) => b.v - a.v);
+      pick = rng.next() < 0.85 ? scored[0].m : rng.pick(moves);
+    }
+    return { t: 'move', s: pub.seq, from: name(pick[0]), to: name(pick[1]) };
+  },
+
+  // 컬러 링크: 내 차례에 길 찾기로 판을 따져 보고, 길이 없다고 확인되면 대개 불가능을 선언한다(못 찾고 계산 한도만 넘기면 가끔). 길이 있는데도 가끔 잘못 선언한다.
+  // 놓을 때는 아무 글자·빈칸 후보를 몇 개 만들어, 놓은 뒤에도 내가 길을 찾을 수 있는 후보를 고른다. 증명할 차례면 찾은 길을 낸다(못 찾으면 그냥 낸다).
+  'color-link'(pub, priv, me, rng) {
+    if (!priv || priv.side === null) return null;
+    const side = priv.side;
+    if (pub.phase === 'choose') return pub.chooser === side && rng.next() < 0.7 ? { t: 'choose', s: pub.seq, first: rng.next() < 0.5 } : null;
+    if (pub.phase === 'prove') {
+      if (pub.claim.prover !== side || rng.next() < 0.3) return null;
+      const r = clSolve(pub.board, { budget: 120000 });
+      return { t: 'prove', s: pub.seq, paths: r.paths || {} };
+    }
+    if (pub.phase !== 'play' || pub.turn !== side || rng.next() < 0.1) return null;
+    if (pub.turnNo > 0) {
+      const now = clSolve(pub.board, { budget: 30000 });
+      if ((now.impossible && rng.next() < 0.9) || (now.unknown && rng.next() < 0.3)) return { t: 'impossible', s: pub.seq };
+      if (now.paths && pub.turnNo >= 4 && rng.next() < 0.05) return { t: 'impossible', s: pub.seq };   // 가끔 잘못 선언한다
+    }
+    const empty = pub.board.map((l, i) => (l === null ? i : -1)).filter((i) => i >= 0);
+    const kinds = CL_LETTERS.filter((l) => pub.left[l] > 0);
+    const want = pub.turnNo === 0 ? 1 : 2;
+    const onBoard = clTokens(pub.board);
+    let pick = null;
+    for (let k = 0; k < 6; k++) {
+      // 판에 한쪽만 있는 글자의 짝을 채우거나 새 글자를 연다(반반)
+      const half = kinds.filter((l) => onBoard[l]);
+      const letters = [];
+      while (letters.length < want) {
+        const pool = (rng.next() < 0.5 && half.length ? half : kinds).filter((l) => !letters.includes(l));
+        letters.push(rng.pick(pool.length ? pool : kinds.filter((l) => !letters.includes(l))));
+      }
+      const cells = rng.shuffle(empty).slice(0, want);
+      const tokens = cells.map((c, j) => [c, letters[j]]);
+      pick = tokens;
+      const b = pub.board.slice();
+      for (const [c, l] of tokens) b[c] = l;
+      if (clSolve(b, { budget: 10000 }).paths) break;
+    }
+    return { t: 'place', s: pub.seq, tokens: pick.map(([c, l]) => [clName(c), l]) };
+  },
+
   // 모노레일: 한 줄 3장 안에 고리를 완성할 수 있으면 대개 완성한다. 남은 타일로 완성할 수 없다고 확인되면 대개 불가능을 선언한다.
   // 나머지는 끊긴 끝에 타일을 하나(가끔 곧은 길 두세 장)를 잇거나, 아무 데나 붙인다. 증명할 차례면 찾은 답을 낸다. 가끔 시간을 넘겨 진다.
   monorail(pub, priv, me, rng) {
@@ -516,6 +629,9 @@ export function junkAction(rng) {
     { t: 'move', g: 1, n: 0, from: 'A1', to: 'B2' }, { t: 'move', g: 1, n: 0, from: 'C3', to: 'C4' }, { t: 'turn', g: 1, n: 0, at: 'A4', cw: true }, { t: 'turn', g: 1, n: 0, at: 'H5', cw: true }, { t: 'turn', g: -1, n: 0, at: 'A1', cw: true }, { t: 'turn', g: 1, n: 0, at: 'Z9' },
     { t: 'double', h: -1, k: 0 }, { t: 'double', h: 1, k: 0 }, { t: 'open', h: 1, k: 0 },
     { t: 'place', n: -1, tiles: [[-1, 0, 'H']] }, { t: 'place', n: 0, tiles: [[5, 5, 'H']] }, { t: 'place', n: 0, tiles: [[-1, 0, 'Q']] }, { t: 'impossible', n: -1 }, { t: 'impossible', n: 0 }, { t: 'prove', n: 0, tiles: [] },
+    { t: 'pick', s: -1, cells: [0, 1, 2] }, { t: 'pick', s: 1, cells: [0, 1, 3] }, { t: 'pick', s: 1, cells: [0, 16, 32, 48] }, { t: 'bid', s: 2, amounts: [0, 1, 1] }, { t: 'bid', s: 2, amounts: [9, 9, 9] }, { t: 'bid', s: 2, amounts: [1.5, 1, 1] },
+    { t: 'order', s: -1, cards: ['rat'] }, { t: 'order', s: 1, cards: ['rat', 'rat', 'horse', 'monkey', 'elephant'] }, { t: 'order', s: 1, cards: ['rat', 'horse', 'monkey', 'elephant', 'lion'] }, { t: 'move', s: -1, from: 'C2', to: 'C3' }, { t: 'move', s: 2, from: 'Z9', to: 'C3' }, { t: 'move', s: 2, from: 'C2', to: 'C2' },
+    { t: 'place', s: -1, tokens: [['A1', 'A']] }, { t: 'place', s: 2, tokens: [['A1', 'A'], ['A2', 'A']] }, { t: 'place', s: 1, tokens: [['H9', 'A']] }, { t: 'place', s: 1, tokens: [['A1', 'Z']] }, { t: 'impossible', s: -1 }, { t: 'choose', s: -1, first: true }, { t: 'prove', s: -1, paths: {} },
     { t: 'nope' }, {},
   ]);
 }

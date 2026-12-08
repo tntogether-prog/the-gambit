@@ -10,17 +10,31 @@ export const BUILD = '__H13_BUILD__';
 /**
  * 움직이는 예시(규칙 안내와 폰의 "게임 설명"에 붙인다). 장면 [{ html, caption }]을 sec초씩 차례로 되풀이해 보여 준다.
  * CSS 애니메이션만 쓰므로 화면을 다시 그려도(morph) 끊기지 않는다. 장면 안에서
- *  - class="demo-go"인 것은 style의 --x0/--y0 자리에서 --x1/--y1 자리로 미끄러진다(말 옮기기),
- *  - class="demo-pop"인 것은 작게 시작해 커지며 나타난다(말 놓기). 둘 다 장면이 열릴 때마다 한 번씩.
+ *  - class="demo-go"인 것은 style의 --x0/--y0 자리에서 --xm/--ym 자리를 거쳐 --x1/--y1 자리로 미끄러진다(말 옮기기. 곧게 갈 때는 가운데를 --xm/--ym으로),
+ *  - class="demo-pop"인 것은 작게 시작해 커지며 나타난다(말 놓기),
+ *  - class="demo-pulse"인 것은 한 번 커졌다 돌아온다(제자리에 둔 말),
+ *  - class="demo-late"인 것은 말이 도착한 뒤에 나타난다(새 벽),
+ *  - class="demo-veil"인 것은 그 위를 덮은 판 색이 그다음에 걷힌다(새로 생긴 땅의 색),
+ *  - class="demo-turn"인 것은 style의 --rot0만큼 돌아간 데서 제자리로 돈다(말 돌리기),
+ *  - class="demo-after"인 것은 맨 나중(장면의 70% 무렵)에 나타나고, class="demo-fade"인 것은 그때 흐려진다(빛에 맞은 말).
+ * 모두 장면이 열릴 때마다 한 번씩. 장면 안에서 따로 시간을 맞출 때는 장면 하나가 전체 주기의 100/장면 수 %다.
+ * head: 제목 아래, 장면 위에 늘 보이는 것(말 이름표 등).
  */
-export function demoHtml(scenes, { sec = 2.8, title = '움직이는 예시' } = {}) {
+export function demoHtml(scenes, { sec = 2.8, title = '움직이는 예시', head = '' } = {}) {
   const n = scenes.length, cycle = n * sec, slot = 100 / n;
   const f = (x) => x.toFixed(3);
   const css = `@keyframes demo-${n}{0%,${f(slot - 0.01)}%{visibility:visible}${f(slot)}%,100%{visibility:hidden}}`
-    + `@keyframes demo-go-${n}{0%,${f(slot * 0.18)}%{left:var(--x0);top:var(--y0)}${f(slot * 0.5)}%,100%{left:var(--x1);top:var(--y1)}}`
-    + `@keyframes demo-pop-${n}{0%,${f(slot * 0.12)}%{transform:translate(-50%,-50%) scale(0)}${f(slot * 0.3)}%,100%{transform:translate(-50%,-50%) scale(1)}}`;
-  const body = scenes.map((s, k) => `<div class="demo-scene" style="--demo-cycle:${cycle}s;--demo-delay:${f(k * sec - cycle)}s;--demo-go:demo-go-${n};--demo-pop:demo-pop-${n};animation-name:demo-${n}">${s.html}<p class="demo-cap"><b>${k + 1}/${n}</b> ${esc(s.caption)}</p></div>`).join('');
-  return `<figure class="demo"><figcaption class="demo-title">${esc(title)}</figcaption><style>${css}</style><div class="demo-stage">${body}</div></figure>`;
+    + `@keyframes demo-go-${n}{0%,${f(slot * 0.18)}%{left:var(--x0);top:var(--y0)}${f(slot * 0.34)}%{left:var(--xm);top:var(--ym)}${f(slot * 0.5)}%,100%{left:var(--x1);top:var(--y1)}}`
+    + `@keyframes demo-pop-${n}{0%,${f(slot * 0.12)}%{transform:translate(-50%,-50%) scale(0)}${f(slot * 0.3)}%,100%{transform:translate(-50%,-50%) scale(1)}}`
+    + `@keyframes demo-pulse-${n}{0%,${f(slot * 0.12)}%,${f(slot * 0.36)}%,100%{transform:scale(1)}${f(slot * 0.24)}%{transform:scale(1.3)}}`
+    + `@keyframes demo-late-${n}{0%,${f(slot * 0.54)}%{opacity:0}${f(slot * 0.6)}%,100%{opacity:1}}`
+    + `@keyframes demo-veil-${n}{0%,${f(slot * 0.62)}%{opacity:1}${f(slot * 0.72)}%,100%{opacity:0}}`
+    + `@keyframes demo-turn-${n}{0%,${f(slot * 0.12)}%{transform:rotate(var(--rot0))}${f(slot * 0.32)}%,100%{transform:rotate(0deg)}}`
+    + `@keyframes demo-after-${n}{0%,${f(slot * 0.7)}%{opacity:0}${f(slot * 0.74)}%,100%{opacity:1}}`
+    + `@keyframes demo-fade-${n}{0%,${f(slot * 0.7)}%{opacity:1}${f(slot * 0.76)}%,100%{opacity:.4}}`;
+  const vars = ['go', 'pop', 'pulse', 'late', 'veil', 'turn', 'after', 'fade'].map((a) => `--demo-${a}:demo-${a}-${n}`).join(';');
+  const body = scenes.map((s, k) => `<div class="demo-scene" style="--demo-cycle:${cycle}s;--demo-delay:${f(k * sec - cycle)}s;${vars};animation-name:demo-${n}">${s.html}<p class="demo-cap"><b>${k + 1}/${n}</b> ${esc(s.caption)}</p></div>`).join('');
+  return `<figure class="demo"><figcaption class="demo-title">${esc(title)}</figcaption>${head}<style>${css}</style><div class="demo-stage">${body}</div></figure>`;
 }
 
 /** 객체를 HTML 속성에 넣을 수 있는 글자로. */
