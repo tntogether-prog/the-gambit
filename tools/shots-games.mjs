@@ -990,6 +990,98 @@ const SCENES = {
     await host.waitForSelector('.result');
     await snap(tag, '9-win', room, [P0, 1 - P0]);
   },
+  async 'color-link'() {
+    const tag = 'color-link';
+    const room = await open('컬러 링크', 2);
+    const { host, phones } = room;
+    await snap(tag, '0-rules', room, [0]);
+    await host.click('button:has-text("지금 시작")');
+    await until(host, () => window.__engine.s.phase === 'play');
+    const uids = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
+    const phoneOf = (g, side) => uids.indexOf(g.pids[side]);
+    const cell = (p, n) => p.click(`.cl-c[data-cell="${n}"]`);
+    const letter = (p, l) => p.click(`.cl-pick .btn[data-l="${l}"]`);
+    /** 판을 정해 놓는다(장면을 만들려는 것이고 규칙 숫자는 건드리지 않는다). */
+    const setSt = (patch) => host.evaluate((m) => { const e = window.__engine, g = e.s.game.st; if (m.deadlineIn) { m.deadline = Date.now() + m.deadlineIn; delete m.deadlineIn; } if (m.seqUp) { g.seq++; delete m.seqUp; } Object.assign(g, m); e.dirty = true; e.pump(); }, patch);
+    const cellOf = (n) => 'ABCDEFG'.indexOf(n[0]) + (Number(n.slice(1)) - 1) * 7;
+    const boardOf = (spec) => { const b = Array(49).fill(null); for (const [l, cells] of Object.entries(spec)) for (const n of cells.split(' ')) b[cellOf(n)] = l; return b; };
+    const leftOf = (b) => Object.fromEntries('ABCDEFGHIJKLMN'.split('').map((l) => [l, 2 - b.filter((x) => x === l).length]));
+    /** 길 하나를 화면에서 그린다: 글자를 고르고 표식 다음 칸부터 차례로 누른다. */
+    const draw = async (p, l, cells) => { await letter(p, l); for (const n of cells.split(' ').slice(1)) await cell(p, n); };
+
+    // 첫 수: 선이 글자 하나를 고르고 빈칸에 깔았다. 장면이 늘 같도록 작은 폰(폰2)을 선으로 정한다(증명도 작은 폰에서 한다)
+    let g = await st(host);
+    const F = uids.indexOf(g.pids[0]) === 1 ? 0 : 1, Ls = 1 - F, PF = phoneOf(g, F), PL = phoneOf(g, Ls);
+    await setSt({ first: F, turn: F, seqUp: true });
+    await sleep(200);
+    await letter(phones[PF], 'D');
+    await cell(phones[PF], 'D4');
+    await snap(tag, '1-first', room, [PF, PL]);
+    await phones[PF].click('.cl-go');
+    await until(host, () => window.__engine.s.game.st.turnNo === 1);
+    // 둘째 수: 서로 다른 글자 두 개
+    await letter(phones[PL], 'D');
+    await cell(phones[PL], 'D6');
+    await letter(phones[PL], 'A');
+    await cell(phones[PL], 'A1');
+    await snap(tag, '2-two', room, [PL, PF]);
+    await phones[PL].click('.cl-go');
+    await until(host, () => window.__engine.s.game.st.turnNo === 2);
+    // 다섯 수 뒤: 표식 9개. 후공이 불가능 선언을 열었다
+    const mid = boardOf({ A: 'A1 A6', B: 'C2 F2', C: 'G1', D: 'D4 D6', E: 'B7', F: 'E5' });
+    await setSt({ board: mid, left: leftOf(mid), turnNo: 5, turn: Ls, phase: 'play', last: { side: F, cells: [[cellOf('E5'), 'F'], [cellOf('B7'), 'E']], turnNo: 5 }, seqUp: true, deadlineIn: 180000 });
+    await sleep(200);
+    await phones[PL].click('.cl-ask-btn');
+    await snap(tag, '3-claim', room, [PL, PF]);
+    await phones[PL].click('.cl-claim');
+    await until(host, () => window.__engine.s.game.st.phase === 'prove');
+    // 증명: 선이 길을 그리는 중(셋은 다 그렸고 D는 그리는 중)
+    await draw(phones[PF], 'A', 'A1 A2 A3 A4 A5 A6');
+    await draw(phones[PF], 'B', 'C2 D2 E2 E1 F1 F2');
+    await draw(phones[PF], 'C', 'G1 G2 G3 F3 E3 D3');
+    await draw(phones[PF], 'D', 'D4 C4 B4 B5');
+    await snap(tag, '4-prove', room, [PF, PL]);
+    await cell(phones[PF], 'C5'); await cell(phones[PF], 'D5'); await cell(phones[PF], 'D6');
+    await draw(phones[PF], 'E', 'B7 C7 D7 E7 F7 G7');
+    await draw(phones[PF], 'F', 'E5 F5 G5 G4 F4 E4');
+    await phones[PF].click('.cl-done');
+    await snap(tag, '5-prove-ask', room, [PF, PL]);
+    await phones[PF].click('.cl-prove');
+    await until(host, () => window.__engine.s.game.st.phase === 'show');
+    await snap(tag, '6-proved', room, [PF, PL]);
+    // 진 사람(선언한 후공)이 다음 판을 먼저 할지 나중에 할지 고른다
+    await hurry(host, 20000);
+    await until(host, () => window.__engine.s.game.st.phase === 'choose');
+    await snap(tag, '7-choose', room, [PL, PF]);
+    await phones[PL].click('.cl-second');
+    await until(host, () => window.__engine.s.game.st.phase === 'play');
+    // 둘째 판: 선이 놓은 뒤 후공이 불가능을 선언했고, 선이 A를 3칸으로 그려 판정을 받았다(증명 실패)
+    const two = boardOf({ A: 'C3 C5', B: 'E2 E6', C: 'B6' });
+    await setSt({ board: two, left: leftOf(two), turnNo: 3, turn: Ls, phase: 'play', last: { side: F, cells: [[cellOf('C5'), 'A'], [cellOf('B6'), 'C']], turnNo: 3 }, seqUp: true, deadlineIn: 180000 });
+    await sleep(200);
+    await phones[PL].click('.cl-ask-btn');
+    await phones[PL].click('.cl-claim');
+    await until(host, () => window.__engine.s.game.st.phase === 'prove');
+    await draw(phones[PF], 'A', 'C3 C4 C5');
+    await draw(phones[PF], 'B', 'E2 D2 D3 E3 E4 E5 E6');
+    await draw(phones[PF], 'C', 'B6 A6 A7 B7 C7 D7');
+    await phones[PF].click('.cl-done');
+    await phones[PF].click('.cl-prove');
+    await until(host, () => window.__engine.s.game.st.phase === 'show');
+    await snap(tag, '8-failed', room, [PF, PL]);
+    // 2:2에서 셋째 판: 차례인 사람이 3분을 넘겨 상대가 3점째
+    await hurry(host, 20000);
+    await until(host, () => window.__engine.s.game.st.phase === 'choose');
+    await hurry(host, 40000);
+    await until(host, () => window.__engine.s.game.st.phase === 'play');
+    g = await st(host);
+    await setSt({ score: [2, 2] });
+    await host.click('button:has-text("시간 초과로 처리")');
+    await host.click('.controls.ask button.danger');
+    await host.waitForSelector('.result');
+    g = await st(host);
+    await snap(tag, '9-win', room, [phoneOf(g, g.winner), phoneOf(g, 1 - g.winner)]);
+  },
   async 'nine-mens-morris'() {
     const room = await open('나인 멘스 모리스', 2);
     const { host, phones } = room;

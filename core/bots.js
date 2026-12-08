@@ -13,6 +13,7 @@ import { legalActions as ljActions, tryAction as ljTry } from '../games/laser-ja
 import * as MR from '../games/monorail.logic.js';
 import { N as PO_N, allTriples as poTriples } from '../games/point-omok.logic.js';
 import { CARDS as CJ_CARDS, movesOf as cjMoves, targetOf as cjTarget } from '../games/card-janggi.logic.js';
+import { LETTERS as CL_LETTERS, cellName as clName, solve as clSolve, tokensOf as clTokens } from '../games/color-link.logic.js';
 import { POINTS as NM_POINTS, legalMoves as nmMoves, millsAfter as nmMills, boardAfter as nmAfter, removable as nmRemovable } from '../games/nine-mens-morris.logic.js';
 import { RANKS as SH_RANKS, SNIPE_MIN as SH_MIN, evaluate as shEvaluate } from '../games/sniper-holdem.logic.js';
 import { allMoves as ftMoves, moved as ftMoved, hitOf as ftHit } from '../games/formula-tower.logic.js';
@@ -361,6 +362,46 @@ export const BOTS = {
     return { t: 'move', s: pub.seq, from: name(pick[0]), to: name(pick[1]) };
   },
 
+  // 컬러 링크: 내 차례에 길 찾기로 판을 따져 보고, 길이 없다고 확인되면 대개 불가능을 선언한다(못 찾고 계산 한도만 넘기면 가끔). 길이 있는데도 가끔 잘못 선언한다.
+  // 놓을 때는 아무 글자·빈칸 후보를 몇 개 만들어, 놓은 뒤에도 내가 길을 찾을 수 있는 후보를 고른다. 증명할 차례면 찾은 길을 낸다(못 찾으면 그냥 낸다).
+  'color-link'(pub, priv, me, rng) {
+    if (!priv || priv.side === null) return null;
+    const side = priv.side;
+    if (pub.phase === 'choose') return pub.chooser === side && rng.next() < 0.7 ? { t: 'choose', s: pub.seq, first: rng.next() < 0.5 } : null;
+    if (pub.phase === 'prove') {
+      if (pub.claim.prover !== side || rng.next() < 0.3) return null;
+      const r = clSolve(pub.board, { budget: 120000 });
+      return { t: 'prove', s: pub.seq, paths: r.paths || {} };
+    }
+    if (pub.phase !== 'play' || pub.turn !== side || rng.next() < 0.1) return null;
+    if (pub.turnNo > 0) {
+      const now = clSolve(pub.board, { budget: 30000 });
+      if ((now.impossible && rng.next() < 0.9) || (now.unknown && rng.next() < 0.3)) return { t: 'impossible', s: pub.seq };
+      if (now.paths && pub.turnNo >= 4 && rng.next() < 0.05) return { t: 'impossible', s: pub.seq };   // 가끔 잘못 선언한다
+    }
+    const empty = pub.board.map((l, i) => (l === null ? i : -1)).filter((i) => i >= 0);
+    const kinds = CL_LETTERS.filter((l) => pub.left[l] > 0);
+    const want = pub.turnNo === 0 ? 1 : 2;
+    const onBoard = clTokens(pub.board);
+    let pick = null;
+    for (let k = 0; k < 6; k++) {
+      // 판에 한쪽만 있는 글자의 짝을 채우거나 새 글자를 연다(반반)
+      const half = kinds.filter((l) => onBoard[l]);
+      const letters = [];
+      while (letters.length < want) {
+        const pool = (rng.next() < 0.5 && half.length ? half : kinds).filter((l) => !letters.includes(l));
+        letters.push(rng.pick(pool.length ? pool : kinds.filter((l) => !letters.includes(l))));
+      }
+      const cells = rng.shuffle(empty).slice(0, want);
+      const tokens = cells.map((c, j) => [c, letters[j]]);
+      pick = tokens;
+      const b = pub.board.slice();
+      for (const [c, l] of tokens) b[c] = l;
+      if (clSolve(b, { budget: 10000 }).paths) break;
+    }
+    return { t: 'place', s: pub.seq, tokens: pick.map(([c, l]) => [clName(c), l]) };
+  },
+
   // 모노레일: 한 줄 3장 안에 고리를 완성할 수 있으면 대개 완성한다. 남은 타일로 완성할 수 없다고 확인되면 대개 불가능을 선언한다.
   // 나머지는 끊긴 끝에 타일을 하나(가끔 곧은 길 두세 장)를 잇거나, 아무 데나 붙인다. 증명할 차례면 찾은 답을 낸다. 가끔 시간을 넘겨 진다.
   monorail(pub, priv, me, rng) {
@@ -590,6 +631,7 @@ export function junkAction(rng) {
     { t: 'place', n: -1, tiles: [[-1, 0, 'H']] }, { t: 'place', n: 0, tiles: [[5, 5, 'H']] }, { t: 'place', n: 0, tiles: [[-1, 0, 'Q']] }, { t: 'impossible', n: -1 }, { t: 'impossible', n: 0 }, { t: 'prove', n: 0, tiles: [] },
     { t: 'pick', s: -1, cells: [0, 1, 2] }, { t: 'pick', s: 1, cells: [0, 1, 3] }, { t: 'pick', s: 1, cells: [0, 16, 32, 48] }, { t: 'bid', s: 2, amounts: [0, 1, 1] }, { t: 'bid', s: 2, amounts: [9, 9, 9] }, { t: 'bid', s: 2, amounts: [1.5, 1, 1] },
     { t: 'order', s: -1, cards: ['rat'] }, { t: 'order', s: 1, cards: ['rat', 'rat', 'horse', 'monkey', 'elephant'] }, { t: 'order', s: 1, cards: ['rat', 'horse', 'monkey', 'elephant', 'lion'] }, { t: 'move', s: -1, from: 'C2', to: 'C3' }, { t: 'move', s: 2, from: 'Z9', to: 'C3' }, { t: 'move', s: 2, from: 'C2', to: 'C2' },
+    { t: 'place', s: -1, tokens: [['A1', 'A']] }, { t: 'place', s: 2, tokens: [['A1', 'A'], ['A2', 'A']] }, { t: 'place', s: 1, tokens: [['H9', 'A']] }, { t: 'place', s: 1, tokens: [['A1', 'Z']] }, { t: 'impossible', s: -1 }, { t: 'choose', s: -1, first: true }, { t: 'prove', s: -1, paths: {} },
     { t: 'nope' }, {},
   ]);
 }

@@ -1,5 +1,5 @@
 // 실제 브라우저 시험. 로컬 시험 서버를 띄우고 크롬에서 공용 화면 1개(iPad 크기)와 폰 화면 여러 개를 열어
-// 화면의 버튼을 실제로 눌러 가며 입장 → 점검 → 만든 게임 모두(지금 22개)를 끝까지 진행한다. 도중에 폰 끊김, 새로고침, 공용 화면 새로고침을 넣는다.
+// 화면의 버튼을 실제로 눌러 가며 입장 → 점검 → 만든 게임 모두(지금 25개)를 끝까지 진행한다. 도중에 폰 끊김, 새로고침, 공용 화면 새로고침을 넣는다.
 //   npm install            (playwright-core 설치)
 //   node tests-e2e/evening.e2e.js          PHONES=17 SHOTS=폴더 CHROME=크롬경로 HOST_VP=1366x768 로 바꿀 수 있다
 
@@ -484,6 +484,56 @@ async function uiStep() {
     if (!sel || sel.dataset.cell !== a.from) return click(document.querySelector(`.cj-c[data-cell="${a.from}"]`)) ? '말 고르기' : null;
     return click(document.querySelector(`.cj-c[data-cell="${a.to}"]`)) ? '갈 칸 고르기' : null;
   }
+  if (g.id === 'color-link') {
+    // 내 차례: 가상 참가자의 판단(core/bots.js)으로 놓을 표식을 정해 글자를 고르고 빈칸을 누른 뒤 "놓기"를 누른다. 불가능을 선언하겠다고 하면 "불가능 선언…"과 확인을 누른다.
+    // 증명할 차례: 길 찾기로 찾은 길을 글자마다 표식에서부터 한 칸씩 눌러 그리고 "다 그렸습니다"와 "판정 받기"를 누른다(못 찾으면 그냥 받는다).
+    // 진 사람: 먼저/나중을 아무거나 누른다
+    const me = v.pids.indexOf(s.uid);
+    if (me < 0) return null;
+    if (v.phase === 'choose') {
+      if (v.chooser !== me) return null;
+      return click(any(all('.cl-first, .cl-second'))) ? '먼저/나중 고르기' : null;
+    }
+    if (v.phase === 'prove') {
+      if (v.claim.prover !== me) return null;
+      const yes = document.querySelector('.cl-prove');
+      if (yes) return click(yes) ? '판정 받기' : null;
+      const key = `${g.gid}:${v.seq}`;
+      if (!window.__cl || window.__cl.key !== key) {                     // 새로고침하면 그리던 것이 지워지므로 처음부터 다시 그린다
+        const cl = await import('/games/color-link.logic.js');
+        const r = cl.solve(v.board, { budget: 120000 });
+        window.__cl = { key, steps: r.paths ? Object.entries(r.paths).flatMap(([l, p]) => p.slice(1).map((c) => [l, cl.cellName(c)])) : [], at: 0 };
+      }
+      const w = window.__cl;
+      if (w.at >= w.steps.length) return click(document.querySelector('.cl-done')) ? '다 그렸음' : null;
+      const [l, cell] = w.steps[w.at];
+      const chip = document.querySelector(`.cl-pick .btn[data-l="${l}"]`);
+      if (chip && !chip.classList.contains('on')) return click(chip) ? '그릴 글자 고르기' : null;
+      const b = document.querySelector(`.cl-c.go[data-cell="${cell}"]`);
+      if (!b) { w.at = w.steps.length; return null; }                     // 그릴 수 없는 칸이면(화면이 바뀜) 그린 데까지로 판정을 받는다
+      w.at++;
+      return click(b) ? '길 한 칸 그리기' : null;
+    }
+    if (v.phase !== 'play' || v.turn !== me) return null;
+    const claim = document.querySelector('.cl-claim');
+    if (claim) return click(claim) ? '불가능 선언' : null;
+    const key = `${g.gid}:${v.seq}`;
+    if (!window.__cl || window.__cl.key !== key) {
+      const [{ BOTS }, { makeRng }] = await Promise.all([import('/core/bots.js'), import('/core/rng.js')]);
+      let a = null;
+      for (let i = 0; !a && i < 30; i++) a = BOTS['color-link'](v, pv, s.uid, makeRng(Math.floor(Math.random() * 1e9)), Date.now());
+      window.__cl = { key, a };
+    }
+    const a = window.__cl.a;
+    if (!a) return null;
+    if (a.t === 'impossible') return click(document.querySelector('.cl-ask-btn')) ? '불가능 선언 열기' : null;
+    const pend = new Set(all('.cl-c.pend').map((e) => e.dataset.cell));
+    const next = a.tokens.find(([cell]) => !pend.has(cell));
+    if (!next) return click(document.querySelector('.cl-go')) ? '놓기' : null;
+    const chip = document.querySelector(`.cl-pick .btn[data-l="${next[1]}"]`);
+    if (chip && !chip.classList.contains('on')) return click(chip) ? '글자 고르기' : null;
+    return click(document.querySelector(`button.cl-c[data-cell="${next[0]}"]`)) ? '빈칸에 깔기' : null;
+  }
   if (g.id === 'nine-mens-morris') {
     // 내 차례: 놓을 점(옮길 말과 갈 점)을 누르고, 밀이 되면 뗄 상대 말을 누른 뒤 맨 아래 버튼으로 둔다. 밀이 되는 수가 있으면 대개 그 수를 고른다
     if (v.phase !== 'play' || v.pids[v.cur] !== s.uid) return null;
@@ -706,7 +756,7 @@ async function reloadHost() {
   assert.equal(await host.evaluate(() => window.__engine.recovered), true);
 }
 
-// ───── 게임 22개 ─────
+// ───── 게임 25개 ─────
 let pending = [];
 const bg = (promise) => pending.push(promise.catch((e) => errors.push(`끼워 넣은 상황 실패: ${e.message}`)));
 let skipped = false;
@@ -1411,6 +1461,46 @@ if (N >= 3) {
   assert.equal(r20.eliminated.length, 1);
   assert.ok(seenCj.flip, '위편 폰의 판이 뒤집히는지 한 번은 봤어야 한다');
   log(`  카드 장기: ${r20.rankings[0].label}, ${r20.note}, 열지 않은 순서 숨김 ${seenCj.hidden ? '확인' : '확인 못 함'}, 혼자 다시 짜기 ${seenCj.rearrange ? '있음' : '없음'}, 대신 고르기 ${seenCj.assist ? '있음' : '없음'}, 둘 차례 폰 새로고침 ${turnReloadCj ? '함' : '하기 전에 끝남'}, 시간 초과 처리 ${forcedCj ? '함' : '하기 전에 끝남'}`);
+}
+
+// 컬러 링크: 글자를 고르고 빈칸을 눌러 표식을 놓는다. 불가능 선언과 길 그리기 증명, 진 사람의 먼저/나중 고르기,
+// 공용 화면과 폰에 같은 표식이 그려지는지, 새로고침과 공용 화면의 시간 초과 처리를 본다
+{
+  const two = pair(11, 4);
+  const seenCl = { board: false, claim: false, choose: false, whys: new Set() };
+  let forcedCl = false, turnReloadCl = false;
+  const r21 = await playThrough('컬러 링크', two, { capSec: 420, shotAt: 20, chaos: async (k) => {
+    const st = await host.evaluate(() => { const g = window.__engine.s.game; if (!g || g.id !== 'color-link') return null; const s = g.st; return { phase: s.phase, seq: s.seq, turn: s.pids[s.turn], tokens: s.board.filter(Boolean).length, claim: !!s.claim, whys: s.rounds.map((r) => r.why) }; }).catch(() => null);
+    if (!st) return;
+    if (st.claim) seenCl.claim = true;
+    if (st.phase === 'choose') seenCl.choose = true;
+    for (const w of st.whys) seenCl.whys.add(w);
+    if (!seenCl.board && st.phase === 'play' && st.tokens >= 3) {          // 공용 화면과 두 폰에 같은 수의 표식이 그려진다(폰에서 미리 깐 것은 빼고)
+      const counts = [await host.$$eval('.cl-board .cl-t:not(.new)', (els) => els.length), ...await Promise.all(two.map((p) => p.page.$$eval('.cl-board .cl-t:not(.new)', (els) => els.length).catch(() => -1)))];
+      const again = await host.evaluate(() => window.__engine.s.game.st.board.filter(Boolean).length).catch(() => -1);
+      if (again === st.tokens && counts.every((c) => c === st.tokens)) { seenCl.board = true; log(`  공용 화면과 두 폰에 표식 ${st.tokens}개가 같게 그려짐`); }
+    }
+    if (k === 14) { await reloadHost(); log('  공용 화면 새로고침 → 같은 판에서 이어짐'); }
+    if (k >= 6 && !turnReloadCl && st.phase === 'play') {
+      const p = two.find((x) => x.uid === st.turn);
+      turnReloadCl = true;
+      await reloadPhone(p);
+      await p.page.waitForSelector('.cl-board .cl-c');
+      log('  차례인 폰 새로고침 → 깔던 것은 지워지고 같은 차례에서 다시 고름');
+    }
+    if (k >= 20 && !forcedCl && st.phase === 'play' && await host.$('button:has-text("시간 초과로 처리")')) {
+      forcedCl = true;
+      await host.click('button:has-text("시간 초과로 처리")');
+      assert.equal(await host.evaluate(() => window.__engine.s.game.st.phase), 'play', '한 번 눌러서는 처리되지 않는다');
+      await host.click('.controls.ask button.danger', { timeout: 3000 }).catch(() => {});   // 그 사이 폰이 눌러서 차례가 넘어갔으면 버튼이 바뀌어 있다
+      await host.waitForFunction((n) => !window.__engine.s.game || window.__engine.s.game.st.seq > n, st.seq);
+      log('  공용 화면에서 시간 초과로 처리 → 차례인 사람이 그 판을 짐');
+    }
+  } });
+  assert.equal(r21.rankings.length, 2);
+  assert.equal(r21.eliminated.length, 1);
+  assert.ok(seenCl.board, '공용 화면과 폰의 판을 한 번은 맞춰 봤어야 한다');
+  log(`  컬러 링크: ${r21.rankings[0].label}, ${r21.note}, 불가능 선언 ${seenCl.claim ? '있음' : '없음'}, 먼저/나중 고르기 ${seenCl.choose ? '있음' : '없음'}, 판 끝난 까닭 ${[...seenCl.whys].join('·')}, 차례인 폰 새로고침 ${turnReloadCl ? '함' : '하기 전에 끝남'}, 시간 초과 처리 ${forcedCl ? '함' : '하기 전에 끝남'}`);
 }
 
 await settle('마지막 확인');

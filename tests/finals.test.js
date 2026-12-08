@@ -9,6 +9,7 @@ import { makeRng } from '../core/rng.js';
 import { BOTS, junkAction } from '../core/bots.js';
 import * as po from '../games/point-omok.logic.js';
 import * as cj from '../games/card-janggi.logic.js';
+import * as cl from '../games/color-link.logic.js';
 
 const T0 = 1_800_000_000_000;
 // 무작위 판 수. 기본은 빠른 확인용이고, GAMBIT_SCALE=1 로 돌리면 본문에 적힌 판 수를 전부 돈다.
@@ -567,4 +568,213 @@ test('카드 장기: 무작위 자동 플레이(전체 1,000경기). 말은 겹�
     assert.deepEqual([result.rankings[0].ids[0], result.eliminated[0]], [st.pids[st.winner], st.pids[1 - st.winner]]);
   }
   assert.ok(whys.capture > 0 && whys.enter > 0, JSON.stringify(whys));
+});
+
+// ───────────────────────── 컬러 링크 ─────────────────────────
+const L = (names) => names.split(' ').map(cl.cellOf);
+/** 시험용 판: { A: 'A1 F1', B: 'C3' } */
+function clBoard(spec) {
+  const b = Array(49).fill(null);
+  for (const [l, cells] of Object.entries(spec)) for (const c of L(cells)) b[c] = l;
+  return b;
+}
+
+function clOpen(config = {}, seed = 3) {
+  const box = { st: cl.createState({ players: people(2), config, seed, now: T0 }) };
+  let now = T0;
+  const g = {
+    box,
+    get st() { return box.st; },
+    get now() { return now; },
+    send: (side, a) => { now += 1000; return act(cl, box, box.st.pids[side], { ...a, s: box.st.seq }, now); },
+    place: (side, ...tokens) => g.send(side, { t: 'place', tokens: tokens.map((x) => x.split(':')) }),   // 'A1:A'
+    claim: (side) => g.send(side, { t: 'impossible' }),
+    prove: (side, paths) => g.send(side, { t: 'prove', paths }),
+    fire: () => { const t = nextTimer(cl, box.st); now = t.at; tick(cl, box, t.id, now); },
+  };
+  return g;
+}
+
+test('컬러 링크: 판은 7×7이고 표식은 A~N 두 개씩. 첫 판의 선은 추첨이다', () => {
+  const firsts = new Set();
+  for (let seed = 1; seed < 30; seed++) {
+    const g = clOpen({}, seed);
+    firsts.add(g.st.first);
+    assert.deepEqual([g.st.phase, g.st.roundNo, g.st.turn, g.st.turnNo, g.st.board.length, Object.values(g.st.left).reduce((a, b) => a + b, 0)], ['play', 1, g.st.first, 0, 49, 28]);
+  }
+  assert.deepEqual([...firsts].sort(), [0, 1]);
+  assert.deepEqual([cl.cellName(0), cl.cellName(6), cl.cellName(48), cl.cellOf('D4'), cl.cellOf('H1'), cl.cellOf('A8')], ['A1', 'G1', 'G7', 24, -1, -1]);
+});
+
+test('컬러 링크: 판의 첫 수에는 표식 한 개, 다음부터는 서로 다른 글자 두 개를 빈칸에 놓는다. 매뉴얼 손계산 (첫 수 다음에 B와 B는 안 된다)', () => {
+  const g = clOpen();
+  const A = g.st.first, B = 1 - A;
+  assert.equal(g.place(B, 'A1:A').ok, false, '내 차례가 아니다');
+  assert.equal(g.place(A, 'A1:A', 'B1:B').ok, false, '첫 수는 한 개');
+  assert.equal(g.claim(A).ok, false, '아직 상대가 놓지 않았다');
+  assert.equal(g.place(A, 'D4:A').ok, true);
+  assert.deepEqual([g.st.turn, g.st.turnNo, g.st.left.A, g.st.board[cl.cellOf('D4')]], [B, 1, 1, 'A']);
+  assert.equal(g.place(B, 'A1:B', 'B1:B').ok, false, '서로 다른 글자여야 한다');
+  assert.equal(g.place(B, 'A1:B').ok, false, '두 개를 놓아야 한다');
+  assert.equal(g.place(B, 'D4:B', 'B1:C').ok, false, '빈칸에만');
+  assert.equal(g.place(B, 'A1:B', 'A1:C').ok, false, '같은 칸 두 번');
+  assert.equal(g.place(B, 'A1:Z', 'B1:C').ok, false, '없는 글자');
+  assert.equal(g.place(B, 'A1:A', 'G7:B').ok, true, '판에 있는 글자의 짝을 놓아도 된다');
+  assert.equal(g.st.left.A, 0);
+  assert.equal(g.place(A, 'C3:A', 'C4:B').ok, false, 'A는 다 썼다');
+});
+
+test('컬러 링크: 길 판정 (매뉴얼 손계산: A가 A1·F1이고 다른 표식이 없으면 가로 6칸으로 증명 성공)', () => {
+  let b = clBoard({ A: 'A1 F1' });
+  assert.deepEqual(cl.checkProof(b, { A: L('A1 B1 C1 D1 E1 F1') }), { ok: true, letter: null, why: null });
+  assert.equal(cl.checkProof(b, { A: L('F1 E1 D1 C1 B1 A1') }).ok, true, '어느 끝에서 그려도 된다');
+  b = clBoard({ A: 'A1 E1' });
+  assert.match(cl.checkProof(b, { A: L('A1 B1 C1 D1 E1') }).why, /5칸으로 6칸보다 짧습니다/);
+  assert.equal(cl.checkProof(b, { A: L('A1 A2 B2 C2 D2 E2 E1') }).ok, true, '돌아가면 6칸 이상');
+  assert.match(cl.checkProof(b, { A: L('A1 B1 C2 D2 E2 E1') }).why, /끊깁니다/, '대각선으로는 못 간다');
+  assert.match(cl.checkProof(b, { A: L('A1 A2 B2 B1 B2 C2 D2 E2 E1') }).why, /두 번/);
+  b = clBoard({ A: 'A1 E1', B: 'A2 E2' });
+  assert.match(cl.checkProof(b, { A: L('A1 A2 B2 C2 D2 E2 E1'), B: L('A2 B2 C2 D2 E2') }).why, /표식을 지납니다/);
+  assert.match(cl.checkProof(b, { A: L('A1 B1 C1 D1 E1') }).why, /짧습니다/);
+  assert.match(cl.checkProof(b, { A: L('A1 B1 B2 B3 C3 D3 D2 D1 E1') }).why, /B의 길을 그리지 않았습니다/);
+  assert.match(cl.checkProof(b, { A: L('A1 B1 B2 B3 C3 D3 D2 D1 E1'), B: L('A2 A3 B3 C3 D3 E3 E2') }).why, /겹칩니다/);
+  assert.equal(cl.checkProof(b, { A: L('A1 B1 C1 C2 C3 C4 D4 E4 F4 F3 F2 F1 E1'), B: L('A2 A3 B3 B4 B5 C5 D5 E5 E4') }).ok, false, '끝이 E2가 아니다');
+  assert.equal(cl.checkProof(b, { A: L('A1 B1 C1 D1 D2 D3 E3 F3 F2 F1 E1'), B: L('A2 A3 A4 B4 C4 D4 E4 E3') }).ok, false, '길끼리 겹침(E3)');
+  assert.equal(cl.checkProof(b, { A: L('A1 B1 C1 D1 D2 D3 E3 F3 F2 F1 E1'), B: L('A2 A3 A4 B4 C4 D4 E4 F4 G4 G3 G2 F2') }).ok, false, '끝이 E2가 아니다');
+  assert.equal(cl.checkProof(b, { A: L('A1 B1 C1 D1 F1 E1') }).ok, false);
+  // 한쪽 끝만 나온 글자: 빈칸 하나를 짝으로 정한다. 짝 칸이 표식이면 안 된다
+  b = clBoard({ C: 'D4', A: 'A1 F1' });
+  assert.equal(cl.checkProof(b, { A: L('A1 B1 C1 D1 E1 F1'), C: L('D4 D5 D6 D7 E7 F7') }).ok, true);
+  assert.equal(cl.checkProof(b, { A: L('A1 B1 C1 D1 E1 F1'), C: L('F7 E7 D7 D6 D5 D4') }).ok, true, '짝에서 거꾸로 그려도 된다');
+  assert.match(cl.checkProof(b, { A: L('A1 B1 C1 D1 E1 F1'), C: L('D4 D3 D2 E2 F2 F1') }).why, /빈칸이 아닙니다|겹칩니다/);
+  assert.match(cl.checkProof(b, { A: L('A1 B1 C1 D1 E1 F1'), C: L('D4 D5 D6 D7 E7 F7'), N: L('G1') }).why, /판에 없는 글자/);
+  assert.equal(cl.checkProof(b, null).ok, false);
+});
+
+test('컬러 링크: 매뉴얼 손계산 (서로 다른 글자가 9종 나오면 최소 9×6=54칸이 필요해 49칸 판에서는 증명할 수 없다). 길 찾기는 빈 판의 글자 8종까지는 찾는다', () => {
+  const nine = clBoard({ A: 'A1', B: 'C1', C: 'E1', D: 'G1', E: 'A4', F: 'D4', G: 'G4', H: 'B7', I: 'F7' });
+  assert.deepEqual(cl.solve(nine), { impossible: true });
+  const one = cl.solve(clBoard({ A: 'A1 F1' }));
+  assert.equal(cl.checkProof(clBoard({ A: 'A1 F1' }), one.paths).ok, true);
+  const few = clBoard({ A: 'A1 G1', B: 'A7 G7', C: 'D4', D: 'B3 F5' });
+  const r = cl.solve(few);
+  assert.ok(r.paths, JSON.stringify(r));
+  assert.equal(cl.checkProof(few, r.paths).ok, true);
+  // 막힌 판: B의 길(왼쪽 끝 A4에서 오른쪽 끝 G4까지)이 판을 위아래로 갈라 A1과 A7을 이을 수 없다.
+  // 길 찾기는 계산 한도가 작으면 "모름"이라고 답한다(앱의 판정에는 쓰지 않으므로 괜찮다)
+  const cut = clBoard({ A: 'A1 A7', B: 'A4 G4' });
+  assert.deepEqual(cl.solve(cut, { budget: 50 }), { unknown: true });
+  assert.deepEqual(cl.solve(cut), { impossible: true });
+  // 마주 보는 모서리끼리 엇갈린 두 글자도 이을 수 없다
+  assert.deepEqual(cl.solve(clBoard({ A: 'A1 G7', B: 'G1 A7' })), { impossible: true });
+});
+
+test('컬러 링크: 내 차례에 놓기 전에 불가능을 선언하면 방금 놓은 사람이 증명한다. 증명하면 증명한 사람이, 못 하면 선언한 사람이 1점', () => {
+  const g = clOpen();
+  const A = g.st.first, B = 1 - A;
+  g.place(A, 'A1:A');
+  g.place(B, 'F1:A', 'D4:B');
+  assert.equal(g.claim(B).ok, false, '내 차례가 아니다');
+  assert.equal(g.claim(A).ok, true);
+  assert.deepEqual([g.st.phase, g.st.claim], ['prove', { by: A, prover: B, auto: false }]);
+  assert.equal(g.prove(A, {}).ok, false, '선언한 사람은 증명하지 않는다');
+  assert.equal(g.prove(B, { A: L('A1 B1 C1 D1 E1 F1'), B: L('D4 D5 D6 D7 E7 F7') }).ok, true);
+  assert.deepEqual([g.st.phase, g.st.score[B], g.st.score[A], g.st.proof.ok, g.st.rounds[0].why, g.st.rounds[0].winner], ['show', 1, 0, true, 'proved', B]);
+  // 다음 판: 진 사람(A)이 먼저/나중을 고른다
+  g.fire();
+  assert.deepEqual([g.st.phase, g.st.chooser], ['choose', A]);
+  assert.equal(g.send(B, { t: 'choose', first: true }).ok, false);
+  assert.equal(g.send(A, { t: 'choose', first: false }).ok, true);
+  assert.deepEqual([g.st.phase, g.st.roundNo, g.st.first, g.st.turnNo, g.st.board.filter(Boolean).length, g.st.left.A], ['play', 2, B, 0, 0, 2], '빈 판으로 다시');
+  // 증명 실패: 짧은 길
+  g.place(B, 'A1:C');
+  g.place(A, 'A2:C', 'G7:D');
+  g.claim(B);
+  assert.equal(g.prove(A, { C: L('A1 A2'), D: L('G7 G6 G5 G4 G3 G2') }).ok, true);
+  assert.deepEqual([g.st.proof.ok, g.st.proof.letter, g.st.rounds[1].why, g.st.rounds[1].winner, g.st.score[B]], [false, 'C', 'failed', B, 2], '선언한 B가 1점 더');
+});
+
+test('컬러 링크: 시간 초과 (차례 3분을 넘기면 상대 1점, 증명 5분을 넘기면 선언한 사람 1점, 30초 안에 고르지 않으면 진 사람이 먼저). 공용 화면의 대신 진행도 같고 참가자는 보낼 수 없다', () => {
+  const g = clOpen();
+  const A = g.st.first, B = 1 - A;
+  assert.equal(g.send(A, { t: 'force' }).ok, false);
+  g.fire();
+  assert.deepEqual([g.st.phase, g.st.score[B], g.st.rounds[0].why], ['show', 1, 'timeout']);
+  g.fire();
+  assert.deepEqual([g.st.phase, g.st.chooser], ['choose', A]);
+  g.fire();
+  assert.deepEqual([g.st.phase, g.st.first, g.st.turn], ['play', A, A], '고르지 않으면 진 사람이 먼저');
+  g.place(A, 'D4:N');
+  g.claim(B);
+  act(cl, g.box, '@host', { t: 'force' }, g.now + 10);
+  assert.deepEqual([g.st.phase, g.st.score[B], g.st.rounds[1].why, g.st.proof.ok], ['show', 2, 'late', false]);
+});
+
+test('컬러 링크: 서로 다른 글자 두 개를 더 놓을 수 없으면 직전에 놓은 사람이 자동으로 증명한다 (매뉴얼: 남은 두 표식이 같은 글자)', () => {
+  const g = clOpen();
+  const A = g.st.first, B = 1 - A;
+  g.place(A, 'A1:A');
+  // 시험용: 남은 표식을 A 하나, B 하나, C 두 개로 줄여 둔다
+  for (const l of cl.LETTERS) g.st.left[l] = 0;
+  Object.assign(g.st.left, { A: 1, B: 1, C: 2 });
+  assert.equal(cl.canPlaceTwo(g.st.board, g.st.left), true);
+  assert.equal(g.place(B, 'F1:A', 'D4:B').ok, true);
+  assert.deepEqual([g.st.phase, g.st.claim], ['prove', { by: A, prover: B, auto: true }], '남은 것이 C 두 개뿐이라 A는 놓을 수 없다');
+  assert.equal(g.prove(B, { A: L('A1 B1 C1 D1 E1 F1'), B: L('D4 D5 D6 D7 E7 F7') }).ok, true);
+  assert.deepEqual([g.st.rounds[0].auto, g.st.rounds[0].winner], [true, B]);
+});
+
+test('컬러 링크: 먼저 3점이면 승리', () => {
+  const g = clOpen();
+  for (let k = 0; k < 3; k++) {
+    const loser = g.st.turn;
+    g.fire();                                                          // 차례 시간 초과: 상대 1점
+    assert.equal(g.st.score[1 - loser] >= 1, true);
+    if (g.st.phase === 'over') break;
+    g.fire(); g.fire();
+  }
+  assert.equal(g.st.phase, 'over');
+  const w = g.st.winner;
+  assert.equal(g.st.score[w], 3);
+  const r = cl.getResult(g.st);
+  assert.deepEqual([r.rankings[0].ids[0], r.eliminated[0], r.rankings[0].label], [g.st.pids[w], g.st.pids[1 - w], `승리 · 3:${g.st.score[1 - w]}`]);
+});
+
+test('컬러 링크: 무작위 자동 플레이(전체 300경기). 표식 수가 맞고, 증명 성공이면 그린 길이 판정을 통과하며, 점수 합이 판 수와 같다', () => {
+  const whys = {};
+  const turns = [];
+  for (let game = 0; game < runs(300); game++) {
+    const rng = makeRng(9300 + game);
+    const box = { st: cl.createState({ players: people(2), seed: 900 + game, now: T0 }) };
+    let now = T0;
+    for (let steps = 0; !cl.isOver(box.st); steps++) {
+      assert.ok(steps < 5000, '끝나지 않습니다');
+      const s = box.st;
+      const placed = s.board.filter(Boolean).length;
+      assert.equal(placed + Object.values(s.left).reduce((a, b) => a + b, 0), 28, '표식 수');
+      assert.equal(placed, s.turnNo === 0 ? 0 : 2 * s.turnNo - 1, '첫 수 한 개, 그 뒤로 두 개씩');
+      if (rng.next() < 0.01) { const t = nextTimer(cl, s); now = Math.max(now, t.at); tick(cl, box, t.id, now); continue; }
+      if (rng.next() < 0.03) {
+        const r = act(cl, box, rng.pick(s.pids), junkAction(rng), now);
+        assert.ok(!r || !r.ok, '엉뚱한 입력이 받아들여졌습니다');
+        continue;
+      }
+      const side = rng.int(2);
+      const a = BOTS['color-link'](clone(cl.publicView(s)), cl.playerView(s, s.pids[side]), s.pids[side], rng, now);
+      if (!a) { if (rng.next() < 0.05) { const t = nextTimer(cl, s); now = Math.max(now, t.at); tick(cl, box, t.id, now); } continue; }
+      now += 500 + rng.int(3000);
+      if (now >= s.deadline) { const t = nextTimer(cl, s); tick(cl, box, t.id, now); continue; }
+      const r = act(cl, box, s.pids[side], a, now, false);
+      assert.equal(r.ok, true, `${r.error} ${JSON.stringify(a)}`);
+      if (a.t === 'prove') {
+        const p = box.st.proof;
+        assert.equal(p.ok, cl.checkProof(s.board, Object.fromEntries(Object.entries(a.paths).map(([l, x]) => [l, x]))).ok);
+      }
+    }
+    const st = box.st;
+    assert.equal(st.score[0] + st.score[1], st.rounds.length);
+    assert.equal(st.score[st.winner], 3);
+    for (const r of st.rounds) { whys[r.why] = (whys[r.why] || 0) + 1; turns.push(r.turns); }
+  }
+  assert.ok(whys.proved > 0 && whys.failed > 0, JSON.stringify(whys));
 });
