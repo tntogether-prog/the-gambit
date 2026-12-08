@@ -1,5 +1,5 @@
 // 실제 브라우저 시험. 로컬 시험 서버를 띄우고 크롬에서 공용 화면 1개(iPad 크기)와 폰 화면 여러 개를 열어
-// 화면의 버튼을 실제로 눌러 가며 입장 → 점검 → 만든 게임 모두(지금 22개)를 끝까지 진행한다. 도중에 폰 끊김, 새로고침, 공용 화면 새로고침을 넣는다.
+// 화면의 버튼을 실제로 눌러 가며 입장 → 점검 → 만든 게임 모두(지금 25개)를 끝까지 진행한다. 도중에 폰 끊김, 새로고침, 공용 화면 새로고침을 넣는다.
 //   npm install            (playwright-core 설치)
 //   node tests-e2e/evening.e2e.js          PHONES=17 SHOTS=폴더 CHROME=크롬경로 HOST_VP=1366x768 로 바꿀 수 있다
 
@@ -421,6 +421,119 @@ async function uiStep() {
     if (laid) return laid;
     return click(document.querySelector('.mr-go')) ? '놓기' : null;
   }
+  if (g.id === 'point-omok') {
+    // 고르는 차례: 가상 참가자의 판단(core/bots.js)으로 세 점을 정해 판의 점을 하나씩 누르고 "고르기"를 누른다.
+    // 걸 차례: 가상 참가자가 정한 금액이 될 때까지 점마다 +를 누른 뒤 "이대로 걸기"를 누른다
+    const me = v.pids.indexOf(s.uid);
+    if (me < 0) return null;
+    if (v.phase === 'pick' && v.picker !== me) return null;
+    if (v.phase === 'bid' && pv.bid) return null;
+    if (v.phase !== 'pick' && v.phase !== 'bid') return null;
+    const key = `${g.gid}:${v.seq}`;
+    if (!window.__po || window.__po.key !== key) {                       // 새로고침하면 누르던 것이 지워지므로 새로 정한다
+      const [{ BOTS }, { makeRng }] = await Promise.all([import('/core/bots.js'), import('/core/rng.js')]);
+      let a = null;
+      for (let i = 0; !a && i < 30; i++) a = BOTS['point-omok'](v, pv, s.uid, makeRng(Math.floor(Math.random() * 1e9)), Date.now());
+      window.__po = { key, a };
+    }
+    const a = window.__po.a;
+    if (!a) return null;
+    if (v.phase === 'pick') {
+      const go = document.querySelector('.po-go');
+      if (go && !go.disabled) return click(go) ? '세 점 고르기' : null;
+      const { pointName } = await import('/games/point-omok.logic.js');
+      const want = a.cells.map(pointName);
+      const sel = all('.po-p.sel').map((e) => e.dataset.pt);
+      const extra = sel.find((n) => !want.includes(n));
+      if (extra) return click(document.querySelector(`.po-p.sel[data-pt="${extra}"]`)) ? '점 빼기' : null;
+      const next = want.find((n) => !sel.includes(n));
+      return next && click(document.querySelector(`button.po-p[data-pt="${next}"]`)) ? '점 누르기' : null;
+    }
+    const rows = all('.po-bid');
+    if (rows.length !== 3) return null;
+    const cur = rows.map((r) => Number(r.querySelector('.po-amt').textContent));
+    const i = [0, 1, 2].find((k) => cur[k] !== a.amounts[k]);
+    if (i === undefined) return click(document.querySelector('.po-send')) ? '이대로 걸기' : null;
+    return click(rows[i].querySelector(cur[i] < a.amounts[i] ? '.po-plus' : '.po-minus')) ? '금액 바꾸기' : null;
+  }
+  if (g.id === 'card-janggi') {
+    // 순서 짜기: 남은 카드를 아무거나 하나씩 눌러 채우고 잠근다.
+    // 둘 차례(또는 시간을 넘긴 상대 대신 고를 차례): 가상 참가자의 판단(core/bots.js)으로 수를 정해 말과 갈 칸을 누르고 맨 아래 버튼을 누른다
+    const me = v.pids.indexOf(s.uid);
+    if (me < 0) return null;
+    if (v.phase === 'arrange') {
+      if (!v.arranging.includes(me) || pv.order) return null;
+      const lock = document.querySelector('.cj-lock');
+      if (lock && !lock.disabled) return click(lock) ? '순서 잠그기' : null;
+      return click(any(all('.cj-pickcard:not(:disabled)'))) ? '카드 고르기' : null;
+    }
+    const mover = v.turn;
+    if (!((v.phase === 'play' && mover === me) || (v.phase === 'assist' && mover === 1 - me))) return null;
+    const go = document.querySelector('.cj-go');
+    if (go && !go.disabled) return click(go) ? (v.phase === 'assist' ? '대신 옮기기' : '두기') : null;
+    const key = `${g.gid}:${v.seq}`;
+    if (!window.__cj || window.__cj.key !== key) {                       // 새로고침하면 고르던 것이 지워지므로 새로 정한다
+      const [{ BOTS }, { makeRng }] = await Promise.all([import('/core/bots.js'), import('/core/rng.js')]);
+      let a = null;
+      for (let i = 0; !a && i < 30; i++) a = BOTS['card-janggi'](v, pv, s.uid, makeRng(Math.floor(Math.random() * 1e9)), Date.now());
+      window.__cj = { key, a };
+    }
+    const a = window.__cj.a;
+    if (!a) return null;
+    const sel = document.querySelector('.cj-c.sel');
+    if (!sel || sel.dataset.cell !== a.from) return click(document.querySelector(`.cj-c[data-cell="${a.from}"]`)) ? '말 고르기' : null;
+    return click(document.querySelector(`.cj-c[data-cell="${a.to}"]`)) ? '갈 칸 고르기' : null;
+  }
+  if (g.id === 'color-link') {
+    // 내 차례: 가상 참가자의 판단(core/bots.js)으로 놓을 표식을 정해 글자를 고르고 빈칸을 누른 뒤 "놓기"를 누른다. 불가능을 선언하겠다고 하면 "불가능 선언…"과 확인을 누른다.
+    // 증명할 차례: 길 찾기로 찾은 길을 글자마다 표식에서부터 한 칸씩 눌러 그리고 "다 그렸습니다"와 "판정 받기"를 누른다(못 찾으면 그냥 받는다).
+    // 진 사람: 먼저/나중을 아무거나 누른다
+    const me = v.pids.indexOf(s.uid);
+    if (me < 0) return null;
+    if (v.phase === 'choose') {
+      if (v.chooser !== me) return null;
+      return click(any(all('.cl-first, .cl-second'))) ? '먼저/나중 고르기' : null;
+    }
+    if (v.phase === 'prove') {
+      if (v.claim.prover !== me) return null;
+      const yes = document.querySelector('.cl-prove');
+      if (yes) return click(yes) ? '판정 받기' : null;
+      const key = `${g.gid}:${v.seq}`;
+      if (!window.__cl || window.__cl.key !== key) {                     // 새로고침하면 그리던 것이 지워지므로 처음부터 다시 그린다
+        const cl = await import('/games/color-link.logic.js');
+        const r = cl.solve(v.board, { budget: 120000 });
+        window.__cl = { key, steps: r.paths ? Object.entries(r.paths).flatMap(([l, p]) => p.slice(1).map((c) => [l, cl.cellName(c)])) : [], at: 0 };
+      }
+      const w = window.__cl;
+      if (w.at >= w.steps.length) return click(document.querySelector('.cl-done')) ? '다 그렸음' : null;
+      const [l, cell] = w.steps[w.at];
+      const chip = document.querySelector(`.cl-pick .btn[data-l="${l}"]`);
+      if (chip && !chip.classList.contains('on')) return click(chip) ? '그릴 글자 고르기' : null;
+      const b = document.querySelector(`.cl-c.go[data-cell="${cell}"]`);
+      if (!b) { w.at = w.steps.length; return null; }                     // 그릴 수 없는 칸이면(화면이 바뀜) 그린 데까지로 판정을 받는다
+      w.at++;
+      return click(b) ? '길 한 칸 그리기' : null;
+    }
+    if (v.phase !== 'play' || v.turn !== me) return null;
+    const claim = document.querySelector('.cl-claim');
+    if (claim) return click(claim) ? '불가능 선언' : null;
+    const key = `${g.gid}:${v.seq}`;
+    if (!window.__cl || window.__cl.key !== key) {
+      const [{ BOTS }, { makeRng }] = await Promise.all([import('/core/bots.js'), import('/core/rng.js')]);
+      let a = null;
+      for (let i = 0; !a && i < 30; i++) a = BOTS['color-link'](v, pv, s.uid, makeRng(Math.floor(Math.random() * 1e9)), Date.now());
+      window.__cl = { key, a };
+    }
+    const a = window.__cl.a;
+    if (!a) return null;
+    if (a.t === 'impossible') return click(document.querySelector('.cl-ask-btn')) ? '불가능 선언 열기' : null;
+    const pend = new Set(all('.cl-c.pend').map((e) => e.dataset.cell));
+    const next = a.tokens.find(([cell]) => !pend.has(cell));
+    if (!next) return click(document.querySelector('.cl-go')) ? '놓기' : null;
+    const chip = document.querySelector(`.cl-pick .btn[data-l="${next[1]}"]`);
+    if (chip && !chip.classList.contains('on')) return click(chip) ? '글자 고르기' : null;
+    return click(document.querySelector(`button.cl-c[data-cell="${next[0]}"]`)) ? '빈칸에 깔기' : null;
+  }
   if (g.id === 'nine-mens-morris') {
     // 내 차례: 놓을 점(옮길 말과 갈 점)을 누르고, 밀이 되면 뗄 상대 말을 누른 뒤 맨 아래 버튼으로 둔다. 밀이 되는 수가 있으면 대개 그 수를 고른다
     if (v.phase !== 'play' || v.pids[v.cur] !== s.uid) return null;
@@ -643,7 +756,7 @@ async function reloadHost() {
   assert.equal(await host.evaluate(() => window.__engine.recovered), true);
 }
 
-// ───── 게임 22개 ─────
+// ───── 게임 25개 ─────
 let pending = [];
 const bg = (promise) => pending.push(promise.catch((e) => errors.push(`끼워 넣은 상황 실패: ${e.message}`)));
 let skipped = false;
@@ -1158,8 +1271,9 @@ if (N >= 3) {
       forcedLj = true;
       await host.click('button:has-text("시간 초과로 처리")');
       assert.equal(await host.evaluate(() => window.__engine.s.phase), 'play', '한 번 눌러서는 처리되지 않는다');
-      await host.click('.controls.ask button.danger', { timeout: 3000 }).catch(() => {});   // 그 사이 폰이 눌러서 판이 끝났으면 버튼이 없다
-      await host.waitForFunction(() => window.__engine.s.phase !== 'play');
+      await host.click('.controls.ask button.danger', { timeout: 3000 }).catch(() => {});   // 그 사이 폰이 두었으면 확인 줄이 사라져 버튼이 없다
+      await host.waitForFunction(([n, ph]) => { const e = window.__engine.s; return e.phase !== 'play' || !e.game || e.game.st.ply !== n || e.game.st.phase !== ph; }, [st.ply, st.phase]);
+      if (await host.evaluate(() => { const e = window.__engine.s; return e.phase === 'play' && !!e.game && e.game.st.phase !== 'over'; })) { forcedLj = false; log('  시간 초과로 처리하려던 사이 폰이 먼저 둠 → 다음에 다시'); return; }
       log('  공용 화면에서 시간 초과로 처리 → 차례였던 사람이 짐');
     }
   } });
@@ -1247,8 +1361,9 @@ if (N >= 3) {
       forcedMr = true;
       await host.click('button:has-text("시간 초과로 처리")');
       assert.equal(await host.evaluate(() => window.__engine.s.phase), 'play', '한 번 눌러서는 처리되지 않는다');
-      await host.click('.controls.ask button.danger', { timeout: 3000 }).catch(() => {});   // 그 사이 폰이 눌러서 끝났으면 버튼이 없다
-      await host.waitForFunction(() => window.__engine.s.phase !== 'play');
+      await host.click('.controls.ask button.danger', { timeout: 3000 }).catch(() => {});   // 그 사이 폰이 놓았으면 확인 줄이 사라져 버튼이 없다
+      await host.waitForFunction(([n, ph]) => { const e = window.__engine.s; return e.phase !== 'play' || !e.game || e.game.st.n !== n || e.game.st.phase !== ph; }, [st.n, st.phase]);
+      if (await host.evaluate(() => { const e = window.__engine.s; return e.phase === 'play' && !!e.game && e.game.st.phase !== 'over'; })) { forcedMr = false; log('  시간 초과로 처리하려던 사이 폰이 먼저 움직임 → 다음에 다시'); return; }
       log('  공용 화면에서 시간 초과로 처리 → 차례인 사람이 짐(증명 중이면 선언한 사람이 이김)');
     }
   } });
@@ -1256,6 +1371,138 @@ if (N >= 3) {
   assert.equal(r18.eliminated.length, 1);
   assert.ok(seenMr.board, '공용 화면과 폰의 판을 한 번은 맞춰 봤어야 한다');
   log(`  모노레일: ${r18.rankings[0].label}, ${r18.note}, 불가능 선언 ${seenMr.claim ? '있음' : '없음'}, 차례인 폰 새로고침 ${turnReloadMr ? '함' : '하기 전에 끝남'}, 시간 초과 처리 ${forcedMr ? '함' : '하기 전에 끝남'}`);
+}
+
+// 포인트 오목: 점을 눌러 세 점을 고르고, −·+로 금액을 맞춰 건다. 한 사람만 낸 동안 상대 폰에 금액이 가지 않는지, 판이 같게 그려지는지, 새로고침과 공용 화면의 시간 초과 처리를 본다
+{
+  const two = pair(9, 16);
+  const seenPo = { board: false, hidden: false };
+  let forcedPo = false, turnReloadPo = false;
+  const r19 = await playThrough('포인트 오목', two, { capSec: 300, shotAt: 30, chaos: async (k) => {
+    const st = await host.evaluate(() => { const g = window.__engine.s.game; if (!g || g.id !== 'point-omok') return null; const s = g.st; return { phase: s.phase, seq: s.seq, picker: s.pids[s.picker], sent: s.bids.map((b, i) => (b ? s.pids[i] : null)).filter(Boolean), stones: s.board.filter((c) => c !== null).length }; }).catch(() => null);
+    if (!st) return;
+    if (!seenPo.board && st.phase === 'pick' && st.stones > 0) {           // 공용 화면과 두 폰에 같은 수의 돌이 그려진다
+      const counts = [await host.$$eval('.po-s', (els) => els.length), ...await Promise.all(two.map((p) => p.page.$$eval('.po-s', (els) => els.length).catch(() => -1)))];
+      const again = await host.evaluate(() => window.__engine.s.game.st.board.filter((c) => c !== null).length).catch(() => -1);
+      if (again === st.stones && counts.every((c) => c === st.stones)) { seenPo.board = true; log(`  공용 화면과 두 폰에 돌 ${st.stones}개가 같게 그려짐`); }
+    }
+    if (!seenPo.hidden && st.phase === 'bid' && st.sent.length === 1) {   // 한 사람만 냈을 때: 낸 사람 폰에는 내 금액, 상대 폰과 공개 정보에는 없다
+      const sender = two.find((p) => p.uid === st.sent[0]), other = two.find((p) => p.uid !== st.sent[0]);
+      const [mine, theirs, pub] = await Promise.all([
+        sender.page.evaluate(() => window.__session.priv && window.__session.priv.view.bid),
+        other.page.evaluate(() => window.__session.priv && window.__session.priv.view.bid),
+        other.page.evaluate(() => JSON.stringify(Object.keys(window.__session.pub.game.view))),
+      ]).catch(() => [null, 'x', '']);
+      const still = await host.evaluate((n) => window.__engine.s.game.st.seq === n && window.__engine.s.game.st.bids.filter(Boolean).length === 1, st.seq).catch(() => false);
+      if (still && Array.isArray(mine) && theirs === null && !JSON.parse(pub || '[]').includes('bids')) { seenPo.hidden = true; log(`  한 사람만 낸 동안: 낸 사람 폰에만 ${mine.join('·')}, 상대 폰과 공개 정보에는 없음`); }
+    }
+    if (k === 14) { await reloadHost(); log('  공용 화면 새로고침 → 같은 판에서 이어짐'); }
+    if (k >= 8 && !turnReloadPo && st.phase === 'pick') {
+      const p = two.find((x) => x.uid === st.picker);
+      turnReloadPo = true;
+      await reloadPhone(p);
+      await p.page.waitForSelector('.po-board .po-p');
+      log('  고르는 폰 새로고침 → 누르던 점은 지워지고 같은 판에서 다시 고름');
+    }
+    if (k >= 24 && !forcedPo && (st.phase === 'pick' || st.phase === 'bid') && await host.$('button:has-text("시간 초과로 처리")')) {
+      forcedPo = true;
+      await host.click('button:has-text("시간 초과로 처리")');
+      assert.equal(await host.evaluate((n) => window.__engine.s.game.st.seq, st.seq), st.seq, '한 번 눌러서는 처리되지 않는다');
+      await host.click('.controls.ask button.danger', { timeout: 3000 }).catch(() => {});   // 그 사이 폰이 눌러서 판이 넘어갔으면 버튼이 바뀌어 있다
+      await host.waitForFunction((n) => !window.__engine.s.game || window.__engine.s.game.st.seq > n, st.seq);
+      log(`  공용 화면에서 시간 초과로 처리 → ${st.phase === 'pick' ? '앱이 첫 세 점을 고름' : '안 낸 사람은 1·1·1'}`);
+    }
+  } });
+  assert.equal(r19.rankings.length, 2);
+  assert.equal(r19.eliminated.length, 1);
+  assert.ok(seenPo.board, '공용 화면과 폰의 판을 한 번은 맞춰 봤어야 한다');
+  log(`  포인트 오목: ${r19.rankings[0].label}, ${r19.note}, 한 사람만 낸 동안 금액 숨김 ${seenPo.hidden ? '확인' : '확인 못 함'}, 고르는 폰 새로고침 ${turnReloadPo ? '함' : '하기 전에 끝남'}, 시간 초과 처리 ${forcedPo ? '함' : '하기 전에 끝남'}`);
+}
+
+// 카드 장기: 카드를 눌러 순서를 짜고 잠근 뒤, 말과 갈 칸을 눌러 둔다. 위편 폰은 판이 뒤집히는지, 열지 않은 카드 순서가 상대 폰에 가지 않는지,
+// 공용 화면의 시간 초과 처리(상대가 대신 고름)와 새로고침을 본다
+{
+  const two = pair(10, 2);
+  const seenCj = { flip: false, hidden: false, assist: false, rearrange: false };
+  let forcedCj = false, turnReloadCj = false;
+  const r20 = await playThrough('카드 장기', two, { capSec: 300, shotAt: 20, chaos: async (k) => {
+    const st = await host.evaluate(() => { const g = window.__engine.s.game; if (!g || g.id !== 'card-janggi') return null; const s = g.st; return { phase: s.phase, seq: s.seq, turn: s.pids[s.turn], round: s.round, need: s.need.map((i) => s.pids[i]), deck: s.deck.map((d) => d.slice()), pids: s.pids, last: s.last && s.last.by }; }).catch(() => null);
+    if (!st) return;
+    if (st.phase === 'assist') seenCj.assist = true;
+    if (st.phase === 'arrange' && st.need.length === 1) seenCj.rearrange = true;
+    if (!seenCj.flip && (st.phase === 'play' || st.phase === 'arrange')) {     // 위편 폰은 판 맨 위가 1행, 아래편 폰과 공용 화면은 맨 위가 6행
+      const top = await Promise.all([host, ...two.map((p) => p.page)].map((pg) => pg.$eval('.cj-board .cj-c', (e) => e.dataset.cell).catch(() => null)));
+      const up = two.map((p) => st.pids.indexOf(p.uid));
+      if (top.every(Boolean)) { assert.deepEqual(top, ['A6', ...up.map((side) => (side === 1 ? 'E1' : 'A6'))]); seenCj.flip = true; log('  위편 폰에서는 판이 180도 돌아 내 말이 아래에 옴'); }
+    }
+    if (!seenCj.hidden && st.phase === 'play' && st.deck.some((d) => d.length >= 2)) {   // 열지 않은 카드 순서: 내 폰에만 있고 상대 폰의 공개 정보에는 없다
+      const side = st.deck.findIndex((d) => d.length >= 2);
+      const owner = two.find((p) => p.uid === st.pids[side]), other = two.find((p) => p.uid !== st.pids[side]);
+      const [mine, pub] = await Promise.all([owner.page.evaluate(() => window.__session.priv && window.__session.priv.view.deck), other.page.evaluate(() => JSON.stringify(window.__session.pub.game.view))]).catch(() => [null, '']);
+      const now = await host.evaluate((n) => window.__engine.s.game.st.seq === n, st.seq).catch(() => false);
+      if (now && JSON.stringify(mine) === JSON.stringify(st.deck[side]) && pub && !JSON.parse(pub).deck && !pub.includes(JSON.stringify(st.deck[side]))) { seenCj.hidden = true; log(`  열지 않은 카드 ${mine.length}장의 순서는 그 사람 폰에만 있고 상대 폰의 공개 정보에는 없음`); }
+    }
+    if (k === 16) { await reloadHost(); log('  공용 화면 새로고침 → 같은 판에서 이어짐'); }
+    if (k >= 6 && !turnReloadCj && st.phase === 'play') {
+      const p = two.find((x) => x.uid === st.turn);
+      turnReloadCj = true;
+      await reloadPhone(p);
+      await p.page.waitForSelector('.cj-board .cj-c');
+      log('  둘 차례인 폰 새로고침 → 고르던 것은 지워지고 같은 차례에서 다시 고름');
+    }
+    if (k >= 12 && !forcedCj && st.phase === 'play' && await host.$('button:has-text("시간 초과로 처리")')) {
+      forcedCj = true;
+      await host.click('button:has-text("시간 초과로 처리")');
+      assert.equal(await host.evaluate(() => window.__engine.s.game.st.phase), 'play', '한 번 눌러서는 처리되지 않는다');
+      await host.click('.controls.ask button.danger', { timeout: 3000 }).catch(() => {});   // 그 사이 폰이 눌러서 차례가 넘어갔으면 버튼이 바뀌어 있다
+      await host.waitForFunction((n) => !window.__engine.s.game || window.__engine.s.game.st.seq > n, st.seq);
+      log('  공용 화면에서 시간 초과로 처리 → 상대 폰에서 대신 고름');
+    }
+  } });
+  assert.equal(r20.rankings.length, 2);
+  assert.equal(r20.eliminated.length, 1);
+  assert.ok(seenCj.flip, '위편 폰의 판이 뒤집히는지 한 번은 봤어야 한다');
+  log(`  카드 장기: ${r20.rankings[0].label}, ${r20.note}, 열지 않은 순서 숨김 ${seenCj.hidden ? '확인' : '확인 못 함'}, 혼자 다시 짜기 ${seenCj.rearrange ? '있음' : '없음'}, 대신 고르기 ${seenCj.assist ? '있음' : '없음'}, 둘 차례 폰 새로고침 ${turnReloadCj ? '함' : '하기 전에 끝남'}, 시간 초과 처리 ${forcedCj ? '함' : '하기 전에 끝남'}`);
+}
+
+// 컬러 링크: 글자를 고르고 빈칸을 눌러 표식을 놓는다. 불가능 선언과 길 그리기 증명, 진 사람의 먼저/나중 고르기,
+// 공용 화면과 폰에 같은 표식이 그려지는지, 새로고침과 공용 화면의 시간 초과 처리를 본다
+{
+  const two = pair(11, 4);
+  const seenCl = { board: false, claim: false, choose: false, whys: new Set() };
+  let forcedCl = false, turnReloadCl = false;
+  const r21 = await playThrough('컬러 링크', two, { capSec: 420, shotAt: 20, chaos: async (k) => {
+    const st = await host.evaluate(() => { const g = window.__engine.s.game; if (!g || g.id !== 'color-link') return null; const s = g.st; return { phase: s.phase, seq: s.seq, turn: s.pids[s.turn], tokens: s.board.filter(Boolean).length, claim: !!s.claim, whys: s.rounds.map((r) => r.why) }; }).catch(() => null);
+    if (!st) return;
+    if (st.claim) seenCl.claim = true;
+    if (st.phase === 'choose') seenCl.choose = true;
+    for (const w of st.whys) seenCl.whys.add(w);
+    if (!seenCl.board && st.phase === 'play' && st.tokens >= 3) {          // 공용 화면과 두 폰에 같은 수의 표식이 그려진다(폰에서 미리 깐 것은 빼고)
+      const counts = [await host.$$eval('.cl-board .cl-t:not(.new)', (els) => els.length), ...await Promise.all(two.map((p) => p.page.$$eval('.cl-board .cl-t:not(.new)', (els) => els.length).catch(() => -1)))];
+      const again = await host.evaluate(() => window.__engine.s.game.st.board.filter(Boolean).length).catch(() => -1);
+      if (again === st.tokens && counts.every((c) => c === st.tokens)) { seenCl.board = true; log(`  공용 화면과 두 폰에 표식 ${st.tokens}개가 같게 그려짐`); }
+    }
+    if (k === 14) { await reloadHost(); log('  공용 화면 새로고침 → 같은 판에서 이어짐'); }
+    if (k >= 6 && !turnReloadCl && st.phase === 'play') {
+      const p = two.find((x) => x.uid === st.turn);
+      turnReloadCl = true;
+      await reloadPhone(p);
+      await p.page.waitForSelector('.cl-board .cl-c');
+      log('  차례인 폰 새로고침 → 깔던 것은 지워지고 같은 차례에서 다시 고름');
+    }
+    if (k >= 20 && !forcedCl && st.phase === 'play' && await host.$('button:has-text("시간 초과로 처리")')) {
+      forcedCl = true;
+      await host.click('button:has-text("시간 초과로 처리")');
+      assert.equal(await host.evaluate(() => window.__engine.s.game.st.phase), 'play', '한 번 눌러서는 처리되지 않는다');
+      await host.click('.controls.ask button.danger', { timeout: 3000 }).catch(() => {});   // 그 사이 폰이 눌러서 차례가 넘어갔으면 버튼이 바뀌어 있다
+      await host.waitForFunction((n) => !window.__engine.s.game || window.__engine.s.game.st.seq > n, st.seq);
+      log('  공용 화면에서 시간 초과로 처리 → 차례인 사람이 그 판을 짐');
+    }
+  } });
+  assert.equal(r21.rankings.length, 2);
+  assert.equal(r21.eliminated.length, 1);
+  assert.ok(seenCl.board, '공용 화면과 폰의 판을 한 번은 맞춰 봤어야 한다');
+  log(`  컬러 링크: ${r21.rankings[0].label}, ${r21.note}, 불가능 선언 ${seenCl.claim ? '있음' : '없음'}, 먼저/나중 고르기 ${seenCl.choose ? '있음' : '없음'}, 판 끝난 까닭 ${[...seenCl.whys].join('·')}, 차례인 폰 새로고침 ${turnReloadCl ? '함' : '하기 전에 끝남'}, 시간 초과 처리 ${forcedCl ? '함' : '하기 전에 끝남'}`);
 }
 
 await settle('마지막 확인');

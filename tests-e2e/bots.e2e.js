@@ -1,5 +1,5 @@
 // 연습 상대 화면 시험. 로컬 시험 서버를 띄우고 크롬에서 공용 화면 1개, 연습 상대 화면 1개(연습 상대 9명), 사람 역할 폰 1개를 연다.
-// 사람 역할 폰은 아무것도 누르지 않는다. 연습 상대만으로 준비 표시 → 시작 전 점검 → 만든 게임 모두(지금 22개)가 끝까지 진행되는지 본다.
+// 사람 역할 폰은 아무것도 누르지 않는다. 연습 상대만으로 준비 표시 → 시작 전 점검 → 만든 게임 모두(지금 25개)가 끝까지 진행되는지 본다.
 //   node tests-e2e/bots.e2e.js        SHOTS=폴더 CHROME=크롬경로 로 바꿀 수 있다
 
 import assert from 'node:assert/strict';
@@ -89,7 +89,7 @@ await host.waitForFunction((n) => document.querySelectorAll('.taps li').length =
 log(`순서 점검: 연습 상대 ${BOTS}명 응답`);
 await hostClick('대기실로');
 
-// ───── 게임 22개 ─────
+// ───── 게임 25개 ─────
 let autoSeen = false;
 async function playGame(title, pick, capSec) {
   await hostClick('게임 고르기');
@@ -168,6 +168,15 @@ assert.equal(r21.eliminated.length, 1);
 const r22 = await playGame('모노레일', [5, 6].map(bot), 300);
 assert.equal(r22.rankings.length, 2);
 assert.equal(r22.eliminated.length, 1);
+const r23 = await playGame('포인트 오목', [7, 8].map(bot), 300);
+assert.equal(r23.rankings.length, 2);
+assert.equal(r23.eliminated.length, 1);
+const r24 = await playGame('카드 장기', [1, 2].map(bot), 420);
+assert.equal(r24.rankings.length, 2);
+assert.equal(r24.eliminated.length, 1);
+const r25 = await playGame('컬러 링크', [3, 4].map(bot), 420);
+assert.equal(r25.rankings.length, 2);
+assert.equal(r25.eliminated.length, 1);
 assert.equal(r9.eliminated.length, 1);
 const r17 = await playGame('저격 홀덤', [1, 2, 3, 4, 5].map(bot), 300);       // 판 결과를 보여 주는 12초를 0.6초로, 50판을 12판으로 줄였다
 assert.equal(r17.rankings.length, 5);
