@@ -11,6 +11,7 @@ import { N as WB_N, legalMoves as wbMoves, edgeOf as wbEdge, neighbor as wbNeigh
 import { legalMoves as w2Moves, kindsLeft as w2Kinds } from '../games/wall-baduk-2.logic.js';
 import { legalActions as ljActions, tryAction as ljTry } from '../games/laser-janggi.logic.js';
 import * as MR from '../games/monorail.logic.js';
+import { N as PO_N, allTriples as poTriples } from '../games/point-omok.logic.js';
 import { POINTS as NM_POINTS, legalMoves as nmMoves, millsAfter as nmMills, boardAfter as nmAfter, removable as nmRemovable } from '../games/nine-mens-morris.logic.js';
 import { RANKS as SH_RANKS, SNIPE_MIN as SH_MIN, evaluate as shEvaluate } from '../games/sniper-holdem.logic.js';
 import { allMoves as ftMoves, moved as ftMoved, hitOf as ftHit } from '../games/formula-tower.logic.js';
@@ -289,6 +290,42 @@ export const BOTS = {
     return { t: 'raise', ...base, ...withSide, n: 1 + rng.int(Math.min(room, mine >= 8 ? 5 : 2)) };
   },
 
+  // 포인트 오목: 고를 때는 내 돌(가끔 상대 돌) 곁의 세 점을 대개 고르고, 걸 때는 가진 포인트의 절반 이상을 돌이 많이 모인 점에 더 건다.
+  // 가끔 아무 세 점이나 고르거나 시간을 넘긴다(그러면 앱이 첫 세 점을 고르고 1·1·1로 건다).
+  'point-omok'(pub, priv, me, rng) {
+    if (!priv || priv.side === null || (pub.phase !== 'pick' && pub.phase !== 'bid')) return null;
+    const side = priv.side;
+    const near = (c, who) => {
+      const x = c % PO_N, y = Math.floor(c / PO_N);
+      let n = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const a = x + dx, b = y + dy;
+        if ((dx || dy) && a >= 0 && a < PO_N && b >= 0 && b < PO_N && pub.board[b * PO_N + a] === who) n++;
+      }
+      return n;
+    };
+    if (pub.phase === 'pick') {
+      if (pub.picker !== side || rng.next() < 0.15) return null;
+      const all = poTriples(pub.board);
+      const mid = (PO_N - 1) / 2;
+      const scored = all.map((t) => ({ t, v: t.reduce((s, c) => s + near(c, side) + 0.5 * near(c, 1 - side), 0) + rng.next() * 1.5 - 0.05 * t.reduce((s, c) => s + Math.abs(c % PO_N - mid) + Math.abs(Math.floor(c / PO_N) - mid), 0) }));
+      scored.sort((a, b) => b.v - a.v);
+      const pick = rng.next() < 0.85 ? scored[rng.int(Math.min(3, scored.length))].t : rng.pick(all);
+      return { t: 'pick', s: pub.seq, cells: pick };
+    }
+    if (priv.bid || rng.next() < 0.2) return null;
+    const budget = pub.budget[side];
+    const spend = rng.next() < 0.3 ? budget : Math.max(3, Math.min(budget, 3 + Math.floor((budget - 3) * (0.4 + 0.6 * rng.next()))));
+    const w = pub.triple.map((c) => 1 + 2 * (near(c, side) + near(c, 1 - side)) + rng.next() * 2);
+    const amounts = [1, 1, 1];
+    for (let k = 0; k < spend - 3; k++) {                                // 남은 포인트를 무게에 따라 하나씩 나눈다
+      let r = rng.next() * w.reduce((a, b) => a + b, 0), i = 0;
+      while (i < 2 && r > w[i]) { r -= w[i]; i++; }
+      amounts[i]++;
+    }
+    return { t: 'bid', s: pub.seq, amounts };
+  },
+
   // 모노레일: 한 줄 3장 안에 고리를 완성할 수 있으면 대개 완성한다. 남은 타일로 완성할 수 없다고 확인되면 대개 불가능을 선언한다.
   // 나머지는 끊긴 끝에 타일을 하나(가끔 곧은 길 두세 장)를 잇거나, 아무 데나 붙인다. 증명할 차례면 찾은 답을 낸다. 가끔 시간을 넘겨 진다.
   monorail(pub, priv, me, rng) {
@@ -516,6 +553,7 @@ export function junkAction(rng) {
     { t: 'move', g: 1, n: 0, from: 'A1', to: 'B2' }, { t: 'move', g: 1, n: 0, from: 'C3', to: 'C4' }, { t: 'turn', g: 1, n: 0, at: 'A4', cw: true }, { t: 'turn', g: 1, n: 0, at: 'H5', cw: true }, { t: 'turn', g: -1, n: 0, at: 'A1', cw: true }, { t: 'turn', g: 1, n: 0, at: 'Z9' },
     { t: 'double', h: -1, k: 0 }, { t: 'double', h: 1, k: 0 }, { t: 'open', h: 1, k: 0 },
     { t: 'place', n: -1, tiles: [[-1, 0, 'H']] }, { t: 'place', n: 0, tiles: [[5, 5, 'H']] }, { t: 'place', n: 0, tiles: [[-1, 0, 'Q']] }, { t: 'impossible', n: -1 }, { t: 'impossible', n: 0 }, { t: 'prove', n: 0, tiles: [] },
+    { t: 'pick', s: -1, cells: [0, 1, 2] }, { t: 'pick', s: 1, cells: [0, 1, 3] }, { t: 'pick', s: 1, cells: [0, 16, 32, 48] }, { t: 'bid', s: 2, amounts: [0, 1, 1] }, { t: 'bid', s: 2, amounts: [9, 9, 9] }, { t: 'bid', s: 2, amounts: [1.5, 1, 1] },
     { t: 'nope' }, {},
   ]);
 }

@@ -168,6 +168,9 @@ assert.equal(r21.eliminated.length, 1);
 const r22 = await playGame('모노레일', [5, 6].map(bot), 300);
 assert.equal(r22.rankings.length, 2);
 assert.equal(r22.eliminated.length, 1);
+const r23 = await playGame('포인트 오목', [7, 8].map(bot), 300);
+assert.equal(r23.rankings.length, 2);
+assert.equal(r23.eliminated.length, 1);
 assert.equal(r9.eliminated.length, 1);
 const r17 = await playGame('저격 홀덤', [1, 2, 3, 4, 5].map(bot), 300);       // 판 결과를 보여 주는 12초를 0.6초로, 50판을 12판으로 줄였다
 assert.equal(r17.rankings.length, 5);

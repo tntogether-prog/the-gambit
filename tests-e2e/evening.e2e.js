@@ -421,6 +421,41 @@ async function uiStep() {
     if (laid) return laid;
     return click(document.querySelector('.mr-go')) ? '놓기' : null;
   }
+  if (g.id === 'point-omok') {
+    // 고르는 차례: 가상 참가자의 판단(core/bots.js)으로 세 점을 정해 판의 점을 하나씩 누르고 "고르기"를 누른다.
+    // 걸 차례: 가상 참가자가 정한 금액이 될 때까지 점마다 +를 누른 뒤 "이대로 걸기"를 누른다
+    const me = v.pids.indexOf(s.uid);
+    if (me < 0) return null;
+    if (v.phase === 'pick' && v.picker !== me) return null;
+    if (v.phase === 'bid' && pv.bid) return null;
+    if (v.phase !== 'pick' && v.phase !== 'bid') return null;
+    const key = `${g.gid}:${v.seq}`;
+    if (!window.__po || window.__po.key !== key) {                       // 새로고침하면 누르던 것이 지워지므로 새로 정한다
+      const [{ BOTS }, { makeRng }] = await Promise.all([import('/core/bots.js'), import('/core/rng.js')]);
+      let a = null;
+      for (let i = 0; !a && i < 30; i++) a = BOTS['point-omok'](v, pv, s.uid, makeRng(Math.floor(Math.random() * 1e9)), Date.now());
+      window.__po = { key, a };
+    }
+    const a = window.__po.a;
+    if (!a) return null;
+    if (v.phase === 'pick') {
+      const go = document.querySelector('.po-go');
+      if (go && !go.disabled) return click(go) ? '세 점 고르기' : null;
+      const { pointName } = await import('/games/point-omok.logic.js');
+      const want = a.cells.map(pointName);
+      const sel = all('.po-p.sel').map((e) => e.dataset.pt);
+      const extra = sel.find((n) => !want.includes(n));
+      if (extra) return click(document.querySelector(`.po-p.sel[data-pt="${extra}"]`)) ? '점 빼기' : null;
+      const next = want.find((n) => !sel.includes(n));
+      return next && click(document.querySelector(`button.po-p[data-pt="${next}"]`)) ? '점 누르기' : null;
+    }
+    const rows = all('.po-bid');
+    if (rows.length !== 3) return null;
+    const cur = rows.map((r) => Number(r.querySelector('.po-amt').textContent));
+    const i = [0, 1, 2].find((k) => cur[k] !== a.amounts[k]);
+    if (i === undefined) return click(document.querySelector('.po-send')) ? '이대로 걸기' : null;
+    return click(rows[i].querySelector(cur[i] < a.amounts[i] ? '.po-plus' : '.po-minus')) ? '금액 바꾸기' : null;
+  }
   if (g.id === 'nine-mens-morris') {
     // 내 차례: 놓을 점(옮길 말과 갈 점)을 누르고, 밀이 되면 뗄 상대 말을 누른 뒤 맨 아래 버튼으로 둔다. 밀이 되는 수가 있으면 대개 그 수를 고른다
     if (v.phase !== 'play' || v.pids[v.cur] !== s.uid) return null;
@@ -1256,6 +1291,52 @@ if (N >= 3) {
   assert.equal(r18.eliminated.length, 1);
   assert.ok(seenMr.board, '공용 화면과 폰의 판을 한 번은 맞춰 봤어야 한다');
   log(`  모노레일: ${r18.rankings[0].label}, ${r18.note}, 불가능 선언 ${seenMr.claim ? '있음' : '없음'}, 차례인 폰 새로고침 ${turnReloadMr ? '함' : '하기 전에 끝남'}, 시간 초과 처리 ${forcedMr ? '함' : '하기 전에 끝남'}`);
+}
+
+// 포인트 오목: 점을 눌러 세 점을 고르고, −·+로 금액을 맞춰 건다. 한 사람만 낸 동안 상대 폰에 금액이 가지 않는지, 판이 같게 그려지는지, 새로고침과 공용 화면의 시간 초과 처리를 본다
+{
+  const two = pair(9, 16);
+  const seenPo = { board: false, hidden: false };
+  let forcedPo = false, turnReloadPo = false;
+  const r19 = await playThrough('포인트 오목', two, { capSec: 300, shotAt: 30, chaos: async (k) => {
+    const st = await host.evaluate(() => { const g = window.__engine.s.game; if (!g || g.id !== 'point-omok') return null; const s = g.st; return { phase: s.phase, seq: s.seq, picker: s.pids[s.picker], sent: s.bids.map((b, i) => (b ? s.pids[i] : null)).filter(Boolean), stones: s.board.filter((c) => c !== null).length }; }).catch(() => null);
+    if (!st) return;
+    if (!seenPo.board && st.phase === 'pick' && st.stones > 0) {           // 공용 화면과 두 폰에 같은 수의 돌이 그려진다
+      const counts = [await host.$$eval('.po-s', (els) => els.length), ...await Promise.all(two.map((p) => p.page.$$eval('.po-s', (els) => els.length).catch(() => -1)))];
+      const again = await host.evaluate(() => window.__engine.s.game.st.board.filter((c) => c !== null).length).catch(() => -1);
+      if (again === st.stones && counts.every((c) => c === st.stones)) { seenPo.board = true; log(`  공용 화면과 두 폰에 돌 ${st.stones}개가 같게 그려짐`); }
+    }
+    if (!seenPo.hidden && st.phase === 'bid' && st.sent.length === 1) {   // 한 사람만 냈을 때: 낸 사람 폰에는 내 금액, 상대 폰과 공개 정보에는 없다
+      const sender = two.find((p) => p.uid === st.sent[0]), other = two.find((p) => p.uid !== st.sent[0]);
+      const [mine, theirs, pub] = await Promise.all([
+        sender.page.evaluate(() => window.__session.priv && window.__session.priv.view.bid),
+        other.page.evaluate(() => window.__session.priv && window.__session.priv.view.bid),
+        other.page.evaluate(() => JSON.stringify(Object.keys(window.__session.pub.game.view))),
+      ]).catch(() => [null, 'x', '']);
+      const still = await host.evaluate((n) => window.__engine.s.game.st.seq === n && window.__engine.s.game.st.bids.filter(Boolean).length === 1, st.seq).catch(() => false);
+      if (still && Array.isArray(mine) && theirs === null && !JSON.parse(pub || '[]').includes('bids')) { seenPo.hidden = true; log(`  한 사람만 낸 동안: 낸 사람 폰에만 ${mine.join('·')}, 상대 폰과 공개 정보에는 없음`); }
+    }
+    if (k === 14) { await reloadHost(); log('  공용 화면 새로고침 → 같은 판에서 이어짐'); }
+    if (k >= 8 && !turnReloadPo && st.phase === 'pick') {
+      const p = two.find((x) => x.uid === st.picker);
+      turnReloadPo = true;
+      await reloadPhone(p);
+      await p.page.waitForSelector('.po-board .po-p');
+      log('  고르는 폰 새로고침 → 누르던 점은 지워지고 같은 판에서 다시 고름');
+    }
+    if (k >= 24 && !forcedPo && (st.phase === 'pick' || st.phase === 'bid') && await host.$('button:has-text("시간 초과로 처리")')) {
+      forcedPo = true;
+      await host.click('button:has-text("시간 초과로 처리")');
+      assert.equal(await host.evaluate((n) => window.__engine.s.game.st.seq, st.seq), st.seq, '한 번 눌러서는 처리되지 않는다');
+      await host.click('.controls.ask button.danger', { timeout: 3000 }).catch(() => {});   // 그 사이 폰이 눌러서 판이 넘어갔으면 버튼이 바뀌어 있다
+      await host.waitForFunction((n) => !window.__engine.s.game || window.__engine.s.game.st.seq > n, st.seq);
+      log(`  공용 화면에서 시간 초과로 처리 → ${st.phase === 'pick' ? '앱이 첫 세 점을 고름' : '안 낸 사람은 1·1·1'}`);
+    }
+  } });
+  assert.equal(r19.rankings.length, 2);
+  assert.equal(r19.eliminated.length, 1);
+  assert.ok(seenPo.board, '공용 화면과 폰의 판을 한 번은 맞춰 봤어야 한다');
+  log(`  포인트 오목: ${r19.rankings[0].label}, ${r19.note}, 한 사람만 낸 동안 금액 숨김 ${seenPo.hidden ? '확인' : '확인 못 함'}, 고르는 폰 새로고침 ${turnReloadPo ? '함' : '하기 전에 끝남'}, 시간 초과 처리 ${forcedPo ? '함' : '하기 전에 끝남'}`);
 }
 
 await settle('마지막 확인');
