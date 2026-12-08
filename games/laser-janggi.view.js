@@ -1,8 +1,8 @@
 // 레이저 장기 화면. 공용 화면은 검은 편이 아래에 오고, 폰은 내 편이 아래에 오도록 판을 180도 돌려 그린다.
 // 판과 말의 방향은 모두 공개한다. 빛은 두고 난 뒤에만 그린다(두기 전에 미리 보여 주지 않는다).
 
-import { esc, attr, timer, urgent } from '../ui/dom.js';
-import { N, cellName, knights, turned, reasonOf, startCells, trace } from './laser-janggi.logic.js';
+import { esc, attr, timer, urgent, demoHtml } from '../ui/dom.js';
+import { N, cellName, cellOf, knights, turned, reasonOf, startCells, trace, tryAction } from './laser-janggi.logic.js';
 
 const COLOR = ['검은 편', '흰 편'];
 const KIND = { L: '발사대', K: '왕', S: '분기 말', T: '삼각 기사', Q: '사각 기사' };
@@ -118,13 +118,77 @@ const LEGEND = [
 ];
 const legendHtml = () => `<ul class="lj-legend">${LEGEND.map(([p, name, text]) => `<li>${pieceSvg(p)}<span><b>${name}</b> ${text}</span></li>`).join('')}</ul>`;
 
-/** 규칙 안내 화면에 붙는 말 설명과 예시(시작 배치에서 검은 편이 쏜 빛). */
+// ----- 규칙 안내의 움직이는 예시 -----
+// 시작 배치에서 몇 수 둔 실제 판(규칙 파일의 tryAction으로 계산)에서 검은 편(아래)이 두는 수를 보여 준다.
+// 옮기는 말은 미끄러지고 돌리는 말은 돌아간 뒤, 빛이 발사대에서부터 지나가는 순서대로 그어지고, 맞은 말은 그다음에 표시된다.
+/** 시작 배치에서 수들을 차례로 둔 판. */
+function playFromStart(moves) {
+  let cells = startCells();
+  moves.forEach((a, k) => { cells = tryAction(cells, k % 2, a).cells; });
+  return cells;
+}
+/** 빛을 지나가는 순서대로 그린다. 곧은 구간마다 그 구간에 빛이 닿는 때부터 지나가는 때까지 그어진다(장면 k의 시간, 장면 n개). */
+function demoBeam(beam, k, n) {
+  const slot = 100 / n, X = (c) => Math.min(N, Math.max(0, c + 0.5)), Y = (r) => Math.min(N, Math.max(0, N - 1 - r + 0.5));
+  const reach = new Map();
+  const [c0, r0] = beam.segs.length ? beam.segs[0] : [0, 0];
+  reach.set(`${c0},${r0}`, 0);
+  const segs = beam.segs.map(([c1, r1, c2, r2]) => {
+    const d0 = reach.get(`${c1},${r1}`) || 0, d1 = d0 + Math.abs(c2 - c1) + Math.abs(r2 - r1);
+    if (!reach.has(`${c2},${r2}`)) reach.set(`${c2},${r2}`, d1);
+    return { c1, r1, c2, r2, d0, d1 };
+  });
+  const D = Math.max(1, ...segs.map((x) => x.d1));
+  const pct = (d) => (slot * (0.48 + 0.22 * d / D)).toFixed(3);
+  let css = '';
+  const lines = segs.map((x, j) => {
+    const name = `lj-d${n}-${k}-${j}`;
+    css += `@keyframes ${name}{0%,${pct(x.d0)}%{stroke-dashoffset:1}${pct(x.d1)}%,100%{stroke-dashoffset:0}}`;
+    const d = `M${X(x.c1)} ${Y(x.r1)}L${X(x.c2)} ${Y(x.r2)}`;
+    const anim = `style="animation:${name} var(--demo-cycle) linear var(--demo-delay) infinite"`;
+    return `<path class="glow" pathLength="1" stroke-dasharray="1 1" d="${d}" ${anim}/><path class="core" pathLength="1" stroke-dasharray="1 1" d="${d}" ${anim}/>`;
+  }).join('');
+  return `<style>${css}</style><svg class="lj-beam" viewBox="0 0 ${N} ${N}" aria-hidden="true">${lines}</svg>`;
+}
+/** 장면 하나: 판 before에서 검은 편이 a를 둔다. */
+function demoScene(before, a, k, n) {
+  const r = tryAction(before, 0, a);
+  const at = a.t === 'move' ? cellOf(a.to) : cellOf(a.at);
+  const v = { cells: r.cells, last: { t: a.t, side: 0, p: r.cells[at].t, from: a.t === 'move' ? cellOf(a.from) : null, to: at, at, cw: a.cw === undefined ? null : a.cw, beam: r.beam, removed: r.removed } };
+  let html = boardHtml(v)
+    .replace(/<svg class="lj-beam"[\s\S]*?<\/svg>/, () => demoBeam(r.beam, k, n))
+    .replace(/lj-c ([^"]*)\bgone\b/g, 'lj-c $1demo-gone')
+    .replace(/lj-c ([^"]*)\bstruck\b/g, 'lj-c $1demo-struck');
+  const here = `data-cell="${cellName(at)}">`;
+  const [head, tail] = [html.slice(0, html.indexOf(here) + here.length), html.slice(html.indexOf(here) + here.length)];
+  if (a.t === 'move') {                                                     // 옮기는 말은 판 위를 따로 미끄러진다(빛보다 아래에 그린다)
+    const piece = tail.slice(0, tail.indexOf('</svg>') + 6);
+    const spot = (i) => [((i % N) + 0.5) / N * 100, (N - 1 - Math.floor(i / N) + 0.5) / N * 100];
+    const [x0, y0] = spot(cellOf(a.from)), [x1, y1] = spot(at);
+    const fly = piece.replace('class="lj-p ', `style="left:${x1}%;top:${y1}%;--x0:${x0}%;--y0:${y0}%;--xm:${(x0 + x1) / 2}%;--ym:${(y0 + y1) / 2}%;--x1:${x1}%;--y1:${y1}%" class="lj-p lj-fly demo-go `);
+    html = (head + tail.slice(piece.length)).replace('<style>', `${fly}<style>`);
+  } else {                                                                  // 돌리는 말은 제자리에서 돈다
+    const diff = (before[at].d - r.cells[at].d + 4) % 4;                     // 돌리기 전의 모습에서 시작한다
+    html = head + tail.replace('class="lj-p ', `style="--rot0:${diff === 1 ? 90 : -90}deg" class="lj-p demo-turn `);
+  }
+  return html;
+}
+
+/** 규칙 안내 화면에 붙는 말 이름표와 움직이는 예시. */
 export function rulesHtml() {
-  const cells = startCells();
-  const v = { cells, last: { t: 'turn', at: -1, beam: trace(cells, 0), removed: [] } };
   const names = `<ul class="lj-names">${LEGEND.map(([p, name]) => `<li>${pieceSvg(p)}${name}</li>`).join('')}</ul>`;
-  return `<div class="panel lj-example"><h4>말과 빛 <span class="hint">· 하늘색 선이 거울</span></h4>${names}${boardHtml(v)}
-    <p class="hint">검은 편(아래)의 발사대 A1이 처음 쏘는 빛입니다. 거울에 세 번 꺾여 판 밖으로 나갑니다.</p></div>`;
+  const n = 4;
+  const scenes = [
+    { caption: '말 하나를 옮기거나 돌리면 내 발사대에서 빛이 나가고, 거울에서 꺾입니다.',
+      html: demoScene(startCells(), { t: 'move', from: 'E1', to: 'D1' }, 0, n) },
+    { caption: '거울이 없는 면에 빛을 맞은 기사는 누구 것이든 사라집니다.',
+      html: demoScene(playFromStart([{ t: 'move', from: 'E1', to: 'D2' }, { t: 'turn', at: 'E4', cw: true }]), { t: 'turn', at: 'A1', cw: true }, 1, n) },
+    { caption: '분기 말은 빛을 곧게 가는 빛과 꺾이는 빛 둘로 나눕니다.',
+      html: demoScene(playFromStart([{ t: 'move', from: 'H1', to: 'G2' }, { t: 'move', from: 'H6', to: 'G5' }, { t: 'move', from: 'G2', to: 'F3' }, { t: 'move', from: 'D8', to: 'C7' }]), { t: 'move', from: 'D4', to: 'E3' }, 2, n) },
+    { caption: '흰 편 왕이 빛에 맞았습니다. 왕이 맞으면 그 왕의 주인이 집니다.',
+      html: demoScene(playFromStart([{ t: 'move', from: 'D5', to: 'C4' }, { t: 'move', from: 'E5', to: 'D6' }]), { t: 'move', from: 'D4', to: 'C5' }, 3, n) },
+  ];
+  return demoHtml(scenes, { sec: 4, title: '움직이는 예시 · 검은 편(아래)이 두는 수', head: names });
 }
 
 const capLabel = (v) => `${v.ply} / ${v.maxPlies}수`;

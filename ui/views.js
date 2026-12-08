@@ -22,6 +22,9 @@ import * as wallBaduk2 from '../games/wall-baduk-2.view.js';
 import * as laserJanggi from '../games/laser-janggi.view.js';
 import * as doubleSidedPoker from '../games/double-sided-poker.view.js';
 import * as monorail from '../games/monorail.view.js';
+import * as pointOmok from '../games/point-omok.view.js';
+import * as cardJanggi from '../games/card-janggi.view.js';
+import * as colorLink from '../games/color-link.view.js';
 
 export const VIEWS = {
   'square-count': squareCount,
@@ -46,4 +49,7 @@ export const VIEWS = {
   'laser-janggi': laserJanggi,
   'double-sided-poker': doubleSidedPoker,
   monorail,
+  'point-omok': pointOmok,
+  'card-janggi': cardJanggi,
+  'color-link': colorLink,
 };

@@ -1,8 +1,8 @@
 // 벽바둑 화면. 판은 누구에게나 같은 방향(A~G가 왼쪽에서 오른쪽, 1~7이 위에서 아래)으로 그린다.
 // 말과 벽의 색은 처음 추첨한 순서대로 빨강·파랑·노랑이고, 말에는 이름의 첫 글자를 적는다.
 
-import { esc, attr, timer, urgent } from '../ui/dom.js';
-import { N, DIR_NAMES, cellName, neighbor, edgeOf, regions } from './wall-baduk.logic.js';
+import { esc, attr, timer, urgent, demoHtml } from '../ui/dom.js';
+import { N, DIR_NAMES, cellName, cellOf, neighbor, edgeOf, regions } from './wall-baduk.logic.js';
 
 const colorOf = (v, id) => v.order.indexOf(id);
 const nameOf = (v, id) => v.names[id];
@@ -186,4 +186,71 @@ export function phoneHtml(v, pv, x) {
   if (v.phase === 'move' && mine) return `${head}${moveHtml(v, pv, x)}${foot}`;
   if (v.phase === 'over' || v.phase === 'between') return `${head}${boardHtml(v, x)}${resultsHtml(v)}`;
   return `${head}${boardHtml(v, x)}${lastHtml(v)}${pv.playing ? '' : '<p class="hint center">3인전 1위로 살아남았습니다. 재대결을 지켜보세요.</p>'}${foot}`;
+}
+
+// ----- 규칙 안내의 움직이는 예시 -----
+// 실제 게임과 같은 판 그림(boardHtml)으로 두 사람(빨강·파랑, 네 말씩)의 마지막 세 수와 점수를 보여 준다.
+// 옮기는 말은 지나간 칸을 따라 미끄러지고, 새 벽은 말이 도착한 뒤 나타나고, 새로 생긴 땅의 색은 그다음에 칠해진다.
+const DEMO = { order: ['r', 'b'], names: { r: '빨강', b: '파랑' } };
+const UP = 0, RIGHT = 1, DOWN = 2, LEFT = 3;
+const spot = (i) => [((i % N) + 0.5) / N * 100, (Math.floor(i / N) + 0.5) / N * 100];
+/** 한 사람의 말만 있는 땅의 칸마다 그 사람 번호(없으면 -1). 판 그림의 색칠과 같다. */
+function tints(v) {
+  const t = Array(N * N).fill(-1);
+  for (const g of regions(v)) if (g.owners.length === 1) for (const c of g.cells) t[c] = v.order.indexOf(g.owners[0]);
+  return t;
+}
+/** 판 상태. pieces: { r: [칸 이름…], b: […] }, walls: [[칸 이름, 방향, 주인]…] */
+function demoBoard(pieces, walls) {
+  const v = { ...DEMO, pieces: [], walls: Array(84).fill(null), last: null };
+  for (const o of DEMO.order) for (const c of pieces[o]) v.pieces.push({ c: cellOf(c), o });
+  for (const [c, d, o] of walls) v.walls[edgeOf(cellOf(c), d)] = o;
+  return v;
+}
+/** 장면 하나: 판에서 move = { by, path: [칸 이름…](한 칸이면 제자리), wall: 방향 }을 둔다. 둔 뒤의 판도 돌려준다. */
+function demoMove(pieces, walls, move) {
+  const v0 = demoBoard(pieces, walls);
+  const path = move.path.map(cellOf);
+  const to = path[path.length - 1];
+  const after = { ...pieces, [move.by]: pieces[move.by].map((c) => (c === move.path[0] ? move.path[move.path.length - 1] : c)) };
+  const nextWalls = [...walls, [move.path[move.path.length - 1], move.wall, move.by]];
+  const v = demoBoard(after, nextWalls);
+  const k = v.pieces.findIndex((p) => p.c === to);
+  v.last = { by: move.by, p: k, cells: path, wall: move.wall, edge: edgeOf(to, move.wall), broke: null };
+  const stay = path.length === 1;
+  let html = boardHtml(v, { me: null }, stay ? {} : { moving: { p: k, at: -1 } })
+    .replace(/<span class="wb-p ghost[^"]*"><\/span>/, '')                   // 옮기는 말은 아래에서 따로 그린다
+    .replace('new"></i>', 'new demo-late"></i>');                           // 새 벽은 말이 도착한 뒤에
+  const before = tints(v0), now = tints(v);
+  const parts = html.split('<div class="wb-cell');
+  for (let i = 0; i < N * N; i++) if (now[i] >= 0 && now[i] !== before[i]) parts[i + 1] = ` demo-veil${parts[i + 1]}`;   // 새로 생긴 땅은 색을 나중에
+  if (stay) parts[to + 1] = parts[to + 1].replace('<span class="wb-p ', '<span class="wb-p demo-pulse ');
+  html = parts.join('<div class="wb-cell');
+  if (!stay) {
+    const [x0, y0] = spot(path[0]), [x1, y1] = spot(to);
+    const [xm, ym] = path.length === 3 ? spot(path[1]) : [(x0 + x1) / 2, (y0 + y1) / 2];
+    const fly = `<span class="wb-p c${DEMO.order.indexOf(move.by)} wb-fly demo-go" style="left:${x1}%;top:${y1}%;--x0:${x0}%;--y0:${y0}%;--xm:${xm}%;--ym:${ym}%;--x1:${x1}%;--y1:${y1}%">${esc(initial(DEMO.names[move.by]))}</span>`;
+    html = html.replace(/<\/div>$/, `${fly}</div>`);
+  }
+  return { html, pieces: after, walls: nextWalls, v };
+}
+
+export function rulesHtml() {
+  // 왼쪽 세 줄(A~C)과 오른쪽(D~G) 사이에 벽이 한 칸만 남았고, 오른쪽 위 모퉁이도 거의 막힌 판에서 시작한다
+  const p0 = { r: ['A2', 'B4', 'B6', 'E3'], b: ['D2', 'E5', 'F3', 'G6'] };
+  const w0 = [['C1', RIGHT, 'r'], ['C2', RIGHT, 'b'], ['C3', RIGHT, 'r'], ['C5', RIGHT, 'b'], ['C6', RIGHT, 'r'], ['C7', RIGHT, 'b'], ['E1', RIGHT, 'b'], ['G2', DOWN, 'r']];
+  const s1 = demoMove(p0, w0, { by: 'r', path: ['E3', 'E2', 'F2'], wall: LEFT });
+  const s2 = demoMove(s1.pieces, s1.walls, { by: 'b', path: ['F3'], wall: UP });
+  const s3 = demoMove(s2.pieces, s2.walls, { by: 'r', path: ['B4', 'C4'], wall: RIGHT });
+  const score = (id) => regions(s3.v).filter((g) => g.owners.includes(id)).map((g) => g.cells.length);
+  const [r, b] = [score('r'), score('b')];
+  const sum = (a) => a.reduce((x, y) => x + y, 0);
+  const win = sum(r) > sum(b) ? '빨강' : '파랑';
+  const final = boardHtml(s3.v, { me: null });
+  return demoHtml([
+    { caption: '말 하나를 두 걸음까지 옮기고(꺾어도 됨), 선 칸의 한 변에 벽을 세웁니다.', html: s1.html },
+    { caption: '제자리에서 벽만 세워도 됩니다. 한 사람 말만 남은 땅은 그 색이 됩니다.', html: s2.html },
+    { caption: '서로 다른 사람의 말이 더는 만날 수 없게 되면 바로 끝납니다.', html: s3.html },
+    { caption: `내 말이 있는 땅의 칸 수가 점수입니다. 빨강 ${sum(r)}칸(${r.join('+')}), 파랑 ${sum(b)}칸, ${win}이 이깁니다.`, html: final },
+  ], { sec: 3.4 });
 }
