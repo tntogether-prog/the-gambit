@@ -116,6 +116,9 @@ body.host section.rules .rule-list { font-size: .92em; gap: .38em; }
 .demo-late { animation: var(--demo-late) var(--demo-cycle) linear var(--demo-delay) infinite; }
 .demo-turn { animation: var(--demo-turn) var(--demo-cycle) ease-in-out var(--demo-delay) infinite; }
 .demo-after { animation: var(--demo-after) var(--demo-cycle) linear var(--demo-delay) infinite; }
+.demo-out { animation: var(--demo-out) var(--demo-cycle) linear var(--demo-delay) infinite; }
+.demo-off { animation: var(--demo-off) var(--demo-cycle) linear var(--demo-delay) infinite; }
+.demo-in { animation: var(--demo-in) var(--demo-cycle) linear var(--demo-delay) infinite; }
 .demo-fade { animation: var(--demo-fade) var(--demo-cycle) linear var(--demo-delay) infinite; }
 .demo-veil::before { content: ''; position: absolute; inset: 0; background: var(--veil, #232b3a); box-shadow: inherit; animation: var(--demo-veil) var(--demo-cycle) linear var(--demo-delay) infinite; }
 /* 폰 규칙 안내의 "준비됐어요": 규칙이 길어도 화면 아래에 붙어 있다 */
@@ -800,3 +803,14 @@ body.host .rules .demo .lj-wrap { width: calc(var(--demo-w) - 1em); }
 .demo-gone .lj-p { animation: var(--demo-fade) var(--demo-cycle) linear var(--demo-delay) infinite; }
 .demo-gone::after { content: '✕'; position: absolute; color: #ff3b30; font-weight: 800; font-size: 1.5em; line-height: 1; text-shadow: 0 0 .15em #000; animation: var(--demo-after) var(--demo-cycle) linear var(--demo-delay) infinite; }
 .demo-struck::before { content: ''; position: absolute; inset: 0; box-shadow: inset 0 0 0 .18em var(--red); animation: var(--demo-after) var(--demo-cycle) linear var(--demo-delay) infinite; }
+/* 모노레일·헥사곤 움직이는 예시 */
+.demo .mr-wrap { overflow: visible; }
+.demo .mr-board { position: relative; --cell: min(2.7em, calc((100vw - 5em) / var(--cols))); }
+body.host .rules .demo .mr-board { --cell: calc((var(--demo-w) + 1.6em) / var(--cols)); }
+.mr-demo-tag { position: absolute; left: 50%; top: 87.5%; transform: translate(-50%, -50%); z-index: 2; white-space: nowrap; padding: .35em .8em; border-radius: .5em; background: var(--amber); color: #10131a; font-size: .95em; box-shadow: 0 .2em .8em #0008; }
+.demo .hx-stack { position: relative; width: min(100%, 15em); margin: 0 auto; }
+body.host .rules .demo .hx-stack { width: var(--demo-w); }
+.demo .hx-stack .hx-board { width: 100%; }
+.hx-stack > .hx-board ~ .hx-board { position: absolute; inset: 0; }
+.hx-demo-top { position: relative; height: 1.5em; margin: 0 0 .3em; text-align: center; font-weight: 700; }
+.hx-demo-top > span { position: absolute; left: 0; right: 0; white-space: nowrap; } .hx-demo-top .ok { color: var(--mint); } .hx-demo-top .bad { color: var(--red); }

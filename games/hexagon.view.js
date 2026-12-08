@@ -1,7 +1,8 @@
 // 헥사곤 화면. 칸 19개를 위부터 3·4·5·4·3칸으로 놓는다. 외우는 동안에는 숫자, 가린 뒤에는 글자(A~S)가 보인다.
 
-import { esc, attr, timer, urgent } from '../ui/dom.js';
-import { CELLS, LETTERS, lettersOf } from './hexagon.logic.js';
+import { esc, attr, timer, urgent, demoHtml } from '../ui/dom.js';
+import { CELLS, LETTERS, LINES, lettersOf, findLines } from './hexagon.logic.js';
+import { BOARDS } from './hexagon.boards.js';
 
 /**
  * 판. nums가 있으면 숫자를, 없으면 글자를 크게 보여 준다.
@@ -108,3 +109,46 @@ export function phoneHtml(v, pv, x) {
     : `<button class="btn warn hx-buzz" ${x.busy ? 'disabled' : ''} data-send='${attr({ t: 'buzz', b: v.bi })}'>버저</button>`;
   return `${head}${liveBoard(v)}${controls}${info}${callHtml(v)}${scoresHtml(v, x)}`;
 }
+
+// ── 규칙 안내의 움직이는 예시 ──
+// 예시 판은 매뉴얼의 문제판 16개를 미리 보여 주지 않으려고 따로 만든 숫자다(문제판과 같지 않은지 확인한다).
+// 정답 줄은 규칙 파일(findLines)로 구하고, 고르는 줄도 규칙 파일의 줄 목록(LINES)에 있는지 확인한다.
+const DEMO = { nums: [7, 5, 2, 8, 3, 2, 5, 7, 4, 1, 4, 1, 9, 3, 6, 6, 9, 7, 9], target: 12 };
+const cellIndex = (letters) => Array.from(letters).map((ch) => LETTERS.indexOf(ch)).sort((a, b) => a - b);
+/** 고른 칸만 남긴 판(겹쳐 그리는 데 쓴다). cls: 칸마다 붙일 움직임. */
+function onlyCells(html, cells, cls) {
+  return html.replace(/<div class="hx-cell([^"]*)" (style="[^"]*") data-cell="(\d+)">[\s\S]*?<\/div>/g,
+    (all, c, style, i) => (cells.includes(Number(i)) ? `<div class="hx-cell${c} ${cls}" ${style} data-cell="${i}">${all.slice(all.indexOf('>') + 1)}` : ''));
+}
+const stack = (...boards) => `<div class="hx-stack">${boards.join('')}</div>`;
+const top2 = (a, b, cls = '') => `<p class="hx-demo-top"><span class="demo-out">${a}</span><span class="demo-late ${cls}">${b}</span></p>`;
+function demoCall(letters, ok) {
+  const cells = cellIndex(letters);
+  if (!LINES.some((l) => l.join() === cells.join())) throw new Error(`헥사곤 예시: ${letters}는 한 줄이 아님`);
+  const nums = cells.map((i) => DEMO.nums[i]);
+  const sum = nums.reduce((a, b) => a + b, 0);
+  if ((sum === DEMO.target) !== ok) throw new Error(`헥사곤 예시: ${letters}의 합 ${sum}`);
+  const line = `${lettersOf(cells.join('-'))} = ${nums.join('+')} = ${sum}`;
+  return `${top2('버저! 세 칸을 고르는 중', `${line} · ${ok ? '정답 +1' : '합이 다름 −1'}`, ok ? 'ok' : 'bad')}${stack(
+    boardHtml(),
+    onlyCells(boardHtml({ sel: cells }), cells, 'demo-in'),
+    onlyCells(boardHtml({ mark: cells, markCls: ok ? 'ok' : 'bad' }), cells, 'demo-late'),
+  )}`;
+}
+
+export function rulesHtml() {
+  if (BOARDS.some((b) => b.nums.join() === DEMO.nums.join())) throw new Error('헥사곤 예시: 문제판과 같은 숫자');
+  const answers = findLines(DEMO.nums, DEMO.target);
+  const memo = `${top2('숫자를 외우세요 (30초)', `목표 합 <b class="hx-target">${DEMO.target}</b>`)}${stack(
+    boardHtml({ nums: DEMO.nums }).replace('class="hx-board memo"', 'class="hx-board memo demo-out"'),
+    boardHtml().replace('class="hx-board ', 'class="hx-board demo-late '),
+  )}`;
+  const closed = `<p class="hx-demo-top"><span>목표 합 ${DEMO.target} · 정답 ${answers.length}줄</span></p>${stack(boardHtml({ nums: DEMO.nums, both: true, mark: answers.flat(), markCls: 'ans' }))}`;
+  return demoHtml([
+    { caption: '숫자 19개를 30초 동안 외우면, 숫자가 글자로 가려지고 목표 합이 나옵니다.', html: memo },
+    { caption: '한 줄로 붙은 세 칸의 합이 목표면 버저를 누르고 골라 +1점입니다.', html: demoCall('BEI', true) },
+    { caption: '합이 다르거나, 이미 나온 줄이거나, 한 줄이 아니면 −1점입니다.', html: demoCall('MNO', false) },
+    { caption: '정답이 다 나오거나 90초 동안 버저가 없으면 판을 닫고 정답을 보여 줍니다.', html: closed },
+  ], { sec: 3.4, title: '움직이는 예시 · 실제 문제판 아님' });
+}
+
