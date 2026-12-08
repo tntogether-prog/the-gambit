@@ -710,3 +710,9 @@ body.host .rules .demo .tj-board { width: min(100%, calc(var(--demo-w) * .62)); 
 .demo .mr-board { position: relative; --cell: min(2.7em, calc((100vw - 5em) / var(--cols))); }
 body.host .rules .demo .mr-board { --cell: calc((var(--demo-w) + 1.6em) / var(--cols)); }
 .mr-demo-tag { position: absolute; left: 50%; top: 87.5%; transform: translate(-50%, -50%); z-index: 2; white-space: nowrap; padding: .35em .8em; border-radius: .5em; background: var(--amber); color: #10131a; font-size: .95em; box-shadow: 0 .2em .8em #0008; }
+.demo .hx-stack { position: relative; width: min(100%, 15em); margin: 0 auto; }
+body.host .rules .demo .hx-stack { width: var(--demo-w); }
+.demo .hx-stack .hx-board { width: 100%; }
+.hx-stack > .hx-board ~ .hx-board { position: absolute; inset: 0; }
+.hx-demo-top { position: relative; height: 1.5em; margin: 0 0 .3em; text-align: center; font-weight: 700; }
+.hx-demo-top > span { position: absolute; left: 0; right: 0; white-space: nowrap; } .hx-demo-top .ok { color: var(--mint); } .hx-demo-top .bad { color: var(--red); }
