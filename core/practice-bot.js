@@ -232,7 +232,16 @@ export class PracticeBot {
       s.send('tap', {});
       return this.acted('순서 점검 버튼을 누름');
     }
-    if (pub.phase !== 'play' || !pub.game) { this.key = null; this.say(pub.phase === 'result' ? '결과 화면' : pub.phase === 'rules' ? '규칙 안내' : '게임 고르는 중'); return false; }
+    if (pub.phase === 'rules') {                                      // 규칙 안내: 설명을 읽는 사람처럼 몇 초 뒤에 "준비됐어요"를 누른다
+      const r = pub.rules;
+      if (!r || !pub.setup.picked.includes(s.uid)) { this.key = null; this.say('규칙 안내'); return false; }
+      if (r.ok.includes(s.uid)) { this.key = null; this.say('규칙 안내 · 준비 완료'); return false; }
+      if (!this.due(`rules${r.n}`, now, { range: sec(3, 12) })) { this.say('규칙 안내 · 설명 읽는 중'); return false; }
+      this.key = null;
+      s.send('rulesOk', { on: true });
+      return this.acted('설명 확인, 준비 표시');
+    }
+    if (pub.phase !== 'play' || !pub.game) { this.key = null; this.say(pub.phase === 'result' ? '결과 화면' : '게임 고르는 중'); return false; }
 
     const g = pub.game;
     if (!g.players.includes(s.uid)) { this.say('관전 중'); return false; }

@@ -120,13 +120,34 @@ assert.equal(await host.$('.lobby-tip'), null, '점검을 한 번 하면 대기�
 await host.click('button:has-text("게임 고르기")');
 await host.click('.game-card:has(h3:text-is("흑과 백"))');
 await host.click('button:has-text("규칙 안내로")');
-await host.click('button:has-text("게임 시작")');
+// 규칙 안내: 공용 화면이 게임 설명을 소리 내어 읽고(문장마다 나눠서), 폰마다 "준비됐어요"를 누르면 공용 화면에 명단과 명수가 나온다
+await host.waitForSelector('.ready-box');
+await host.waitForFunction(() => window.__spoken.some((s) => s.text.startsWith('흑과 백.')));
+const ruleCount = await host.evaluate(() => document.querySelectorAll('.rules .rule-list li').length);
+await host.waitForFunction((n) => window.__spoken.filter((s) => s.volume !== 0).length >= n + 2, ruleCount);
+const read = (await host.evaluate(() => window.__spoken)).filter((s) => s.volume !== 0);
+const readFrom = read.findIndex((s) => s.text.startsWith('흑과 백.'));
+assert.equal(read.length - readFrom, ruleCount + 2, '이름과 요약, 규칙 한 줄씩, 마무리 안내를 차례로 건다');
+assert.ok(read[read.length - 1].text.includes('준비됐어요를 눌러 주세요'));
+assert.ok(read.every((s) => s.lang === 'ko-KR'));
+await host.waitForFunction(() => window.__engine.s.rules.read);                 // 시험용 크롬은 소리 장치가 없어 읽기가 바로 끝난다
+assert.ok((await host.textContent('.rules .g-head')).includes('설명 끝'));
+log(`규칙 안내 읽기: ${ruleCount + 2}문장을 차례로 읽기 호출`);
+await me.page.click('button:has-text("설명 확인, 준비됐어요")');
+await host.waitForFunction(() => document.querySelector('.ready-count').textContent.includes('준비 1 / 2명'));
+assert.deepEqual(await host.$$eval('.ready-list li.ok', (els) => els.map((e) => e.textContent.replace('✓', '').trim())), [me.name]);
+await you.page.waitForFunction(() => document.querySelector('.ready-bar').textContent.includes('준비 1 / 2명'));
+await me.page.waitForSelector('button:has-text("준비 완료 (누르면 취소)")');
+assert.equal(await host.evaluate(() => window.__engine.s.phase), 'rules', '2명 중 1명은 과반이 아니다');
+const spokenBefore = await host.evaluate(() => window.__spoken.length);
+await you.page.click('button:has-text("설명 확인, 준비됐어요")');
 await host.waitForFunction(() => window.__engine.s.phase === 'play');
+log('규칙 안내: 1/2명 준비 → 그대로, 2/2명 → 자동 시작');
 const chooserUid = await host.evaluate(() => window.__engine.s.game.st.chooser);
 const chooser = phones.find((p) => p.uid === chooserUid), other = phones.find((p) => p.uid !== chooserUid);
 
 await host.waitForFunction(() => window.__spoken.some((s) => s.text.includes('첫 선을 정해 주세요')));
-const spoken = (await host.evaluate(() => window.__spoken)).filter((s) => s.volume !== 0 && s.text.includes('첫 선'));
+const spoken = (await host.evaluate(() => window.__spoken)).slice(spokenBefore).filter((s) => s.volume !== 0 && s.text.includes('첫 선'));
 assert.deepEqual(spoken, [{ text: `${chooser.name} 님, 첫 선을 정해 주세요.`, lang: 'ko-KR', volume: 1 }]);
 log(`공용 화면 음성 안내 호출: "${chooser.name} 님, 첫 선을 정해 주세요."`);
 
@@ -170,6 +191,22 @@ await host.waitForFunction(() => window.__engine.s.game.st.phase === 'follow', n
 await follow.page.waitForSelector('.urgent-mark', { state: 'attached' });
 await lead.page.waitForFunction(() => !document.querySelector('.urgent-mark') && !document.body.classList.contains('urgent'));
 log(`타일 차례 마감 ${Math.round(turnLeft / 100) / 10}초 전: 차례인 폰만 경고, 차례가 넘어가면 경고 표시도 넘어감`);
+
+// 게임 중단: 처음 누르면 아래 줄이 확인 줄로 바뀌고(다른 버튼은 숨김), 취소하면 돌아오고, "중단하기"를 눌러야 대기실로 간다
+if ((await host.evaluate(() => window.__engine.s.phase)) === 'play') {
+  await host.click('.controls button:has-text("게임 중단")');
+  await host.waitForSelector('.controls.ask');
+  assert.ok((await host.textContent('.controls.ask')).includes('게임을 중단할까요?'));
+  assert.equal(await host.$('.controls button:has-text("일시정지")'), null, '확인 줄에는 다른 버튼이 없다');
+  assert.equal(await host.evaluate(() => window.__engine.s.phase), 'play');
+  await shot(host, 'host-abort-ask');
+  await host.click('.controls.ask button:has-text("취소")');
+  await host.waitForSelector('.controls button:has-text("일시정지")');
+  await host.click('.controls button:has-text("게임 중단")');
+  await host.click('.controls.ask button:has-text("중단하기")');
+  await host.waitForFunction(() => window.__engine.s.phase === 'lobby');
+  log('게임 중단: 확인 줄 → 취소로 돌아옴 → 중단하기로 대기실');
+}
 
 // 음성 안내 끄기
 await host.click('[data-act=voice]');

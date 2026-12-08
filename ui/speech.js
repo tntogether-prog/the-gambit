@@ -18,6 +18,7 @@ export const speech = {
 export function toggleSpeech() {
   speech.on = !speech.on;
   store.set(speech.on ? 'on' : 'off');
+  if (!speech.on) stopReading();
   if (!speech.on && speech.supported) { try { window.speechSynthesis.cancel(); } catch { /* 무시 */ } }
   return speech.on;
 }
@@ -33,18 +34,86 @@ export function primeSpeech() {
   } catch { /* 무시 */ }
 }
 
+/** 소리로 읽을 때 기호를 말로 바꾼다(화면 글자는 그대로 둔다). */
+export function spoken(text) {
+  return String(text)
+    .replace(/(\d)\s*~\s*(\d)/g, '$1에서 $2')
+    .replace(/−\s*(\d)/g, '마이너스 $1').replace(/\+(\d)/g, '플러스 $1')
+    .replace(/×/g, ' 곱하기 ').replace(/÷/g, ' 나누기 ')
+    .replace(/·/g, ', ').replace(/→/g, ', ');
+}
+
+function utter(text) {
+  const u = new window.SpeechSynthesisUtterance(spoken(text));
+  u.lang = 'ko-KR';
+  const voice = window.speechSynthesis.getVoices().find((v) => /^ko/i.test(v.lang));
+  if (voice) u.voice = voice;
+  return u;
+}
+
+let reading = null;                                   // 지금 읽고 있는 긴 설명(sayAll). 다른 안내가 끼어들면 끝난 것으로 알린다
+
 /** 한 문장을 읽는다. 읽기를 걸었으면 true. */
 export function say(text) {
   if (!speech.supported || !speech.on || !text) return false;
   try {
-    const u = new window.SpeechSynthesisUtterance(text);
-    u.lang = 'ko-KR';
-    const voice = window.speechSynthesis.getVoices().find((v) => /^ko/i.test(v.lang));
-    if (voice) u.voice = voice;
+    const u = utter(text);
     const synth = window.speechSynthesis;
+    if (reading) reading.finish('cut');
     if (synth.speaking || synth.pending) synth.cancel();   // 앞의 안내가 남아 있을 때만 끊는다(끊자마자 읽으면 새 안내가 묻히는 브라우저가 있다)
     synth.speak(u);
     speech.last = text;
     return true;
   } catch { return false; }
 }
+
+/**
+ * 여러 문장을 차례로 읽는다(게임 설명). 다 읽거나, 읽을 수 없거나, 중간에 끊기면 onEnd(이유)를 한 번 부른다.
+ * 크롬은 한 번에 긴 글을 읽으면 15초쯤에서 끊기는 일이 있어 문장마다 나눠서 건다.
+ * 브라우저가 소리를 막으면(화면을 누르기 전 등) 아무 알림 없이 읽지 않는 경우가 있어서, 4초 안에 읽기 시작하지 않으면 읽을 수 없는 것으로 본다.
+ * 읽기를 걸었으면 true, 음성 안내가 꺼져 있거나 이 브라우저가 읽을 수 없으면 false(onEnd는 부르지 않는다).
+ */
+export function sayAll(parts, onEnd = () => {}) {
+  if (!speech.supported || !speech.on || !parts.length) return false;
+  const synth = window.speechSynthesis;
+  if (reading) reading.finish('cut');
+  if (synth.speaking || synth.pending) synth.cancel();
+  speech.lastEnd = null;
+  const chars = parts.join('').length;
+  const r = {
+    list: [], started: false, done: false, timers: [],
+    finish(why) {
+      if (r.done) return;
+      r.done = true;
+      for (const t of r.timers) clearTimeout(t);
+      if (reading === r) reading = null;
+      if (why !== 'end' && why !== 'cut') { try { synth.cancel(); } catch { /* 무시 */ } }
+      speech.lastEnd = why;
+      onEnd(why);
+    },
+  };
+  try {
+    r.list = parts.map((text) => {                      // 읽는 동안 붙잡아 둔다(놓치면 끝 알림이 오지 않는 브라우저가 있다)
+      const u = utter(text);
+      u.onstart = () => { r.started = true; };
+      u.onerror = (ev) => { if (!r.done) r.finish(ev && ev.error === 'not-allowed' ? 'blocked' : 'error'); };
+      return u;
+    });
+    r.list[r.list.length - 1].onend = () => r.finish('end');
+    reading = r;
+    for (const u of r.list) synth.speak(u);
+    speech.last = parts.join(' ');
+  } catch { reading = null; return false; }
+  r.timers.push(setTimeout(() => { if (!r.started) r.finish('blocked'); }, 4000));
+  r.timers.push(setTimeout(() => r.finish('timeout'), 8000 + chars * 300));   // 끝 알림을 놓쳐도 영원히 기다리지 않게(한국어는 1초에 대여섯 글자쯤 읽는다)
+  return true;
+}
+
+/** 읽고 있는 설명을 멈춘다. */
+export function stopReading() {
+  if (!reading) return;
+  const r = reading;
+  r.finish('stop');
+}
+
+export const isReading = () => !!reading;

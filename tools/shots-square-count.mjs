@@ -51,7 +51,7 @@ await host.click('button:has-text("규칙 안내로")');
 await host.waitForSelector('.rule-list');
 await sleep(300);
 await shot(host, '00-host-rules');
-await host.click('button:has-text("게임 시작")');
+await host.click('button:has-text("지금 시작")');
 const waitQ = (qi) => host.waitForFunction((n) => window.__engine.s.game && window.__engine.s.game.st.phase === 'q' && window.__engine.s.game.st.qi === n, qi, { timeout: 20000 });
 const overflow = (page) => page.evaluate(() => ({ x: document.documentElement.scrollWidth - window.innerWidth, y: document.documentElement.scrollHeight - window.innerHeight }));
 for (let q = 1; q <= COUNT; q++) {
@@ -63,7 +63,7 @@ for (let q = 1; q <= COUNT; q++) {
   for (const line of info.how) console.log(`     ${line}`);
   await shot(host, `${tag}-host-q`); await shot(phones[0], `${tag}-phone-q`); await shot(phones[1], `${tag}-small-q`);
   await host.click('button:has-text("이 문제 넘기기")'); await sleep(200);
-  await host.click('button:has-text("한 번 더 누르면 실행")'); await sleep(900);
+  await host.click('.controls.ask button.danger'); await sleep(900);
   const over2 = [await overflow(host), await overflow(phones[0]), await overflow(phones[1])];
   console.log(`     공개 화면 넘침 가로 ${over2.map((o) => o.x).join('/')} 세로 ${over2.map((o) => o.y).join('/')}`);
   await shot(host, `${tag}-host-reveal`); await shot(phones[0], `${tag}-phone-reveal`); await shot(phones[1], `${tag}-small-reveal`);

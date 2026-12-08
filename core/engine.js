@@ -4,7 +4,7 @@
 //    그래서 도중에 꺼져도 "처리했는데 기록이 없다"거나 "두 번 처리했다"가 생기지 않는다.
 //  - 게임 규칙은 모른다. 규칙은 games/*.logic.js가 맡는다.
 
-import { SERVER_TS, clone, pushId } from './util.js';
+import { SERVER_TS, clone, pushId, majorityOf } from './util.js';
 import { rngOf, seedFrom } from './rng.js';
 import { P, unpack } from './room.js';
 
@@ -216,6 +216,12 @@ export class HostEngine {
     const me = s.roster[uid];
     if (!me || me.gone) return fail('명단에 없는 참가자입니다');
     if (type === 'ready') { me.ready = !!(payload && payload.on); return ok(); }
+    if (type === 'rulesOk') {                                       // 규칙 안내: "설명 확인, 준비됐어요"
+      if (s.phase !== 'rules' || !s.rules) return fail('규칙 안내 중이 아닙니다');
+      if (!s.setup.picked.includes(uid)) return fail('이번 게임 참가자가 아닙니다');
+      if (payload && payload.on) s.rules.ok[uid] = true; else delete s.rules.ok[uid];
+      return this.autoStart(ctx) ? { ok: true, note: '준비한 사람이 과반이 되어 게임을 시작합니다' } : ok();
+    }
     if (type === 'leave') {                                         // 스스로 나가기. 내보내기와 같고, 다시 참가하면 돌아온다
       if (s.phase !== 'lobby') return fail('대기실에서만 나갈 수 있습니다');
       me.gone = true; me.ready = false;
@@ -360,22 +366,25 @@ export class HostEngine {
         const problem = problemWith(this.games.get(s.setup.gameId).meta, s.setup.picked.length);
         if (problem) return fail(problem);
         s.phase = 'rules';
+        s.rules = { n: ((s.rules && s.rules.n) || 0) + 1, read: false, ok: {} };   // n: 몇 번째 읽기인지(공용 화면이 같은 안내를 두 번 읽지 않게), ok: 준비한 참가자
         return ok();
       }
-      case 'rules.back': if (s.phase !== 'rules') return fail('규칙 안내 화면이 아닙니다'); s.phase = 'setup'; return ok();
+      case 'rules.back': if (s.phase !== 'rules') return fail('규칙 안내 화면이 아닙니다'); s.phase = 'setup'; s.rules = null; return ok();
+      case 'rules.read': {                                         // 공용 화면이 설명을 다 읽었다(읽을 수 없는 브라우저나 음성 안내를 끈 때는 바로)
+        if (s.phase !== 'rules' || !s.rules) return fail('규칙 안내 화면이 아닙니다');
+        if (p.n !== s.rules.n) return fail('지난 안내입니다');
+        s.rules.read = true;
+        this.autoStart(ctx);
+        return ok();
+      }
+      case 'rules.reread': {                                       // 다시 읽기: 다 읽을 때까지 자동 시작을 미룬다
+        if (s.phase !== 'rules' || !s.rules) return fail('규칙 안내 화면이 아닙니다');
+        s.rules.n++; s.rules.read = false;
+        return ok();
+      }
       case 'rules.start': {
         if (s.phase !== 'rules') return fail('규칙 안내 화면이 아닙니다');
-        const logic = this.games.get(s.setup.gameId);
-        const players = s.setup.picked.map((id) => ({ id, name: s.roster[id].name }));
-        const config = { ...(this.gameCfg[logic.meta.id] || {}), ...(p.config || {}) };
-        const seed = rng.int(4294967296);
-        const gid = String(100000 + rng.int(900000));
-        const st = logic.createState({ players, config, seed, now: ctx.now });
-        this.note({ k: 'start', id: logic.meta.id, players: clone(players), config: clone(config), seed, now: ctx.now });
-        s.game = { id: logic.meta.id, gid, players: players.map((x) => x.id), st };
-        s.result = null; s.paused = null; s.lastError = null;
-        s.phase = 'play';
-        this.afterStep(ctx.now);
+        this.startGame(ctx, p.config);
         return ok();
       }
       case 'game.pause': if (s.phase !== 'play' || s.paused) return fail('진행 중일 때만 멈출 수 있습니다'); s.paused = { at: ctx.now }; return ok();
@@ -399,6 +408,33 @@ export class HostEngine {
     }
   }
 
+  /** 고른 게임을 시작한다(규칙 안내의 "지금 시작"이나 자동 시작). */
+  startGame(ctx, extra) {
+    const s = this.s;
+    const rng = rngOf(s, 'rng');
+    const logic = this.games.get(s.setup.gameId);
+    const players = s.setup.picked.map((id) => ({ id, name: s.roster[id].name }));
+    const config = { ...(this.gameCfg[logic.meta.id] || {}), ...(extra || {}) };
+    const seed = rng.int(4294967296);
+    const gid = String(100000 + rng.int(900000));
+    const st = logic.createState({ players, config, seed, now: ctx.now });
+    this.note({ k: 'start', id: logic.meta.id, players: clone(players), config: clone(config), seed, now: ctx.now });
+    s.game = { id: logic.meta.id, gid, players: players.map((x) => x.id), st };
+    s.result = null; s.paused = null; s.lastError = null; s.rules = null;
+    s.phase = 'play';
+    this.afterStep(ctx.now);
+  }
+
+  /** 규칙 안내의 자동 시작: 설명을 다 읽었고 이번 게임 참가자의 과반(절반 초과)이 준비했으면 시작한다. 시작했으면 true. */
+  autoStart(ctx) {
+    const s = this.s;
+    if (s.phase !== 'rules' || !s.rules || !s.rules.read) return false;
+    const picked = s.setup.picked;
+    if (readyCount(s) * 2 <= picked.length) return false;
+    this.startGame(ctx);
+    return true;
+  }
+
   // ----- 기록 -----
   buildPublic() {
     const s = this.s;
@@ -414,6 +450,7 @@ export class HostEngine {
         sense: s.check.sense ? { n: s.check.sense.n, got: s.check.sense.got } : null,
       },
       setup: s.setup,
+      rules: s.phase === 'rules' && s.rules ? { n: s.rules.n, read: s.rules.read, ok: s.setup.picked.filter((id) => s.rules.ok[id]) } : null,
       game: g && { id: g.id, gid: g.gid, players: g.players, view: logic.publicView(g.st) },
       result: s.result,
       err: s.lastError || null,
@@ -454,6 +491,9 @@ export class HostEngine {
   }
 }
 
+const readyCount = (s) => s.setup.picked.filter((id) => s.rules.ok[id]).length;
+export { majorityOf };
+
 export function problemWith(meta, count) {
   if (count < meta.minPlayers) return `${meta.name}은(는) ${meta.minPlayers}명 이상이어야 합니다 (지금 ${count}명)`;
   if (count > meta.maxPlayers) return `${meta.name}은(는) ${meta.maxPlayers}명까지입니다 (지금 ${count}명)`;
@@ -466,7 +506,7 @@ function freshState(code, salt) {
   return {
     ver: 1, code, n: 0, phase: 'lobby',
     roster: {}, joinSeq: 0,
-    check: null, setup: null, game: null, result: null, paused: null,
+    check: null, setup: null, rules: null, game: null, result: null, paused: null,
     acks: {}, recent: [], lastAt: 0, lastError: null,
     rng: seedFrom(code + ':' + salt),
   };

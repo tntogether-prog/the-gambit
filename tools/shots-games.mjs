@@ -77,7 +77,7 @@ const SCENES = {
     const room = await open('무거운 13', 4);
     const { host, phones } = room;
     const tag = 'heavy13';
-    await host.click('button:has-text("게임 시작")');
+    await host.click('button:has-text("지금 시작")');
     await until(host, () => window.__engine.s.phase === 'play');
     const keyOf = (g) => `${g.round}:${g.phase}:${g.turnNo}`;
     const moved = (prev) => until(host, (p) => { const e = window.__engine.s; if (e.phase !== 'play') return true; const g = e.game.st; return `${g.round}:${g.phase}:${g.turnNo}` !== p; }, prev);
@@ -121,7 +121,7 @@ const SCENES = {
     const room = await open('헥사곤', 2);
     const { host, phones } = room;
     await snap('hexagon', '0-rules', room, [0]);
-    await host.click('button:has-text("게임 시작")');
+    await host.click('button:has-text("지금 시작")');
     await until(host, () => window.__engine.s.phase === 'play');
     await snap('hexagon', '1-memo', room);
     await until(host, () => window.__engine.s.game.st.phase === 'open');
@@ -162,7 +162,7 @@ const SCENES = {
     const { host, phones } = room;
     const tag = 'black-white-2';
     await snap(tag, '0-rules', room, [0]);
-    await host.click('button:has-text("게임 시작")');
+    await host.click('button:has-text("지금 시작")');
     await until(host, () => window.__engine.s.phase === 'play');
     await snap(tag, '1-choose', room);
     const uid = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
@@ -198,7 +198,7 @@ const SCENES = {
     const { host, phones } = room;
     const tag = 'formula-signal';
     await snap(tag, '0-rules', room, [0]);
-    await host.click('button:has-text("게임 시작")');
+    await host.click('button:has-text("지금 시작")');
     await until(host, () => window.__engine.s.phase === 'play');
     const KEY = { '-': '−', '*': '×', '/': '÷' };
     const type = async (page, text) => { for (const ch of text) await page.click(`.fs-keys .key:text-is("${KEY[ch] || ch}")`); };
@@ -242,7 +242,7 @@ const SCENES = {
     const { host, phones } = room;
     const tag = 'time-auction';
     await snap(tag, '0-rules', room, [0]);
-    await host.click('button:has-text("게임 시작")');
+    await host.click('button:has-text("지금 시작")');
     await until(host, () => window.__engine.s.phase === 'play');
     await snap(tag, '1-before-first', room);
     const phase = (ph) => until(host, (x) => window.__engine.s.game && window.__engine.s.game.st.phase === x, ph);
@@ -275,7 +275,7 @@ const SCENES = {
     await snap(tag, '6-result', room);
     // 여섯 명이 아무도 누르지 않으면 모두 동률이라 꼴찌 결정 단판으로 간다(화면이 가장 빽빽한 경우)
     const six = await open('시간 경매', 6);
-    await six.host.click('button:has-text("게임 시작")');
+    await six.host.click('button:has-text("지금 시작")');
     await until(six.host, () => window.__engine.s.phase === 'play');
     await six.host.evaluate(() => { const c = window.__engine.s.game.st.cfg; c.readyMs = 300; c.gapMs = 200; });
     await until(six.host, () => !!window.__engine.s.game.st.playoff);
@@ -298,7 +298,7 @@ const SCENES = {
     const { host, phones } = room;
     const tag = 'russian-roulette';
     await snap(tag, '0-rules', room, [0]);
-    await host.click('button:has-text("게임 시작")');
+    await host.click('button:has-text("지금 시작")');
     await until(host, () => window.__engine.s.phase === 'play');
     const uids = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
     /** 지금 차례인 사람의 폰 번호(0부터). 게임이 끝났으면 -1. */
@@ -373,7 +373,7 @@ const SCENES = {
     const { host, phones } = room;
     const tag = 'piggy-bank';
     await snap(tag, '0-rules', room, [0]);
-    await host.click('button:has-text("게임 시작")');
+    await host.click('button:has-text("지금 시작")');
     await until(host, () => window.__engine.s.phase === 'play');
     const uids = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
     const playing = () => host.evaluate(() => window.__engine.s.phase === 'play');
@@ -467,7 +467,7 @@ const SCENES = {
     const { host, phones } = room;
     const tag = 'wall-baduk';
     await snap(tag, '0-rules', room, [0]);
-    await host.click('button:has-text("게임 시작")');
+    await host.click('button:has-text("지금 시작")');
     await until(host, () => window.__engine.s.phase === 'play');
     const uids = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
     const rng = makeRng(7);
@@ -565,7 +565,7 @@ const SCENES = {
     const { host, phones } = room;
     const tag = 'gradation';
     await snap(tag, '0-rules', room, [0]);
-    await host.click('button:has-text("게임 시작")');
+    await host.click('button:has-text("지금 시작")');
     await until(host, () => window.__engine.s.phase === 'play');
     const uids = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
     const idx = (id) => uids.indexOf(id);
@@ -639,7 +639,7 @@ const SCENES = {
     const { host, phones } = room;
     const tag = 'indian-poker';
     await snap(tag, '0-rules', room, [0]);
-    await host.click('button:has-text("게임 시작")');
+    await host.click('button:has-text("지금 시작")');
     await until(host, () => window.__engine.s.phase === 'play');
     const uids = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
     const idx = (id) => uids.indexOf(id);
@@ -703,7 +703,7 @@ const SCENES = {
     const { host, phones } = room;
     const tag = 'double-sided-poker';
     await snap(tag, '0-rules', room, [0]);
-    await host.click('button:has-text("게임 시작")');
+    await host.click('button:has-text("지금 시작")');
     await until(host, () => window.__engine.s.phase === 'play');
     const uids = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
     const idx = (id) => uids.indexOf(id);
@@ -794,7 +794,7 @@ const SCENES = {
     let room = await open('모노레일', 2);
     let { host, phones } = room;
     await snap(tag, '0-rules', room, [0]);
-    await host.click('button:has-text("게임 시작")');
+    await host.click('button:has-text("지금 시작")');
     await until(host, () => window.__engine.s.phase === 'play');
     const uids = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
     const turnPhone = async (h) => { const g = await st(h); return uids.indexOf(g.phase === 'prove' ? g.pids[g.claim.prover] : g.pids[g.cur]); };
@@ -837,7 +837,7 @@ const SCENES = {
     // 둘째 방: 불가능 선언과 증명
     room = await open('모노레일', 2);
     ({ host, phones } = room);
-    await host.click('button:has-text("게임 시작")');
+    await host.click('button:has-text("지금 시작")');
     await until(host, () => window.__engine.s.phase === 'play');
     const uids2 = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
     const turn2 = async () => { const k = await st(host); return uids2.indexOf(k.phase === 'prove' ? k.pids[k.claim.prover] : k.pids[k.cur]); };
@@ -863,7 +863,7 @@ const SCENES = {
     const { host, phones } = room;
     const tag = 'nine-mens-morris';
     await snap(tag, '0-rules', room, [0]);
-    await host.click('button:has-text("게임 시작")');
+    await host.click('button:has-text("지금 시작")');
     await until(host, () => window.__engine.s.phase === 'play');
     const uids = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
     const keyOf = (g) => `${g.seq}:${g.ply}:${g.phase}`;
@@ -941,7 +941,7 @@ const SCENES = {
     const { host, phones } = room;
     const tag = 'hit-stay';
     await snap(tag, '0-rules', room, [0]);
-    await host.click('button:has-text("게임 시작")');
+    await host.click('button:has-text("지금 시작")');
     await until(host, () => window.__engine.s.phase === 'play');
     const uids = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
     const idx = (id) => uids.indexOf(id);
@@ -1076,7 +1076,7 @@ const SCENES = {
     const { host, phones } = room;
     const tag = 'sniper-holdem';
     await snap(tag, '0-rules', room, [0]);
-    await host.click('button:has-text("게임 시작")');
+    await host.click('button:has-text("지금 시작")');
     await until(host, () => window.__engine.s.phase === 'play');
     const uids = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
     const idx = (id) => uids.indexOf(id);
@@ -1168,7 +1168,7 @@ const SCENES = {
     const { host, phones } = room;
     const tag = 'wall-baduk-2';
     await snap(tag, '0-rules', room, [0]);
-    await host.click('button:has-text("게임 시작")');
+    await host.click('button:has-text("지금 시작")');
     await until(host, () => window.__engine.s.phase === 'play');
     const uids = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
     const rng = makeRng(11);
@@ -1265,7 +1265,7 @@ const SCENES = {
     const { host, phones } = room;
     const tag = 'formula-tower';
     await snap(tag, '0-rules', room, [0]);
-    await host.click('button:has-text("게임 시작")');
+    await host.click('button:has-text("지금 시작")');
     await until(host, () => window.__engine.s.phase === 'play');
     const keyOf = (g) => `${g.no}:${g.phase}:${g.bids.length}:${g.passed.length}:${g.demo ? g.demo.moves.length : '-'}`;
     const moved = (prev) => until(host, (p) => { const e = window.__engine.s; if (e.phase !== 'play') return true; const g = e.game.st; return `${g.no}:${g.phase}:${g.bids.length}:${g.passed.length}:${g.demo ? g.demo.moves.length : '-'}` !== p; }, prev);
@@ -1326,7 +1326,7 @@ const SCENES = {
     const { host, phones } = room;
     const tag = 'laser-janggi';
     await snap(tag, '0-rules', room, [0]);
-    await host.click('button:has-text("게임 시작")');
+    await host.click('button:has-text("지금 시작")');
     await until(host, () => window.__engine.s.phase === 'play');
     const uids = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
     const keyOf = (g) => `${g.gameNo}:${g.ply}:${g.phase}`;
