@@ -834,3 +834,22 @@ body.host .rules .demo .hx-stack { width: var(--demo-w); }
 .ip-demo-who { text-align: center; font-weight: 700; color: var(--amber); margin: 0 0 .2em; }
 .ip-demo-line { text-align: center; font-size: .9em; margin: .2em 0 0; }
 
+/* 수식 신호등 움직이는 예시 */
+.demo-stack { display: grid; } .demo-stack > * { grid-area: 1 / 1; }
+.fs-demo-label { text-align: center; font-size: .85em; color: var(--dim); margin: .15em 0 0; } .fs-demo-label.ok { color: var(--mint); } .fs-demo-label.bad { color: var(--red); } .fs-demo-label.strong { color: var(--ink); font-weight: 700; font-size: .95em; }
+.fs-demo-secret { opacity: .55; } .demo .fs-c { font-size: 1.1em; } .demo .fs-row { gap: .18em; } .demo .fs-legend { font-size: .75em; }
+/* 그라데이션 움직이는 예시 */
+.gr-demo-note { text-align: center; font-size: .85em; color: var(--dim); margin: .15em 0 0; } .gr-demo-note.ok { color: var(--mint); } .gr-demo-note.bad { color: var(--red); } .gr-demo-note.strong { color: var(--ink); font-weight: 700; font-size: .95em; }
+.demo .gr-mine { margin: .15em 0; gap: .2em; } .demo .gr-mine .gr-cup { font-size: 1em; } .demo .gr-left { display: none; }
+.demo .gr-duel { gap: .4em; } .demo .gr-duel .side { padding: .4em .3em; gap: .1em; } .demo .gr-duel .score { font-size: 1.5em; } .demo .gr-spot > .gr-cup, body.host .rules .demo .gr-spot > .gr-cup { font-size: 1.8em; }
+/* 시간 경매 움직이는 예시 */
+.ta-demo-head { text-align: center; font-weight: 700; color: var(--amber); margin: 0 0 .2em; }
+.ta-demo-bars { display: flex; flex-direction: column; gap: .35em; }
+.ta-demo-row { display: flex; align-items: center; gap: .5em; min-height: 2em; } .ta-demo-row > .who { flex: none; width: 1.2em; font-weight: 700; text-align: center; }
+.ta-demo-track { flex: 1; min-width: 0; height: 1.5em; display: flex; align-items: center; background: var(--panel2); border-radius: .3em; overflow: hidden; } .ta-demo-track .hint { padding-left: .5em; }
+.ta-demo-bar { display: block; height: 100%; background: var(--blue); transform-origin: left; transform: scaleX(0); animation-duration: var(--demo-cycle); animation-delay: var(--demo-delay); animation-iteration-count: infinite; animation-timing-function: linear; } .ta-demo-bar.win { background: var(--amber); }
+.ta-demo-sec { flex: none; width: 3em; text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
+.ta-demo-row .demo-swap > .ta-demo-chip { justify-self: start; } .ta-demo-chip { display: inline-block; padding: .25em .7em; border-radius: 1em; font-weight: 700; font-size: .9em; } .ta-demo-chip.on { background: #3a2c0c; color: var(--amber); border: 1px solid var(--amber); } .ta-demo-chip.off { background: var(--panel2); color: var(--dim); border: 1px solid var(--line); }
+.ta-demo-result { text-align: center; font-size: 1.05em; margin: .3em 0 0; }
+.ta-demo-screen { padding: .5em; gap: .1em; } .ta-demo-screen .big { font-size: 1.2em; } .demo .ta-players { margin: .3em 0 0; gap: .25em; font-size: .9em; } .demo .ta-players li { padding: .2em .6em; }
+.ta-demo-end li.out { border-color: var(--red); } .ta-demo-out { color: var(--red); white-space: nowrap; }

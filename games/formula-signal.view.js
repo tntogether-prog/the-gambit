@@ -1,7 +1,7 @@
 // 수식 신호등 화면. 비밀식과 추측, 색 힌트는 각자의 폰에만 보이고, 공용 화면에는 누가 냈는지만 보인다. 게임이 끝나면 모두 공개한다.
 
-import { esc, attr, timer, urgent } from '../ui/dom.js';
-import { SIZE, checkFormula } from './formula-signal.logic.js';
+import { esc, attr, timer, urgent, demoHtml } from '../ui/dom.js';
+import { SIZE, SPARES, checkFormula, judge } from './formula-signal.logic.js';
 
 const SHOW = { '-': '−', '*': '×', '/': '÷' };
 const show = (ch) => SHOW[ch] || ch;
@@ -103,4 +103,34 @@ export function phoneHtml(v, pv, x) {
   return `${slim}${urgent(v.deadline)}${hist}${rowHtml(s, null, 'edit')}
     <button class="btn primary wide" ${s.length === SIZE && !x.busy ? '' : 'disabled'} data-send='${attr({ t: 'guess', m: v.match, r: v.round, g: s })}' data-clear="1">${s.length === SIZE ? '이 추측 내기' : `아홉 칸을 채우세요 (${s.length}/${SIZE})`}</button>
     ${keysHtml()}${legendHtml()}${mine}${sidesHtml(v, x)}`;
+}
+
+// 규칙 안내의 움직이는 예시. B가 숨긴 식을 A가 맞혀 가는 모습을 규칙 파일의 checkFormula·judge로 계산해 보여 준다.
+// 예시 식은 딜러용 예비식(SPARES)이 아닌 것을 쓴다(예비식을 미리 보여 주지 않으려고).
+const DEMO_SECRET = '13+4=20-3';
+const DEMO_GUESSES = ['10+7=24-7', '13+3=23-3', DEMO_SECRET];
+
+/** 칸만 채운 줄 위에 색이 칠해진 줄을 겹쳐 두고, 장면 중간에 색 줄로 바꾼다. */
+const colorRow = (g, fb) => `<div class="demo-stack"><div class="demo-out">${rowHtml(g)}</div><div class="demo-late">${rowHtml(g, fb)}</div></div>`;
+const COUNT = { G: '초록', Y: '노랑', R: '빨강' };
+const countText = (fb) => Object.keys(COUNT).map((c) => [c, [...fb].filter((f) => f === c).length]).filter(([, n]) => n).map(([c, n]) => `${COUNT[c]} ${n}`).join(' · ');
+
+export function rulesHtml() {
+  const ok = checkFormula(DEMO_SECRET), wrong = '13+4=20-2', no = checkFormula(wrong);
+  if (!ok.ok || no.ok || SPARES.includes(DEMO_SECRET)) throw new Error('수식 신호등 예시: 비밀식이 어긋남');
+  const fbs = DEMO_GUESSES.map((g) => judge(DEMO_SECRET, g));
+  if (fbs[2] !== 'G'.repeat(SIZE) || !['G', 'Y', 'R'].every((c) => fbs[0].includes(c))) throw new Error('수식 신호등 예시: 색이 어긋남');
+  const label = (text, cls = '') => `<p class="fs-demo-label ${cls}">${text}</p>`;
+  const secret = `${label('B의 비밀식 · A에게는 안 보임')}<div class="fs-demo-secret">${rowHtml(DEMO_SECRET)}</div>`;
+  const guess = (k, after) => `${secret}${label(`A의 추측 ${k + 1}`)}${colorRow(DEMO_GUESSES[k], fbs[k])}${label(after, 'demo-after strong')}`;
+  return demoHtml([
+    { caption: '아홉 칸에 딱 맞는 참인 식을 몰래 정합니다. 양쪽 값이 다르면 잠글 수 없습니다.',
+      html: `${label('B가 정한 비밀식')}${rowHtml(DEMO_SECRET)}${label(`참인 식 (양쪽 모두 ${ok.values[0]})`, 'ok')}<div class="demo-late">${rowHtml(wrong)}${label(esc(no.error), 'bad')}</div>` },
+    { caption: '추측을 내면 칸마다 색으로 답이 옵니다. 추측은 참인 식이 아니어도 됩니다.',
+      html: `${guess(0, countText(fbs[0]))}${legendHtml()}` },
+    { caption: '식에 3이 둘뿐이고 둘 다 초록이라, 나머지 3은 노랑이 아닌 빨강입니다.',
+      html: guess(1, countText(fbs[1])) },
+    { caption: '아홉 칸 모두 초록이면 승리입니다. 같은 차례에 둘 다 맞히면 다시 합니다.',
+      html: guess(2, 'A 승리') },
+  ], { sec: 4.2 });
 }
