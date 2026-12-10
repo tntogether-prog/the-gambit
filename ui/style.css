@@ -821,3 +821,16 @@ body.host .rules .demo .hx-stack { width: var(--demo-w); }
 .hx-stack > .hx-board ~ .hx-board { position: absolute; inset: 0; }
 .hx-demo-top { position: relative; height: 1.5em; margin: 0 0 .3em; text-align: center; font-weight: 700; }
 .hx-demo-top > span { position: absolute; left: 0; right: 0; white-space: nowrap; } .hx-demo-top .ok { color: var(--mint); } .hx-demo-top .bad { color: var(--red); }
+/* 흑과 백 움직이는 예시 */
+.demo .bw-tile.big { font-size: 1.6em; margin: .05em 0; } body.host .rules .demo .bw-tile.big { font-size: 1.8em; }
+.demo .bw-duel .score { font-size: 1.5em; } .demo .bw-duel .side { gap: .1em; } .bw-demo-result { text-align: center; font-weight: 700; margin: .35em 0 0; }
+.demo .bw-duel { gap: .4em; } .demo .bw-duel .side { padding: .4em .3em; } .demo .bw-left .wide { display: none; }
+.bw-plus { font-size: .45em; color: var(--mint); margin-left: .15em; vertical-align: super; }
+.b2-swap { display: grid; } .b2-swap > span { grid-area: 1 / 1; } .demo .b2-bar i { width: 1.1em; } .demo .b2-band { gap: .05em; }
+/* 인디언 포커 움직이는 예시 */
+.demo-swap { display: inline-grid; } .demo-swap > span { grid-area: 1 / 1; display: inline-grid; place-items: center; }
+.demo .ip-card { font-size: 1.5em; } body.host .rules .demo .ip-card { font-size: 1.6em; } .demo .ip-stack b { font-size: 1.25em; } .demo .ip-duel .side { padding: .35em .3em; gap: .05em; }
+.demo .ip-pot { min-width: 3em; } .demo .ip-pot > b, body.host .rules .demo .ip-pot > b { font-size: 1.8em; }
+.ip-demo-who { text-align: center; font-weight: 700; color: var(--amber); margin: 0 0 .2em; }
+.ip-demo-line { text-align: center; font-size: .9em; margin: .2em 0 0; }
+
