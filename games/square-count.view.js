@@ -1,6 +1,6 @@
 // 네모 세기 화면. 규칙 파일이 추려 준 정보(공개 정보 v, 개인 정보 pv)만으로 그린다.
 
-import { esc, attr, timer, countdown, urgent } from '../ui/dom.js';
+import { esc, attr, timer, countdown, urgent, demoHtml } from '../ui/dom.js';
 import { solve, EXAMPLE } from './square-count.logic.js';
 
 const rectName = (r) => (r[0] === r[1] ? r[0] : `${r[0]}–${r[1]}`);
@@ -115,21 +115,42 @@ function gapCount(v, x) {
   return v.phase === 'gap' ? countdown(v.gapUntil, v.countMs, x.now, v.last ? '다음 문제' : `첫 문제 · 준비된 문제는 모두 ${v.total}개`) : '';
 }
 
-/** 규칙 안내 화면에 붙는 예시 문제. 2×2 판은 본게임에 나오지 않는다. */
+/**
+ * 규칙 안내의 움직이는 예시: 예시 문제(2×2 판, 본게임에 나오지 않음)에서 직사각형을 하나씩 센다.
+ * 맞는 직사각형은 규칙 파일의 solve가 찾은 것이고, 틀린 예 두 개는 solve의 목록에 없는 것을 확인해서 쓴다.
+ */
 export function rulesHtml() {
   const { grid, target } = EXAMPLE;
   const rects = solve(grid, target);
+  const key = (r) => r.join('-');
   const pos = (name) => [Number(name.slice(1)) - 1, name.charCodeAt(0) - 65];
-  const mini = (rect) => {
+  const cellsOf = (rect) => { const [r1, c1] = pos(rect[0]), [r2, c2] = pos(rect[1]); const out = []; for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) out.push(grid[r][c]); return out; };
+  const single = rects.filter((r) => r[0] === r[1]), wide = rects.filter((r) => r[0] !== r[1]);
+  const wrong = [['A1', 'A2'], ['A1', 'B2']];
+  if (rects.length !== 4 || single.length !== 2 || !wide.every((r) => cellsOf(r).includes(0)) || wrong.some((r) => rects.some((x) => key(x) === key(r)))) throw new Error('네모 세기 예시: 결과가 어긋남');
+  /** 직사각형 하나를 칠한 작은 판과 그 합. ok: 맞는 것(셈) 또는 틀린 것. */
+  const mini = (rect, ok, cls = '') => {
     const [r1, c1] = pos(rect[0]), [r2, c2] = pos(rect[1]);
     const cells = grid.map((row, r) => row.map((n, c) => `<span class="sq-c ${n === 0 ? 'zero' : ''} ${r >= r1 && r <= r2 && c >= c1 && c <= c2 ? 'on' : ''}">${n === 0 ? '' : n}</span>`).join('')).join('');
-    return `<figure class="sq-mini"><div class="sq-minigrid" style="--cols:${grid[0].length}">${cells}</div><figcaption>${rectName(rect)}</figcaption></figure>`;
+    const sum = cellsOf(rect);
+    return `<figure class="sq-mini ${ok ? 'ok' : 'bad'} ${cls}"><div class="sq-minigrid" style="--cols:${grid[0].length}">${cells}</div><figcaption>${rectName(rect)}<br>${sum.length > 1 ? `${sum.join('+')} = ` : '합 '}<b>${sum.reduce((a, b) => a + b, 0)}</b> ${ok ? '✓' : '✕'}</figcaption></figure>`;
   };
-  return `<div class="panel sq-example"><h4>예시 문제</h4>
-    <div class="sq-target">목표 숫자 <b>${target}</b></div>${gridHtml(grid)}
-    <p>합이 ${target}${iGa(target)} 되는 직사각형은 아래 ${rects.length}개 → 정답 <b>${rects.length}</b></p>
-    <div class="sq-minis">${rects.map(mini).join('')}</div>
-    <p class="hint">A1–B1처럼 빈칸이 끼어도 합이 맞으면 셉니다. 본게임은 3×3 판부터 시작합니다.</p></div>`;
+  const minis = (html) => `<div class="sq-minis sq-demo-minis">${html}</div>`;
+  const count = (from, to) => `<p class="sq-demo-count">센 개수 <b>${from === to ? to : `<span class="demo-swap"><span class="demo-out">${from}</span><span class="demo-late">${to}</span></span>`}</b></p>`;
+  const target1 = `<div class="sq-target">목표 숫자 <b>${target}</b></div>`;
+  const line = (html, cls = '') => `<p class="sq-demo-line ${cls}">${html}</p>`;
+  return demoHtml([
+    { caption: '숫자판과 목표 숫자가 함께 공개됩니다. 합이 목표인 직사각형을 모두 셉니다.',
+      html: `${target1}${gridHtml(grid, 'sq-demo-grid')}${line('빈칸은 0입니다', 'demo-late hint')}` },
+    { caption: '한 칸도 직사각형입니다. 합이 목표와 같은 칸을 셉니다.',
+      html: `${target1}${minis(single.map((r, i) => mini(r, true, i ? 'demo-late' : 'demo-in')).join(''))}${count(0, single.length)}` },
+    { caption: '빈칸이 끼어도 합이 맞으면 셉니다. 겹쳐도 경계가 다르면 따로 셉니다.',
+      html: `${target1}${minis(wide.map((r, i) => mini(r, true, i ? 'demo-late' : 'demo-in')).join(''))}${count(single.length, rects.length)}` },
+    { caption: '합이 목표와 다르면 세지 않습니다.',
+      html: `${target1}${minis(wrong.map((r, i) => mini(r, false, i ? 'demo-late' : 'demo-in')).join(''))}${count(rects.length, rects.length)}` },
+    { caption: '총개수를 폰에 입력합니다. 가장 먼저 맞힌 사람이 정답 1회, 2회면 통과입니다.',
+      html: `${target1}${line(`정답 <b>${rects.length}</b>개`, 'demo-in big')}${line('기회는 문제마다 한 번입니다', 'demo-late hint')}${line('본게임은 3×3 판부터 시작합니다', 'demo-after hint')}` },
+  ], { sec: 4.2, title: '움직이는 예시 · 연습용 2×2 판' });
 }
 
 export const localKey = (v) => `sq:${v.qNo}:${v.phase}`;

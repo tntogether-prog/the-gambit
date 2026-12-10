@@ -2,8 +2,8 @@
 // 폰에서 순서를 짤 때는 카드를 차례로 눌러 1번부터 채우고, 둘 때는 내 말을 누른 뒤 갈 칸을 누르고 맨 아래 버튼으로 둔다.
 // 위편의 폰에서는 판을 180도 돌려 내 말이 아래에 오게 그린다.
 
-import { esc, attr, timer, urgent } from '../ui/dom.js';
-import { W, H, CARDS, CARD_NAME, STEPS, cellName, destsOf, targetOf, whyText } from './card-janggi.logic.js';
+import { esc, attr, timer, urgent, demoHtml } from '../ui/dom.js';
+import { W, H, CARDS, CARD_NAME, STEPS, cellName, cellOf, destsOf, targetOf, whyText, createState, applyAction, publicView } from './card-janggi.logic.js';
 
 const nameOf = (v, side) => esc(v.names[v.pids[side]]);
 const SIDE = ['아래편', '위편'];
@@ -127,11 +127,68 @@ function statusText(v, x, short = false) {
   return `<span><b>${nameOf(v, s)}</b> 님 차례 · ${CARD_NAME[v.cur[s]]} 카드</span>${t}`;
 }
 
-/** 규칙 안내 화면에 붙는 예시: 카드 다섯 장의 움직임과 매뉴얼 손계산. */
+// 규칙 안내의 움직이는 예시. 첫 판의 다섯 수를 규칙 파일로 그대로 진행한다(카드 순서만 정해 준다).
+// A(아래편, 선)는 기린·쥐·원숭이로 위편 큰 말까지 가고, B(위편)는 코끼리가 막혀 다른 칸으로 간다.
+const DEMO_ORDER = [['giraffe', 'rat', 'monkey', 'horse', 'elephant'], ['elephant', 'horse', 'giraffe', 'rat']];
+const DEMO_MOVES = [['a', 'C2', 'C4'], ['b', 'D6', 'E5'], ['a', 'C4', 'C5'], ['b', 'E5', 'D3'], ['a', 'C5', 'C6']];
+
+function demoPlay() {
+  const st = createState({ players: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], seed: 1, now: 0 });
+  Object.assign(st, { first: 0, turn: 0, size: [5, 4] });                // A가 선. 첫 순서만 후공 B는 네 장
+  const act = (pid, a) => { const r = applyAction(st, pid, { ...a, s: st.seq }, { now: 0 }); if (!r.ok) throw new Error(`카드 장기 예시: ${r.error}`); };
+  const snap = () => JSON.parse(JSON.stringify(publicView(st)));
+  const start = snap();
+  act('a', { t: 'order', cards: DEMO_ORDER[0] }); act('b', { t: 'order', cards: DEMO_ORDER[1] });
+  const steps = [];
+  for (const [pid, from, to] of DEMO_MOVES) { const before = snap(); act(pid, { t: 'move', from, to }); steps.push({ before, after: snap() }); }
+  return { start, steps };
+}
+
 export function rulesHtml() {
-  return `<div class="panel cj-example"><h4>카드 다섯 장 <span class="hint">· 가운데 말이 초록 점 칸으로 갑니다</span></h4>
-    <ul class="cj-legend">${CARDS.map((c) => `<li data-card="${c}">${cardSvg(c)}<b>${CARD_NAME[c]}</b><small>${MOVE_TEXT[c]}</small></li>`).join('')}</ul>
-    <p class="hint">기린 C2→C4는 C3에 말이 있어도 됩니다. 코끼리 A1→C3은 B2에 말이 있으면 못 갑니다. 아래편 큰 말이 C6에 들어가면 바로 그 판을 이깁니다.</p></div>`;
+  const { start, steps } = demoPlay();
+  const end = steps[steps.length - 1].after;
+  const elephantBlocked = !destsOf(steps[1].before.board, cellOf('D6'), 'elephant').includes(cellOf('B4'));
+  if (end.phase !== 'show' || end.games[0].winner !== 0 || end.games[0].why !== 'capture' || !elephantBlocked || !steps[2].after.last.took
+    || steps[0].before.cur.join() !== 'giraffe,elephant') throw new Error('카드 장기 예시: 결과가 어긋남');
+  const P = ['A', 'B'];
+  const pct = (i) => [((i % W) + 0.5) * 100 / W, (H - 1 - Math.floor(i / W) + 0.5) * 100 / H];
+  /** 판 한 장면: k번째 수의 말이 미끄러져 가고, 도착 칸의 상대 말은 그때 사라진다. mark: 칸에 덧붙일 것 { 칸: html }. */
+  const moveBoard = (k, mark = {}) => {
+    const { before, after } = steps[k];
+    const { from, to } = after.last;
+    const board = before.board.slice();
+    const mover = board[from];
+    board[from] = null;
+    let html = boardHtml({ board, last: null });
+    const at = (name) => html.indexOf(`data-cell="${name}"`);
+    if (board[to]) { const i = html.indexOf('<svg class="cj-p', at(cellName(to))); html = `${html.slice(0, i)}<svg class="demo-out cj-p${html.slice(i + 16)}`; }
+    for (const [name, add] of Object.entries(mark)) { const i = html.indexOf('>', at(name)) + 1; html = html.slice(0, i) + add + html.slice(i); }
+    const [x0, y0] = pct(from), [x1, y1] = pct(to);
+    const fly = `<span class="cj-fly demo-go" style="--x0:${x0}%;--y0:${y0}%;--xm:${(x0 + x1) / 2}%;--ym:${(y0 + y1) / 2}%;--x1:${x1}%;--y1:${y1}%">${pieceSvg(mover)}</span>`;
+    return html.replace('<div class="cj-board">', `<div class="cj-board">${fly}`);
+  };
+  /** 이번에 연 두 사람의 카드. 둘 차례인 쪽을 표시한다. */
+  const cards = (k) => {
+    const v = steps[k].before;
+    return `<div class="cj-demo-cards">${[0, 1].map((s) => `<span class="cj-demo-who ${v.turn === s ? 'on' : ''}"><i class="cj-dot o${s}"></i>${P[s]}${v.cur[s] ? cardHtml(v.cur[s]) : cardHtml(null)}</span>`).join('')}</div>`;
+  };
+  const line = (html, cls = '') => `<p class="cj-demo-line ${cls}">${html}</p>`;
+  const say = (k) => { const L = steps[k].after.last; return `${P[L.side]} ${CARD_NAME[L.card]} ${cellName(L.from)} → ${cellName(L.to)}${L.took ? ` · ${L.took.big ? '큰 말' : '작은 말'}을 잡음` : ''}`; };
+  const order = (s) => `<p class="cj-demo-order"><i class="cj-dot o${s}"></i><b>${P[s]}</b> ${s === 0 ? DEMO_ORDER[0].map((c, k) => `<span class="cj-chip demo-in">${NUM[k]} ${CARD_NAME[c]}</span>`).join('') : DEMO_ORDER[1].map((c, k) => `<span class="cj-chip demo-late">${NUM[k]} ?</span>`).join('')}</p>`;
+  return demoHtml([
+    { caption: '말의 움직임은 카드가 정합니다. 초록 점이 가운데 말이 갈 수 있는 칸입니다.',
+      html: `<ul class="cj-legend">${CARDS.map((c) => `<li data-card="${c}">${cardSvg(c)}<b>${CARD_NAME[c]}</b><small>${MOVE_TEXT[c]}</small></li>`).join('')}</ul>` },
+    { caption: '각자 카드 순서를 몰래 정합니다. 그 판의 첫 순서만 후공은 네 장입니다.',
+      html: `${boardHtml({ board: start.board, last: null })}${order(0)}${order(1)}` },
+    { caption: '다음 카드를 함께 열고 선부터 카드대로 내 말 하나를 옮깁니다.',
+      html: `${cards(0)}${moveBoard(0)}${line(say(0), 'demo-late')}${line('점선 칸: 상대 큰 말의 출발 칸(목표)', 'demo-after hint')}` },
+    { caption: '코끼리의 대각선 2칸은 첫 칸에 말이 있으면 못 갑니다.',
+      html: `${cards(1)}${moveBoard(1, { B4: '<b class="cj-demo-x demo-in">✕</b>' })}${line('D6 → B4는 C5가 막아 못 감', 'demo-in bad')}${line(say(1), 'demo-late')}` },
+    { caption: '도착 칸에 상대 말이 있으면 잡습니다. 내 말이 있는 칸으로는 못 갑니다.',
+      html: `${cards(2)}${moveBoard(2)}${line(say(2), 'demo-late')}${line(`이어서 ${say(3)}`, 'demo-after hint')}` },
+    { caption: '상대 큰 말을 잡거나 큰 말이 상대 출발 칸에 들어가면 한 판 승리입니다.',
+      html: `${cards(4)}${moveBoard(4)}${line(say(4), 'demo-late')}${line(`<b>${P[end.games[0].winner]}</b> 한 판 승리`, 'demo-after strong')}` },
+  ], { sec: 4.5, title: '움직이는 예시 · 카드 순서는 예시에서만 보임' });
 }
 
 export function publicHtml(v, x) {

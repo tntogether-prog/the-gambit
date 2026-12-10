@@ -663,10 +663,10 @@ async function startGame(title, players) {
   await shot(host, `host-setup-${title}`);
   await hostClick('규칙 안내로');
   await host.waitForSelector('.rule-list');
-  if (title === '네모 세기') {                                                 // 규칙 안내에 2×2 예시 문제가 공용 화면과 폰에 함께 나온다
-    await host.waitForSelector('.sq-example .sq-mini');
-    await players[0].page.waitForSelector('.sq-example .sq-mini');
-    assert.equal(await host.$$eval('.sq-example .sq-mini', (els) => els.length), 4, '예시 문제의 정답 직사각형 4개가 보여야 한다');
+  if (title === '네모 세기') {                                                 // 규칙 안내에 2×2 예시 문제의 움직이는 예시가 공용 화면과 폰에 함께 나온다
+    await host.waitForSelector('.demo .sq-mini.ok', { state: 'attached' });
+    await players[0].page.waitForSelector('.demo .sq-mini.ok', { state: 'attached' });
+    assert.equal(await host.$$eval('.demo .sq-mini.ok', (els) => els.length), 4, '예시 문제의 정답 직사각형 4개가 예시에 들어 있어야 한다');
   }
   await shot(host, `host-rules-${title}`);
   if (title === '무거운 13') {                                                // 폰에서 "준비됐어요": 설명이 끝난 뒤 과반(7명 중 4명)이 되면 공용 화면을 누르지 않아도 시작한다

@@ -1,8 +1,8 @@
 // 수식의 탑 화면. 숨기는 정보가 없어 공용 화면과 폰이 같은 탑을 본다.
 // 고르는 동안에는 탑의 값을 계산해 보여 주지 않는다(값을 찾는 것이 게임이다). 문제가 끝나면 목표 탑과 앱이 문제를 낼 때 둔 수순을 공개한다.
 
-import { esc, attr, timer, urgent } from '../ui/dom.js';
-import { BASES, START, blockText, valueOf, hitOf, moveError, moved, moveText } from './formula-tower.logic.js';
+import { esc, attr, timer, urgent, demoHtml as motionHtml } from '../ui/dom.js';
+import { BASES, FIRST, blockText, valueOf, hitOf, moveError, moved, moveText, createState, applyAction, publicView } from './formula-tower.logic.js';
 
 const nameOf = (v, id) => esc((v.players.find((p) => p.id === id) || {}).name || '');
 const isNum = (b) => /^\d+$/.test(b);
@@ -118,9 +118,48 @@ export function publicHtml(v, x) {
       <aside>${logHtml(v, 5)}${v.phase === 'bid' ? '<p class="hint">맨 위가 숫자이고 그 아래가 모두 연산 블록인 탑만 셉니다. 곱셈을 먼저 계산합니다.</p>' : ''}</aside></div>`;
 }
 
-/** 규칙 안내에 붙이는 예: 처음 모양과 A의 값. */
+// 규칙 안내의 움직이는 예시. 첫 문제(매뉴얼 부록: 값 10 · 3층)를 세 사람이 규칙 파일로 그대로 진행한다.
+// 참가자 이름이 받침(A~D)과 헷갈리지 않게 갑·을·병으로 부른다. 갑이 3번을 먼저 부르고, 을이 2번으로 낮춰 2번에 보여 준다.
+const DEMO_IDS = [['a', '갑'], ['b', '을'], ['c', '병']];
+
+function demoPlay() {
+  const st = createState({ players: DEMO_IDS.map(([id, name]) => ({ id, name })), seed: 1, now: 0 });
+  const act = (pid, a) => { const r = applyAction(st, pid, { ...a, q: st.no }, { now: 0 }); if (!r.ok) throw new Error(`수식의 탑 예시: ${r.error}`); };
+  const snap = () => JSON.parse(JSON.stringify(publicView(st)));
+  const start = snap();
+  act('a', { t: 'bid', n: 3 }); act('b', { t: 'bid', n: 2 }); act('c', { t: 'pass' });
+  const demo = snap();
+  const steps = [];
+  FIRST.sol.forEach((m, i) => { const before = snap().towers; act('b', { t: 'move', ...m, i }); steps.push({ m, before, after: snap().towers }); });
+  return { start, demo, steps, end: snap() };
+}
+
 export function rulesHtml() {
-  return `<div class="ft-rules"><p class="hint">처음 모양 (맨 위가 위)</p>${towersHtml(START, { hit: 0 })}<p class="hint">A는 2 + 3 × 2 = 8이고 3층입니다. 첫 문제는 값 10 · 3층(2번에 됩니다).</p></div>`;
+  const { start, demo, steps, end } = demoPlay();
+  const L = end.last;
+  if (start.target.value !== 10 || start.target.height !== 3 || demo.phase !== 'demo' || demo.demo.by !== 'b' || demo.demo.n !== 2 || L.why !== 'ok' || L.delta !== 2 || L.hit !== 0) throw new Error('수식의 탑 예시: 결과가 어긋남');
+  const name = Object.fromEntries(DEMO_IDS);
+  /** 탑마다 값(없으면 "값 없음"). hit: 목표를 맞춘 탑. */
+  const vals = (towers, cls = '', hit = -1) => `<div class="ft-demo-vals ${cls}">${towers.map((t, i) => { const v = valueOf(t); return `<span class="${v === null ? 'none' : ''} ${hit === i ? 'hit' : ''}">${v === null ? '값 없음' : v}</span>`; }).join('')}</div>`;
+  /** 한 번 옮기기: 옮기기 전(고른 묶음과 놓을 받침 표시)에서 옮긴 뒤로 바뀐다. */
+  const move = ({ m, before, after }, hit = -1) => `<div class="demo-stack"><div class="demo-out">${towersHtml(before, { sel: { from: m.from, k: m.k, to: m.to } })}</div><div class="demo-late">${towersHtml(after, { hit })}</div></div>${vals(after, 'demo-late', hit)}`;
+  const line = (html, cls = '') => `<p class="ft-demo-line ${cls}">${html}</p>`;
+  const goal = `<div class="ft-target ft-demo-goal"><span class="hint">목표</span><span class="ft-goal">${targetText(start.target)}</span></div>`;
+  const D = start.towers[3];
+  const a = steps[1].after[0];
+  const scores = end.players.map((p) => `<li><span class="who">${p.name}</span>${p.id === L.by ? `<span class="tag">낮춰 ${L.n}번</span>` : p.id === 'a' ? '<span class="tag">먼저 3번</span>' : ''}<b class="ft-score">${p.id === L.by ? `<span class="demo-swap"><span class="demo-out">0</span><span class="demo-late">${p.score}</span></span>` : p.score}</b></li>`).join('');
+  return motionHtml([
+    { caption: '맨 위가 숫자, 그 아래가 모두 연산인 탑만 값이 있습니다. 곱셈이 먼저입니다.',
+      html: `${towersHtml(start.towers)}${vals(start.towers, 'demo-late')}${line(`D = ${formula(D)} = <b>${valueOf(D)}</b> (곱셈 먼저)`, 'demo-after')}` },
+    { caption: '몇 번 옮겨 만들지 먼저 부르면, 다른 사람은 한 번씩 더 적게 부를 수 있습니다.',
+      html: `${goal}${line(`${name.a}: <b>3번</b>에 만들 수 있다`, 'demo-in')}${line(`${name.b}: 더 적게 <b>2번</b>!`, 'demo-late')}${line(`${name.c}: 안 부름 → 가장 적게 부른 ${name.b}이 보여 줍니다`, 'demo-after hint')}` },
+    { caption: '한 번 옮기기: 맨 위부터 원하는 개수를 한 묶음으로 다른 받침에 얹습니다.',
+      html: `${line(`1번: ${moveText(steps[0].m)}`)}${move(steps[0])}${line('D는 2 아래에 숫자 5가 있어 값이 없습니다', 'demo-after hint')}` },
+    { caption: '가장 적게 부른 사람은 딱 그 횟수만큼 옮겨야 합니다. 더 적게 옮겨도 실패입니다.',
+      html: `${line(`2번: ${moveText(steps[1].m)}`)}${move(steps[1], L.hit)}${line(`A = ${formula(a)} = <b>${valueOf(a)}</b> · ${a.length}층 → 성공`, 'demo-after strong')}` },
+    { caption: '처음 부른 사람은 성공 +1·실패 −1, 낮춰 가져간 사람은 +2·−2점입니다.',
+      html: `${goal}<ol class="ft-scores ft-demo-scores">${scores}</ol>${line('옮긴 탑은 다음 문제로 이어집니다', 'demo-late hint')}${line('7점이 나오면 꼴찌가 탈락합니다', 'demo-after hint')}` },
+  ], { sec: 4.5, title: '움직이는 예시 · 첫 문제(값 10 · 3층)' });
 }
 
 /** 공용 화면이 소리 내어 읽을 안내: 새 문제의 목표와 문제의 결과. */

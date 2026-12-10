@@ -3,8 +3,8 @@
 // 증명할 때는 글자를 고르고 그 표식에서부터 이웃 칸을 차례로 눌러 길을 그린다. 그린 칸을 다시 누르면 거기까지로 줄어든다.
 // 판정은 한 번뿐이라 "다 그렸습니다"를 누른 뒤 한 번 더 확인한다. 판이 끝나면 그린 길을 공용 화면에 보여 준다.
 
-import { esc, attr, timer, urgent } from '../ui/dom.js';
-import { N, MIN_LEN, LETTERS, cellName, adjacent, tokensOf, whyText } from './color-link.logic.js';
+import { esc, attr, timer, urgent, demoHtml } from '../ui/dom.js';
+import { N, MIN_LEN, LETTERS, cellName, cellOf, adjacent, tokensOf, whyText, checkProof, createState, applyAction, publicView } from './color-link.logic.js';
 
 const nameOf = (v, side) => esc(v.names[v.pids[side]]);
 // 글자마다 정해진 색(판이 바뀌어도 같다). 글자도 함께 적어 색을 구분하기 어려운 사람도 읽을 수 있게 한다.
@@ -123,14 +123,48 @@ function statusText(v, x, short = false) {
   return `<span>${who} 차례${what}</span>${t}`;
 }
 
-/** 규칙 안내 화면에 붙는 예시: 매뉴얼 손계산(A1~F1 가로 6칸)과 한쪽 끝만 나온 글자. */
+// 규칙 안내의 움직이는 예시. 한 판의 처음 두 차례와 불가능 선언, 증명을 규칙 파일로 그대로 진행한다.
+// 참가자 이름이 글자(A·B)와 헷갈리지 않게 갑·을로 부른다. 틀린 길(5칸)은 판정 함수(checkProof)로 걸러지는 것을 보여 준다.
+const DEMO_TURNS = [['a', [['B2', 'A']]], ['b', [['F2', 'A'], ['D4', 'B']]]];
+const DEMO_SHORT = { A: ['B2', 'C2', 'D2', 'E2', 'F2'], B: ['D4', 'D5', 'D6', 'D7', 'E7', 'F7'] };
+const DEMO_PROOF = { A: ['B2', 'B3', 'C3', 'D3', 'E3', 'F3', 'F2'], B: ['D4', 'D5', 'D6', 'D7', 'E7', 'F7'] };
+
+function demoPlay() {
+  const st = createState({ players: [{ id: 'a', name: '갑' }, { id: 'b', name: '을' }], seed: 1, now: 0 });
+  Object.assign(st, { first: 0, turn: 0 });
+  const act = (pid, a) => { const r = applyAction(st, pid, { ...a, s: st.seq }, { now: 0 }); if (!r.ok) throw new Error(`컬러 링크 예시: ${r.error}`); };
+  const snap = () => JSON.parse(JSON.stringify(publicView(st)));
+  const after = [];
+  for (const [pid, tokens] of DEMO_TURNS) { act(pid, { t: 'place', tokens }); after.push(snap()); }
+  act('a', { t: 'impossible' });
+  const claim = snap();
+  const cells = (paths) => Object.fromEntries(Object.entries(paths).map(([l, p]) => [l, p.map(cellOf)]));
+  const short = checkProof(st.board, cells(DEMO_SHORT));
+  act('b', { t: 'prove', paths: DEMO_PROOF });
+  return { after, claim, short, end: snap(), cells };
+}
+
 export function rulesHtml() {
-  const board = Array(N * N).fill(null);
-  board[0] = 'A'; board[5] = 'A'; board[24] = 'B';
-  const v = { board, last: null };
-  const paths = { A: [0, 1, 2, 3, 4, 5], B: [24, 31, 38, 45, 46, 47] };
-  return `<div class="panel cl-example"><h4>예시 <span class="hint">· 둘 다 유효한 증명</span></h4>${boardHtml(v, { paths })}
-    <p class="hint">A1·F1의 A는 가로 6칸. D4에 하나뿐인 B는 빈칸 F7을 짝으로 정해 6칸. 글자가 9종 나오면 9×6=54칸이 필요해 49칸 판에서는 증명할 수 없습니다.</p></div>`;
+  const { after, claim, short, end, cells } = demoPlay();
+  if (claim.phase !== 'prove' || claim.claim.prover !== 1 || short.ok || short.letter !== 'A' || !short.why.includes('짧습니다') || !end.proof.ok || end.rounds[0].winner !== 1 || end.score[1] !== 1) throw new Error('컬러 링크 예시: 결과가 어긋남');
+  const n = 4, slot = 100 / n;
+  const head = `<style>@keyframes cl-draw-${n}{0%,${(slot * 0.12).toFixed(3)}%{stroke-dashoffset:1}${(slot * 0.5).toFixed(3)}%,100%{stroke-dashoffset:0}}</style>`;
+  /** 길을 한 칸씩 그려 나가게: 선의 길이를 1로 두고 지운 부분을 줄여 간다. */
+  const drawn = (html) => html.replace(/<polyline points=/g, '<polyline pathLength="1" points=');
+  const board = (v, opt = {}, cls = '') => `<div class="cl-demo ${cls}">${drawn(boardHtml(v, opt))}</div>`;
+  const line = (html, k = '') => `<p class="cl-demo-line ${k}">${html}</p>`;
+  const put = (v) => v.last.cells.map(([c, l]) => `${l} → ${cellName(c)}`).join(', ');
+  const v1 = { ...after[0], last: null }, v2 = { ...after[1], last: null };
+  return demoHtml([
+    { caption: '판의 첫 수는 표식 한 개, 그 뒤로는 서로 다른 글자 두 개씩 놓습니다.',
+      html: `<div class="demo-stack"><div class="demo-out">${board(v1)}</div><div class="demo-late">${board(v2)}</div></div>${line(`갑: ${put(after[0])}`, 'demo-in')}${line(`을: ${put(after[1])}`, 'demo-late')}` },
+    { caption: '놓기 전에 "불가능"을 선언하면, 방금 놓은 사람이 모든 길을 그려 보입니다.',
+      html: `${board(v2)}${line('갑: 불가능 선언!', 'demo-in strong')}${line('을이 5분 안에 모든 길을 그립니다', 'demo-late')}` },
+    { caption: '길은 두 끝을 포함해 6칸 이상, 상하좌우로만 잇습니다. 5칸은 안 됩니다.',
+      html: `${board(v2, { paths: { A: cells(DEMO_SHORT).A }, bad: 'A' }, 'draw')}${line(`✕ ${short.letter}의 길이 ${DEMO_SHORT.A.length}칸 · ${MIN_LEN}칸보다 짧음`, 'demo-after bad')}` },
+    { caption: '한쪽만 나온 B는 빈칸을 짝으로 정해 잇습니다. 길끼리는 겹칠 수 없습니다.',
+      html: `${board(v2, { paths: end.proof.paths }, 'draw')}${line('모든 길이 맞음 · 증명한 을 1점', 'demo-after strong')}${line('증명을 못 하면 선언한 사람이 1점', 'demo-after hint')}` },
+  ], { sec: 4.5, title: '움직이는 예시 · 갑과 을의 한 판', head });
 }
 
 export function publicHtml(v, x) {
