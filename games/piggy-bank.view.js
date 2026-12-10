@@ -2,7 +2,8 @@
 // 누가 어느 컵을 갖고 있는지(위 칸, 아래 칸), 점수, 리셋표를 냈는지는 늘 보인다.
 // 넣은 색과 개수는 그 차례 동안만 보이고 기록으로 남기지 않는다(외우는 게임이다). 컵 안의 내용은 열었을 때와 끝난 뒤에만 나온다.
 
-import { esc, attr, timer, urgent } from '../ui/dom.js';
+import { esc, attr, timer, urgent, demoHtml } from '../ui/dom.js';
+import { createState, applyAction } from './piggy-bank.logic.js';
 
 const COLOR = { B: '검정', W: '흰색' };
 const nameOf = (v, id) => { const p = v.players.find((x) => x.id === id); return p ? p.name : '?'; };
@@ -209,4 +210,53 @@ export function phoneHtml(v, pv, x) {
     if (v.phase === 'doubt') body += '<p class="hint center">내 답입니다. 의심을 기다리는 중입니다.</p>';
   }
   return `${head}${body}${ticketHtml(v, pv, x)}`;
+}
+
+// 규칙 안내의 움직이는 예시. 네 사람의 세 차례를 규칙 파일로 그대로 진행한다. 실제 게임에서는 컵 안이 열기 전까지 보이지 않는다.
+const DEMO_IDS = ['a', 'b', 'c', 'd'];
+
+function demoPlay() {
+  const st = createState({ players: DEMO_IDS.map((id) => ({ id, name: id.toUpperCase() })), seed: 1, now: 0 });
+  Object.assign(st, { seats: DEMO_IDS.slice(), cur: 'a', low: { a: 1, b: 2, c: 3, d: 4 }, up: { a: 5, b: null, c: null, d: null } });
+  const act = (pid, a) => { const r = applyAction(st, pid, { ...a, k: st.no }, { now: 0 }); if (!r.ok) throw new Error(`돼지 저금통 예시: ${r.error}`); };
+  const turns = [];
+  /** 한 차례: who가 b·w개를 넣어 to에게 보내고, to가 n이라 답한다. doubt가 있으면 그 사람이 의심한다. */
+  const turn = (who, b, w, to, n, doubt) => {
+    const color = st.color, cup = st.low[who], before = { ...st.cups[cup] }, score0 = { ...st.score };
+    act(who, { t: 'put', b, w, to });
+    const inside = { ...st.cups[cup] };
+    act(to, { t: 'answer', n });
+    if (doubt) act(doubt, { t: 'doubt' });
+    const opened = st.opened && { ...st.opened };
+    act(null, { t: 'force' });                                         // 연 컵 보여 주기(또는 의심 기다리기)를 끝낸다
+    turns.push({ who, b, w, to, n, doubt, color, cup, before, inside, opened, score0, score: { ...st.score }, next: st.cur });
+  };
+  turn('a', 2, 1, 'b', 3, 'c');
+  turn('c', 0, 3, 'd', 2, 'a');
+  turn('d', 1, 0, 'a', 2, null);
+  return turns;
+}
+
+export function rulesHtml() {
+  const [t1, t2, t3] = demoPlay();
+  if (!t1.opened.right || t1.next !== 'c' || t2.opened.right || t2.next !== 'd' || t3.next !== 'a' || t3.color !== 'B' || t3.inside.b !== t3.n) throw new Error('돼지 저금통 예시: 결과가 어긋남');
+  const up = (id) => id.toUpperCase();
+  const swap = (a, b, late = 'demo-late') => `<span class="demo-swap"><span class="demo-out">${a}</span><span class="${late}">${b}</span></span>`;
+  const coins = (c) => `${chip('B', true)} ${c.b} ${chip('W', true)} ${c.w}`;
+  const seats = (s0, s1) => `<div class="pb-demo-seats">${DEMO_IDS.map((id) => `<span><b>${up(id)}</b> <b class="pb-score">${s0[id] === s1[id] ? signed(s1[id]) : swap(signed(s0[id]), signed(s1[id]))}</b></span>`).join('')}</div>`;
+  const cupBox = (n, inner) => `<div class="pb-demo-cup"><span class="pb-cup"><i>컵 </i>${n}</span><span class="pb-demo-in">${inner}</span></div>`;
+  const line = (html, cls = '') => `<p class="pb-demo-line ${cls}">${html}</p>`;
+  const ask = (t) => line(`질문 · 컵 ${t.cup}의 ${chip(t.color)}은 모두 몇 개?`);
+  const put = (t) => `${t.b ? `${chip('B')} +${t.b} ` : ''}${t.w ? `${chip('W')} +${t.w}` : ''}`;
+  const opened = (t) => cupBox(t.cup, swap('<span class="hint">안은 안 보임</span>', `열어 보니 ${coins(t.opened)}`));
+  return demoHtml([
+    { caption: '아래 컵에 동전 1~5개를 넣어 남에게 보냅니다. 넣은 것은 모두에게 보입니다.',
+      html: `${seats(t1.score0, t1.score0)}${line(`<b>A</b> 차례 · 아래 칸의 컵 ${t1.cup}에 넣기`)}${cupBox(t1.cup, swap(coins(t1.before), coins(t1.inside)))}${line(put(t1), 'demo-in big')}${line(`컵 ${t1.cup}을 <b>${up(t1.to)}</b>에게 보냄`, 'demo-after')}` },
+    { caption: '받은 사람이 답하고, 맞는 답을 의심하면 의심한 사람만 1점을 잃습니다.',
+      html: `${seats(t1.score0, t1.score)}${ask(t1)}${line(`<b>${up(t1.to)}</b>의 답 <b>${t1.n}개</b> · <b>${up(t1.doubt)}</b> 의심!`, 'demo-in')}${opened(t1)}${line(`맞는 답 · ${up(t1.doubt)} −1 · ${up(t1.next)}가 새 컵으로 다음 차례`, 'demo-after strong')}` },
+    { caption: '틀린 답을 의심하면 의심한 사람 +1, 답한 사람 −1입니다. 거짓 답도 됩니다.',
+      html: `${seats(t2.score0, t2.score)}${line(`<b>${up(t2.who)}</b>가 컵 ${t2.cup}에 ${put(t2)} 넣어 <b>${up(t2.to)}</b>에게`)}${ask(t2)}${line(`<b>${up(t2.to)}</b>의 답 <b>${t2.n}개</b> · <b>${up(t2.doubt)}</b> 의심!`, 'demo-in')}${opened(t2)}${line(`틀린 답 · ${up(t2.doubt)} +1, ${up(t2.to)} −1 · ${up(t2.next)}가 다음 차례`, 'demo-after strong')}` },
+    { caption: '아무도 의심하지 않으면 컵을 열지 않고, 받은 사람이 다음 차례입니다.',
+      html: `${seats(t3.score0, t3.score)}${line(`<b>${up(t3.who)}</b>가 컵 ${t3.cup}에 ${put(t3)} 넣어 <b>${up(t3.to)}</b>에게`)}${ask(t3)}${line(`<b>${up(t3.to)}</b>의 답 <b>${t3.n}개</b>`, 'demo-in')}${cupBox(t3.cup, '<span class="hint">안은 안 보임</span>')}${line('10초 동안 의심 없음', 'demo-late')}${line(`<b>${up(t3.next)}</b>가 다음 차례 · 질문 색이 바뀝니다`, 'demo-after strong')}` },
+  ], { sec: 4.5, title: '움직이는 예시 · 컵 안은 예시에서만 보임' });
 }

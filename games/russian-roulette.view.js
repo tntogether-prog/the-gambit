@@ -2,8 +2,8 @@
 // 카드 여섯 장을 "지금 대응하는 자리" 앞에 그린다. 화살표가 가리키는 자리 앞에 카드 1이 있고, 화살표를 돌리면 카드 여섯 장이 통째로 옆자리로 넘어간다.
 // 색은 모두에게 보이는 조사 직후 잠깐과 게임이 끝난 뒤에만 보인다. 혼자 본 결과는 그 사람 폰에만 나온다.
 
-import { esc, attr, timer, urgent } from '../ui/dom.js';
-import { COST } from './russian-roulette.logic.js';
+import { esc, attr, timer, urgent, demoHtml } from '../ui/dom.js';
+import { COST, createState, applyAction, publicView, losers } from './russian-roulette.logic.js';
 
 const COLOR = { B: '검정', W: '흰색' };
 const pairText = (p) => `${p + 1}·${((p + 1) % 6) + 1}`;
@@ -137,4 +137,66 @@ export function phoneHtml(v, pv, x) {
     <div class="rr-acts">${actBtns}</div>${nBtns}${pairBtns}
     <button class="btn primary wide" ${send && !x.busy ? '' : 'disabled'} ${send ? `data-send='${attr(send)}' data-clear="1"` : ''}>${label}</button>
     <p class="hint center">45초 안에 실행하지 않으면 칸 1·2를 모두에게 보이는 조사(1크레딧)를 한 것으로 합니다</p>`;
+}
+
+// 규칙 안내의 움직이는 예시. 여섯 사람의 여덟 차례를 규칙 파일로 그대로 진행하고, 그중 장면 다섯 개를 보여 준다.
+// 카드는 1~6 가운데 2와 6이 검정인 판으로 정해 둔다(예시에서만 색을 보여 준다).
+const DEMO_IDS = ['a', 'b', 'c', 'd', 'e', 'f'];
+const DEMO_CARDS = ['W', 'B', 'W', 'W', 'W', 'B'];
+const DEMO_TURNS = [['a', { t: 'peek', pair: 0, open: true }], ['b', { t: 'turn', by: 1 }], ['c', { t: 'peek', pair: 1, open: false }], ['d', { t: 'save', n: 3, pair: 0 }],
+  ['e', { t: 'save', n: 2, pair: 4 }], ['f', { t: 'peek', pair: 4, open: false }], ['b', { t: 'peek', pair: 0, open: false }], ['c', { t: 'save', n: 1, pair: 1 }]];
+
+function demoPlay() {
+  const st = createState({ players: DEMO_IDS.map((id) => ({ id, name: id.toUpperCase() })), seed: 1, now: 0 });
+  Object.assign(st, { seats: DEMO_IDS.slice(), cards: DEMO_CARDS.slice(), cur: 'a' });
+  return DEMO_TURNS.map(([pid, a]) => {
+    if (st.cur !== pid) throw new Error('러시안 룰렛 예시: 차례가 어긋남');
+    const before = { arrow: st.arrow, cards: st.cards.slice() };
+    const r = applyAction(st, pid, { ...a, k: st.no }, { now: 0 });
+    if (!r.ok) throw new Error(`러시안 룰렛 예시: ${r.error}`);
+    const out = { pid, a, before, view: JSON.parse(JSON.stringify(publicView(st))), mine: st.mine[pid] ? { ...st.mine[pid] } : null, cards: st.cards.slice(), arrow: st.arrow, losers: losers(st) };
+    applyAction(st, null, { t: 'force' }, { now: 0 });                   // 결과 보여 주기를 끝내고 다음 차례로
+    return out;
+  });
+}
+
+/** 예시용 둥근 판. move: 이 장면에서 화살표가 돌아가는 자리 수(카드도 함께 옮겨 간다). face: 처음부터 보이는 색, late: 장면 중간에 드러나는 색, sel: 테두리를 칠할 카드. */
+function demoRing(names, arrow, { move = 0, face = {}, late = {}, sel = [] } = {}) {
+  const goPos = (from, to) => {
+    const xy = (seatF) => { const a = ((seatF * 60 - 90) * Math.PI) / 180; return [(50 + 21 * Math.cos(a)).toFixed(2), (50 + 21 * Math.sin(a)).toFixed(2)]; };
+    const [x0, y0] = xy(from), [xm, ym] = xy((from + to) / 2), [x1, y1] = xy(to);
+    return `--x0:${x0}%;--y0:${y0}%;--xm:${xm}%;--ym:${ym}%;--x1:${x1}%;--y1:${y1}%;left:${x1}%;top:${y1}%`;
+  };
+  const seats = names.map((name, i) => `<div class="rr-seat" style="${pos(i, 41)}"><small>자리 ${i + 1}</small><b>${name}</b></div>`).join('');
+  const cards = DEMO_CARDS.map((_, card) => {
+    const seat = (arrow + card) % 6;
+    const where = move ? goPos(seat - move, seat) : pos(seat, 21);
+    const lateCard = late[card] ? `<div class="rr-card c-${late[card]} demo-late" style="${pos(seat, 21)}">${card + 1}</div>` : '';
+    return `<div class="rr-card ${face[card] ? 'c-' + face[card] : ''} ${sel.includes(card) ? 'sel' : ''} ${move ? 'demo-go' : ''}" style="${where}">${card + 1}</div>${lateCard}`;
+  }).join('');
+  return `<div class="rr-ring rr-demo"><div class="rr-arrow-wrap" style="transform:rotate(${arrow * 60}deg)"><div class="rr-arrow ${move ? 'demo-turn' : ''}" style="--rot0:${-move * 60}deg"></div></div>${seats}${cards}</div>`;
+}
+
+export function rulesHtml() {
+  const t = demoPlay();
+  const [peek, turn, , d, e, , , hit] = t;
+  if (peek.view.shown.colors.join() !== 'W,B' || turn.arrow !== 1 || !hit.mine.hit || hit.losers.join() !== 'd,a') throw new Error('러시안 룰렛 예시: 결과가 어긋남');
+  const names = DEMO_IDS.map((id) => id.toUpperCase());
+  const line = (html, cls = '') => `<p class="rr-demo-line ${cls}">${html}</p>`;
+  const env = (who, real) => `<span class="rr-demo-env"><b>${who}</b> ✉ 봉투 <small class="demo-late">(${real})</small></span>`;
+  const [x, y] = [hit.mine.pair, (hit.mine.pair + 1) % 6];
+  const lastFace = Object.fromEntries(hit.cards.map((c, i) => [i, c]));
+  const outIds = DEMO_IDS.filter((id) => hit.losers.includes(id));
+  return demoHtml([
+    { caption: '화살표 자리부터 카드 1~6이 대응합니다. A가 1·2를 모두에게 보입니다(1).',
+      html: `${demoRing(names, 0, { late: { 0: peek.view.shown.colors[0], 1: peek.view.shown.colors[1] } })}${line('<b>A</b>: 1·2 공개 조사 · 2는 검정(B 앞)', 'demo-after')}` },
+    { caption: '화살표를 한 자리 돌리면(3) 카드가 통째로 옆자리로 넘어갑니다.',
+      html: `${demoRing(names, 1, { move: 1 })}${line('<b>B</b>: 화살표 한 자리 · 검정 2는 이제 C 앞', 'demo-after')}` },
+    { caption: '혼자 보기(2)와 적립(1~3)은 남에게 똑같이 봉투로 보입니다.',
+      html: `${demoRing(names, 1)}<div class="rr-demo-envs">${env('C', '혼자 보기')}${env('D', `적립 ${d.a.n}`)}${env('E', `적립 ${e.a.n}`)}</div>` },
+    { caption: '적립 합계를 6으로 채운 C가 미리 고른 두 칸을 바꾸고, 결과는 혼자 봅니다.',
+      html: `${demoRing(names, 1, { sel: [x, y] })}${line(`<b>C</b> ✉ 봉투 <small>(적립 ${hit.a.n} · 합계 6)</small>`)}${line(`${x + 1}·${y + 1}을 바꿈 · C만 봄: ${x + 1} ${COLOR[hit.mine.colors[0]]}, ${y + 1} ${COLOR[hit.mine.colors[1]]}`, 'demo-late')}` },
+    { caption: '세 번째 사람의 크레딧이 0이 되면 끝. 검정 카드 앞의 두 사람이 탈락합니다.',
+      html: `${demoRing(names, 1, { late: lastFace })}${line(`이대로 끝난다면 · 자리 ${outIds.map((id) => DEMO_IDS.indexOf(id) + 1).join('·')}(${outIds.map((id) => id.toUpperCase()).join('·')}) 탈락`, 'demo-after bad')}` },
+  ], { sec: 4.5, title: '움직이는 예시 · 카드 색은 예시에서만 보임' });
 }

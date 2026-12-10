@@ -853,3 +853,20 @@ body.host .rules .demo .hx-stack { width: var(--demo-w); }
 .ta-demo-result { text-align: center; font-size: 1.05em; margin: .3em 0 0; }
 .ta-demo-screen { padding: .5em; gap: .1em; } .ta-demo-screen .big { font-size: 1.2em; } .demo .ta-players { margin: .3em 0 0; gap: .25em; font-size: .9em; } .demo .ta-players li { padding: .2em .6em; }
 .ta-demo-end li.out { border-color: var(--red); } .ta-demo-out { color: var(--red); white-space: nowrap; }
+/* 무거운 13 움직이는 예시 */
+.h13-demo-head { text-align: center; font-weight: 700; color: var(--amber); margin: 0; }
+.h13-demo-subs { display: grid; grid-template-columns: repeat(4, auto); justify-content: center; gap: .3em .7em; } .h13-demo-sub .tag { font-size: .75em; } .h13-demo-sub { display: inline-flex; align-items: center; gap: .35em; }
+.demo .h13-peds { gap: .4em; } .demo .ped { min-height: 0; padding: .4em .45em; gap: .25em; } .demo .ped h3 { font-size: .9em; margin: 0; } .demo .rock { width: 1.45em; height: 1.45em; font-size: 1em; } .demo .rocks { min-height: 1.5em; gap: .15em; flex-wrap: nowrap; } .demo .sum .demo-swap > span { display: inline-block; }
+.h13-demo-line { text-align: center; margin: .1em 0 0; font-weight: 600; } .h13-demo-line.bad { color: var(--red); }
+.h13-gone { position: relative; animation: var(--demo-fade) var(--demo-cycle) linear var(--demo-delay) infinite; }
+.h13-gone::after { content: '✕'; position: absolute; inset: 0; display: grid; place-items: center; color: #ff3b30; font-size: 1.3em; text-shadow: 0 0 .15em #000; animation: var(--demo-after) var(--demo-cycle) linear var(--demo-delay) infinite; }
+/* 돼지 저금통 움직이는 예시 */
+.pb-demo-seats { display: flex; justify-content: center; gap: 1em; } .pb-demo-seats .pb-score { font-size: 1.15em; }
+.pb-demo-cup { display: flex; align-items: center; justify-content: center; gap: .6em; padding: .35em; background: var(--panel2); border-radius: var(--r); }
+.pb-demo-cup .pb-cup { font-size: 1.2em; } .pb-demo-in { font-weight: 700; } .pb-demo-in .demo-swap > span { display: inline-block; }
+.pb-demo-line { text-align: center; margin: 0; } .pb-demo-line.big { font-size: 1.2em; font-weight: 700; } .pb-demo-line.strong { font-weight: 700; color: var(--amber); font-size: .92em; }
+/* 러시안 룰렛 움직이는 예시 */
+.demo .rr-ring { width: min(100%, 15em); font-size: .8em; } body.host .rules .demo .rr-ring { width: min(100%, calc(var(--demo-w) * .82)); }
+.rr-arrow-wrap { position: absolute; inset: 0; }
+.rr-demo-line { text-align: center; margin: 0; font-weight: 600; } .rr-demo-line small { color: var(--dim); font-weight: 400; } .rr-demo-line.bad { color: var(--red); }
+.rr-demo-envs { display: flex; flex-direction: column; align-items: center; gap: .15em; } .rr-demo-env small { color: var(--dim); }
