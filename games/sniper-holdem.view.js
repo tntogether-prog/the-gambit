@@ -1,7 +1,7 @@
 // 저격 홀덤 화면. 손패는 각자의 폰에만 보인다. 공용 화면에는 끝까지 간 사람의 손패만, 패를 열 때 나온다(포기한 사람의 손패는 어디에도 나오지 않는다).
 
-import { esc, attr, timer, urgent } from '../ui/dom.js';
-import { RANKS, RANK_NAME, SNIPE_MIN } from './sniper-holdem.logic.js';
+import { esc, attr, timer, urgent, demoHtml } from '../ui/dom.js';
+import { RANKS, RANK_NAME, SNIPE_MIN, createState, applyAction, publicView } from './sniper-holdem.logic.js';
 
 const nameOf = (v, id) => esc((v.seats.find((s) => s.id === id) || {}).name || '');
 const card = (text, cls = '') => `<i class="sh-card ${cls}">${text}</i>`;
@@ -227,4 +227,77 @@ export function phoneHtml(v, pv, x) {
   if (inHand && !live) return `${head}<div class="panel center"><p>이번 판은 포기했습니다</p></div>${foot}`;
   if (!mine) return `${head}<div class="panel center"><p>${nameOf(v, v.cur)} 님이 고르고 있습니다</p></div>${foot}`;
   return `${urgent(v.deadline)}${head}${v.phase === 'bet' ? betHtml(v, x) : snipeHtml(v, pv, x)}${foot}`;
+}
+
+// 규칙 안내의 움직이는 예시. 세 사람의 한 판을 규칙 파일로 그대로 진행한다(칩과 카드만 정해 준다).
+// 실제 게임에서는 손패가 본인 폰에만 보이고, 패를 열 때 끝까지 간 사람 것만 공개한다. 예시에서는 점선 카드로 처음부터 보여 준다.
+const DEMO_IDS = ['a', 'b', 'c'];
+const DEMO_STACK = { a: 55, b: 80, c: 45 };                            // 합이 180(60개씩 세 명)이 되게. B가 이 판을 이기면 생존선 90개를 넘는다
+const DEMO_HOLE = { a: [7, 2], b: [9, 3], c: [5, 6] };
+const DEMO_BOARD = [7, 7, 3, 9];
+
+function demoPlay() {
+  const st = createState({ players: DEMO_IDS.map((id) => ({ id, name: id.toUpperCase() })), seed: 1, now: 0 });
+  const stack = Object.fromEntries(DEMO_IDS.map((id) => [id, DEMO_STACK[id] - st.cfg.ante]));
+  Object.assign(st, {
+    seats: DEMO_IDS.slice(), dealer: 'a', cur: 'a', stack, hole: structuredClone(DEMO_HOLE), board: DEMO_BOARD.slice(), open: 2,
+    cap: Math.min(...Object.values(DEMO_STACK)), bet: Object.fromEntries(DEMO_IDS.map((id) => [id, st.cfg.ante])), high: st.cfg.ante,
+    inHand: DEMO_IDS.slice(), live: DEMO_IDS.slice(), opened: false, acted: {}, acts: [], snipes: [],
+  });
+  const act = (pid, a) => { const r = applyAction(st, pid, { ...a, h: st.hand, k: st.k }, { now: 0 }); if (!r.ok) throw new Error(`저격 홀덤 예시: ${r.error}`); };
+  const snap = () => JSON.parse(JSON.stringify(publicView(st)));
+  const s0 = snap();
+  act('a', { t: 'raise', n: 2 }); act('b', { t: 'call' }); act('c', { t: 'call' });
+  const s1 = snap();
+  act('a', { t: 'raise', n: 3 }); act('b', { t: 'call' }); act('c', { t: 'call' });
+  const s2 = snap();
+  act('a', { t: 'snipe', rank: 'triple', num: 9 }); act('b', { t: 'snipe', rank: 'triple', num: 7 }); act('c', { t: 'pass' });
+  const show = snap();
+  const before = { ...show.stack };
+  act('x', { t: 'force' });                                            // 결과를 다 보여 준 뒤: 생존선에 닿은 B가 남는 칩을 나눈다
+  const give = snap();
+  act('b', { t: 'give', g: { a: 1, c: 1 } });
+  const after = snap();                                                // 다음 판이 이미 열려 기본금을 냈으므로, 나눠 준 뒤의 칩은 gifts로 센다
+  const got = (after.gifts.find((x) => x.by === 'b') || { g: {} }).g;
+  const kept = Object.fromEntries(['a', 'c'].map((id) => [id, give.stack[id] + (got[id] || 0)]));
+  return { s0, s1, s2, show, before, give, after, got, kept };
+}
+
+export function rulesHtml() {
+  const d = demoPlay();
+  const sh = d.show.show;
+  const hands = sh && sh.hands;
+  const name = (id) => handName(hands[id].rank, hands[id].num);
+  if (d.s1.round !== 2 || d.s1.board.length !== 4 || d.s2.phase !== 'snipe' || sh.kind !== 'showdown' || sh.win.join() !== 'b' || sh.sniped.join() !== 'a'
+    || name('a') !== '7 트리플' || name('b') !== '9 투페어' || name('c') !== '7 원페어' || sh.reach.join() !== 'b'
+    || d.give.phase !== 'give' || d.give.give.left !== 2 || !d.after.safe.includes('b') || d.got.a !== 1 || d.got.c !== 1) throw new Error('저격 홀덤 예시: 결과가 어긋남');
+  const up = (id) => id.toUpperCase();
+  const swap = (a, b) => `<span class="demo-swap"><span class="demo-out">${a}</span><span class="demo-late">${b}</span></span>`;
+  const table = (open, pot, potTo = pot, fresh = '') => {
+    const cards = DEMO_BOARD.map((c, i) => (i < open ? card(c, i >= 2 ? fresh : '') : back())).join('');
+    return `<div class="sh-table sh-demo-table"><div class="sh-board">${cards}</div><div class="sh-pot"><span class="hint">판돈</span><b>${pot === potTo ? pot : swap(pot, potTo)}</b></div></div>`;
+  };
+  /** 한 사람의 줄: 이름, 손패(점선), 오른쪽 글. */
+  const row = (id, tag = '', { cls = '', tagCls = '' } = {}) => `<div class="sh-demo-row ${cls}"><b>${up(id)}</b><span class="sh-hole">${DEMO_HOLE[id].map((c) => card(c, 'hid')).join('')}</span><span class="sh-demo-tag ${tagCls}">${tag}</span></div>`;
+  const line = (html, cls = '') => `<p class="sh-demo-line ${cls}">${html}</p>`;
+  const shot = (s) => (s.pass ? `<b>${up(s.by)}</b> 지나감` : `<b>${up(s.by)}</b> 저격 → <b>${handName(s.rank, s.num)}</b>`);
+  const [s1, s2, s3] = d.show.snipes;
+  const acts = (round) => d.show.acts.filter((a) => a.round === round);
+  const betTag = (a) => (a.t === 'raise' ? `${a.n}개 더 · 모두 ${a.total}개` : `맞춤 · 모두 ${a.total}개`);
+  const betRows = (round) => acts(round).map((a, i) => row(a.by, betTag(a), { tagCls: i ? 'demo-late' : 'demo-in' })).join('');
+  const chips = (id) => `칩 ${swap(d.before[id], d.kept[id])}`;
+  return demoHtml([
+    { caption: '손패 2장은 나만 봅니다. 공용 카드 2장이 열리면 1차 베팅입니다.',
+      html: `${table(2, d.s0.pot, d.s1.pot)}${betRows(1)}${line('점선 카드는 본인 폰에만 보입니다', 'demo-after hint')}` },
+    { caption: '2장이 더 열리면 2차 베팅입니다. 첫 사람은 1개 이상 걸거나 포기합니다.',
+      html: `${table(4, d.s1.pot, d.s2.pot, 'demo-in')}${betRows(2)}` },
+    { caption: '족보는 공용 4장과 손패 2장으로 만듭니다. 지금은 A가 가장 높습니다.',
+      html: `${table(4, d.s2.pot)}${DEMO_IDS.map((id, i) => row(id, name(id), { tagCls: ['demo-in', 'demo-late', 'demo-late'][i], cls: id === 'a' ? 'sh-demo-top' : '' })).join('')}${line('트리플 › 투페어 › 원페어', 'demo-after hint')}` },
+    { caption: '패를 열기 전에 선부터 족보와 숫자를 부릅니다. 둘 다 맞아야 저격됩니다.',
+      html: `${table(4, d.s2.pot)}<ol class="sh-demo-shots"><li class="demo-in"><span>${shot(s1)}</span><em>빗나감 · B는 ${name('b')}</em></li><li class="sh-demo-hit demo-late"><span>${shot(s2)}</span><em>A 명중</em></li><li class="demo-after"><span>${shot(s3)}</span></li></ol>` },
+    { caption: '저격당한 족보는 꼴찌입니다. 남은 패 가운데 가장 높은 B가 판돈을 가져갑니다.',
+      html: `${table(4, sh.pot)}${row('a', `${name('a')} · 저격당해 꼴찌`, { tagCls: 'bad', cls: 'demo-fade' })}${row('b', `${name('b')} · +${sh.share.b}`, { cls: 'demo-win' })}${row('c', name('c'))}${line(`<b>B</b> 님이 ${name('b')}로 판돈 ${sh.pot}개`, 'demo-after strong')}` },
+    { caption: `칩이 생존선 ${d.show.line}개에 닿으면 내고 생존합니다. 남는 칩은 남은 사람에게 줍니다.`,
+      html: `<div class="sh-demo-chips">${DEMO_IDS.map((id) => `<div class="sh-demo-row"><b>${up(id)}</b><span>${id === 'b' ? swap(`칩 ${d.before.b}`, `${d.show.line}개 냄 · ${d.give.give.left}개 남음`) : chips(id)}</span><span class="sh-demo-tag ${id === 'b' ? 'ok demo-late' : 'demo-late'}">${id === 'b' ? '생존' : `+${d.got[id]}`}</span></div>`).join('')}</div>${line(`남는 ${d.give.give.left}개는 B가 A·C에게 1개씩 줍니다`, 'demo-late')}${line('끝까지 남은 한 사람이 탈락합니다', 'demo-after strong')}` },
+  ], { sec: 4.5, title: '움직이는 예시 · 손패는 예시에서만 보임' });
 }

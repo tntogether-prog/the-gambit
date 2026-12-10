@@ -1,7 +1,8 @@
 // 양면포커 화면. 두 사람의 앞면은 공용 화면과 모든 폰에 보이고, 뒷면은 자기 폰에만 보인다.
 // 정한 면(앞·뒤·양면)은 누구에게나 보인다. 뒷면 숫자는 그 면으로 승부해 공개한 판의 결과에만 나온다.
 
-import { esc, attr, timer, urgent } from '../ui/dom.js';
+import { esc, attr, timer, urgent, demoHtml } from '../ui/dom.js';
+import { createState, applyAction, publicView } from './double-sided-poker.logic.js';
 
 const nameOf = (v, id) => esc(v.names[id]);
 const otherOf = (v, id) => v.pids.find((x) => x !== id);
@@ -97,13 +98,66 @@ function statusText(v, x, short = false) {
 
 const deckText = (v) => (v.season === 3 ? '앞뒤가 다른 90장' : '앞 1~10 · 뒤는 홀짝이 반대 · 200장');
 
-/** 규칙 안내 화면에 붙는 예시: 같은 카드가 한 면으로는 이기고 양면으로는 지는 경우. */
+// 규칙 안내의 움직이는 예시. 세 판을 규칙 파일로 그대로 진행한다(카드만 정해 준다).
+// 실제 게임에서는 뒷면이 본인 폰에만 보인다. 예시에서는 점선 카드로 처음부터 보여 준다.
+const DEMO_CARDS = [
+  { a: { f: 6, b: 9 }, b: { f: 4, b: 7 } },                          // 1판(선 A): 둘 다 뒷면으로 승부
+  { a: { f: 8, b: 5 }, b: { f: 4, b: 3 } },                          // 2판(선 B): B가 앞면 4로 걸고 A가 양면 → 8·5 모두 4보다 커서 성공
+  { a: { f: 4, b: 5 }, b: { f: 8, b: 5 } },                          // 3판(선 A): A가 뒷면으로 걸고 B가 양면 → B의 5가 A의 5와 같아 실패
+];
+
+function demoPlay() {
+  const st = createState({ players: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], seed: 1, now: 0 });
+  Object.assign(st, { first: 'a', lead: 'a', cur: 'a', card: structuredClone(DEMO_CARDS[0]) });
+  const act = (pid, a) => { const r = applyAction(st, pid, { ...a, h: st.hand, k: st.k }, { now: 0 }); if (!r.ok) throw new Error(`양면포커 예시: ${r.error}`); };
+  const snap = () => JSON.parse(JSON.stringify(publicView(st)));
+  const next = (k) => { act('@host', { t: 'force' }); st.card = structuredClone(DEMO_CARDS[k]); };
+  const out = [];
+  out.push(snap());
+  act('a', { t: 'raise', n: 2, side: 'B' }); act('b', { t: 'call', side: 'B' });
+  out.push(snap());
+  next(1);
+  act('b', { t: 'raise', n: 1, side: 'F' }); act('a', { t: 'double' }); act('b', { t: 'open' });
+  out.push(snap());
+  next(2);
+  act('a', { t: 'raise', n: 1, side: 'B' }); act('b', { t: 'double' }); act('a', { t: 'open' });
+  out.push(snap());
+  return out;
+}
+
 export function rulesHtml() {
-  return `<div class="panel dp-example"><h4>예시 <span class="hint">· 내 카드가 앞 8, 뒤 5일 때</span></h4>
-    <div class="dp-ex"><span class="dp-pair">${face('앞', 8)}${face('뒤', 5, 'seen')}</span>
-      <ul><li>상대가 정한 숫자가 <b>6</b>이면: 앞면으로는 이기고, 뒷면이나 양면으로는 집니다.</li>
-      <li>상대가 정한 숫자가 <b>4</b>이면: 양면도 이깁니다(8과 5가 모두 4보다 큼).</li>
-      <li>상대가 정한 숫자가 <b>5</b>이면: 양면은 집니다(같은 숫자는 큰 것이 아님).</li></ul></div></div>`;
+  const [s0, h1, h2, h3] = demoPlay();
+  const [r1, r2, r3] = [h1.show, h2.show, h3.show];
+  if (r1.kind !== 'showdown' || r1.win !== 'a' || r1.nums.a !== 9 || r1.nums.b !== 7 || h2.lead !== 'b' || r2.kind !== 'double' || !r2.dbl.good || r2.win !== 'a'
+    || r2.bonus !== 10 || h3.lead !== 'a' || r3.kind !== 'double' || r3.dbl.good || r3.win !== 'a') throw new Error('양면포커 예시: 결과가 어긋남');
+  const C = DEMO_CARDS;
+  const swap = (a, b) => `<span class="demo-swap"><span class="demo-out">${a}</span><span class="demo-late">${b}</span></span>`;
+  /**
+   * 한 사람의 줄. on: 정한 면('F'·'B'·'D'). 뒷면은 점선(아직 본인만 앎)으로 두고, open이면 처음부터, reveal이면 결과가 나올 때 공개한다.
+   * 무엇이 공개되는지는 규칙 파일의 결과(show.backs)를 따른다.
+   */
+  const row = (id, card, { on = '', open = false, reveal = false, tag = '', tagCls = '', cls = '', lead = false } = {}) => {
+    const pick = (k) => (on === k || on === 'D' ? 'pick' : '');
+    const shown = face('뒤', card.b, pick('B'));
+    const back = open ? shown : reveal ? `<span class="demo-stack">${face('뒤', card.b, `hid ${pick('B')}`)}<span class="demo-after">${shown}</span></span>` : face('뒤', card.b, `hid ${pick('B')}`);
+    return `<div class="dp-demo-row ${cls}"><b>${id.toUpperCase()}${lead ? '<small>선</small>' : ''}</b><span class="dp-pair">${face('앞', card.f, pick('F'))}${back}</span><span class="dp-demo-tag ${tagCls}">${tag}</span></div>`;
+  };
+  const pot = (a, b = a) => `<p class="dp-demo-pot"><span class="hint">판돈</span> <b>${a === b ? a : swap(a, b)}</b></p>`;
+  const line = (html, cls = '') => `<p class="dp-demo-line ${cls}">${html}</p>`;
+  const tagOf = (v, id) => v.acts.filter((a) => a.by === id);
+  const [a1] = tagOf(h1, 'a'), [b2] = tagOf(h2, 'b'), [a2] = tagOf(h2, 'a'), [a3] = tagOf(h3, 'a'), [b3] = tagOf(h3, 'b');
+  return demoHtml([
+    { caption: '앞면은 모두가 보고 뒷면은 나만 봅니다. 앞뒤는 홀짝이 반대입니다.',
+      html: `${pot(s0.pot)}${row('a', C[0].a, { lead: true })}${row('b', C[0].b)}${line('점선 카드(뒷면)는 본인 폰에만 보입니다', 'demo-late hint')}` },
+    { caption: '처음 걸 때 앞·뒤 가운데 승부할 면을 정합니다. 정한 면은 바꾸지 못합니다.',
+      html: `${pot(s0.pot, r1.pot)}${row('a', C[0].a, { on: 'B', lead: true, tag: `뒷면으로 · ${a1.n}개 더`, tagCls: 'demo-in' })}${row('b', C[0].b, { on: 'B', tag: '뒷면으로 맞춤', tagCls: 'demo-late' })}${line('어느 면을 정했는지는 모두에게 보입니다', 'demo-after hint')}` },
+    { caption: '맞추면 바로 공개합니다. 정한 면의 숫자가 큰 쪽이 판돈을 가져갑니다.',
+      html: `${pot(r1.pot)}${row('a', C[0].a, { on: 'B', open: 'a' in r1.backs, lead: true, tag: `뒤 ${r1.nums.a}`, tagCls: 'demo-in', cls: 'demo-win' })}${row('b', C[0].b, { on: 'B', open: 'b' in r1.backs, tag: `뒤 ${r1.nums.b}`, tagCls: 'demo-in' })}${line(`${r1.nums.a} 대 ${r1.nums.b} · <b>A</b>가 판돈 ${r1.pot}개`, 'demo-after strong')}` },
+    { caption: '양면은 선의 첫 베팅에 두 배를 내고 답합니다. 두 숫자가 모두 커야 이깁니다.',
+      html: `${pot(s0.pot, r2.pot)}${row('b', C[1].b, { on: 'F', reveal: 'b' in r2.backs, lead: true, tag: `앞면으로 · ${b2.n}개 더`, tagCls: 'demo-in' })}${row('a', C[1].a, { on: 'D', reveal: 'a' in r2.backs, tag: `양면 · ${a2.n}개 냄`, tagCls: 'demo-late', cls: 'demo-win' })}${line(`${C[1].a.f}과 ${C[1].a.b}가 모두 ${C[1].b.f}보다 커서 성공 · <b>A</b>가 판돈 ${r2.pot}개와 칩 ${r2.bonus}개`, 'demo-after strong')}` },
+    { caption: '하나라도 같거나 작으면 양면은 집니다. 같은 숫자는 큰 것이 아닙니다.',
+      html: `${pot(s0.pot, r3.pot)}${row('a', C[2].a, { on: 'B', reveal: 'a' in r3.backs, lead: true, tag: `뒷면으로 · ${a3.n}개 더`, tagCls: 'demo-in', cls: 'demo-win' })}${row('b', C[2].b, { on: 'D', reveal: 'b' in r3.backs, tag: `양면 · ${b3.n}개 냄`, tagCls: 'demo-late' })}${line(`B의 ${C[2].b.b}가 A의 뒤 ${C[2].a.b}보다 크지 않아 실패 · <b>A</b>가 판돈 ${r3.pot}개`, 'demo-after strong')}` },
+  ], { sec: 4.5, title: '움직이는 예시 · 뒷면은 예시에서만 보임' });
 }
 
 export function publicHtml(v, x) {

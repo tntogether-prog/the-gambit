@@ -2,7 +2,8 @@
 // 가린 두 장은 그 사람의 폰에만 보인다. 공용 화면과 남의 폰에는 공개한 한 장과 더 받은 카드만 나온다.
 // 카드를 모두 여는 것은 포기하지 않은 사람끼리 가릴 때뿐이고, 포기한 사람의 가린 카드는 끝까지 나오지 않는다.
 
-import { esc, attr, timer, urgent } from '../ui/dom.js';
+import { esc, attr, timer, urgent, demoHtml } from '../ui/dom.js';
+import { createState, applyAction, publicView, sumOf } from './hit-stay.logic.js';
 
 const num = (c) => (c < 0 ? `−${-c}` : `${c}`);
 const card = (c, cls = '') => `<i class="hs-card ${cls}">${c === null ? '' : num(c)}</i>`;
@@ -212,4 +213,52 @@ export function phoneHtml(v, pv, x) {
     <div class="ip-ctl"><button class="btn primary wide" ${dis} data-send='${attr({ t: 'hit', ...base })}' data-clear="1">한 장 더 받기 (모두에게 보임)</button>
       <button class="btn warn wide" ${dis} data-send='${attr({ t: 'stay', ...base })}' data-clear="1">멈추기 (이번 판에는 더 받지 못함)</button></div>
     <p class="hint center">시간 안에 고르지 않으면 멈춘 것으로 합니다</p>${foot}`;
+}
+
+// 규칙 안내의 움직이는 예시. 세 사람의 한 판을 규칙 파일로 그대로 진행한다(한계 숫자와 카드만 정해 준다).
+// 실제 게임에서는 가린 두 장이 본인 폰에만 보인다. 예시에서는 점선 카드로 보여 준다.
+const DEMO_IDS = ['a', 'b', 'c'];
+const DEMO_CARDS = { a: [3, 4, -1], b: [5, 1, 2], c: [2, 6, 1] };
+
+function demoPlay() {
+  const st = createState({ players: DEMO_IDS.map((id) => ({ id, name: id.toUpperCase() })), seed: 1, now: 0 });
+  Object.assign(st, { seats: DEMO_IDS.slice(), dealer: 0, limit: 9, cards: structuredClone(DEMO_CARDS), deck: [1, 1, 3, 2] });   // 더 받는 카드: A는 2, C는 3
+  const act = (pid, a) => { const r = applyAction(st, pid, { ...a, h: st.hand, k: st.k }, { now: 0 }); if (!r.ok) throw new Error(`힛스테이 예시: ${r.error}`); };
+  const snap = () => JSON.parse(JSON.stringify(publicView(st)));
+  for (const id of DEMO_IDS) act(id, { t: 'open', i: 0 });
+  const s0 = snap();
+  act('a', { t: 'raise', n: 2 }); act('b', { t: 'call' }); act('c', { t: 'call' });
+  const s1 = snap();
+  act('a', { t: 'hit' }); act('b', { t: 'stay' }); act('c', { t: 'hit' });
+  const s2 = snap();
+  act('a', { t: 'stay' }); act('c', { t: 'stay' });
+  act('a', { t: 'check' }); act('b', { t: 'check' }); act('c', { t: 'fold' });
+  return { s0, s1, s2, end: snap(), cards: st.cards };
+}
+
+export function rulesHtml() {
+  const d = demoPlay();
+  const sh = d.end.show;
+  if (d.s1.phase !== 'hit' || sumOf(d.cards.c) <= 9 || sh.why !== 'count' || sh.win.join() !== 'a' || sh.pot !== d.s1.pot) throw new Error('힛스테이 예시: 결과가 어긋남');
+  const up = (id) => id.toUpperCase();
+  const swap = (a, b) => `<span class="demo-swap"><span class="demo-out">${a}</span><span class="demo-late">${b}</span></span>`;
+  const nums = (pot, potTo = pot) => `<div class="hs-nums"><div class="hs-limit"><span class="hint">한계</span><b>${d.s0.limit}</b></div><div class="hs-pot"><span class="hint">판돈</span><b>${pot === potTo ? pot : swap(pot, potTo)}</b></div></div>`;
+  /** 한 사람의 카드 줄. extra: 더 받은 카드와 그 효과, tag·tagCls: 오른쪽 글. */
+  const row = (id, { extra = [], tag = '', tagCls = '', cls = '' } = {}) => {
+    const [o, ...hid] = DEMO_CARDS[id];
+    return `<div class="hs-demo-row ${cls}"><b>${up(id)}</b><span class="hs-cards">${card(o)}${hid.map((c) => card(c, 'hid')).join('')}${extra.map(([c, k]) => card(c, k)).join('')}</span><span class="hs-demo-tag ${tagCls}">${tag}</span></div>`;
+  };
+  const line = (html, cls = '') => `<p class="hs-demo-line ${cls}">${html}</p>`;
+  const hitOf = (id) => d.cards[id][3];
+  const sum = (id) => sumOf(d.cards[id]);
+  return demoHtml([
+    { caption: '한계 숫자를 뽑고 세 장씩 받습니다. 한 장만 공개하고 두 장은 나만 봅니다.',
+      html: `${nums(d.s0.pot)}${DEMO_IDS.map((id) => row(id)).join('')}${line('점선 카드는 본인 폰에만 보입니다', 'demo-late hint')}` },
+    { caption: '베팅은 선부터 넘기기·더 걸기·맞추기·포기 가운데 하나를 고릅니다.',
+      html: `${nums(d.s0.pot, d.s1.pot)}${row('a', { tag: '2개 더', tagCls: 'demo-in' })}${row('b', { tag: '맞춤', tagCls: 'demo-late' })}${row('c', { tag: '맞춤', tagCls: 'demo-late' })}` },
+    { caption: '선부터 한 장 더 받거나 멈춥니다. 더 받은 카드는 모두에게 보입니다.',
+      html: `${nums(d.s1.pot)}${row('a', { extra: [[hitOf('a'), 'demo-in']], tag: `합 ${sum('a')}`, tagCls: 'demo-after' })}${row('b', { tag: `멈춤 · 합 ${sum('b')}`, tagCls: 'demo-late' })}${row('c', { extra: [[hitOf('c'), 'demo-late']], tag: `합 ${sum('c')} 넘음`, tagCls: 'demo-after bad' })}` },
+    { caption: '한계를 넘지 않고 가장 큰 쪽이 가져갑니다. 합이 같으면 카드가 많은 쪽입니다.',
+      html: `${nums(d.s1.pot)}${row('a', { extra: [[hitOf('a'), '']], tag: `합 ${sum('a')} · 4장`, cls: 'demo-win' })}${row('b', { tag: `합 ${sum('b')} · 3장` })}${row('c', { extra: [[hitOf('c'), '']], tag: '포기', tagCls: 'demo-in bad', cls: 'hs-demo-fold' })}${line(`합 ${sum('a')}로 같아 카드가 많은 <b>A</b>가 판돈 ${sh.pot}개`, 'demo-after strong')}` },
+  ], { sec: 4.5, title: '움직이는 예시 · 가린 카드는 예시에서만 보임' });
 }

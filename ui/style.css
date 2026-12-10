@@ -440,8 +440,6 @@ body.phone .ip-duel { gap: .3em; } body.phone .ip-card { font-size: 2em; } body.
 .dp-nums { display: flex; flex-direction: column; align-items: center; gap: .2em; } body.phone .dp-nums.row { flex-direction: row; align-items: baseline; gap: .7em; } body.phone .dp-nums .ip-stack b { font-size: 1.25em; }
 .dp-choose { display: grid; grid-template-columns: auto 1fr 1fr; gap: .4em; align-items: center; } .dp-choose .btn { min-height: 2.5em; padding: .3em .5em; } .dp-choose .btn.on { border-color: var(--amber); color: var(--amber); } .dp-choose .btn b { font-size: 1.2em; }
 .dp-locked { margin: 0; } .dp-locked b { color: var(--amber); } .dp-note p { margin: 0; } .dp-dbl { border-color: color-mix(in srgb, var(--amber) 55%, transparent); }
-.dp-example { min-width: 0; } .dp-ex { display: flex; gap: 1em; align-items: center; } .dp-ex ul { display: flex; flex-direction: column; gap: .35em; font-size: .9em; min-width: 0; } .dp-ex b { color: var(--amber); }
-body.host .dp-example { width: 21em; max-width: 100%; } body.host .dp-example .dp-card { font-size: 2em; } body.host .dp-ex { flex-direction: column; align-items: flex-start; }
 body.phone .dp-duel .side { padding: .45em .3em; } body.phone .dp-duel .tag { font-size: .72em; }
 .final.g-double-sided-poker { font-size: .85em; } body.host .final .dp-card { font-size: 2em; }
 
@@ -870,3 +868,30 @@ body.host .rules .demo .hx-stack { width: var(--demo-w); }
 .rr-arrow-wrap { position: absolute; inset: 0; }
 .rr-demo-line { text-align: center; margin: 0; font-weight: 600; } .rr-demo-line small { color: var(--dim); font-weight: 400; } .rr-demo-line.bad { color: var(--red); }
 .rr-demo-envs { display: flex; flex-direction: column; align-items: center; gap: .15em; } .rr-demo-env small { color: var(--dim); }
+/* 힛스테이 움직이는 예시 */
+.demo .hs-nums { margin: 0; gap: .4em; } .demo .hs-nums > div { flex-direction: row; justify-content: center; align-items: baseline; gap: .4em; padding: .1em .4em; } .demo .hs-nums b, body.host .rules .demo .hs-nums b { font-size: 1.4em; line-height: 1.1; }
+.hs-demo-row { display: grid; grid-template-columns: 1.3em minmax(0, 1fr) auto; align-items: center; gap: .5em; padding: .12em .5em; background: var(--panel2); border: 2px solid transparent; border-radius: .5em; }
+.hs-demo-row .hs-cards { grid-area: auto; flex-wrap: nowrap; } .demo .hs-card, body.host .rules .demo .hs-card { font-size: 1.05em; } .hs-demo-tag { font-weight: 700; white-space: nowrap; } .hs-demo-tag.bad { color: var(--red); }
+.hs-demo-fold .hs-cards { opacity: .45; }
+.hs-demo-row.demo-win { position: relative; } .hs-demo-row.demo-win::before { content: ''; position: absolute; inset: -2px; border: 2px solid var(--mint); border-radius: .5em; animation: var(--demo-after) var(--demo-cycle) linear var(--demo-delay) infinite; }
+.hs-demo-line { text-align: center; margin: 0; } .hs-demo-line.strong { font-weight: 700; color: var(--amber); }
+body.host .rules-body.split:has(.hs-demo-row, .sh-demo-row) .rule-list { font-size: .84em; gap: .3em; }   /* 힛스테이·저격 홀덤은 규칙 글이 길어 예시와 나란히 두면 노트북 화면에서 버튼 줄에 닿는다 */
+/* 저격 홀덤 움직이는 예시 */
+.demo .sh-demo-table { gap: 1em; padding: 0; } .demo .sh-board, body.host .rules .demo .sh-board { font-size: 1.8em; } .demo .sh-pot { min-width: 0; } .demo .sh-pot > b, body.host .rules .demo .sh-pot > b { font-size: 1.6em; }
+.demo .sh-card.hid { border-style: dashed; border-color: #b0791a; background: #fff3d6; }
+.sh-demo-row { display: grid; grid-template-columns: 1.3em auto minmax(0, 1fr); align-items: center; gap: .5em; padding: .12em .5em; background: var(--panel2); border: 2px solid transparent; border-radius: .5em; }
+.demo .sh-demo-row .sh-hole, body.host .rules .demo .sh-demo-row .sh-hole { font-size: 1.05em; min-height: 0; }
+.sh-demo-tag { font-weight: 700; text-align: right; white-space: nowrap; } .sh-demo-tag.bad { color: var(--red); } .sh-demo-tag.ok { color: var(--mint); } .sh-demo-top .sh-demo-tag { color: var(--amber); }
+.sh-demo-row.demo-win { position: relative; } .sh-demo-row.demo-win::before { content: ''; position: absolute; inset: -2px; border: 2px solid var(--mint); border-radius: .5em; animation: var(--demo-after) var(--demo-cycle) linear var(--demo-delay) infinite; }
+.sh-demo-line { text-align: center; margin: 0; } .sh-demo-line.strong { font-weight: 700; color: var(--amber); }
+.sh-demo-shots { display: flex; flex-direction: column; gap: .3em; } .sh-demo-shots li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 .5em; padding: .25em .6em; background: var(--panel2); border: 1px solid transparent; border-radius: .5em; } .sh-demo-shots li > span { white-space: nowrap; } .sh-demo-shots li em { margin-left: auto; font-style: normal; font-size: .86em; color: var(--dim); white-space: nowrap; } .sh-demo-shots li.sh-demo-hit { border-color: var(--red); } .sh-demo-shots li.sh-demo-hit em { color: var(--red); font-weight: 700; font-size: 1em; }
+.sh-demo-chips { display: flex; flex-direction: column; gap: .35em; }
+/* 양면포커 움직이는 예시 */
+.dp-demo-pot { text-align: center; margin: 0; } .dp-demo-pot b { font-size: 1.5em; color: var(--amber); font-variant-numeric: tabular-nums; }
+.dp-demo-row { display: grid; grid-template-columns: 1.6em auto minmax(0, 1fr); align-items: center; gap: .6em; padding: .2em .5em; background: var(--panel2); border: 2px solid transparent; border-radius: .5em; }
+.dp-demo-row > b { display: flex; flex-direction: column; align-items: center; line-height: 1.1; } .dp-demo-row > b small { font-size: .7em; color: var(--amber); }
+.demo .dp-card, body.host .rules .demo .dp-card { font-size: 1.15em; border-width: 2px; }
+.demo .dp-card.hid { border-style: dashed; border-color: #b0791a; background: #fff3d6; }
+.dp-demo-tag { font-weight: 700; text-align: right; white-space: nowrap; } .dp-demo-tag.bad { color: var(--red); }
+.dp-demo-row.demo-win { position: relative; } .dp-demo-row.demo-win::before { content: ''; position: absolute; inset: -2px; border: 2px solid var(--mint); border-radius: .5em; animation: var(--demo-after) var(--demo-cycle) linear var(--demo-delay) infinite; }
+.dp-demo-line { text-align: center; margin: 0; } .dp-demo-line.strong { font-weight: 700; color: var(--amber); }
