@@ -7,8 +7,10 @@ const rectName = (r) => (r[0] === r[1] ? r[0] : `${r[0]}–${r[1]}`);
 /** 숫자 뒤에 붙는 조사. 2, 4, 5, 9로 끝나는 수는 받침 없이 읽히므로 '가', 나머지는 '이'. */
 const iGa = (n) => ([2, 4, 5, 9].includes(Math.abs(n) % 10) ? '가' : '이');
 const eunNeun = (n) => ([2, 4, 5, 9].includes(Math.abs(n) % 10) ? '는' : '은');
-/** 칸에 적는 글자. 0은 빈칸, 음수는 긴 빼기표로 적는다. */
-const numText = (n) => (n === 0 ? '' : n < 0 ? `−${-n}` : String(n));
+/**
+ * 칸에 적는 글자. 0도 0이라고 적는다(사용자 의견 12/11: 비워 두니 칸이 없는 곳인지 0인지 알 수 없었다. 흐린 글씨로 적는다). 음수는 긴 빼기표로 적는다.
+ */
+const numText = (n) => (n < 0 ? `−${-n}` : String(n));
 
 export function gridHtml(grid, cls = '') {
   const cols = grid[0].length;
@@ -72,9 +74,11 @@ function unitsHtml(v, x) {
     const out = v.phase === 'q' && (v.out || []).includes(u.id);       // 이 문제에 틀려서 더 낼 수 없다(낸 숫자는 보여 주지 않는다)
     const ready = !v.q && (v.ready || []).includes(u.id);              // 풀이를 다 보고 "준비 완료"를 눌렀다
     const dots = Array.from({ length: v.need }, (_, i) => `<i class="dot ${i < u.score ? 'on' : ''}"></i>`).join('');
-    return `<li class="${u.pass || u.fill ? 'pass' : ''} ${u.members.includes(x.me) ? 'me' : ''}">
+    // 그만둔 사람과 자리를 비운 사람(폰 연결이 끊김)은 흐리게 그리고 표시를 붙인다. 이 사람들은 기다리지 않는다.
+    const gone = !u.pass && !u.fill && (u.quit ? '그만둠' : u.away ? '자리 비움' : '');
+    return `<li class="${u.pass || u.fill ? 'pass' : ''} ${gone ? 'gone' : ''} ${u.members.includes(x.me) ? 'me' : ''}">
       <span class="who">${esc(u.name)}</span><span class="dots">${dots}</span>
-      ${u.pass ? `<span class="tag ok">${u.pass}번째 통과</span>` : u.fill ? '<span class="tag ok">채움</span>' : ready ? '<span class="tag ok">준비</span>' : out ? '<span class="tag bad">오답</span>' : lock ? `<span class="tag bad">잠금 ${timer(v.locks[u.id], x.now)}</span>` : ''}
+      ${gone ? `<span class="tag quiet">${gone}</span>` : u.pass ? `<span class="tag ok">${u.pass}번째 통과</span>` : u.fill ? '<span class="tag ok">채움</span>' : ready ? '<span class="tag ok">준비</span>' : out ? '<span class="tag bad">오답</span>' : lock ? `<span class="tag bad">잠금 ${timer(v.locks[u.id], x.now)}</span>` : ''}
     </li>`;
   }).join('')}</ul>`;
 }
@@ -96,11 +100,24 @@ export function publicHtml(v, x) {
   return `${head}<div class="g-cols">${body}<aside>${unitsHtml(v, x)}</aside></div>${gapCount(v, x)}`;
 }
 
-/** 공용 화면이 소리 내어 읽을 안내. key가 바뀔 때 한 번 읽는다. 시작할 때 준비된 문제 수를 알리고, 모두 틀려 닫힌 문제는 정답을 알린다. */
+/**
+ * 공용 화면이 소리 내어 읽을 안내. key가 바뀔 때 한 번 읽는다. 시작을 알리고, 모두 틀려 닫힌 문제는 정답을 알린다.
+ * 시작 안내는 한 문장이다(사용자 의견 12/11: 게임이 시작된 뒤에도 음성이 이어졌다. 전에는 문제 수와 기회 수까지 읽어서
+ * 첫 문제 앞의 3초를 넘겨 문제 위로 겹쳤다). 문제 수는 화면의 "문제 n / 30"과 카운트다운 아래에 그대로 나온다.
+ */
 export function announce(v) {
-  if (v.phase === 'gap' && v.qNo === 0) return { key: 'start', text: `네모 세기를 시작합니다. 문제는 모두 ${v.total}개 준비되어 있습니다.${v.attempts === 1 ? ' 기회는 문제마다 한 번입니다.' : ''}` };
+  if (v.phase === 'gap' && v.qNo === 0) return { key: 'start', text: '네모 세기를 시작합니다.' };
   if (!v.q && v.last && v.last.why === 'allwrong') return { key: `allwrong${v.last.qi}`, text: `모두 오답입니다. 정답은 ${v.last.answer}개입니다.` };
   return null;
+}
+
+/**
+ * 공용 화면의 "참가자 빼기"에 띄울 사람들: 아직 겨루는 중인 참가자(통과하지 않았고 그만두지 않은 사람).
+ * 돌려주는 값: [{ uid, name, note }]. note는 이름 옆에 붙는 상태('자리 비움' 등)다.
+ */
+export function dropList(v) {
+  if (v.phase === 'over') return [];
+  return v.units.filter((u) => !u.pass && !u.fill && !u.quit).flatMap((u) => u.members.map((uid) => ({ uid, name: u.members.length > 1 ? null : u.name, note: u.away ? '자리 비움' : '' })));
 }
 
 /** 공용 화면의 "대신 진행" 버튼이 지금 하는 일. 문제 도중에는 그 문제를 닫으므로 두 번 눌러야 실행된다. */
@@ -122,28 +139,41 @@ export function rulesHtml() {
   const pos = (name) => [Number(name.slice(1)) - 1, name.charCodeAt(0) - 65];
   const mini = (rect) => {
     const [r1, c1] = pos(rect[0]), [r2, c2] = pos(rect[1]);
-    const cells = grid.map((row, r) => row.map((n, c) => `<span class="sq-c ${n === 0 ? 'zero' : ''} ${r >= r1 && r <= r2 && c >= c1 && c <= c2 ? 'on' : ''}">${n === 0 ? '' : n}</span>`).join('')).join('');
+    const cells = grid.map((row, r) => row.map((n, c) => `<span class="sq-c ${n === 0 ? 'zero' : ''} ${r >= r1 && r <= r2 && c >= c1 && c <= c2 ? 'on' : ''}">${numText(n)}</span>`).join('')).join('');
     return `<figure class="sq-mini"><div class="sq-minigrid" style="--cols:${grid[0].length}">${cells}</div><figcaption>${rectName(rect)}</figcaption></figure>`;
   };
   return `<div class="panel sq-example"><h4>예시 문제</h4>
     <div class="sq-target">목표 숫자 <b>${target}</b></div>${gridHtml(grid)}
     <p>합이 ${target}${iGa(target)} 되는 직사각형은 아래 ${rects.length}개 → 정답 <b>${rects.length}</b></p>
     <div class="sq-minis">${rects.map(mini).join('')}</div>
-    <p class="hint">A1–B1처럼 빈칸이 끼어도 합이 맞으면 셉니다. 본게임은 3×3 판부터 시작합니다.</p></div>`;
+    <p class="hint">A1–B1처럼 0이 끼어 있어도 합이 맞으면 셉니다.</p></div>`;
 }
 
 export const localKey = (v) => `sq:${v.qNo}:${v.phase}`;
 
 export function reduceLocal(local, msg) {
   const n = local.n || '';
+  if (msg.k === 'quit?') return { n, ask: true };                       // "이 게임 그만하기"를 눌렀다: 한 번 더 묻는다
+  if (msg.k === 'quit-no') return { n };
   if (msg.k === 'd') return { n: n.length >= 3 ? n : n === '0' ? msg.d : n + msg.d };
   if (msg.k === 'bs') return { n: n.slice(0, -1) };
   return { n: '' };
 }
 
+/**
+ * 폰 맨 아래의 "이 게임 그만하기"(12/11 실전: 도중에 그만두는 사람을 처리할 길이 없어 진행이 막혔다).
+ * 잘못 누르지 않게 한 번 더 묻는다. 그만두면 이 게임에서는 통과하지 못하고, 남은 사람들은 이 사람을 기다리지 않는다.
+ */
+function quitHtml(x) {
+  if (!x.local.ask) return `<button class="btn ghost small sq-quit" data-ui='${attr({ k: 'quit?' })}'>이 게임 그만하기</button>`;
+  return `<div class="panel sq-quit-ask"><p>이 게임을 그만할까요? 그만두면 이 게임에는 다시 들어올 수 없고, 통과하지 못한 것으로 끝납니다.</p>
+    <div class="row"><button class="btn" data-ui='${attr({ k: 'quit-no' })}'>계속하기</button><button class="btn danger" ${x.busy ? 'disabled' : ''} data-send='${attr({ t: 'quit' })}' data-clear="1">그만하기</button></div></div>`;
+}
+
 export function phoneHtml(v, pv, x) {
   const mine = v.units.find((u) => u.id === pv.unit);
   if (pv.passed) return `<div class="panel center"><p class="big">통과했습니다</p><p class="hint">${mine.pass}번째 통과 · 남은 사람들이 끝날 때까지 기다려 주세요</p></div>${unitsHtml(v, x)}`;
+  if (pv.quit) return `<div class="panel center"><p class="big">이 게임에서 빠졌습니다</p><p class="hint">남은 사람들이 끝날 때까지 기다려 주세요 · 다음 게임에는 그대로 참가할 수 있습니다</p></div>${unitsHtml(v, x)}`;
   if (!v.q) {
     const box = v.last ? `<div class="panel sq-last"><p class="big">${lastLine(v)}</p>${solutionHtml(v.last, 24)}</div>` : `<div class="panel center"><p class="big">곧 첫 문제가 공개됩니다</p><p class="hint">문제는 모두 ${v.total}개 준비되어 있습니다</p></div>`;
     // 풀이를 다 봤으면 "준비 완료"를 누른다. 통과하지 않은 사람이 모두 누르면 남은 시간을 기다리지 않고 바로 3, 2, 1로 넘어간다. 누르지 않아도 시간이 되면 넘어간다.
@@ -152,7 +182,7 @@ export function phoneHtml(v, pv, x) {
       : pv.ready ? `<p class="hint center sq-ready-note">준비 완료 · 다른 사람을 기다리는 중 (${count}) · ${timer(v.gapUntil, x.now, 'calm')} 뒤 다음 문제</p>`
         : `<button class="btn primary wide sq-ready" ${x.busy ? 'disabled' : ''} data-send='${attr({ t: 'ready', q: v.qNo - 1 })}'>준비 완료</button>
            <p class="hint center sq-ready-note">모두 누르면 바로 다음 문제로 넘어갑니다 (${count}) · 누르지 않아도 ${timer(v.gapUntil, x.now, 'calm')} 뒤에 넘어갑니다</p>`;
-    return `${box}${ready}${unitsHtml(v, x)}${gapCount(v, x)}`;
+    return `${box}${ready}${unitsHtml(v, x)}${v.phase === 'gap' ? quitHtml(x) : ''}${gapCount(v, x)}`;
   }
   const locked = pv.lockUntil > x.now;
   const out = !!pv.out;                                                 // 이 문제의 기회를 다 썼다
@@ -163,7 +193,7 @@ export function phoneHtml(v, pv, x) {
     const tried = pv.lastTry && pv.lastTry.qi === v.qNo - 1 && !pv.lastTry.ok ? `낸 답 ${pv.lastTry.n}${eunNeun(pv.lastTry.n)} ` : '';
     return `<div class="sq-phone">${head}
       <div class="panel bad center"><p>${tried}오답입니다. 이 문제에는 다시 낼 수 없습니다</p></div>
-      <p class="hint center">누가 맞히거나 남은 사람이 모두 틀리면 다음 문제로 넘어갑니다 · 내 정답 ${mine.score} / ${v.need}</p></div>`;
+      <p class="hint center">누가 맞히거나 남은 사람이 모두 틀리면 다음 문제로 넘어갑니다 · 내 정답 ${mine.score} / ${v.need}</p>${quitHtml(x)}</div>`;
   }
   // 숫자판은 두 줄이다. 큰 판이 나와도 판과 숫자판이 한 화면에 들어오게 하려는 것이다.
   return `<div class="sq-phone">${locked ? '' : urgent(v.q.deadline)}
@@ -173,5 +203,6 @@ export function phoneHtml(v, pv, x) {
     <div class="sq-entry"><output class="sq-n">${n === '' ? '<i>개수</i>' : esc(n)}</output>
       <button class="btn primary" ${n === '' || locked || x.busy ? 'disabled' : ''} data-send='${attr({ t: 'answer', q: v.qNo - 1, n: Number(n) })}' data-clear="1">제출</button></div>
     <div class="keypad">${['1', '2', '3', '4', '5'].map(key).join('')}<button class="key" data-ui='${attr({ k: 'bs' })}'>←</button>${['6', '7', '8', '9', '0'].map(key).join('')}<button class="key word" data-ui='${attr({ k: 'clr' })}'>지움</button></div>
+    ${quitHtml(x)}
   </div>`;
 }
