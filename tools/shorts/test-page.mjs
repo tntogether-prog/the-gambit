@@ -26,6 +26,10 @@ for (const [name, vp] of [['wide', { width: 1280, height: 900 }], ['phone', { wi
   await page.click('#black-white .cue[data-k="3"]');
   await page.waitForTimeout(1500);
   const after = await page.evaluate(() => { const v = document.querySelector('#black-white video'); return { t: Number(v.currentTime.toFixed(1)), paused: v.paused, on: [...document.querySelectorAll('#black-white .cue')].findIndex((c) => c.classList.contains('on')) }; });
+  await page.click('#gyeol-hap-mg .cue[data-k="4"]');
+  await page.waitForTimeout(1500);
+  const mgAfter = await page.evaluate(() => { const v = document.querySelector('#gyeol-hap-mg video'); return { t: Number(v.currentTime.toFixed(1)), paused: v.paused, on: [...document.querySelectorAll('#gyeol-hap-mg .cue')].findIndex((c) => c.classList.contains('on')), otherPaused: document.querySelector('#black-white video').paused }; });
+  console.log(name, '방송식', JSON.stringify(mgAfter));
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   console.log(name, JSON.stringify({ meta, after, overflow }));
   await page.evaluate(() => { for (const v of document.querySelectorAll('video')) v.pause(); window.scrollTo(0, 0); });
