@@ -131,6 +131,9 @@ body.host section.rules .rule-list { font-size: .92em; gap: .38em; }
 .sheet { position: fixed; inset: 0; z-index: 25; overflow-y: auto; -webkit-overflow-scrolling: touch; background: var(--bg); padding: 0 1em 1.5em; display: flex; flex-direction: column; gap: .8em; max-width: 520px; margin: 0 auto; }
 .sheet-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: .6em; padding: .7em 0 .5em; background: var(--bg); border-bottom: 1px solid var(--line); font-size: 1.1em; }
 body.sheet-open { overflow: hidden; }
+/* 폰 게임 설명 맨 아래의 "자세한 규칙 보기": 읽어 주지 않는 전체 규칙(동점, 시간 초과 등)을 눌렀을 때만 펼친다 */
+.rule-more { display: flex; flex-direction: column; gap: .6em; align-items: flex-start; border-top: 1px solid var(--line); padding-top: .7em; }
+.rule-more .rule-detail { font-size: .88em; color: var(--dim); }
 /* 공용 화면의 확인 줄: 되돌릴 수 없는 버튼을 처음 누르면 아래 줄이 이렇게 바뀐다 */
 .controls.ask { align-items: center; background: color-mix(in srgb, var(--red) 16%, var(--bg)); border-top-color: var(--red); }
 .controls.ask .ask-text { margin-right: auto; }

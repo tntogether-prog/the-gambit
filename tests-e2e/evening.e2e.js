@@ -688,9 +688,18 @@ async function startGame(title, players) {
     await p0.waitForSelector('.sheet .rule-list li');
     assert.ok((await p0.$$eval('.sheet .rule-list li', (els) => els.length)) >= 3);
     await shot(p0, 'phone-rules-sheet');
+    // 맨 아래 "자세한 규칙 보기": 읽어 주지 않는 전체 규칙(동점, 시간 초과 등)은 눌렀을 때만 펼쳐진다
+    const shortCount = await p0.$$eval('.sheet .rule-list li', (els) => els.length);
+    assert.equal(await p0.$$eval('.sheet .rule-detail li', (els) => els.length), 0, '자세한 규칙은 접힌 채로 열린다');
+    await p0.click('.sheet button:has-text("자세한 규칙 보기")');
+    await p0.waitForSelector('.sheet .rule-detail li');
+    assert.ok((await p0.$$eval('.sheet .rule-detail li', (els) => els.length)) > shortCount, '자세한 규칙이 읽는 문구보다 길다');
+    await shot(p0, 'phone-rules-sheet-detail');
+    await p0.click('.sheet button:has-text("자세한 규칙 접기")');
+    await p0.waitForSelector('.sheet .rule-detail', { state: 'detached' });
     await p0.click('.sheet button:has-text("닫고 게임으로")');
     await p0.waitForSelector('.sheet', { state: 'detached' });
-    log('  폰 게임 중: 위쪽에 게임 이름, "게임 설명"으로 규칙 열고 닫기');
+    log('  폰 게임 중: 위쪽에 게임 이름, "게임 설명"으로 규칙 열고 닫기, "자세한 규칙 보기"로 전체 규칙 펼치고 접기');
   } else {
     await hostClick('지금 시작');
     await host.waitForFunction(() => window.__engine.s.phase === 'play');

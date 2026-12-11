@@ -11,7 +11,7 @@ import { sound, primeSound } from './sound.js';
 import { VIEWS } from './views.js';
 
 const app = document.getElementById('app');
-const ui = { stage: 'boot', error: null, local: {}, localKey: null, toast: null, toastKey: null, busyName: false, awake: false, sheet: false };
+const ui = { stage: 'boot', error: null, local: {}, localKey: null, toast: null, toastKey: null, busyName: false, awake: false, sheet: false, more: false };
 let conn = null, session = null, code = '';
 
 async function boot() {
@@ -46,6 +46,7 @@ function render() {
   document.body.classList.toggle('is-holding', !!hold);
   if (ui.sheet && !(session && session.pub && session.pub.game && (session.pub.phase === 'play' || session.pub.phase === 'result'))) ui.sheet = false;   // 게임이 끝나 대기실로 가면 설명 창을 닫는다
   document.body.classList.toggle('sheet-open', ui.sheet);
+  if (ui.more && !ui.sheet && !(session && session.pub && session.pub.phase === 'rules')) ui.more = false;   // 설명을 닫거나 규칙 안내를 떠나면 자세한 규칙은 다시 접는다
   morph(app, html());
   settleHold();
 }
@@ -122,10 +123,15 @@ function runHtml() {
   return `${bar}${gameBar}${paused}<main class="phone phase-${pub.phase}">${phaseHtml(pub, priv, x, mine)}</main>${sheet}${toast}`;
 }
 
-/** 게임 설명: 요약, 규칙 목록, 예시(있는 게임만). 규칙 안내 화면과 게임 중의 "게임 설명"이 같이 쓴다. */
+/**
+ * 게임 설명: 요약, 규칙 목록, 예시(있는 게임만). 규칙 안내 화면과 게임 중의 "게임 설명"이 같이 쓴다.
+ * 맨 아래 "자세한 규칙 보기"를 누르면 읽어 주지 않는 전체 규칙(meta.detail: 동점, 시간 초과, 한도 등)이 펼쳐진다.
+ */
 function rulesContent(meta) {
   const example = VIEWS[meta.id].rulesHtml ? VIEWS[meta.id].rulesHtml() : '';
-  return `<p>${esc(meta.summary)}</p><ol class="rule-list">${meta.rules.map((r) => `<li>${esc(r)}</li>`).join('')}</ol>${example}`;
+  const more = !(meta.detail && meta.detail.length) ? '' : `<div class="rule-more"><button class="btn small" data-act="more" aria-expanded="${ui.more ? 'true' : 'false'}">${ui.more ? '자세한 규칙 접기' : '자세한 규칙 보기 (동점, 시간 초과 등)'}</button>
+    ${ui.more ? `<ol class="rule-list rule-detail">${meta.detail.map((r) => `<li>${esc(r)}</li>`).join('')}</ol>` : ''}</div>`;
+  return `<p>${esc(meta.summary)}</p><ol class="rule-list">${meta.rules.map((r) => `<li>${esc(r)}</li>`).join('')}</ol>${example}${more}`;
 }
 
 /** 규칙 안내의 "준비됐어요" 줄. 이번 게임 참가자에게만 버튼이 있고, 관전하는 사람은 명수만 본다. */
@@ -239,6 +245,7 @@ app.addEventListener('click', (ev) => {
   if (kind === 'rulesOk' && session.pub.rules) session.send('rulesOk', { on: !session.pub.rules.ok.includes(session.uid) });
   if (kind === 'sheet') ui.sheet = true;
   if (kind === 'sheet-close') ui.sheet = false;
+  if (kind === 'more') ui.more = !ui.more;
   if (kind === 'tap') session.send('tap', {});
   if (kind === 'ring') demoAlert();                                   // 경고를 시험 삼아 울린다(깜빡임, 진동, 소리)
   if (kind === 'sense') {
