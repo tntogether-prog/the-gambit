@@ -61,19 +61,19 @@ async function boot() {
  * 공용 화면 자신의 연결이 끊긴 동안에는 폰들의 상태를 알 수 없으므로 세지 않고, 다시 붙은 뒤부터 새로 센다.
  */
 const offSince = {};                                    // uid → 끊긴 것을 처음 본 시각
-let awaySent = { gid: null, on: {} };                   // 이 게임에서 엔진에 알려 둔 상태
 function watchAway() {
   const pub = engine && engine.pub;
   const game = pub && pub.phase === 'play' && pub.game && !engine.yielded && engine.connected ? pub.game : null;
   if (!game || !GAMES.get(game.id).meta.away) { for (const uid of Object.keys(offSince)) delete offSince[uid]; return; }
-  if (awaySent.gid !== game.gid) awaySent = { gid: game.gid, on: {} };
   if (pub.paused) return;                                // 일시정지 중에는 엔진이 게임 입력을 받지 않는다. 풀린 뒤에 알린다
+  const known = (engine.s.game && engine.s.game.st.away) || {};   // 게임이 지금 자리 비움으로 알고 있는 사람들(이런 게임은 상태의 away 칸에 적어 둔다). 공용 화면을 새로고침해도 여기서 이어진다
   const now = Date.now();
   for (const uid of game.players) {
     if (ui.online[uid]) delete offSince[uid]; else if (!offSince[uid]) offSince[uid] = now;
-    const away = !ui.online[uid] && now - offSince[uid] >= (CONFIG.engine.awayMs || 20000);
-    if (away === !!awaySent.on[uid]) continue;
-    if (engine.command('game.away', { uid, on: away }).ok) awaySent.on[uid] = away;
+    // 붙어 있으면 자리 비움을 푼다. 끊긴 지 awayMs가 지났으면 자리 비움으로 알린다. 끊긴 지 얼마 안 됐으면 아직 건드리지 않는다
+    const want = ui.online[uid] ? false : now - offSince[uid] >= (CONFIG.engine.awayMs || 20000) ? true : null;
+    if (want === null || want === !!known[uid]) continue;
+    engine.command('game.away', { uid, on: want });
   }
 }
 
@@ -196,6 +196,8 @@ function senseHtml(pub) {
  * 게임 중 공용 화면 아래의 버튼.
  * - 일시정지/재개
  * - 기다리지 않고 넘기기: 제한시간이 끝났을 때 앱이 하는 일을 지금 한다(예: "바로 다음 판", "시간 초과로 처리"). 지금 할 일이 있을 때만 그 일의 이름으로 보인다.
+ * - 참가자 빼기: 도중에 그만두거나 폰이 꺼진 사람을 이 게임에서 뺀다(12/11 실전). 받을 줄 아는 게임(화면 파일의 dropList)에서만 보인다.
+ *   누르면 아직 겨루는 사람들의 이름이 뜨고, 이름을 누르면 한 번 더 묻는다.
  * - 게임 중단: 결과 없이 대기실로.
  * 되돌릴 수 없는 버튼은 처음 누르면 아래 줄 전체가 "정말 할까요?" 확인 줄로 바뀐다(다른 버튼은 그동안 숨긴다).
  */
@@ -206,7 +208,20 @@ function forceInfoOf(view, pub) {
 function playControls(view, pub) {
   const info = forceInfoOf(view, pub);
   if (ui.confirm && ui.confirm.key === 'force' && !(info && info.confirm && info.label === ui.confirm.label)) ui.confirm = null;   // 그사이 할 일이 바뀌었으면 확인 줄을 닫는다
+  const drops = !pub.paused && view.dropList ? view.dropList(pub.game.view) : [];      // 이 게임에서 뺄 수 있는 사람들
+  if (ui.confirm && (ui.confirm.key === 'drop' || ui.confirm.key === 'drop1') && !(ui.confirm.key === 'drop' ? drops.length : drops.some((d) => d.uid === ui.confirm.uid))) ui.confirm = null;   // 그사이 뺄 사람이 없어졌으면 닫는다
   const c = ui.confirm;
+  if (c && c.key === 'drop') {
+    const who = drops.map((d) => {
+      const note = d.note || (ui.online[d.uid] ? '' : '연결 끊김');
+      return `<button class="btn" data-ask='${attr({ key: 'drop1', uid: d.uid })}'>${esc(d.name || nameOf(d.uid))}${note ? `<small class="tag quiet">${note}</small>` : ''}</button>`;
+    }).join('');
+    return `<div class="drop-sheet panel" role="dialog" aria-label="참가자 빼기"><h4>누구를 이 게임에서 뺄까요?</h4><div class="drop-list">${who}</div></div>
+      <footer class="controls ask"><p class="ask-text"><b>참가자 빼기</b> · 위에서 이름을 누르면 한 번 더 묻습니다.</p>${btn('취소', 'ui.cancel', {})}</footer>`;
+  }
+  if (c && c.key === 'drop1') {
+    return `<footer class="controls ask"><p class="ask-text"><b>${esc(nameOf(c.uid))} 님을 이 게임에서 뺄까요?</b> 이 게임이 끝날 때까지 되돌릴 수 없습니다. 다음 게임에는 그대로 참가할 수 있습니다.</p>${btn('취소', 'ui.cancel', {})}${btn('빼기', 'game.drop', { uid: c.uid }, 'danger')}</footer>`;
+  }
   if (c && c.key === 'abort') {
     return `<footer class="controls ask"><p class="ask-text"><b>게임을 중단할까요?</b> 결과 없이 대기실로 돌아갑니다.</p>${btn('취소', 'ui.cancel', {})}${btn('중단하기', 'game.abort', {}, 'danger')}</footer>`;
   }
@@ -214,7 +229,7 @@ function playControls(view, pub) {
     return `<footer class="controls ask"><p class="ask-text"><b>${esc(info.label)}</b> · 제한시간이 끝난 것처럼 지금 처리합니다. 실행할까요?</p>${btn('취소', 'ui.cancel', {})}${btn('실행', 'game.force', {}, 'danger')}</footer>`;
   }
   const force = !info ? '' : info.confirm ? askBtn(info.label, { key: 'force', label: info.label }) : btn(info.label, 'game.force', {});
-  return `<footer class="controls">${pub.paused ? btn('재개', 'game.resume', {}, 'primary') : btn('일시정지', 'game.pause', {})}${force}${askBtn('게임 중단', { key: 'abort' }, 'ghost')}</footer>`;
+  return `<footer class="controls">${pub.paused ? btn('재개', 'game.resume', {}, 'primary') : btn('일시정지', 'game.pause', {})}${force}${drops.length ? askBtn('참가자 빼기', { key: 'drop' }) : ''}${askBtn('게임 중단', { key: 'abort' }, 'ghost')}</footer>`;
 }
 /** 누르면 확인 줄을 여는 버튼. */
 const askBtn = (label, ask, cls = '') => `<button class="btn ${cls}" data-ask='${attr(ask)}'>${esc(label)}</button>`;
@@ -308,7 +323,7 @@ app.addEventListener('click', (ev) => {
     const c = JSON.parse(ask.getAttribute('data-ask'));
     ui.confirm = c;
     render();
-    setTimeout(() => { if (ui.confirm === c) { ui.confirm = null; render(); } }, 8000);
+    setTimeout(() => { if (ui.confirm === c) { ui.confirm = null; render(); } }, c.key === 'drop' ? 20000 : 8000);   // 이름을 고르는 목록은 조금 더 오래 열어 둔다
     return;
   }
   const el = ev.target.closest('[data-cmd]');

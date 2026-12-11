@@ -215,7 +215,7 @@ export function howOnes(grid, target) {
       }
       if (!fit) continue;
       if (!k) how.push({ tag: 'shape', label: `${h}×${w} 모양`, expr: `${R - h + 1}×${C - w + 1}${covers.filter((n) => n > 0).map((n) => ` − ${n}`).join('')}`, n: fit });
-      else how.push({ tag: 'blank', label: `${k > 1 ? `빈칸 ${k}개를` : '빈칸을'} 낀 ${h}×${w} 모양`, expr: '', n: fit });
+      else how.push({ tag: 'blank', label: `${k > 1 ? `0 ${k}개를` : '0을'} 낀 ${h}×${w} 모양`, expr: '', n: fit });
     }
   }
   return Object.assign(how, { clean });
@@ -497,7 +497,7 @@ export function kindBoard(rng, idx, order = KINDS) {
 
 /**
  * 쉬운 순서(사용자 결정 2026-12-11, 8명이 실제로 해 본 뒤): "첫 다섯 문제 수준을 주로, 쉽게 세는 순발력 게임으로".
- * 8명일 때 1~5번으로 나오던 다섯 가지 작은 판만 문제 번호 순으로 되풀이한다. 인원과 상관없이 같은 순서다.
+ * 8명일 때 1~5번으로 나오던 다섯 가지 작은 판을 문제 번호 순으로 되풀이한다. 인원과 상관없이 같은 순서다. 어려운 문제는 아래 HARD가 정한 자리에만 낀다.
  *   num3 3×3 숫자판, num4 4×4 숫자판(둘 다 STAGES의 몸풀기 판), ones·sparse·neg는 그 유형의 0단계.
  * 어느 판에도 "칸이 없는 곳"(null)이 없다. 비어 보이는 칸은 모두 빈칸(0)이다.
  */
@@ -510,13 +510,40 @@ export function easyBoard(rng, kind, no) {
 }
 
 /**
- * no번째(1부터) 문제를 만든다. rng는 게임 상태에 저장되는 난수기다.
- * easy에 순서(EASY 같은 목록)를 주면 그 다섯 가지만 번호 순으로 되풀이한다(게임의 기본값).
- * easy가 없으면 예전 순서다: ramp는 planFor가 인원에 맞춰 정한 몸풀기 구간이고, kinds는 구조가 있는 판이 나오는 순서다(빈 목록이면 몸풀기 판만 낸다).
- * 돌려주는 값: { n, grid, target, kind, how? }. how는 풀이다(구조가 있는 판에만 있다).
+ * 어려운 문제(사용자 결정 2026-12-11): "0에서 9번까지의 난이도로 25개쯤 만들고, 어려운 문제는 정말 조금만 섞자".
+ * from번부터 every문제에 한 번(10, 15, 20, 25, 30번. 30문제 가운데 5문제)만 한 단계 큰 판을 낸다. kinds의 순서로 돌고, 그 유형의 1단계다
+ * (1 가득 4×5 → 음수 3×4 → 곱셈 4×6. 그날의 8번·9번이 이 수준이었다). 덩어리 판과 같은 숫자 묶음 판은 "칸이 없는 곳"이 있어야 해서 내지 않는다.
  */
-export function makeQuestion(rng, no, { ramp = DEFAULT_PLAN.ramp, kinds = KINDS, easy = null } = {}) {
-  if (Array.isArray(easy) && easy.length) return { n: no, ...easyBoard(rng, easy[(no - 1) % easy.length], no) };
+export const HARD = { from: 10, every: 5, kinds: ['ones', 'neg', 'sparse'] };
+
+/**
+ * 쉬운 순서에서 no번째(1부터) 문제에 낼 판. { kind, hard }.
+ * 어려운 문제 자리가 아니면 easy의 판이 "쉬운 문제끼리의 순서"로 이어서 돈다(어려운 문제가 끼어도 차례를 건너뛰지 않는다).
+ * hard가 없으면(null) 어려운 문제 없이 easy만 돈다.
+ */
+export function easySlot(no, easy = EASY, hard = HARD) {
+  const on = hard && hard.every > 0 && Array.isArray(hard.kinds) && hard.kinds.length > 0;
+  if (on && no >= hard.from && (no - hard.from) % hard.every === 0) return { kind: hard.kinds[((no - hard.from) / hard.every) % hard.kinds.length], hard: true };
+  const before = on && no > hard.from ? Math.floor((no - hard.from - 1) / hard.every) + 1 : 0;      // 이 문제 앞에 나온 어려운 문제 수
+  return { kind: easy[(no - 1 - before) % easy.length], hard: false };
+}
+
+/** 어려운 문제의 판 하나: 그 유형의 1단계. */
+export function hardBoard(rng, kind) {
+  return levelBoard(rng, MAKERS[kind] ? kind : 'ones', 1);
+}
+
+/**
+ * no번째(1부터) 문제를 만든다. rng는 게임 상태에 저장되는 난수기다.
+ * easy에 순서(EASY 같은 목록)를 주면 그 다섯 가지를 번호 순으로 되풀이하고, hard가 정한 자리에만 한 단계 큰 판을 낸다(게임의 기본값).
+ * easy가 없으면 예전 순서다: ramp는 planFor가 인원에 맞춰 정한 몸풀기 구간이고, kinds는 구조가 있는 판이 나오는 순서다(빈 목록이면 몸풀기 판만 낸다).
+ * 돌려주는 값: { n, grid, target, kind, how?, hard? }. how는 풀이다(구조가 있는 판에만 있다). hard는 어려운 문제 자리에만 true로 붙는다.
+ */
+export function makeQuestion(rng, no, { ramp = DEFAULT_PLAN.ramp, kinds = KINDS, easy = null, hard = null } = {}) {
+  if (Array.isArray(easy) && easy.length) {
+    const slot = easySlot(no, easy, hard);
+    return slot.hard ? { n: no, ...hardBoard(rng, slot.kind), hard: true } : { n: no, ...easyBoard(rng, slot.kind, no) };
+  }
   const idx = kinds.some((k) => MAKERS[k]) ? kindIndex(no, ramp) : -1;
   const board = idx >= 0 ? kindBoard(rng, idx, kinds) : normalBoard(rng, no, STAGES[no <= ramp[0] ? 0 : 1]);
   return { n: no, ...board };

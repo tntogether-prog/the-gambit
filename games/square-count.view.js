@@ -7,8 +7,10 @@ const rectName = (r) => (r[0] === r[1] ? r[0] : `${r[0]}–${r[1]}`);
 /** 숫자 뒤에 붙는 조사. 2, 4, 5, 9로 끝나는 수는 받침 없이 읽히므로 '가', 나머지는 '이'. */
 const iGa = (n) => ([2, 4, 5, 9].includes(Math.abs(n) % 10) ? '가' : '이');
 const eunNeun = (n) => ([2, 4, 5, 9].includes(Math.abs(n) % 10) ? '는' : '은');
-/** 칸에 적는 글자. 0은 빈칸, 음수는 긴 빼기표로 적는다. */
-const numText = (n) => (n === 0 ? '' : n < 0 ? `−${-n}` : String(n));
+/**
+ * 칸에 적는 글자. 0도 0이라고 적는다(사용자 의견 12/11: 비워 두니 칸이 없는 곳인지 0인지 알 수 없었다. 흐린 글씨로 적는다). 음수는 긴 빼기표로 적는다.
+ */
+const numText = (n) => (n < 0 ? `−${-n}` : String(n));
 
 export function gridHtml(grid, cls = '') {
   const cols = grid[0].length;
@@ -109,6 +111,15 @@ export function announce(v) {
   return null;
 }
 
+/**
+ * 공용 화면의 "참가자 빼기"에 띄울 사람들: 아직 겨루는 중인 참가자(통과하지 않았고 그만두지 않은 사람).
+ * 돌려주는 값: [{ uid, name, note }]. note는 이름 옆에 붙는 상태('자리 비움' 등)다.
+ */
+export function dropList(v) {
+  if (v.phase === 'over') return [];
+  return v.units.filter((u) => !u.pass && !u.fill && !u.quit).flatMap((u) => u.members.map((uid) => ({ uid, name: u.members.length > 1 ? null : u.name, note: u.away ? '자리 비움' : '' })));
+}
+
 /** 공용 화면의 "대신 진행" 버튼이 지금 하는 일. 문제 도중에는 그 문제를 닫으므로 두 번 눌러야 실행된다. */
 export function forceInfo(v) {
   if (v.phase === 'q') return { label: '이 문제 넘기기', confirm: true };
@@ -128,14 +139,14 @@ export function rulesHtml() {
   const pos = (name) => [Number(name.slice(1)) - 1, name.charCodeAt(0) - 65];
   const mini = (rect) => {
     const [r1, c1] = pos(rect[0]), [r2, c2] = pos(rect[1]);
-    const cells = grid.map((row, r) => row.map((n, c) => `<span class="sq-c ${n === 0 ? 'zero' : ''} ${r >= r1 && r <= r2 && c >= c1 && c <= c2 ? 'on' : ''}">${n === 0 ? '' : n}</span>`).join('')).join('');
+    const cells = grid.map((row, r) => row.map((n, c) => `<span class="sq-c ${n === 0 ? 'zero' : ''} ${r >= r1 && r <= r2 && c >= c1 && c <= c2 ? 'on' : ''}">${numText(n)}</span>`).join('')).join('');
     return `<figure class="sq-mini"><div class="sq-minigrid" style="--cols:${grid[0].length}">${cells}</div><figcaption>${rectName(rect)}</figcaption></figure>`;
   };
   return `<div class="panel sq-example"><h4>예시 문제</h4>
     <div class="sq-target">목표 숫자 <b>${target}</b></div>${gridHtml(grid)}
     <p>합이 ${target}${iGa(target)} 되는 직사각형은 아래 ${rects.length}개 → 정답 <b>${rects.length}</b></p>
     <div class="sq-minis">${rects.map(mini).join('')}</div>
-    <p class="hint">A1–B1처럼 빈칸이 끼어도 합이 맞으면 셉니다.</p></div>`;
+    <p class="hint">A1–B1처럼 0이 끼어 있어도 합이 맞으면 셉니다.</p></div>`;
 }
 
 export const localKey = (v) => `sq:${v.qNo}:${v.phase}`;
@@ -162,7 +173,7 @@ function quitHtml(x) {
 export function phoneHtml(v, pv, x) {
   const mine = v.units.find((u) => u.id === pv.unit);
   if (pv.passed) return `<div class="panel center"><p class="big">통과했습니다</p><p class="hint">${mine.pass}번째 통과 · 남은 사람들이 끝날 때까지 기다려 주세요</p></div>${unitsHtml(v, x)}`;
-  if (pv.quit) return `<div class="panel center"><p class="big">이 게임을 그만두었습니다</p><p class="hint">남은 사람들이 끝날 때까지 기다려 주세요 · 다음 게임에는 그대로 참가할 수 있습니다</p></div>${unitsHtml(v, x)}`;
+  if (pv.quit) return `<div class="panel center"><p class="big">이 게임에서 빠졌습니다</p><p class="hint">남은 사람들이 끝날 때까지 기다려 주세요 · 다음 게임에는 그대로 참가할 수 있습니다</p></div>${unitsHtml(v, x)}`;
   if (!v.q) {
     const box = v.last ? `<div class="panel sq-last"><p class="big">${lastLine(v)}</p>${solutionHtml(v.last, 24)}</div>` : `<div class="panel center"><p class="big">곧 첫 문제가 공개됩니다</p><p class="hint">문제는 모두 ${v.total}개 준비되어 있습니다</p></div>`;
     // 풀이를 다 봤으면 "준비 완료"를 누른다. 통과하지 않은 사람이 모두 누르면 남은 시간을 기다리지 않고 바로 3, 2, 1로 넘어간다. 누르지 않아도 시간이 되면 넘어간다.

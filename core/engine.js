@@ -407,6 +407,12 @@ export class HostEngine {
         if (!s.game.players.includes(p.uid)) return fail('이 게임의 참가자가 아닙니다');
         return this.gameAction(HOST, { gid: s.game.gid, a: { t: 'away', pid: p.uid, on: !!p.on } }, ctx);
       }
+      case 'game.drop': {                                          // 공용 화면에서 이 참가자를 이 게임에서 뺀다. 받을 줄 아는 게임(meta.drop)에만 넘긴다. 방의 명단에서는 빠지지 않는다
+        if (s.phase !== 'play' || !s.game) return fail('진행 중인 게임이 없습니다');
+        if (!this.logic().meta.drop) return fail('도중에 참가자를 뺄 수 없는 게임입니다');
+        if (!s.game.players.includes(p.uid)) return fail('이 게임의 참가자가 아닙니다');
+        return this.gameAction(HOST, { gid: s.game.gid, a: { t: 'quit', pid: p.uid } }, ctx);
+      }
       case 'game.abort': if (s.phase !== 'play') return fail('진행 중인 게임이 없습니다'); s.game = null; s.result = null; s.paused = null; s.phase = 'lobby'; return ok();
       case 'result.close': if (s.phase !== 'result') return fail('결과 화면이 아닙니다'); s.game = null; s.result = null; s.setup = null; s.phase = 'lobby'; return ok();
       case 'error.clear': s.lastError = null; return ok();

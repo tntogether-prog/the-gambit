@@ -17,6 +17,7 @@ const log = (...a) => console.log(`[${((Date.now() - started) / 1000).toFixed(1)
 
 // 시험이 오래 걸리지 않도록 문제 사이 쉬는 시간만 줄인 설정을 내준다. 나머지 규칙 숫자는 그대로다.
 // 네모 세기의 문제 사이는 6초로 둔다. 폰들이 "준비 완료"를 눌러서 그보다 일찍 넘어가는 것을 확인하려는 것이다.
+// 끊긴 폰을 "자리 비움"으로 보는 시간은 20초를 2.5초로 줄인다(네모 세기에서 폰을 끊어 자리 비움이 됐다가 돌아오는 것을 본다).
 const original = await readFile(new URL('../config.js', import.meta.url), 'utf8');
 // 헥사곤은 외우는 시간 30초를 1.2초로, 판 수 10판을 3판으로 줄인다(열 판의 흐름은 tests/의 규칙 시험과 가상 저녁 시험이 본다).
 // 시간 경매는 예고 5초를 1.5초로, 경매 19번을 5번으로 줄인다. 러시안 룰렛은 행동 뒤에 결과를 보여 주는 6초를 0.5초로 줄인다.
@@ -25,6 +26,7 @@ const original = await readFile(new URL('../config.js', import.meta.url), 'utf8'
 // 힛스테이는 판 결과를 보여 주는 10초를 0.8초로, 80판을 5판으로 줄인다(칩을 모두 잃어 끝나는 흐름은 tests/의 규칙 시험이 본다).
 // 저격 홀덤은 판 결과를 보여 주는 12초를 0.7초로, 50판을 8판으로 줄인다. 벽바둑 II는 3인전 결과를 보여 주는 15초를 0.8초로 줄인다. 수식의 탑은 문제 결과를 보여 주는 12초를 0.7초로, 끝나는 점수 7점을 3점으로, 20문제를 6문제로 줄인다.
 const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 6000, countMs: 700').replaceAll("gapMs: 6000 }", "gapMs: 900 }")
+  .replace('awayMs: 20000,', 'awayMs: 2500,')
   .replace('hexagon: { memoMs: 30000,', 'hexagon: { mainBoards: 3, memoMs: 1200,')
   .replace("'time-auction': { readyMs: 5000,", "'time-auction': { rounds: 5, readyMs: 1500,")
   .replace("'russian-roulette': { turnMs: 45000, showMs: 6000 }", "'russian-roulette': { turnMs: 45000, showMs: 500 }")
@@ -39,7 +41,7 @@ const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 6000, cou
   .replace("'formula-tower': { bidMs: 300000, underMs: 120000, demoMs: 120000, showMs: 12000 }", "'formula-tower': { bidMs: 300000, underMs: 120000, demoMs: 120000, showMs: 700, goal: 3, maxProblems: 6 }")
   .replace("'double-sided-poker': { betMs: 60000, showMs: 8000 }", "'double-sided-poker': { betMs: 60000, showMs: 700, maxHands: 12 }");   // 양면포커도 판 결과 8초를 0.7초로, 60판을 12판으로
 assert.ok(config.includes('showMs: 800, maxHands: 5 }'), '힛스테이 설정을 줄이지 못했습니다');
-assert.ok(config.includes('gapMs: 6000, countMs: 700') && config.includes('gapMs: 900 }') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes('doubtMs: 1500, maxTurns: 8 }') && config.includes("'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 800 }") && config.includes('placeMs: 90000, showMs: 800 }') && config.includes('showMs: 500, betweenMs: 800 }') && config.includes('showMs: 700, maxHands: 12 }') && config.includes('turnMs: 90000, showMs: 900 }') && config.includes('showMs: 700, maxHands: 8 }') && config.includes('showMs: 700, goal: 3, maxProblems: 6 }') && config.includes("'double-sided-poker': { betMs: 60000, showMs: 700, maxHands: 12 }"), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
+assert.ok(config.includes('gapMs: 6000, countMs: 700') && config.includes('awayMs: 2500,') && config.includes('gapMs: 900 }') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes('doubtMs: 1500, maxTurns: 8 }') && config.includes("'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 800 }") && config.includes('placeMs: 90000, showMs: 800 }') && config.includes('showMs: 500, betweenMs: 800 }') && config.includes('showMs: 700, maxHands: 12 }') && config.includes('turnMs: 90000, showMs: 900 }') && config.includes('showMs: 700, maxHands: 8 }') && config.includes('showMs: 700, goal: 3, maxProblems: 6 }') && config.includes("'double-sided-poker': { betMs: 60000, showMs: 700, maxHands: 12 }"), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
 const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
 const base = `http://127.0.0.1:${relay.port}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
@@ -667,6 +669,9 @@ async function startGame(title, players) {
     await host.waitForSelector('.sq-example .sq-mini');
     await players[0].page.waitForSelector('.sq-example .sq-mini');
     assert.equal(await host.$$eval('.sq-example .sq-mini', (els) => els.length), 4, '예시 문제의 정답 직사각형 4개가 보여야 한다');
+    // 설명은 요약 한 줄과 규칙 두 줄이다(12/11 실전 뒤: 플레이어가 할 일만). 0인 칸에는 흐린 글씨로 0이 적혀 있다
+    assert.equal(await host.$$eval('.rule-list li', (els) => els.length), 2, '네모 세기 규칙은 두 줄이다');
+    assert.ok((await host.$$eval('.sq-example .sq-grid .sq-c.zero', (els) => els.map((e) => e.textContent))).every((t) => t === '0'), '0인 칸에는 0이 적혀 있다');
   }
   await shot(host, `host-rules-${title}`);
   if (title === '무거운 13') {                                                // 폰에서 "준비됐어요": 설명이 끝난 뒤 과반(7명 중 4명)이 되면 공용 화면을 누르지 않아도 시작한다
@@ -734,6 +739,66 @@ async function playThrough(title, players, { chaos = async () => {}, capSec = 24
   return result;
 }
 
+/** 네모 세기에서 아직 겨루는 중인(통과하지 않았고 빠지지 않은) 폰들. skip에 적은 번호는 뺀다. */
+async function stillPlaying(skip = []) {
+  const gone = await host.evaluate(() => { const st = window.__engine.s.game.st; return st.units.filter((u) => st.passed.includes(u.id) || u.members.some((id) => (st.quit || {})[id] || (st.away || {})[id])).flatMap((u) => u.members); });
+  return phones.filter((p) => !gone.includes(p.uid) && !skip.includes(p.i));
+}
+const goneTag = (name, tag) => host.waitForFunction(([n, t]) => [...document.querySelectorAll('.sq-units li.gone')].some((li) => li.querySelector('.who').textContent === n && li.textContent.includes(t)), [name, tag], { timeout: 8000 });
+const busy = [0, N - 1, 3, 5, 8 % N];                                       // 캡처를 찍거나 다른 끊김·새로고침을 맡은 폰은 고르지 않는다
+const dropped = { quit: null, drop: null, away: null };                    // 네모 세기에서 그만둔 폰, 공용 화면에서 뺀 폰, 자리 비움이 됐다가 돌아온 폰
+/** 폰에서 "이 게임 그만하기" → 한 번 더 묻는 칸에서 "그만하기". 화면이 그사이 다시 그려져 묻는 칸이 닫히면 다시 누른다. */
+async function quitFromPhone(p) {
+  for (let i = 0; i < 4; i++) {
+    await p.page.click('.sq-quit', { timeout: 3000 }).catch(() => {});
+    if (i === 0) { await p.page.waitForSelector('.sq-quit-ask', { timeout: 2000 }).catch(() => {}); await shot(p.page, 'phone-네모 세기-그만하기 묻기'); }
+    const ok = await p.page.click('.sq-quit-ask .btn.danger', { timeout: 2000 }).then(() => true).catch(() => false);
+    if (ok) break;
+  }
+  await p.page.waitForFunction(() => window.__session.priv && window.__session.priv.view && window.__session.priv.view.quit, null, { timeout: 8000 });
+  await p.page.waitForSelector('text=이 게임에서 빠졌습니다');
+  assert.equal(await p.page.$('.keypad, .sq-quit'), null, '그만둔 폰에는 숫자판도 그만하기 버튼도 없다');
+  await goneTag(names[p.i], '그만둠');
+  await shot(p.page, 'phone-네모 세기-그만둔 뒤');
+}
+/** 공용 화면의 "참가자 빼기" → 이름 → "빼기". 한 번 눌러서는 빠지지 않는다. */
+async function dropFromHost(p) {
+  await host.click('button:has-text("참가자 빼기")');
+  await host.waitForSelector('.drop-sheet');
+  await shot(host, 'host-네모 세기-참가자 빼기 목록');
+  await host.click(`.drop-list button[data-ask*='"${p.uid}"']`);                  // 이름이 비슷한 사람이 있어도 그 사람의 버튼을 누른다
+  await host.waitForSelector('.controls.ask button.danger:has-text("빼기")');
+  assert.ok((await host.textContent('.controls.ask')).includes(`${names[p.i]} 님을 이 게임에서 뺄까요?`));
+  assert.equal(await host.evaluate((uid) => !!(window.__engine.s.game.st.quit || {})[uid], p.uid), false, '이름만 눌러서는 빠지지 않는다');
+  await shot(host, 'host-네모 세기-참가자 빼기 확인');
+  await host.click('.controls.ask button.danger:has-text("빼기")');
+  await host.waitForFunction((uid) => !!(window.__engine.s.game.st.quit || {})[uid], p.uid);
+  await goneTag(names[p.i], '그만둠');
+  await p.page.waitForSelector('text=이 게임에서 빠졌습니다');
+  assert.ok(await host.evaluate((uid) => !!window.__engine.s.roster[uid], p.uid), '방의 명단에는 그대로 남는다');
+}
+/**
+ * 폰이 꺼졌다가 다시 켜진다 → 공용 화면이 "자리 비움"으로 바꾼다 → 다시 들어오면 풀린다.
+ * 폰 화면을 빈 쪽으로 보내 접속을 실제로 끊는다(setOffline은 이미 열려 있는 통로를 끊지 않아서 서버가 끊긴 줄 모른다).
+ */
+async function awayAndBack(p) {
+  const url = p.page.url();
+  const game = () => { const e = window.__engine; return e && e.s && e.s.phase === 'play' && e.s.game ? e.s.game.st : null; };   // 공용 화면이 새로고침되는 동안에는 엔진이 없다
+  await p.page.goto('about:blank');
+  try {
+    await host.waitForFunction(`(${game})() && !!((${game})().away || {})[${JSON.stringify(p.uid)}]`, null, { timeout: 20000 });
+    await goneTag(names[p.i], '자리 비움');
+    await shot(host, 'host-네모 세기-자리 비움');
+    await sleep(1000);
+  } finally {                                                               // 어떤 경우에도 폰은 다시 들어온다
+    await p.page.goto(url);
+    await p.page.waitForFunction(() => window.__session && window.__session.pub, null, { timeout: 15000 });
+  }
+  assert.equal(await p.page.evaluate(() => window.__session.uid), p.uid, '다시 들어와도 같은 사람이어야 한다');
+  await host.waitForFunction(`!!window.__engine && !!window.__engine.s && (!(${game})() || !((${game})().away || {})[${JSON.stringify(p.uid)}])`, null, { timeout: 20000 });
+  dropped.away = p;
+}
+
 const reconnects = [];
 async function sleepPhone(p, ms) {                                           // 화면 잠금이나 와이파이 끊김 흉내
   await p.ctx.setOffline(true);
@@ -783,9 +848,27 @@ const r1 = await playThrough('네모 세기', phones, { capSec: 300, chaos: asyn
   if (k === 10) bg(reloadPhone(phones[5]));
   if (k === 15) { await reloadHost(); log('  공용 화면 새로고침 → 같은 문제에서 이어짐'); }
   if (k === 25) bg(sleepPhone(phones[8 % N], 5000));
+  // 12/11 실전 뒤에 넣은 것: 도중에 그만두는 사람, 공용 화면에서 빼는 사람, 폰이 꺼진 사람(다섯 명 이하의 시험에서는 통과 인원이 모자라게 되므로 하지 않는다)
+  if (N >= 8 && k === 4) {
+    dropped.quit = (await stillPlaying(busy))[0];
+    await quitFromPhone(dropped.quit);
+    log(`  폰에서 "이 게임 그만하기": ${names[dropped.quit.i]} → 폰과 공용 화면에 표시`);
+  }
+  if (N >= 8 && k === 8) {
+    dropped.drop = (await stillPlaying(busy))[0];
+    await dropFromHost(dropped.drop);
+    log(`  공용 화면 "참가자 빼기": ${names[dropped.drop.i]} → 이름을 누르고 한 번 더 눌러야 빠짐`);
+  }
+  if (N >= 8 && k === 12) bg((async () => { const p = (await stillPlaying(busy))[0]; await awayAndBack(p); log(`  폰 연결 끊김: ${names[p.i]} → 자리 비움 표시 → 다시 붙자 풀림`); })());
 } });
 await Promise.all(pending); pending = [];
 assert.equal(r1.rankings.length, Math.ceil(N / 2), '절반(올림)이 통과하면 끝나야 한다');
+if (N >= 8) {
+  assert.ok(dropped.quit && dropped.drop && dropped.away, '그만하기, 참가자 빼기, 자리 비움을 모두 해 봤어야 한다');
+  const gone = [dropped.quit, dropped.drop].map((p) => names[p.i]);
+  assert.ok(gone.every((name) => !r1.rankings.some((r) => r.name === name)), '그만둔 사람과 뺀 사람은 통과하지 못한다');
+  assert.ok(gone.every((name) => r1.unranked.some((r) => r.name === name && /^그만둠/.test(r.label))), '결과에 그만둠으로 나온다');
+}
 assert.ok(skipped, '문제 넘기기를 한 번은 해 봤어야 한다');
 assert.ok(early >= 3, `폰들이 모두 "준비 완료"를 눌러 일찍 넘어간 문제가 있어야 한다(본 것 ${early}문제)`);
 assert.ok(pillSeen, '풀이가 떠 있는 동안 공용 화면에 "준비 ○ / ○" 표시가 보여야 한다');

@@ -474,7 +474,7 @@ test('폰이 확인을 못 받고 다시 보낸 입력은 한 번만 처리된�
   assert.deepEqual(w.mismatches(), []);
 });
 
-test('자리 비움과 그만하기: 공용 화면이 끊긴 폰을 알리면 네모 세기는 그 사람을 기다리지 않고, 폰의 "이 게임 그만하기"도 같다. 다른 게임은 받지 않는다', async () => {
+test('자리 비움과 그만하기: 공용 화면이 끊긴 폰을 알리면 네모 세기는 그 사람을 기다리지 않고, 폰의 "이 게임 그만하기"와 공용 화면의 "참가자 빼기"도 같다. 다른 게임은 받지 않는다', async () => {
   const w = new World({ seed: 1211, latency: [50, 50], hostLatency: [10, 10] });
   await w.openRoom();
   for (const name of ['가', '나', '다', '라']) await w.addPhone(name);
@@ -508,6 +508,14 @@ test('자리 비움과 그만하기: 공용 화면이 끊긴 폰을 알리면 �
   w.phone('U01').session.sendGame({ t: 'away', pid: 'U02', on: true });
   await w.idle(1000);
   assert.deepEqual([w.phone('U01').session.lastAck.ok, view().units[1].away], [false, false]);
+  // 공용 화면에서 넷째를 뺀다 → 넷째의 폰에 빠진 것으로 보이고, 방의 명단에는 그대로 남는다. 참가자가 아닌 사람과 이미 빠진 사람은 뺄 수 없다
+  assert.equal(w.cmd('game.drop', { uid: 'U99' }).error, '이 게임의 참가자가 아닙니다');
+  assert.equal(w.cmd('game.drop', { uid: 'U04' }).ok, true);
+  assert.equal(w.cmd('game.drop', { uid: 'U04' }).error, '이미 빠진 사람입니다');
+  await w.idle(1000);
+  assert.equal(w.phone('U04').session.priv.view.quit, true);
+  assert.deepEqual([view().units.map((u) => u.quit), view().readyOf], [[false, false, true, true], 2]);
+  assert.ok(w.s.roster.U04, '방의 명단에서는 빠지지 않는다');
   assert.deepEqual(w.mismatches(), []);
   assert.deepEqual(replay(w.journal), w.s.game.st, '기록을 처음부터 다시 적용해도 같은 상태가 된다');
   // 다른 게임은 자리 비움을 받지 않는다(상태도 그대로다)
@@ -515,6 +523,7 @@ test('자리 비움과 그만하기: 공용 화면이 끊긴 폰을 알리면 �
   startGame(w, 'black-white', ['U01', 'U02']);
   const before = JSON.stringify(w.s.game.st);
   assert.equal(w.cmd('game.away', { uid: 'U02', on: true }).error, '자리 비움을 받지 않는 게임입니다');
+  assert.equal(w.cmd('game.drop', { uid: 'U02' }).error, '도중에 참가자를 뺄 수 없는 게임입니다');
   assert.equal(JSON.stringify(w.s.game.st), before);
 });
 

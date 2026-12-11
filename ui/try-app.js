@@ -1,25 +1,25 @@
 // 네모 세기 문제를 혼자 풀어 보는 화면(try.html). 방이나 서버와는 연결되지 않는다.
 // 게임에 나오는 순서 그대로(3×3 → 4×4 → 1 가득 → 곱셈 → 음수) 문제를 연속으로 낸다. 다섯 문제가 한 묶음이다
-// (사용자 요청 12/06: 유형을 하나씩 고르지 않고 연속으로). 12/11 실전 뒤로 게임이 이 다섯 가지 작은 판만 되풀이하므로
-// (square-count.gen.js의 EASY) 이 화면도 같은 순서로 내고, 단계는 없다.
+// (사용자 요청 12/06: 유형을 하나씩 고르지 않고 연속으로). 12/11 실전 뒤로 게임이 이 다섯 가지 작은 판을 되풀이하고
+// 10번부터 다섯 문제에 한 번만 한 단계 큰 판(어려운 문제)을 내므로(square-count.gen.js의 EASY, HARD, easySlot) 이 화면도 문제 번호까지 같은 순서로 낸다.
 // 푸는 데 걸린 시간을 재서 기록으로 남긴다. 난이도를 가늠하는 용도다. 기록은 이 기기에 저장해서 새로고침해도 남는다.
 
 import { esc, BUILD } from './dom.js';
 import { makeRng } from '../core/rng.js';
-import { easyBoard, EASY } from '../games/square-count.gen.js';
+import { easyBoard, hardBoard, easySlot, EASY } from '../games/square-count.gen.js';
 import { solve } from '../games/square-count.logic.js';
 import { gridHtml, solutionHtml } from '../games/square-count.view.js';
 
 const NAMES = { num3: '3×3 숫자판', num4: '4×4 숫자판', ones: '1 가득 판', sparse: '곱셈 판', neg: '음수 판' };
-const SET = EASY.length;                                                   // 한 묶음의 문제 수(판 종류마다 한 문제)
-const STORE = 'gambit.try.v4';                                             // v4: 12/11에 순서가 쉬운 판 다섯 가지로 바뀌어서, 전 순서로 푼 기록과 섞이지 않게 새로 시작한다
+const SET = EASY.length;                                                   // 한 묶음의 문제 수
+const STORE = 'gambit.try.v4';                                             // v4: 12/11에 순서가 쉬운 판 다섯 가지(와 가끔 어려운 문제)로 바뀌어서, 전 순서로 푼 기록과 섞이지 않게 새로 시작한다
 const clock = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 /** 숫자 뒤에 붙는 조사. 2, 4, 5, 9로 끝나는 수는 받침 없이 읽히므로 '가', 나머지는 '이'. */
 const iGa = (n) => ([2, 4, 5, 9].includes(Math.abs(n) % 10) ? '가' : '이');
 
-/** no번째(0부터) 문제의 판 종류. 게임에서 나오는 순서와 같다. */
-const kindOf = (no) => EASY[no % SET];
-const title = (no) => NAMES[kindOf(no)];
+/** no번째(0부터) 문제에 낼 판({ kind, hard }). 게임의 no + 1번 문제와 같다. */
+const slotOf = (no) => easySlot(no + 1);
+const title = (no) => { const slot = slotOf(no); return slot.hard ? `큰 ${NAMES[slot.kind]} (어려운 문제)` : NAMES[slot.kind]; };
 
 const app = document.getElementById('app');
 // stage: 'start' 첫 화면, 'q' 문제를 푸는 중이거나 방금 끝낸 문제의 풀이를 보는 중. no: 지금 문제의 번호(0부터).
@@ -43,7 +43,8 @@ function open(no) {
   const rng = makeRng((Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0);
   state.stage = 'q';
   state.no = no;
-  state.q = easyBoard(rng, kindOf(no), no + 1);
+  const slot = slotOf(no);
+  state.q = slot.hard ? hardBoard(rng, slot.kind) : easyBoard(rng, slot.kind, no + 1);
   state.rects = solve(state.q.grid, state.q.target);
   state.answer = state.rects.length;
   state.startedAt = Date.now();
@@ -77,7 +78,7 @@ function startHtml() {
   return `<main class="phone try">
     <h2>네모 세기 풀어 보기</h2>
     <section class="panel try-start">
-      <p>실제 게임에 나오는 문제를 같은 순서로 냅니다. 다섯 문제(3×3, 4×4, 1 가득, 곱셈, 음수)가 한 묶음이고, 묶음을 마치면 다음 다섯 문제를 이어서 풀 수 있습니다. 비어 보이는 칸은 모두 빈칸(0)입니다.</p>
+      <p>실제 게임에 나오는 문제를 같은 순서로 냅니다. 다섯 가지 작은 판(3×3, 4×4, 1 가득, 곱셈, 음수)이 되풀이되고, 10번부터 다섯 문제에 한 번만 한 단계 큰 판(어려운 문제)이 나옵니다. 다섯 문제가 한 묶음이고, 묶음을 마치면 다음 다섯 문제를 이어서 풀 수 있습니다.</p>
       <p class="hint">시간은 문제가 뜨는 순간부터 맞히거나 "풀이 보기"를 누를 때까지 자동으로 잽니다. 풀이를 읽는 시간은 재지 않습니다.</p>
       ${resume
     ? `<button class="btn primary" data-act="resume">이어서 풀기 (${state.no + 1}번 문제부터)</button><button class="btn" data-act="reset">기록 지우고 처음부터</button>`
