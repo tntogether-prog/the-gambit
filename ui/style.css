@@ -121,6 +121,8 @@ body.host section.rules .rule-list { font-size: .92em; gap: .38em; }
 .demo-in { animation: var(--demo-in) var(--demo-cycle) linear var(--demo-delay) infinite; }
 .demo-fade { animation: var(--demo-fade) var(--demo-cycle) linear var(--demo-delay) infinite; }
 .demo-veil::before { content: ''; position: absolute; inset: 0; background: var(--veil, #232b3a); box-shadow: inherit; animation: var(--demo-veil) var(--demo-cycle) linear var(--demo-delay) infinite; }
+/* 같은 자리에서 앞의 것이 사라지고 뒤의 것이 나타남: <span class="demo-swap"><span class="demo-out">A</span><span class="demo-late">B</span></span> */
+.demo-swap { display: inline-grid; } .demo-swap > span { grid-area: 1 / 1; display: inline-grid; place-items: center; }
 /* 폰 규칙 안내의 "준비됐어요": 규칙이 길어도 화면 아래에 붙어 있다 */
 .ready-bar { position: sticky; bottom: 0; z-index: 5; display: flex; flex-direction: column; gap: .35em; padding: .6em .2em .4em; background: color-mix(in srgb, var(--bg) 92%, transparent); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 /* 폰 게임 중: 위쪽의 게임 이름과 "게임 설명" 버튼, 누르면 열리는 설명 창 */
@@ -821,7 +823,6 @@ body.host .rules .demo .hx-stack { width: var(--demo-w); }
 .bw-plus { font-size: .45em; color: var(--mint); margin-left: .15em; vertical-align: super; }
 .b2-swap { display: grid; } .b2-swap > span { grid-area: 1 / 1; } .demo .b2-bar i { width: 1.1em; } .demo .b2-band { gap: .05em; }
 /* 인디언 포커 움직이는 예시 */
-.demo-swap { display: inline-grid; } .demo-swap > span { grid-area: 1 / 1; display: inline-grid; place-items: center; }
 .demo .ip-card { font-size: 1.5em; } body.host .rules .demo .ip-card { font-size: 1.6em; } .demo .ip-stack b { font-size: 1.25em; } .demo .ip-duel .side { padding: .35em .3em; gap: .05em; }
 .demo .ip-pot { min-width: 3em; } .demo .ip-pot > b, body.host .rules .demo .ip-pot > b { font-size: 1.8em; }
 .ip-demo-who { text-align: center; font-weight: 700; color: var(--amber); margin: 0 0 .2em; }
