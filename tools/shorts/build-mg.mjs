@@ -140,7 +140,7 @@ for (const l of lines) console.log(`  ${String(l.i + 1).padStart(2)} ${l.start.t
 
 const strip = (s) => String(s || '').replace(/<[^>]+>/g, '');
 await writeFile(path.resolve(outPath).replace(/\.mp4$/, '.json'), JSON.stringify({ id: story.id, title: story.title, style: 'broadcast', total: Number(TOTAL.toFixed(2)), steps: story.steps,
-  scenes: lines.map((l) => ({ start: Number(l.start.toFixed(2)), end: Number((l.start + l.dur).toFixed(2)), step: story.steps[l.step], say: l.say, cap: l.subs.map(strip).join(' '), shows: l.shows || '', voiced: !!l.voice })) }, null, 1));
+  scenes: lines.map((l) => ({ start: Number(l.start.toFixed(2)), end: Number((l.start + l.dur).toFixed(2)), step: story.steps[l.step], say: l.say, cap: l.subs.map(strip).join(' '), shows: l.shows || '', voiced: !!l.voice, voice: l.voice ? Number(l.voice.toFixed(2)) : null, syll: syll(l.say) })) }, null, 1));
 if (stills.length) {
   for (const t of stills) { await page.evaluate((t) => window.seek(t), t); await page.screenshot({ path: path.resolve(outPath).replace(/\.mp4$/, `-${String(t).replace('.', '_')}.png`) }); }
   await browser.close();
