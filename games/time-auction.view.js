@@ -2,7 +2,8 @@
 // 공용 화면에는 공통 시계와 경매마다 알리는 것(낙찰자, 가장 긴 시간)만 나온다. 누가 누르고 있는지는 어디에도 나오지 않는다.
 // 폰에는 누르고 있는 버튼 하나가 있다. 내 남은 시간은 내 폰에도 나오지 않는다.
 
-import { esc, attr, timer, stopwatch } from '../ui/dom.js';
+import { esc, attr, timer, stopwatch, demoHtml } from '../ui/dom.js';
+import { createState, applyAction, onTimer, publicView, standings } from './time-auction.logic.js';
 
 const sec = (n) => (n / 10).toFixed(1);
 const nameIn = (v, id) => { const p = v.players.find((q) => q.id === id); return p ? p.name : '?'; };
@@ -109,4 +110,68 @@ export function phoneHtml(v, pv, x) {
     ${on ? `<i hidden data-hold-lost='${attr({ t: 'up', r: v.round })}'></i>` : '<i hidden></i>'}
     <div class="panel center ta-info">${lastLine}<p class="hint">내 표식 <b>${me ? me.tokens : 0}</b>개 · 남은 시간은 나에게도 보이지 않습니다</p></div>
     ${tokensHtml(v, x)}`;
+}
+
+// 규칙 안내의 움직이는 예시. 세 사람의 경매 두 번을 규칙 파일로 그대로 진행한다(누른 시각과 뗀 시각만 정해 준다).
+// 실제 게임에서는 누가 누르고 있는지와 각자 쓴 시간이 끝날 때까지 어디에도 나오지 않는다. 예시에서만 보여 준다.
+const DEMO_PLAYERS = ['A', 'B', 'C'].map((name) => ({ id: name.toLowerCase(), name }));
+
+function demoPlay() {
+  const st = createState({ players: DEMO_PLAYERS, seed: 1, now: 0 });
+  const act = (pid, a, now) => { const r = applyAction(st, pid, { ...a, r: st.round }, { now }); if (!r.ok) throw new Error(`시간 경매 예시: ${r.error}`); };
+  /** 경매 하나: 예고 중 모두 누르고, early 사람은 예고가 끝나기 전에 뗀다. ups: 신호부터 손을 뗀 때(ms). */
+  const auction = (t0, early, ups) => {
+    act(null, { t: 'force' }, t0);                                    // 예고 시작(5초)
+    for (const p of DEMO_PLAYERS) act(p.id, { t: 'down' }, t0 + 1000);
+    for (const id of early) act(id, { t: 'up' }, t0 + 3000);
+    const go = st.startAt;
+    onTimer(st, `go${st.round}`, { now: go });
+    const joined = st.in.slice();
+    for (const [id, ms] of ups) act(id, { t: 'up' }, go + ms);
+    return { joined, log: st.log[st.log.length - 1], view: JSON.parse(JSON.stringify(publicView(st))) };
+  };
+  return [auction(0, ['c'], [['a', 3200], ['b', 7500]]), auction(30000, [], [['c', 1500], ['a', 4000], ['b', 4000]])];
+}
+
+/** 끝난 뒤의 순위 예: 표식이 가장 적은 두 사람 중 시간이 적게 남은 쪽이 꼴찌. 순위는 규칙 파일의 standings로 정한다. */
+function demoEnd() {
+  const st = createState({ players: DEMO_PLAYERS, seed: 1, now: 0 });
+  Object.assign(st, { tokens: { a: 6, b: 6, c: 7 }, bal: { a: 350, b: 124, c: 31 } });
+  return standings(st);
+}
+
+const BAR_MAX = 80;                                                   // 막대 끝 = 8.0초
+/** 막대가 같은 빠르기로 자라다가 손을 뗀 때 멈춘다. 장면 하나(slot%) 안에서 12%에 시작해 8초가 67%에 닿는다. */
+const growCss = (n, lens) => { const slot = 100 / n; return [...new Set(lens)].map((len) => `@keyframes ta-grow-${n}-${len}{0%,${(slot * 0.12).toFixed(3)}%{transform:scaleX(0)}${(slot * (0.12 + 0.55 * len / BAR_MAX)).toFixed(3)}%,100%{transform:scaleX(1)}}`).join(''); };
+
+export function rulesHtml() {
+  const [r1, r2] = demoPlay();
+  const end = demoEnd();
+  if (r1.joined.join() !== 'a,b' || r1.log.kind !== 'win' || r1.log.winner !== 'b' || r2.log.kind !== 'tie' || end[2].id !== 'b') throw new Error('시간 경매 예시: 결과가 어긋남');
+  const N = 5;
+  const name = (id) => id.toUpperCase();
+  const chip = (text, cls = '') => `<span class="ta-demo-chip ${cls}">${text}</span>`;
+  const bars = (log) => `<div class="ta-demo-bars">${DEMO_PLAYERS.map(({ id }) => {
+    const len = log.bids[id];
+    if (len === undefined) return `<div class="ta-demo-row"><span class="who">${name(id)}</span><span class="ta-demo-track"><span class="hint">불참</span></span><span class="ta-demo-sec"></span></div>`;
+    const win = log.winner === id;
+    return `<div class="ta-demo-row"><span class="who">${name(id)}</span><span class="ta-demo-track"><i class="ta-demo-bar ${win ? 'win' : ''}" style="width:${(100 * len / BAR_MAX).toFixed(2)}%;animation-name:ta-grow-${N}-${len}"></i></span><span class="ta-demo-sec demo-after">${sec(len)}초</span></div>`;
+  }).join('')}</div>`;
+  const result = (v, e) => `<p class="ta-demo-result demo-after">${histText(v, e)}</p>`;
+  const lens = [r1.log, r2.log].flatMap((l) => Object.values(l.bids));
+  const hold = DEMO_PLAYERS.map(({ id }) => `<div class="ta-demo-row"><span class="who">${name(id)}</span>${r1.joined.includes(id) ? chip('누르는 중', 'on') : `<span class="demo-swap">${chip('누르는 중', 'on demo-out')}${chip('예고 중에 뗌 · 불참', 'off demo-late')}</span>`}</div>`).join('');
+  const v1 = r1.view;
+  const endRows = end.map((r) => `<li class="${r.rank === end.length ? 'out' : ''}"><span class="who">${name(r.id)}</span><span class="ta-dots">${'●'.repeat(r.tokens)}</span><span class="pen">표식 <b>${r.tokens}</b> · 남은 ${sec(r.bal)}초</span>${r.rank === end.length ? '<b class="ta-demo-out demo-after">꼴찌</b>' : ''}</li>`).join('');
+  return demoHtml([
+    { caption: '예고 5초가 끝날 때 누르고 있어야 참여입니다. C는 먼저 떼서 불참입니다.',
+      html: `<p class="ta-demo-head"><span class="demo-swap"><span class="demo-out">1번째 경매 · 예고 5초</span><span class="demo-after">신호! 이제부터 시간이 줄어듭니다</span></span></p><div class="ta-demo-bars">${hold}</div>` },
+    { caption: '가장 오래 누른 B가 표식을 받습니다. 진 A가 쓴 3.2초도 돌아오지 않습니다.',
+      html: `<p class="ta-demo-head">1번째 경매 · 누른 시간</p>${bars(r1.log)}${result(v1, r1.log)}` },
+    { caption: '화면에는 낙찰자와 가장 긴 시간만 나옵니다. 남은 시간은 나도 못 봅니다.',
+      html: `<p class="ta-demo-head">공용 화면</p><div class="panel center ta-demo-screen"><p class="hint">1번째 경매 결과</p><p class="big">${histText(v1, v1.hist[0])}</p></div>${tokensHtml(v1, { me: null })}` },
+    { caption: '가장 긴 시간이 같으면 유찰입니다. 표식은 없고 쓴 시간만 줄어듭니다.',
+      html: `<p class="ta-demo-head">2번째 경매 · 누른 시간</p>${bars(r2.log)}${result(r2.view, r2.log)}` },
+    { caption: '19번 뒤 표식이 가장 적으면 꼴찌, 같으면 시간이 적게 남은 쪽이 꼴찌입니다.',
+      html: `<p class="ta-demo-head">19번 뒤 · 전체 공개</p><ul class="ta-players ta-demo-end">${endRows}</ul>` },
+  ], { sec: 4, title: '움직이는 예시 · 누른 시간은 예시에서만 보임', head: `<style>${growCss(N, lens)}</style>` });
 }

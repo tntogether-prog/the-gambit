@@ -1,8 +1,8 @@
 // 벽바둑 II 화면. 벽바둑 화면(wall-baduk.view.js)을 바탕으로, 말의 모양(사각은 네모, 원형은 동그라미)과 놓을 말의 종류 고르기,
 // 말의 종류에 맞는 걸음만 밝게 보여 주는 것을 더했다. 판과 벽의 그림(wb- 클래스)은 벽바둑과 같다.
 
-import { esc, attr, timer, urgent } from '../ui/dom.js';
-import { N, DIR_NAMES, KIND_NAME, cellName, neighbor, edgeOf, regions, shapeError } from './wall-baduk-2.logic.js';
+import { esc, attr, timer, urgent, demoHtml } from '../ui/dom.js';
+import { N, DIR_NAMES, KIND_NAME, cellName, cellOf, neighbor, edgeOf, regions, shapeError, tryMove } from './wall-baduk-2.logic.js';
 
 const colorOf = (v, id) => v.order.indexOf(id);
 const nameOf = (v, id) => v.names[id];
@@ -194,4 +194,67 @@ export function phoneHtml(v, pv, x) {
   if (v.phase === 'move' && mine) return `${head}${moveHtml(v, pv, x)}${foot}`;
   if (v.phase === 'over' || v.phase === 'between') return `${head}${boardHtml(v, x)}${resultsHtml(v)}`;
   return `${head}${boardHtml(v, x)}${lastHtml(v)}${pv.playing ? '' : '<p class="hint center">3인전 1위로 살아남았습니다. 재대결을 지켜보세요.</p>'}${foot}`;
+}
+
+// ── 규칙 안내의 움직이는 예시 ──
+// 3인전 끝무렵의 판에서 네 수를 둔다. 수마다 규칙 파일(tryMove)로 둘 수 있는지 확인하고 그 결과대로 그린다.
+const DEMO = { order: ['r', 'b', 'y'], names: { r: '빨강', b: '파랑', y: '노랑' } };
+const UP = 0, RIGHT = 1, DOWN = 2, LEFT = 3;
+const spot = (i) => [((i % N) + 0.5) / N * 100, (Math.floor(i / N) + 0.5) / N * 100];
+function tints(v) {
+  const t = Array(N * N).fill(-1);
+  for (const g of regions(v)) if (g.owners.length === 1) for (const c of g.cells) t[c] = v.order.indexOf(g.owners[0]);
+  return t;
+}
+/** pieces: [[칸 이름, 주인, 종류]…], walls: [[칸 이름, 방향, 주인]…] */
+function demoBoard(pieces, walls) {
+  const v = { ...DEMO, pieces: pieces.map(([c, o, k]) => ({ c: cellOf(c), o, k })), walls: Array(84).fill(null), last: null };
+  for (const [c, d, o] of walls) v.walls[edgeOf(cellOf(c), d)] = o;
+  return v;
+}
+/** v0에서 move = { at: 칸 이름, path: [방향…], wall: 방향, brk: 철거권 }을 둔다. 장면 그림과 둔 뒤의 판을 돌려준다. */
+function demoMove(v0, move) {
+  const p = v0.pieces.findIndex((q) => q.c === cellOf(move.at));
+  const r = tryMove(v0, p, move.path, move.wall, { ticket: !!move.brk, brk: !!move.brk });
+  if (!r.ok) throw new Error(`벽바둑 II 예시: ${move.at} ${r.error}`);
+  const by = v0.pieces[p].o, k = v0.pieces[p].k;
+  const v = { ...v0, pieces: v0.pieces.map((q, j) => (j === p ? { ...q, c: r.to } : q)), walls: [...v0.walls] };
+  if (r.broke !== null) v.walls[r.broke] = null;
+  v.walls[r.edge] = by;
+  v.last = { by, p, k, cells: r.cells, wall: move.wall, edge: r.edge, broke: r.broke };
+  const shown = r.broke !== null ? { ...v, walls: v.walls.map((w, e) => (e === r.broke ? v0.walls[e] : w)) } : v;   // 지운 벽은 처음에 보였다가 사라진다
+  let html = boardHtml(shown, { me: null }, { moving: { p, at: -1 }, gone: r.broke === null ? -1 : r.broke })
+    .replace(/<span class="wb-p ghost[^"]*"><\/span>/, '')
+    .replace('new"></i>', 'new demo-late"></i>')
+    .replace(/ gone /, ' demo-off ');
+  const before = tints(v0), now = tints(v);
+  const parts = html.split('<div class="wb-cell');
+  for (let i = 0; i < N * N; i++) if (now[i] >= 0 && now[i] !== before[i]) parts[i + 1] = ` demo-veil${parts[i + 1]}`;
+  html = parts.join('<div class="wb-cell');
+  const [x0, y0] = spot(r.cells[0]), [x1, y1] = spot(r.to);
+  const [xm, ym] = r.cells.length === 3 ? spot(r.cells[1]) : [(x0 + x1) / 2, (y0 + y1) / 2];
+  const fly = `<span class="wb-p ${k} c${DEMO.order.indexOf(by)} wb-fly demo-go" style="left:${x1}%;top:${y1}%;--x0:${x0}%;--y0:${y0}%;--xm:${xm}%;--ym:${ym}%;--x1:${x1}%;--y1:${y1}%">${esc(initial(DEMO.names[by]))}</span>`;
+  html = html.replace(/<\/div>$/, `${fly}</div>`);
+  return { html, v };
+}
+
+export function rulesHtml() {
+  // 왼쪽 두 줄(A·B)은 빨강, 오른쪽 위(C~G의 1~3)는 파랑, 오른쪽 아래(C~G의 4~7)는 노랑 쪽으로 거의 나뉜 판
+  const v0 = demoBoard(
+    [['B7', 'r', 'sq'], ['A3', 'r', 'ci'], ['F1', 'b', 'sq'], ['D2', 'b', 'ci'], ['F6', 'y', 'sq'], ['D6', 'y', 'ci']],
+    [['B1', RIGHT, 'b'], ['B3', RIGHT, 'r'], ['B4', RIGHT, 'y'], ['B6', RIGHT, 'r'], ['B7', RIGHT, 'y'],
+      ['C3', DOWN, 'b'], ['D3', DOWN, 'y'], ['G3', DOWN, 'b'], ['F5', DOWN, 'r'], ['D6', RIGHT, 'b']],
+  );
+  const s1 = demoMove(v0, { at: 'B7', path: [UP, UP], wall: RIGHT });
+  const s2 = demoMove(s1.v, { at: 'D2', path: [DOWN, RIGHT], wall: DOWN });
+  const s3 = demoMove(s2.v, { at: 'F6', path: [UP, UP], wall: UP, brk: true });
+  const s4 = demoMove(s3.v, { at: 'A3', path: [UP, RIGHT], wall: RIGHT });
+  const score = (id) => regions(s4.v).filter((g) => g.owners.includes(id)).reduce((a, g) => a + g.cells.length, 0);
+  return demoHtml([
+    { caption: '사각 말은 곧게 한두 칸 갑니다. 선 칸의 한 변에 벽을 세웁니다.', html: s1.html },
+    { caption: '원형 말은 한 칸, 또는 한 칸 간 뒤 꺾어 한 칸 더 갑니다.', html: s2.html },
+    { caption: '벽 철거권(3인전에 한 번)으로 막은 벽 하나를 지우고 지나갑니다.', html: s3.html },
+    { caption: '혼자 갇힌 노랑은 차례를 쉽니다. 빨강과 파랑이 갈라지면 끝납니다.', html: s4.html },
+    { caption: `내 말이 있는 땅의 칸 수가 점수입니다(빨강 ${score('r')}, 파랑 ${score('b')}, 노랑 ${score('y')}칸).`, html: boardHtml(s4.v, { me: null }) },
+  ], { sec: 3.4 });
 }

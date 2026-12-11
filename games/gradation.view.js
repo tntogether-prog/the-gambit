@@ -1,7 +1,7 @@
 // 그라데이션 화면. 통의 색만 보이고 숫자는 둘 다 냈을 때 함께 공개된다. 자기 통의 숫자는 자기 폰에만 보인다.
 
-import { esc, attr, timer, urgent } from '../ui/dom.js';
-import { CUPS, COLORS, COLOR_NAMES, checkPlacement } from './gradation.logic.js';
+import { esc, attr, timer, urgent, demoHtml } from '../ui/dom.js';
+import { CUPS, COLORS, COLOR_NAMES, checkPlacement, createState, applyAction, publicView } from './gradation.logic.js';
 
 const SHORT = ['진회', '회', '연회', '흰'];
 const nameOf = (v, id) => esc(v.names[id]);
@@ -170,4 +170,49 @@ export function phoneHtml(v, pv, x) {
   return `${urgent(v.deadline)}${status}${board}${myCupsHtml(pv, { pick: true, sel })}${note}
     <button class="btn primary wide" ${sel >= 0 && !x.busy ? '' : 'disabled'} data-send='${attr({ t: 'pick', m: v.matchNo, r: v.round, i: sel })}' data-clear="1">${sel >= 0 ? `${COLOR_NAMES[COLORS[sel]]} 통(${pv.nums[sel]}) 내기` : '낼 통을 누르세요'}</button>
     <p class="hint center">상대에게는 통의 색만 보입니다 · 시간 안에 내지 않으면 가장 왼쪽 통</p>${foot}`;
+}
+
+// 규칙 안내의 움직이는 예시. 두 사람의 배치와 세 번의 비교를 규칙 파일로 그대로 진행해 공용 화면 판을 보여 준다.
+const DEMO = { a: [0, 1, 3, 4, 5, 7, 9], b: [0, 2, 3, 4, 5, 6, 8], wrong: [2, 3, 4, 5, 6, 7, 8] };
+const DEMO_PICKS = [['a', 3, 'b', 6], ['b', 0, 'a', 2], ['a', 4, 'b', 4]];   // [선, 선의 통, 상대, 상대의 통]
+
+function demoPlay() {
+  const st = createState({ players: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], seed: 1, now: 0 });
+  Object.assign(st, { pair: ['a', 'b'], lead: 'a' });
+  const ctx = { now: 0 };
+  const act = (pid, a) => { const r = applyAction(st, pid, { ...a, m: st.matchNo, r: st.round }, ctx); if (!r.ok) throw new Error(`그라데이션 예시: ${r.error}`); };
+  const snap = () => JSON.parse(JSON.stringify(publicView(st)));
+  act('a', { t: 'place', nums: DEMO.a });
+  act('b', { t: 'place', nums: DEMO.b });
+  return DEMO_PICKS.map(([lead, li, follow, fi]) => {
+    if (st.lead !== lead) throw new Error('그라데이션 예시: 선이 어긋남');
+    act(lead, { t: 'pick', i: li });
+    const before = snap();
+    act(follow, { t: 'pick', i: fi });
+    const after = snap();
+    act(null, { t: 'force' });
+    return { before, after, p: after.plays[after.plays.length - 1] };
+  });
+}
+
+export function rulesHtml() {
+  const rounds = demoPlay();
+  const wins = rounds.map((r) => r.p.win);
+  if (wins.join() !== 'b,a,' || checkPlacement(DEMO.a) || !checkPlacement(DEMO.wrong)) throw new Error('그라데이션 예시: 결과가 어긋남');
+  const x = { me: null };
+  const sum = (nums) => nums.reduce((a, b) => a + b, 0);
+  const row = (nums) => `<div class="gr-mine">${nums.map((n, i) => cup(COLORS[i], n)).join('')}</div>`;
+  const note = (text, cls = '') => `<p class="gr-demo-note ${cls}">${text}</p>`;
+  const scene = ({ before, after, p }) => {
+    const num = (id) => (p.lead === id ? p.ln : p.fn);
+    const res = `<b>A</b> ${num('a')} 대 ${num('b')} <b>B</b> · ${p.win ? `${p.win.toUpperCase()} 1점, 다음 선` : '같아서 점수 없음, 선 그대로'}`;
+    return `<div class="demo-stack"><div class="demo-out">${boardHtml(before, x)}</div><div class="demo-late">${boardHtml(after, x)}</div></div>${note(res, 'demo-after strong')}`;
+  };
+  return demoHtml([
+    { caption: '통 일곱 개에 왼쪽부터 같거나 커지게 숨깁니다. 합은 30 이하여야 합니다.',
+      html: `${note('A의 배치 · A만 숫자를 봅니다')}${row(DEMO.a)}${note(`합 ${sum(DEMO.a)} · 맞는 배치`, 'ok')}<div class="demo-late">${row(DEMO.wrong)}${note(esc(checkPlacement(DEMO.wrong)), 'bad')}</div>` },
+    { caption: '흰 통은 가운데 수입니다. B는 오른쪽 끝 통(8)을 내서 이깁니다.', html: scene(rounds[0]) },
+    { caption: '진한 회색은 가장 작은 수도 가장 큰 수도 됩니다. 이번엔 B의 0이었습니다.', html: scene(rounds[1]) },
+    { caption: '같으면 점수 없이 선이 그대로입니다. 일곱 번 뒤 점수가 높은 쪽이 이깁니다.', html: scene(rounds[2]) },
+  ], { sec: 4.2, title: '움직이는 예시 · 숫자는 예시에서만 보임' });
 }

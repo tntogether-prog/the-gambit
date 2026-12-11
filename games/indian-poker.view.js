@@ -1,6 +1,7 @@
 // 인디언 포커 화면. 공용 화면에는 공개하기 전까지 카드 숫자가 나오지 않는다(두 사람이 함께 보는 화면이라서). 각자의 폰에 상대 카드만 보인다.
 
-import { esc, attr, timer, urgent } from '../ui/dom.js';
+import { esc, attr, timer, urgent, demoHtml } from '../ui/dom.js';
+import { createState, applyAction, publicView } from './indian-poker.logic.js';
 
 const nameOf = (v, id) => esc(v.names[id]);
 const otherOf = (v, id) => v.pids.find((x) => x !== id);
@@ -127,3 +128,67 @@ export function phoneHtml(v, pv, x) {
       <button class="btn warn wide" ${dis} data-send='${attr({ t: 'fold', ...base })}' data-clear="1">포기 (내 카드가 10이면 10개를 더 냄)</button></div>
     <p class="hint center">시간 안에 고르지 않으면 포기한 것으로 합니다</p>${foot}`;
 }
+
+// ── 규칙 안내의 움직이는 예시 ──
+// 세 판을 규칙 파일(createState, applyAction)로 실제로 진행해서 그린다. 받는 카드만 예시용으로 정해 넣는다.
+// 장면마다 누구의 화면인지 위에 적는다(폰에는 상대 카드만, 공용 화면에는 공개한 카드만 보인다).
+const DEMO_PLAYERS = [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }];
+function demoPlay() {
+  const ctx = { now: 0 };
+  const st = createState({ players: DEMO_PLAYERS, seed: 1, now: 0 });
+  Object.assign(st, { first: 'a', lead: 'a', cur: 'a' });
+  const snap = () => JSON.parse(JSON.stringify(publicView(st)));
+  const act = (pid, a) => { const r = applyAction(st, pid, { ...a, h: st.hand, k: st.k }, ctx); if (!r.ok) throw new Error(`인디언 포커 예시: ${r.error}`); };
+  const out = {};
+  st.card = { a: 8, b: 3 };                                   // 1판: A가 선
+  out.h1 = snap(); act('a', { t: 'raise', n: 3 });
+  out.h1b = snap(); act('b', { t: 'fold' });
+  out.h1r = snap();
+  act(null, { t: 'force' }); st.card = { a: 10, b: 9 };        // 2판: B가 선
+  act('b', { t: 'raise', n: 2 });
+  out.h2 = snap(); act('a', { t: 'fold' });
+  out.h2r = snap();
+  act(null, { t: 'force' }); st.card = { a: 3, b: 2 };         // 3판: A가 선
+  act('a', { t: 'raise', n: 5 });
+  out.h3 = snap(); act('b', { t: 'call' });
+  out.h3r = snap();
+  return out;
+}
+const swap = (a, b) => `<span class="demo-swap"><span class="demo-out">${a}</span><span class="demo-late">${b}</span></span>`;
+const who = (text) => `<p class="ip-demo-who">${text}</p>`;
+/** 가진 칩 숫자 바꾸기(at: 지금 판에 적힌 값). 왼쪽(A)은 처음 것, 오른쪽(B)은 마지막 것을 바꾼다. */
+const stackSwap = (html, id, from, to, at = from) => {
+  const key = `ip-stack">칩 <b>${at}</b>`;
+  const i = id === 'a' ? html.indexOf(key) : html.lastIndexOf(key);
+  if (i < 0) throw new Error('인디언 포커 예시: 칩 자리를 못 찾음');
+  return `${html.slice(0, i)}ip-stack">칩 <b>${swap(from, to)}</b>${html.slice(i + key.length)}`;
+};
+const potSwap = (html, from, to) => html.replace(`<span class="hint">판돈</span><b>${from}</b>`, `<span class="hint">판돈</span><b>${swap(from, to)}</b>`);
+
+export function rulesHtml() {
+  const d = demoPlay();
+  if (d.h1r.show.win !== 'a' || d.h2r.show.win !== 'b' || d.h2r.show.penalty !== 10 || d.h3r.show.win !== 'a') throw new Error('인디언 포커 예시: 결과가 어긋남');
+  // 1: A의 폰. B의 카드 3이 보이고 내 카드는 가려져 있다. A가 3개를 더 건다
+  const s1 = potSwap(boardHtml(d.h1, { me: 'a' }, { see: 3 }), d.h1.pot, d.h1b.pot)
+    .replace(`건 칩 <b>${d.h1.bet.a}</b>`, `건 칩 <b>${swap(d.h1.bet.a, d.h1b.bet.a)}</b>`);
+  const s1x = stackSwap(s1, 'a', d.h1.stack.a, d.h1b.stack.a);
+  // 2: B의 폰. A의 카드 8이 보인다. B가 포기한다
+  const s2 = stackSwap(boardHtml(d.h1b, { me: 'b' }, { see: 8 }), 'a', d.h1b.stack.a, d.h1r.stack.a);
+  // 3: A의 폰. B가 2개를 더 건 뒤, B의 9를 보고 A가 포기한다. 그런데 A의 카드는 10이었다
+  let s3 = boardHtml(d.h2, { me: 'a' }, { see: 9 }).replace('<i class="ip-card back">?</i>', swap('<i class="ip-card back">?</i>', '<i class="ip-card">10</i>'));
+  s3 = stackSwap(stackSwap(s3, 'a', d.h2.stack.a, d.h2r.stack.a), 'b', d.h2.stack.b, d.h2r.stack.b);
+  // 4: 공용 화면. A가 5개를 더 걸고 B가 맞춰서 공개한다
+  const s4 = boardHtml(d.h3r, { me: null }).replace(/<i class="ip-card ([^"]*)">(\d+)<\/i>/g, (m) => swap('<i class="ip-card back">?</i>', m))
+    .replace('<b>판돈을 가져감</b>', '<b class="demo-after">승</b>');
+  // 공개 직전의 A 칩: 공개 뒤 칩에서 가져간 판돈을 뺀 값
+  const s4x = stackSwap(s4, 'a', d.h3r.stack.a - d.h3r.show.pot, d.h3r.stack.a, d.h3r.stack.a);
+  const took = (v) => `<b>${v.show.win.toUpperCase()}</b> 님이 판돈 ${v.show.pot}개를 가져갑니다.`;
+  const line = (text, cls) => `<p class="ip-demo-line ${cls}">${text}</p>`;
+  return demoHtml([
+    { caption: '내 폰에는 상대 카드만 보입니다. A는 B의 3을 보고 3개를 더 겁니다.', html: `${who('A의 폰')}${s1x}${line('<b>A</b> 3개 더 걸기', 'demo-late')}` },
+    { caption: 'B는 A의 8을 보고 포기합니다. 판돈은 A가 가져갑니다.', html: `${who('B의 폰')}${s2}${line('<b>B</b> 포기', 'demo-late')}${line(took(d.h1r), 'demo-after')}` },
+    { caption: '포기한 카드가 10이면 상대에게 10개를 더 냅니다. A의 카드가 10이었습니다.', html: `${who('A의 폰')}${s3}${line('<b>A</b> 포기', 'demo-late')}${line(`<b>B</b> 님이 판돈 ${d.h2r.show.pot}개와 10개를 더 받습니다.`, 'demo-after')}` },
+    { caption: '맞춰서 공개하면 큰 수가 판돈을 가져갑니다. 같으면 다음 판으로 넘어갑니다.', html: `${who('공용 화면')}${s4x}${line(showText(d.h3r), 'demo-after')}` },
+  ], { sec: 4 });
+}
+
