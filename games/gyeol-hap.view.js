@@ -1,6 +1,8 @@
 // 결! 합! 화면. 그림 코드 세 자리는 모양(원·삼각형·사각형), 도형 색(파랑·빨강·노랑), 배경(흰·회색·검정)이다.
 
-import { esc, attr, timer, urgent } from '../ui/dom.js';
+import { esc, attr, timer, urgent, demoHtml } from '../ui/dom.js';
+import { findSets, isSet } from './gyeol-hap.logic.js';
+import { BOARDS } from './gyeol-hap.boards.js';
 
 const FG = ['#2f6df6', '#e5383b', '#f4c20d'];
 const BG = ['#ffffff', '#9aa0a6', '#15171c'];
@@ -86,4 +88,78 @@ export function phoneHtml(v, pv, x) {
   const limit = v.phase === 'name' ? v.nameMs : v.turnMs;
   const warn = mine ? urgent(v.deadline, Math.min(5000, (limit || 10000) / 2)) : '';
   return `${head}${warn}${board}${controls}${sideHtml(v, x)}`;
+}
+
+// ── 규칙 안내의 움직이는 예시 ──
+// 예시 판은 매뉴얼의 문제판 16개를 미리 보여 주지 않으려고 따로 만든 연습용이다.
+// 합은 규칙 파일(findSets, isSet)로 구하고, 예시에 나오는 합의 세 장이 문제판 어느 판에도 함께 들어 있지 않은지 확인한다.
+const DEMO = ['001', '002', '200', '102', '010', '221', '220', '212', '000'];
+const ATTR = ['모양', '도형 색', '배경 색'];
+const DEMO_SEC = 5;
+
+/** 속성 하나의 작은 그림: 모양은 무채색 도형, 도형 색은 색 점, 배경 색은 색 네모. */
+function glyph(d, v) {
+  const svg = (inner) => `<svg class="gh-g" viewBox="0 0 100 100" aria-hidden="true">${inner}</svg>`;
+  if (d === 0) {
+    const p = 'fill="#d9dee8" stroke="rgba(0,0,0,.5)" stroke-width="4"';
+    return svg(v === 0 ? `<circle cx="50" cy="50" r="38" ${p}/>` : v === 1 ? `<polygon points="50,10 92,88 8,88" ${p}/>` : `<rect x="14" y="14" width="72" height="72" ${p}/>`);
+  }
+  if (d === 1) return svg(`<circle cx="50" cy="50" r="38" fill="${FG[v]}" stroke="rgba(0,0,0,.5)" stroke-width="4"/>`);
+  return svg(`<rect x="10" y="10" width="80" height="80" rx="14" fill="${BG[v]}" stroke="#8b93a1" stroke-width="6"/>`);
+}
+
+/** 장면이 시작하고 t초 뒤에 나타나게 하는 속성(demo-late의 시작을 앞당긴다. t는 DEMO_SEC × 0.54 이하). */
+const at = (t) => `style="animation-delay:calc(var(--demo-delay) - ${(DEMO_SEC * 0.54 - t).toFixed(2)}s)"`;
+
+/** 연습용 판. pick이 있으면 고른 세 장을 테두리로, 나머지는 흐리게. */
+function demoBoard(pick = []) {
+  return `<div class="gh-board gh-demo">${DEMO.map((code, i) => {
+    const n = i + 1;
+    const cls = pick.length ? (pick.includes(n) ? 'sel' : 'dim') : '';
+    return `<div class="gh-tile ${cls}">${tileSvg(code)}<b class="gh-n">${n}</b></div>`;
+  }).join('')}</div>`;
+}
+
+/** 세 장을 고른 장면: 속성마다 한 줄씩 "다 같음 / 다 다름 / 두 장만 같음"을 차례로 보인 뒤 판정. */
+function pickScene(pick) {
+  const codes = pick.map((n) => DEMO[n - 1]);
+  const good = isSet(...codes);
+  const rows = ATTR.map((name, d) => {
+    const vals = codes.map((c) => Number(c[d]));
+    const kinds = new Set(vals).size;
+    const verdict = kinds === 1 ? '다 같음 ✓' : kinds === 3 ? '다 다름 ✓' : '두 장만 같음 ✗';
+    return `<div class="gh-row ${kinds === 2 ? 'bad' : 'ok'} demo-late" ${at(0.6 + d * 0.65)}><span class="gh-attr">${name}</span><span class="gh-gs">${vals.map((v) => glyph(d, v)).join('')}</span><b>${verdict}</b></div>`;
+  }).join('');
+  const res = `<p class="gh-demo-res ${good ? 'ok' : 'bad'} demo-late" ${at(DEMO_SEC * 0.54)}>${good ? '합! +1점' : '합이 아닙니다 · 외치면 −1점'}</p>`;
+  return `<p class="gh-demo-top">${pick.join('·')}번 세 장을 고르면</p><div class="gh-demo-body">${demoBoard(pick)}<div class="gh-check">${rows}${res}</div></div>`;
+}
+
+/** 결 장면: 나온 합이 판의 합 전부이면 결이 맞다. */
+function gyeolScene(sets) {
+  const list = `<p class="gh-found gh-demo-found">${sets.map((s) => `<span>${s.join('·')}</span>`).join('')}</p>`;
+  return `<p class="gh-demo-top">나온 합 ${sets.length}개</p><div class="gh-demo-body">${demoBoard()}<div class="gh-check">${list}
+    <p class="gh-demo-res ok demo-late" ${at(1.2)}>남은 합이 없다 → 결!</p><p class="gh-demo-res ok demo-late" ${at(DEMO_SEC * 0.54)}>맞으면 +3점, 그 판이 끝납니다</p></div></div>`;
+}
+
+export function rulesHtml() {
+  if (BOARDS.some((b) => b.tiles.slice().sort().join() === DEMO.slice().sort().join())) throw new Error('결! 합! 예시: 문제판과 같은 판');
+  const sets = findSets(DEMO);
+  for (const s of sets) {
+    const trio = s.map((n) => DEMO[n - 1]);
+    if (BOARDS.some((b) => trio.every((c) => b.tiles.includes(c)))) throw new Error(`결! 합! 예시: ${s.join('·')}가 문제판에도 있는 합`);
+  }
+  const has = (p) => sets.some((s) => s.join() === p.join());
+  const picks = [
+    { p: [3, 6, 8], ok: true, caption: '모양은 셋 다 같고, 도형 색과 배경 색은 셋 다 다르니 합입니다.' },
+    { p: [3, 7, 8], ok: false, caption: '배경 색이 두 장만 같으면 합이 아닙니다.' },
+    { p: [1, 3, 4], ok: true, caption: '모양이 달라도 됩니다. 속성마다 다 같거나 다 다르면 합입니다.' },
+    { p: [1, 2, 9], ok: true, caption: '모양과 도형 색이 같고 배경 색만 다 달라도 합입니다.' },
+    { p: [4, 5, 6], ok: true, caption: '세 가지가 모두 다 달라도 합입니다.' },
+  ];
+  for (const k of picks) if (has(k.p) !== k.ok) throw new Error(`결! 합! 예시: ${k.p.join('·')}의 판정이 다름`);
+  if (picks.filter((k) => k.ok).length !== sets.length) throw new Error('결! 합! 예시: 판의 합을 모두 보여 주지 않음');
+  return demoHtml([
+    ...picks.map((k) => ({ caption: k.caption, html: pickScene(k.p) })),
+    { caption: '합이 다 나왔다고 보면 결을 외칩니다. 합이 남아 있으면 −1점입니다.', html: gyeolScene(sets) },
+  ], { sec: DEMO_SEC, title: '움직이는 예시 · 실제 문제판 아님' }).replace('<figure class="demo">', '<figure class="demo gh-wide">');
 }
