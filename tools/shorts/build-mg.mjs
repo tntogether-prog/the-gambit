@@ -19,21 +19,26 @@ const W = 1280, H = 720, FPS = Number(process.env.FPS || 24);
 const exists = (p) => access(p).then(() => true, () => false);
 
 // ── 문장 길이: 음성이 있으면 음성 길이, 없으면 음절 수로 어림 ──
-const LEAD = story.lead ?? 0.18, PAD = story.pad ?? 0.4;
-const RATE = Number(process.env.RATE || 6.8);
+// 빠르기(2026-12-12 YS: 글자를 못 따라간다, 30%쯤 더 시간을 쓸 것): 말은 초당 5.6음절로 어림하고, 문장이 끝난 뒤 1.1초를 머문다.
+// 음성이 어림보다 짧아도 장면은 어림한 길이만큼 둔다(말이 끝난 뒤 머무는 시간이 늘어난다).
+const LEAD = story.lead ?? 0.18, PAD = story.pad ?? 1.1;
+const RATE = Number(process.env.RATE || story.rate || 5.6);
 const syll = (s) => (s.match(/[가-힣]/g) || []).length + (s.match(/[0-9]/g) || []).length * 1.2;
 const lines = [];
-let t0 = story.open ?? 0.5;   // 첫 문장 앞에 제목만 보이는 시간
+const TF = story.titleFrame || null;   // 제목 프레임: 첫 문장 동안 무대를 흐리게 하고 게임 이름과 한 줄 정의를 크게 띄운다
+let t0 = story.open ?? (TF ? 0.9 : 0.5);   // 첫 문장 앞에 제목만 보이는 시간
 for (const [i, ln] of story.lines.entries()) {
   const wav = `${AUDIO}/${String(i + 1).padStart(2, '0')}.wav`;
   let voice = null;
   if (await exists(wav)) voice = Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', wav]).toString().trim());
-  const speak = voice ?? syll(ln.say) / RATE;
-  const dur = LEAD + speak + PAD + (ln.hold || 0);
+  const est = syll(ln.say) / RATE;
+  const speak = voice ?? est;
+  const dur = LEAD + Math.max(speak, est) + PAD + (ln.hold || 0);
   lines.push({ ...ln, i, start: t0, speak, dur, wav: voice ? wav : null, voice });
   t0 += dur;
 }
 const TOTAL = t0 + (story.close ?? 0.9);
+const TF_END = TF ? lines[1].start - 0.75 : 0;   // 제목 프레임이 걷히는 때
 
 // ── 대본 속 낱말이 나오는 때를 음절 위치로 어림한다 ──
 const fracOf = (say, key) => {
@@ -42,7 +47,7 @@ const fracOf = (say, key) => {
   return syll(say.slice(0, k)) / syll(say);
 };
 const h = {
-  W, H, TOTAL, lines,
+  W, H, TOTAL, lines, TF_END,
   S: (i) => (i >= lines.length ? TOTAL : lines[i].start),
   /** i번째 문장에서 key(낱말 또는 0~1 비율)가 나오는 때 + dx초 */
   at: (i, key = 0, dx = 0) => { const l = lines[i]; const p = typeof key === 'number' ? key : fracOf(l.say, key); return l.start + LEAD + p * l.speak + dx; },
@@ -62,6 +67,7 @@ const h = {
 function subsHtml() {
   const out = [];
   for (const l of lines) {
+    if (TF && l.i === 0) continue;   // 제목 프레임의 한 줄 정의가 자막을 대신한다
     const total = l.subs.reduce((n, s) => n + syll(s), 0);
     let acc = 0;
     l.subs.forEach((s, k) => {
@@ -97,11 +103,25 @@ p,h1{margin:0;padding:0;word-break:keep-all}
 .subs{position:absolute;left:0;top:606px;width:100%;height:100px;z-index:60}
 .sub{position:absolute;left:0;width:100%;top:0;height:100px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:35px;font-weight:700;letter-spacing:-.01em;line-height:1.3;opacity:0;text-shadow:0 2px 3px #000,0 0 18px #000c}
 .sub b{color:var(--amber);font-weight:800}.sub i{font-style:normal}.sub i.ok{color:var(--mint)}.sub i.bad{color:var(--red)}
+@keyframes unblur{from{filter:blur(11px) brightness(.36) saturate(1.2)}to{filter:none}}
+@keyframes tfTitle{0%{opacity:0;transform:scale(1.25);letter-spacing:.12em}100%{opacity:1;transform:scale(1);letter-spacing:0}}
+.stagewrap{position:absolute;inset:0}
+.tf{position:absolute;inset:0;z-index:80;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center}
+.tf-k{font-size:22px;font-weight:800;color:var(--amber);letter-spacing:.2em}
+.tf h1{font-size:132px;font-weight:900;letter-spacing:-.02em;line-height:1.05;text-shadow:0 6px 40px #000}
+.tf-tag{font-size:40px;font-weight:700;max-width:1080px;line-height:1.35;text-shadow:0 2px 14px #000}.tf-tag b{color:var(--amber);font-weight:800}
+.tf-chips{display:flex;gap:10px;margin-top:8px}.tf-chips span{font-size:21px;font-weight:700;padding:5px 17px;border-radius:99px;background:#ffffff1c;border:1px solid #ffffff40}
 ${stage.css}`;
 
 const html = `<!doctype html><meta charset="utf-8"><style>${CSS}</style><div class="wall"></div>
-<div class="head"><span class="kick">${story.kicker || '게임 설명'}</span><h1>${story.title}</h1></div>
-${stage.html}
+<div class="head"${TF ? ` style="animation:${h.a('fade', TF_END, 0.4, 'ease')}"` : ''}><span class="kick">${story.kicker || '게임 설명'}</span><h1>${story.title}</h1></div>
+<div class="stagewrap"${TF ? ` style="animation:${h.a('unblur', TF_END, 0.55, 'ease')}"` : ''}>${stage.html}</div>
+${TF ? `<div class="tf" style="animation:${h.a('out', TF_END, 0.35, 'ease', 'forwards')}">
+  <p class="tf-k" style="animation:${h.a('rise', 0.1, 0.4)}">${story.kicker || '게임 설명'}</p>
+  <h1 style="animation:${h.a('tfTitle', 0.18, 0.6)}">${story.title}</h1>
+  <p class="tf-tag" style="animation:${h.a('rise', lines[0].start + 0.05, 0.45)}">${TF.tagline}</p>
+  <p class="tf-chips">${(TF.chips || []).map((c, k) => `<span style="animation:${h.a('pop', h.at(0, 0.55) + k * 0.14, 0.4)}">${c}</span>`).join('')}</p>
+</div>` : ''}
 <div class="subs">${subsHtml()}</div>
 <script>window.seek=(t)=>{for(const a of document.getAnimations()){a.pause();a.currentTime=t*1000;}};</script>`;
 await mkdir(path.dirname(path.resolve(outPath)), { recursive: true });
