@@ -1,31 +1,25 @@
 // 네모 세기 문제를 혼자 풀어 보는 화면(try.html). 방이나 서버와는 연결되지 않는다.
-// 게임에서 몸풀기 뒤에 나오는 순서 그대로(1 가득 → 곱셈 → 음수 → 덩어리 → 같은 숫자 묶음) 문제를 연속으로 낸다.
-// 다섯 문제가 한 묶음이다(사용자 요청 12/06: 유형을 하나씩 고르지 않고 연속으로). 판 크기는 게임과 같은 단계 순서를 따른다
-// (square-count.gen.js의 levelIndex: 처음 세 묶음은 0단계, 1단계, 2단계이고 그 뒤로는 0~3단계가 섞여 나온다).
+// 게임에 나오는 순서 그대로(3×3 → 4×4 → 1 가득 → 곱셈 → 음수) 문제를 연속으로 낸다. 다섯 문제가 한 묶음이다
+// (사용자 요청 12/06: 유형을 하나씩 고르지 않고 연속으로). 12/11 실전 뒤로 게임이 이 다섯 가지 작은 판만 되풀이하므로
+// (square-count.gen.js의 EASY) 이 화면도 같은 순서로 내고, 단계는 없다.
 // 푸는 데 걸린 시간을 재서 기록으로 남긴다. 난이도를 가늠하는 용도다. 기록은 이 기기에 저장해서 새로고침해도 남는다.
 
 import { esc, BUILD } from './dom.js';
 import { makeRng } from '../core/rng.js';
-import { kindBoard, levelIndex, KINDS } from '../games/square-count.gen.js';
+import { easyBoard, EASY } from '../games/square-count.gen.js';
 import { solve } from '../games/square-count.logic.js';
 import { gridHtml, solutionHtml } from '../games/square-count.view.js';
 
-const NAMES = { ones: '1 가득 판', sparse: '곱셈 판', neg: '음수 판', blobs: '덩어리 판', same: '같은 숫자 묶음 판' };
-const SET = KINDS.length;                                                  // 한 묶음의 문제 수(유형마다 한 문제)
-const STORE = 'gambit.try.v3';                                             // v3: 0단계가 생기고 단계 순서가 바뀌어서, 전 순서로 푼 기록과 섞이지 않게 새로 시작한다
+const NAMES = { num3: '3×3 숫자판', num4: '4×4 숫자판', ones: '1 가득 판', sparse: '곱셈 판', neg: '음수 판' };
+const SET = EASY.length;                                                   // 한 묶음의 문제 수(판 종류마다 한 문제)
+const STORE = 'gambit.try.v4';                                             // v4: 12/11에 순서가 쉬운 판 다섯 가지로 바뀌어서, 전 순서로 푼 기록과 섞이지 않게 새로 시작한다
 const clock = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 /** 숫자 뒤에 붙는 조사. 2, 4, 5, 9로 끝나는 수는 받침 없이 읽히므로 '가', 나머지는 '이'. */
 const iGa = (n) => ([2, 4, 5, 9].includes(Math.abs(n) % 10) ? '가' : '이');
 
-/** no번째(0부터) 문제의 유형과 단계(0단계부터). 게임에서 구조가 있는 판이 나오는 순서와 같다. */
-const kindOf = (no) => KINDS[no % SET];
-const levelOf = (no) => levelIndex(kindOf(no), no);
-const title = (no) => `${NAMES[kindOf(no)]} ${levelOf(no)}단계`;
-/** set번째(0부터) 묶음에 나오는 단계를 한마디로: 다섯 문제가 모두 같은 단계면 "1단계", 아니면 "여러 단계 섞임". */
-const setLevels = (set) => {
-  const levels = [...new Set(KINDS.map((_, k) => levelOf(set * SET + k)))];
-  return levels.length === 1 ? `${levels[0]}단계` : '여러 단계 섞임';
-};
+/** no번째(0부터) 문제의 판 종류. 게임에서 나오는 순서와 같다. */
+const kindOf = (no) => EASY[no % SET];
+const title = (no) => NAMES[kindOf(no)];
 
 const app = document.getElementById('app');
 // stage: 'start' 첫 화면, 'q' 문제를 푸는 중이거나 방금 끝낸 문제의 풀이를 보는 중. no: 지금 문제의 번호(0부터).
@@ -44,12 +38,12 @@ function save(next) {
   try { localStorage.setItem(STORE, JSON.stringify({ no: next, log: state.log })); } catch { /* 저장을 못 쓰는 브라우저 */ }
 }
 
-/** no번째 문제를 만들어 띄우고 시계를 시작한다. 게임에서 그 유형이 나올 때와 같은 함수를 쓴다. */
+/** no번째 문제를 만들어 띄우고 시계를 시작한다. 게임에서 그 판이 나올 때와 같은 함수를 쓴다(맨 첫 문제는 게임처럼 함정을 내지 않는다). */
 function open(no) {
   const rng = makeRng((Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0);
   state.stage = 'q';
   state.no = no;
-  state.q = kindBoard(rng, no);
+  state.q = easyBoard(rng, kindOf(no), no + 1);
   state.rects = solve(state.q.grid, state.q.target);
   state.answer = state.rects.length;
   state.startedAt = Date.now();
@@ -83,7 +77,7 @@ function startHtml() {
   return `<main class="phone try">
     <h2>네모 세기 풀어 보기</h2>
     <section class="panel try-start">
-      <p>실제 게임에서 몸풀기 뒤에 나오는 문제를 순서대로 냅니다. 다섯 문제(1 가득, 곱셈, 음수, 덩어리, 같은 숫자 묶음)가 한 묶음이고, 묶음을 마치면 다음 다섯 문제를 이어서 풀 수 있습니다. 단계도 게임과 같은 순서입니다. 처음 세 묶음은 0단계, 1단계, 2단계이고, 그 뒤로는 0~3단계가 섞여 나옵니다.</p>
+      <p>실제 게임에 나오는 문제를 같은 순서로 냅니다. 다섯 문제(3×3, 4×4, 1 가득, 곱셈, 음수)가 한 묶음이고, 묶음을 마치면 다음 다섯 문제를 이어서 풀 수 있습니다. 비어 보이는 칸은 모두 빈칸(0)입니다.</p>
       <p class="hint">시간은 문제가 뜨는 순간부터 맞히거나 "풀이 보기"를 누를 때까지 자동으로 잽니다. 풀이를 읽는 시간은 재지 않습니다.</p>
       ${resume
     ? `<button class="btn primary" data-act="resume">이어서 풀기 (${state.no + 1}번 문제부터)</button><button class="btn" data-act="reset">기록 지우고 처음부터</button>`
@@ -104,11 +98,11 @@ function questionHtml() {
   const solution = state.done
     ? `<div class="panel sq-last"><h4>목표 숫자 ${q.target} · ${q.how && q.how.length ? '풀이' : `합이 ${q.target}${iGa(q.target)} 되는 직사각형`}</h4>${solutionHtml({ how: q.how || null, kind: q.kind, answer: state.answer, rects: state.rects, target: q.target }, 40)}</div>`
     : '';
-  // 묶음의 마지막 문제를 끝내면 다음 묶음으로 넘어가는 버튼이 나온다. 버튼에 다음 묶음의 단계를 적는다.
+  // 묶음의 마지막 문제를 끝내면 다음 묶음으로 넘어가는 버튼이 나온다.
   const next = !state.done ? ''
     : inSet < SET ? '<button class="btn primary try-next" data-act="next">다음 문제</button>'
       : `<div class="panel try-setend"><p><b>다섯 문제를 마쳤습니다.</b> 아래의 "기록 복사"를 누르면 지금까지 푼 문제 전체가 한 번에 복사됩니다.</p>
-          <button class="btn primary try-next" data-act="next">다음 5문제 (${setLevels(Math.floor((state.no + 1) / SET))})</button></div>`;
+          <button class="btn primary try-next" data-act="next">다음 5문제</button></div>`;
   return `<main class="phone try">
     <div class="try-bar"><b>문제 ${inSet} / ${SET}</b><span>${title(state.no)}</span><span class="hint">전체 ${state.no + 1}번째</span></div>
     <div class="sq-phone">

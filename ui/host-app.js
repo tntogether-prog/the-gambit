@@ -42,6 +42,7 @@ async function boot() {
       ui.online = Object.fromEntries(Object.entries(map || {}).map(([uid, v]) => [uid, !!v && Object.keys(v).length > 0]));
       render();
     });
+    setInterval(watchAway, 1000);
     ui.stage = 'run';
     window.__engine = engine;                           // 점검용
   } catch (err) {
@@ -52,6 +53,28 @@ async function boot() {
       : `연결하지 못했습니다: ${err && err.message ? err.message : err}`;
   }
   render();
+}
+
+/**
+ * 자리 비움 알리기. 게임 도중 폰 연결이 awayMs(20초) 넘게 끊겨 있는 참가자를 엔진에 알리고, 다시 붙으면 바로 푼다.
+ * "모두가 낼 때까지 기다리는" 게임이 꺼진 폰 하나 때문에 멈추지 않게 하려는 것이다(12/11 실전). 받을 줄 아는 게임(규칙 파일의 meta.away)에서만 한다.
+ * 공용 화면 자신의 연결이 끊긴 동안에는 폰들의 상태를 알 수 없으므로 세지 않고, 다시 붙은 뒤부터 새로 센다.
+ */
+const offSince = {};                                    // uid → 끊긴 것을 처음 본 시각
+let awaySent = { gid: null, on: {} };                   // 이 게임에서 엔진에 알려 둔 상태
+function watchAway() {
+  const pub = engine && engine.pub;
+  const game = pub && pub.phase === 'play' && pub.game && !engine.yielded && engine.connected ? pub.game : null;
+  if (!game || !GAMES.get(game.id).meta.away) { for (const uid of Object.keys(offSince)) delete offSince[uid]; return; }
+  if (awaySent.gid !== game.gid) awaySent = { gid: game.gid, on: {} };
+  if (pub.paused) return;                                // 일시정지 중에는 엔진이 게임 입력을 받지 않는다. 풀린 뒤에 알린다
+  const now = Date.now();
+  for (const uid of game.players) {
+    if (ui.online[uid]) delete offSince[uid]; else if (!offSince[uid]) offSince[uid] = now;
+    const away = !ui.online[uid] && now - offSince[uid] >= (CONFIG.engine.awayMs || 20000);
+    if (away === !!awaySent.on[uid]) continue;
+    if (engine.command('game.away', { uid, on: away }).ok) awaySent.on[uid] = away;
+  }
 }
 
 const joinUrl = () => new URL(`play.html?room=${code}`, location.href).href;

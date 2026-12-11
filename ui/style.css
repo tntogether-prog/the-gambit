@@ -188,8 +188,10 @@ body.sheet-open { overflow: hidden; }
 .sq-c.zero { background: transparent; border-style: dashed; }
 .sq-units { display: flex; flex-direction: column; gap: .3em; }
 .sq-units li { display: flex; align-items: center; gap: .5em; padding: .3em .6em; background: var(--panel); border-radius: .5em; border: 1px solid transparent; }
-.sq-units li.me { border-color: var(--blue); } .sq-units li.pass { opacity: .75; } .sq-units .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sq-units li.me { border-color: var(--blue); } .sq-units li.pass { opacity: .75; } .sq-units li.gone { opacity: .5; } .sq-units li.gone .who { text-decoration: line-through; } .sq-units .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dots { display: inline-flex; gap: .25em; } .dots .dot.on { background: var(--amber); }
+/* 폰 맨 아래의 "이 게임 그만하기": 잘못 누르지 않게 작고 흐리게 두고, 누르면 한 번 더 묻는다 */
+.sq-quit { align-self: center; margin: .9em auto 0; display: flex; color: var(--dim); font-weight: 400; } .sq-quit-ask { width: 100%; margin-top: .6em; } .sq-quit-ask p { margin: 0 0 .6em; } .sq-quit-ask .row { display: flex; gap: .5em; } .sq-quit-ask .btn { flex: 1; }
 .sq-phone { display: flex; flex-direction: column; gap: .6em; align-items: center; } .sq-phone .panel.bad { padding: .3em .8em; width: 100%; }
 .sq-entry { display: flex; gap: .6em; width: 100%; } .sq-n { flex: 1; font-size: 2em; font-weight: 800; text-align: center; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); min-height: 1.6em; } .sq-n i { color: var(--dim); font-size: .5em; font-style: normal; font-weight: 500; }
 .keypad { display: grid; grid-template-columns: repeat(6, 1fr); gap: .4em; width: 100%; }

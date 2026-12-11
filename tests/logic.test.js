@@ -274,6 +274,137 @@ test('네모 세기: 풀이는 15초 보여 주고, 통과하지 않은 사람�
   assert.equal(box.st.gapUntil, C2 + 22000);
 });
 
+test('네모 세기 그만하기(12/11 실전 뒤): 그만둔 사람은 기다리지 않는다. 남은 사람이 모두 틀리면 닫히고, 남은 사람이 모두 준비하면 넘어간다. 통과 인원은 그대로다', () => {
+  const box = { st: sq.createState({ players: people(8), now: T0 }) };
+  const ans = () => box.st.q.answer;
+  const send = (pid, n, at) => act(sq, box, pid, { t: 'answer', q: box.st.qi, n }, at);
+  const unit = (pid) => sq.publicView(box.st).units.find((u) => u.members.includes(pid));
+  assert.equal(box.st.goal, 4);
+  tick(sq, box, 'gap-1', box.st.gapUntil);
+  const Q0 = box.st.q.openAt;
+  // P7이 그만둔다. 공개 정보와 본인 화면에 표시되고, 더는 답을 낼 수 없으며, 되돌릴 수 없다
+  assert.deepEqual([act(sq, box, 'P7', { t: 'quit' }, Q0 + 1000).ok, act(sq, box, 'P7', { t: 'quit' }, Q0 + 1100).error], [true, '이미 그만두었습니다']);
+  assert.deepEqual([unit('P7').quit, unit('P7').away, sq.playerView(box.st, 'P7').quit, sq.playerView(box.st, 'P1').quit], [true, false, true, false]);
+  assert.equal(send('P7', ans(), Q0 + 2000).error, '이 게임을 그만두었습니다');
+  assert.equal(act(sq, box, 'P9', { t: 'quit' }, Q0 + 2000).ok, false, '참가자가 아닌 사람');
+  // 남은 일곱 가운데 여섯이 틀려도 문제는 열려 있고, 일곱째가 틀리는 순간 "모두 오답"으로 닫힌다(P7은 기다리지 않는다)
+  for (const pid of ['P1', 'P2', 'P3', 'P4', 'P5', 'P6']) send(pid, ans() + 1, Q0 + 3000);
+  assert.equal(box.st.phase, 'q');
+  assert.equal(send('P8', ans() + 1, Q0 + 4000).note, '오답입니다. 모두 틀려서 정답을 공개합니다');
+  assert.deepEqual([box.st.phase, box.st.last.why], ['gap', 'allwrong']);
+  // 풀이 화면: 눌러야 하는 사람은 일곱. 일곱이 모두 누르면 15초를 기다리지 않는다
+  assert.equal(sq.publicView(box.st).readyOf, 7);
+  assert.equal(act(sq, box, 'P7', { t: 'ready', q: 0 }, Q0 + 5000).error, '이 게임을 그만두었습니다');
+  for (const pid of ['P1', 'P2', 'P3', 'P4', 'P5', 'P6']) act(sq, box, pid, { t: 'ready', q: 0 }, Q0 + 5000);
+  assert.equal(box.st.gapUntil, Q0 + 4000 + 18000);
+  act(sq, box, 'P8', { t: 'ready', q: 0 }, Q0 + 6000);
+  assert.equal(box.st.gapUntil, Q0 + 6000 + 3000);
+  tick(sq, box, 'gap0', box.st.gapUntil);
+  // 문제 도중에 그만둬서 남은 사람이 모두 틀린 상태가 되면 그 자리에서 닫힌다
+  const Q1 = box.st.q.openAt;
+  for (const pid of ['P1', 'P2', 'P3', 'P4', 'P5', 'P6']) send(pid, ans() + 1, Q1 + 1000);
+  assert.equal(box.st.phase, 'q', 'P8이 아직 안 냈다');
+  assert.equal(act(sq, box, 'P8', { t: 'quit' }, Q1 + 2000).note, '이 게임을 그만두었습니다');
+  assert.deepEqual([box.st.phase, box.st.last.why], ['gap', 'allwrong']);
+  // 풀이를 보는 도중에 그만둬서 남은 사람이 모두 준비한 상태가 되면 바로 3, 2, 1로 넘어간다
+  for (const pid of ['P1', 'P2', 'P3', 'P4', 'P5']) act(sq, box, pid, { t: 'ready', q: 1 }, Q1 + 3000);
+  assert.equal(box.st.gapUntil, Q1 + 2000 + 18000);
+  act(sq, box, 'P6', { t: 'quit' }, Q1 + 4000);
+  assert.equal(box.st.gapUntil, Q1 + 4000 + 3000);
+  // 통과 인원은 처음 정한 4명 그대로다. 남은 다섯 가운데 넷이 두 번씩 맞혀야 끝난다
+  assert.equal(box.st.goal, 4);
+  for (const pid of ['P1', 'P1', 'P2', 'P2', 'P3', 'P3', 'P4']) {
+    tick(sq, box, 'gap' + box.st.qi, box.st.gapUntil);
+    send(pid, ans(), box.st.q.openAt + 1000);
+  }
+  assert.equal(sq.isOver(box.st), false);
+  tick(sq, box, 'gap' + box.st.qi, box.st.gapUntil);
+  send('P4', ans(), box.st.q.openAt + 1000);
+  assert.equal(sq.isOver(box.st), true);
+  const res = sq.getResult(box.st);
+  assert.deepEqual(res.rankings.map((r) => r.name), ['참가자1', '참가자2', '참가자3', '참가자4']);
+  assert.deepEqual(res.unranked.map((r) => r.label), ['미통과 (정답 0회)', '그만둠 (정답 0회)', '그만둠 (정답 0회)', '그만둠 (정답 0회)']);
+});
+
+test('네모 세기 그만하기: 통과하지 않은 사람이 모두 그만두면 게임이 끝나고, 그만둔 사람은 문제를 다 쓴 뒤에도 자리를 채우지 않는다', () => {
+  // 4명(통과 2명). P1이 한 문제를 맞힌 뒤 그만두고, P2가 통과한 뒤 P3과 P4도 그만두면 더 낼 사람이 없다
+  const box = { st: sq.createState({ players: people(4), now: T0 }) };
+  const win = (pid) => { tick(sq, box, 'gap' + box.st.qi, box.st.gapUntil); act(sq, box, pid, { t: 'answer', q: box.st.qi, n: box.st.q.answer }, box.st.q.openAt + 1000); };
+  win('P1'); win('P2'); win('P2');
+  assert.deepEqual(box.st.passed, ['u2']);
+  assert.equal(act(sq, box, 'P2', { t: 'quit' }, box.st.gapUntil - 100).error, '이미 통과했습니다');
+  act(sq, box, 'P1', { t: 'quit' }, box.st.gapUntil - 90);
+  act(sq, box, 'P3', { t: 'quit' }, box.st.gapUntil - 80);
+  assert.equal(sq.isOver(box.st), false);
+  tick(sq, box, 'gap' + box.st.qi, box.st.gapUntil);                          // 문제 도중에 마지막 사람이 그만둔다
+  act(sq, box, 'P4', { t: 'quit' }, box.st.q.openAt + 500);
+  assert.equal(sq.isOver(box.st), true);
+  assert.deepEqual([box.st.q, box.st.last.why], [null, 'skip']);
+  assert.equal(act(sq, box, 'P4', { t: 'quit' }, box.st.last.ms || T0 + 999999).ok, false);
+  assert.deepEqual(sq.getResult(box.st).rankings.map((r) => r.name), ['참가자2']);
+  // 문제를 다 쓸 때: 한 문제 맞힌 P1이 그만뒀으면 남은 자리를 채우지 않는다
+  const run = { st: sq.createState({ players: people(4), config: { mainCount: 3 }, now: T0 }) };
+  tick(sq, run, 'gap-1', run.st.gapUntil);
+  act(sq, run, 'P1', { t: 'answer', q: 0, n: run.st.q.answer }, run.st.q.openAt + 1000);
+  tick(sq, run, 'gap0', run.st.gapUntil);
+  act(sq, run, 'P3', { t: 'answer', q: 1, n: run.st.q.answer }, run.st.q.openAt + 1000);
+  act(sq, run, 'P1', { t: 'quit' }, run.st.gapUntil - 100);
+  while (!sq.isOver(run.st)) { const t = nextTimer(sq, run.st); tick(sq, run, t.id, t.at); }
+  assert.deepEqual(run.st.fills, ['u3'], '그만둔 P1은 채우지 않는다');
+});
+
+test('네모 세기 자리 비움(12/11 실전 뒤): 공용 화면이 알려 준 끊긴 폰은 기다리지 않고, 다시 붙거나 답을 내면 그대로 이어 한다', () => {
+  const box = { st: sq.createState({ players: people(4), now: T0 }) };
+  const ans = () => box.st.q.answer;
+  const send = (pid, n, at) => act(sq, box, pid, { t: 'answer', q: box.st.qi, n }, at);
+  const away = (pid, on, at) => act(sq, box, '@host', { t: 'away', pid, on }, at);
+  const unit = (pid) => sq.publicView(box.st).units.find((u) => u.members.includes(pid));
+  assert.equal(sq.meta.away, true);
+  tick(sq, box, 'gap-1', box.st.gapUntil);
+  const Q0 = box.st.q.openAt;
+  // 참가자는 남을 자리 비움으로 만들 수 없다. 공용 화면만 한다
+  assert.equal(act(sq, box, 'P1', { t: 'away', pid: 'P4', on: true }, Q0 + 100).error, '공용 화면에서만 할 수 있습니다');
+  assert.equal(away('P9', true, Q0 + 100).ok, false);
+  // P4의 폰이 꺼졌다. 남은 셋이 모두 틀리면 5분을 기다리지 않고 닫힌다
+  assert.equal(away('P4', true, Q0 + 20000).ok, true);
+  assert.deepEqual([unit('P4').away, unit('P4').quit, unit('P1').away], [true, false, false]);
+  send('P1', ans() + 1, Q0 + 21000); send('P2', ans() + 1, Q0 + 22000);
+  assert.equal(box.st.phase, 'q');
+  send('P3', ans() + 1, Q0 + 23000);
+  assert.deepEqual([box.st.phase, box.st.last.why], ['gap', 'allwrong']);
+  // 풀이 화면도 남은 셋만 누르면 넘어간다
+  assert.equal(sq.publicView(box.st).readyOf, 3);
+  for (const pid of ['P1', 'P2', 'P3']) act(sq, box, pid, { t: 'ready', q: 0 }, Q0 + 24000);
+  assert.equal(box.st.gapUntil, Q0 + 24000 + 3000);
+  tick(sq, box, 'gap0', box.st.gapUntil);
+  // 다시 붙으면 자리 비움이 풀리고 전처럼 기다린다. 같은 알림을 두 번 받아도 달라지지 않는다
+  const Q1 = box.st.q.openAt;
+  assert.equal(away('P4', false, Q1 + 500).ok, true);
+  assert.equal(away('P4', false, Q1 + 600).ok, true);
+  assert.equal(unit('P4').away, false);
+  for (const pid of ['P1', 'P2', 'P3']) send(pid, ans() + 1, Q1 + 1000);
+  assert.equal(box.st.phase, 'q', 'P4가 돌아왔으므로 기다린다');
+  // 다른 사람이 틀린 뒤에 폰이 끊기면, 자리 비움이 되는 순간 남은 사람이 모두 틀린 것이므로 닫힌다
+  away('P4', true, Q1 + 30000);
+  assert.deepEqual([box.st.phase, box.st.last.why], ['gap', 'allwrong']);
+  // 자리 비움인 사람이 답을 내면(알림보다 먼저 닿은 경우) 돌아온 것으로 본다. 점수와 통과는 그대로 된다
+  tick(sq, box, 'gap1', box.st.gapUntil);
+  assert.equal(unit('P4').away, true);
+  assert.equal(send('P4', ans(), box.st.q.openAt + 1000).note, '정답입니다');
+  assert.deepEqual([unit('P4').away, unit('P4').score], [false, 1]);
+  // 모두 자리를 비우면(와이파이가 잠깐 끊긴 경우) 아무것도 닫지 않고 제한시간을 그대로 둔다
+  tick(sq, box, 'gap2', box.st.gapUntil);
+  const Q3 = box.st.q.openAt;
+  for (const pid of ['P1', 'P2', 'P3', 'P4']) away(pid, true, Q3 + 1000);
+  assert.equal(box.st.phase, 'q');
+  assert.deepEqual(sq.timers(box.st), [{ id: 'q3', at: Q3 + 300000 }]);
+  tick(sq, box, 'q3', Q3 + 300000);
+  assert.equal(box.st.last.why, 'time');
+  assert.equal(sq.publicView(box.st).readyOf, 0);
+  assert.equal(box.st.gapUntil, Q3 + 300000 + 18000, '아무도 없으면 풀이 시간도 줄이지 않는다');
+  assert.equal(sq.isOver(box.st), false, '자리 비움은 그만둔 것이 아니므로 게임은 끝나지 않는다');
+});
+
 test('네모 세기: 설정으로 예전 방식(횟수 제한 없이 오답 30초 잠금)으로 되돌릴 수 있다', () => {
   const box = { st: sq.createState({ players: people(2), config: { attempts: 0 }, now: T0 }) };
   tick(sq, box, 'gap-1', box.st.gapUntil);
