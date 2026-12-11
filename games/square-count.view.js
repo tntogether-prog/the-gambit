@@ -96,9 +96,13 @@ export function publicHtml(v, x) {
   return `${head}<div class="g-cols">${body}<aside>${unitsHtml(v, x)}</aside></div>${gapCount(v, x)}`;
 }
 
-/** 공용 화면이 소리 내어 읽을 안내. key가 바뀔 때 한 번 읽는다. 시작할 때 준비된 문제 수를 알리고, 모두 틀려 닫힌 문제는 정답을 알린다. */
+/**
+ * 공용 화면이 소리 내어 읽을 안내. key가 바뀔 때 한 번 읽는다. 시작을 알리고, 모두 틀려 닫힌 문제는 정답을 알린다.
+ * 시작 안내는 한 문장이다(사용자 의견 12/11: 게임이 시작된 뒤에도 음성이 이어졌다. 전에는 문제 수와 기회 수까지 읽어서
+ * 첫 문제 앞의 3초를 넘겨 문제 위로 겹쳤다). 문제 수는 화면의 "문제 n / 30"과 카운트다운 아래에 그대로 나온다.
+ */
 export function announce(v) {
-  if (v.phase === 'gap' && v.qNo === 0) return { key: 'start', text: `네모 세기를 시작합니다. 문제는 모두 ${v.total}개 준비되어 있습니다.${v.attempts === 1 ? ' 기회는 문제마다 한 번입니다.' : ''}` };
+  if (v.phase === 'gap' && v.qNo === 0) return { key: 'start', text: '네모 세기를 시작합니다.' };
   if (!v.q && v.last && v.last.why === 'allwrong') return { key: `allwrong${v.last.qi}`, text: `모두 오답입니다. 정답은 ${v.last.answer}개입니다.` };
   return null;
 }
@@ -129,7 +133,7 @@ export function rulesHtml() {
     <div class="sq-target">목표 숫자 <b>${target}</b></div>${gridHtml(grid)}
     <p>합이 ${target}${iGa(target)} 되는 직사각형은 아래 ${rects.length}개 → 정답 <b>${rects.length}</b></p>
     <div class="sq-minis">${rects.map(mini).join('')}</div>
-    <p class="hint">A1–B1처럼 빈칸이 끼어도 합이 맞으면 셉니다. 본게임은 3×3 판부터 시작합니다.</p></div>`;
+    <p class="hint">A1–B1처럼 빈칸이 끼어도 합이 맞으면 셉니다.</p></div>`;
 }
 
 export const localKey = (v) => `sq:${v.qNo}:${v.phase}`;

@@ -40,8 +40,8 @@ export const KINDS = ['ones', 'sparse', 'neg', 'blobs', 'same'];
  */
 export const LEVELS = {
   ones: [
-    { rows: 3, cols: 4, holes: 1, targets: [2, 3, 4], min: 6, max: 15 },
-    { rows: 4, cols: 5, holes: 1, targets: [4, 6], min: 10, max: 30 },
+    { rows: 3, cols: 4, holes: 1, targets: [2, 3, 4], min: 4, max: 17 },
+    { rows: 4, cols: 5, holes: 1, targets: [4, 6], min: 7, max: 23 },
     { rows: 5, cols: 6, holes: 2, targets: [6, 8], min: 15, max: 40 },
     { rows: 6, cols: 7, holes: 2, targets: [8, 12], min: 20, max: 60 },
   ],
@@ -186,29 +186,37 @@ function retry(spec, tries, make, answerOf) {
 
 // ───────────────────────── 1 가득 판 ─────────────────────────
 /**
- * 1 가득 판의 풀이. 넓이가 target인 모양(세로×가로)마다 "놓을 자리 수 − 구멍을 덮는 자리 수"(구멍이 둘이면 구멍마다 따로 뺀다).
+ * 1 가득 판의 풀이. 구멍은 빈칸(0)이다(2026-12-11 실전 뒤: 비어 보이는 칸은 모두 0으로 센다).
+ * 넓이가 target인 모양(세로×가로)마다 "놓을 자리 수 − 빈칸을 덮는 자리 수"를 적고,
+ * 빈칸을 k개 끼면 합이 넓이보다 k만큼 작으므로 넓이가 target + k인 모양 가운데 빈칸을 딱 k개 낀 자리를 따로 적는다.
+ * 칸 값이 null(칸이 없는 곳)인 구멍도 받는다. 그런 구멍을 덮는 자리는 어느 줄에도 세지 않는다(예전 판과 손으로 짠 판의 검산용).
  * clean: 한 자리가 구멍 둘을 한꺼번에 덮는 일이 없는지(없어야 구멍마다 따로 빼면 된다).
  */
 export function howOnes(grid, target) {
   const R = grid.length, C = grid[0].length;
   const holes = [];
-  grid.forEach((row, r) => row.forEach((v, c) => { if (v === null) holes.push([r, c]); }));
+  grid.forEach((row, r) => row.forEach((v, c) => { if (v === null || v === 0) holes.push([r, c, v === null]); }));
+  const blanks = holes.filter(([, , off]) => !off).length;
   const how = [];
   let clean = true;
-  for (let h = 1; h <= R; h++) {
-    if (target % h) continue;
-    const w = target / h;
-    if (w > C) continue;
-    const covers = holes.map(() => 0);                                      // 구멍마다 그 구멍을 덮는 자리 수
-    let free = 0;
-    for (let r = 0; r + h <= R; r++) for (let c = 0; c + w <= C; c++) {
-      const hit = holes.map(([y, x]) => y >= r && y < r + h && x >= c && x < c + w);
-      hit.forEach((yes, k) => { if (yes) covers[k]++; });
-      if (!hit.includes(true)) free++;
-      if (hit.filter(Boolean).length > 1) clean = false;
+  for (let k = 0; k <= blanks; k++) {                                         // k: 낀 빈칸의 수
+    for (let h = 1; h <= R; h++) {
+      if ((target + k) % h) continue;
+      const w = (target + k) / h;
+      if (w > C) continue;
+      const covers = holes.map(() => 0);                                      // 구멍마다 그 구멍을 덮는 자리 수
+      let fit = 0;
+      for (let r = 0; r + h <= R; r++) for (let c = 0; c + w <= C; c++) {
+        const hit = holes.map(([y, x]) => y >= r && y < r + h && x >= c && x < c + w);
+        hit.forEach((yes, i) => { if (yes) covers[i]++; });
+        if (hit.filter(Boolean).length > 1) clean = false;
+        if (hit.some((yes, i) => yes && holes[i][2])) continue;               // 칸이 없는 곳을 덮는 자리
+        if (hit.filter(Boolean).length === k) fit++;
+      }
+      if (!fit) continue;
+      if (!k) how.push({ tag: 'shape', label: `${h}×${w} 모양`, expr: `${R - h + 1}×${C - w + 1}${covers.filter((n) => n > 0).map((n) => ` − ${n}`).join('')}`, n: fit });
+      else how.push({ tag: 'blank', label: `${k > 1 ? `빈칸 ${k}개를` : '빈칸을'} 낀 ${h}×${w} 모양`, expr: '', n: fit });
     }
-    if (!free) continue;
-    how.push({ tag: 'shape', label: `${h}×${w} 모양`, expr: `${R - h + 1}×${C - w + 1}${covers.filter((k) => k > 0).map((k) => ` − ${k}`).join('')}`, n: free });
   }
   return Object.assign(how, { clean });
 }
@@ -217,10 +225,10 @@ function onesBoard(rng, spec) {
   return retry(spec, 300, () => {
     const grid = Array.from({ length: spec.rows }, () => new Array(spec.cols).fill(1));
     const cells = rng.shuffle(grid.flatMap((row, r) => row.map((_, c) => [r, c])));
-    for (const [r, c] of cells.slice(0, spec.holes)) grid[r][c] = null;
+    for (const [r, c] of cells.slice(0, spec.holes)) grid[r][c] = 0;
     const target = rng.pick(spec.targets);
     const how = howOnes(grid, target);
-    if (!how.clean || how.length < 2 || !how.some((p) => p.expr.includes('−'))) return null;   // 모양이 둘 이상이고, 구멍 때문에 빼는 것이 있어야 한다
+    if (!how.clean || how.length < 2 || !how.some((p) => p.expr.includes('−'))) return null;   // 모양이 둘 이상이고, 빈칸 때문에 빼는 것이 있어야 한다
     return { grid, target, kind: 'ones', how: how.slice() };
   }, (b) => total(b.how));
 }
@@ -488,11 +496,27 @@ export function kindBoard(rng, idx, order = KINDS) {
 }
 
 /**
+ * 쉬운 순서(사용자 결정 2026-12-11, 8명이 실제로 해 본 뒤): "첫 다섯 문제 수준을 주로, 쉽게 세는 순발력 게임으로".
+ * 8명일 때 1~5번으로 나오던 다섯 가지 작은 판만 문제 번호 순으로 되풀이한다. 인원과 상관없이 같은 순서다.
+ *   num3 3×3 숫자판, num4 4×4 숫자판(둘 다 STAGES의 몸풀기 판), ones·sparse·neg는 그 유형의 0단계.
+ * 어느 판에도 "칸이 없는 곳"(null)이 없다. 비어 보이는 칸은 모두 빈칸(0)이다.
+ */
+export const EASY = ['num3', 'num4', 'ones', 'sparse', 'neg'];
+
+/** 쉬운 순서의 판 하나. no는 문제 번호(1부터. 첫 문제는 함정을 내지 않는다). */
+export function easyBoard(rng, kind, no) {
+  if (kind === 'num3' || kind === 'num4') return normalBoard(rng, no, STAGES[kind === 'num3' ? 0 : 1]);
+  return levelBoard(rng, MAKERS[kind] ? kind : 'ones', 0);
+}
+
+/**
  * no번째(1부터) 문제를 만든다. rng는 게임 상태에 저장되는 난수기다.
- * ramp는 planFor가 인원에 맞춰 정한 몸풀기 구간이고, kinds는 구조가 있는 판이 나오는 순서다(빈 목록이면 몸풀기 판만 낸다).
+ * easy에 순서(EASY 같은 목록)를 주면 그 다섯 가지만 번호 순으로 되풀이한다(게임의 기본값).
+ * easy가 없으면 예전 순서다: ramp는 planFor가 인원에 맞춰 정한 몸풀기 구간이고, kinds는 구조가 있는 판이 나오는 순서다(빈 목록이면 몸풀기 판만 낸다).
  * 돌려주는 값: { n, grid, target, kind, how? }. how는 풀이다(구조가 있는 판에만 있다).
  */
-export function makeQuestion(rng, no, { ramp = DEFAULT_PLAN.ramp, kinds = KINDS } = {}) {
+export function makeQuestion(rng, no, { ramp = DEFAULT_PLAN.ramp, kinds = KINDS, easy = null } = {}) {
+  if (Array.isArray(easy) && easy.length) return { n: no, ...easyBoard(rng, easy[(no - 1) % easy.length], no) };
   const idx = kinds.some((k) => MAKERS[k]) ? kindIndex(no, ramp) : -1;
   const board = idx >= 0 ? kindBoard(rng, idx, kinds) : normalBoard(rng, no, STAGES[no <= ramp[0] ? 0 : 1]);
   return { n: no, ...board };

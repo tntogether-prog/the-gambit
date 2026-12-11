@@ -5,22 +5,19 @@
 // 문제가 닫히면 풀이를 15초 보여 주고 3, 2, 1을 센 뒤 다음 문제를 연다. 통과하지 않은 사람이 모두 "준비 완료"를 누르면 15초를 기다리지 않는다(사용자 결정 12/06).
 
 import { BOARDS } from './square-count.boards.js';
-import { makeQuestion, planFor, KINDS } from './square-count.gen.js';
+import { makeQuestion, planFor, KINDS, EASY } from './square-count.gen.js';
 import { rngOf } from '../core/rng.js';
 import { ceilHalf } from '../core/util.js';
 
 export const meta = {
   id: 'square-count', name: '네모 세기', kind: 'main', source: '매뉴얼 01',
   minPlayers: 2, maxPlayers: 20, parity: 'any', needsOrder: true,
-  summary: '숫자판에서 합이 목표 숫자가 되는 직사각형을 빠짐없이 세어 총개수를 가장 먼저 맞히세요.',
+  // 설명은 세 줄이다(요약 한 줄 + 규칙 두 줄). 사용자 결정 12/11: 플레이어에게 필요한 것만 짧게.
+  // 판이 어떻게 만들어지는지, 문제 수, 제한시간, 풀이를 보여 주는 시간은 적지 않는다(화면에 그때그때 나온다).
+  summary: '숫자판에서 합이 목표 숫자가 되는 네모가 모두 몇 개인지 세어, 폰에 개수를 입력하세요.',
   rules: [
-    '숫자판과 목표 숫자가 동시에 공개되고 문제마다 5분이 주어집니다.',
-    '한 칸, 정사각형, 서로 겹치는 직사각형도 경계가 다르면 각각 셉니다. 빈칸은 0이고, 칸이 없는 곳을 지나는 직사각형은 세지 않습니다.',
-    '3×3, 4×4 판으로 몸을 푼 뒤에는 구조를 찾으면 곱셈 몇 번으로 풀리는 판이 나옵니다. 문제를 닫을 때 풀이를 15초 동안 보여 줍니다. 모두 폰에서 "준비 완료"를 누르면 바로 다음 문제로 넘어갑니다.',
-    '총개수를 입력해 제출합니다. 가장 먼저 맞힌 사람이 정답 1회를 얻고 그 문제는 닫힙니다.',
-    '기회는 문제마다 한 번입니다. 틀리면 그 문제에는 다시 낼 수 없고, 모두 틀리면 정답을 공개하고 넘어갑니다.',
-    '정답 2회면 통과입니다. 절반(홀수면 올림)이 통과하면 끝나고, 통과한 순서가 순위입니다.',
-    '문제는 모두 30개 준비되어 있습니다. 다 쓰고도 자리가 남으면 한 문제를 맞힌 사람이 빨리 맞힌 순서로 채웁니다. 한 문제도 못 맞히면 통과하지 못합니다.',
+    '한 칸짜리도, 서로 겹치는 네모도 따로 셉니다. 빈칸은 0이라서 끼어 있어도 됩니다.',
+    '가장 먼저 맞힌 한 사람만 1점이고, 답은 문제마다 한 번만 낼 수 있습니다. 2점이면 통과, 절반이 통과하면 끝납니다.',
   ],
 };
 
@@ -28,11 +25,14 @@ export const meta = {
 //           0이면 횟수 제한 없이 틀릴 때마다 lockMs 동안 잠근다(예전 방식).
 // gapMs: 문제 사이 시간(결과와 풀이 공개 + 카운트다운). countMs: 그 가운데 마지막 카운트다운(3, 2, 1) 시간. 첫 문제 앞에는 카운트다운만 한다.
 //        기본값 18초는 풀이 15초 + 카운트다운 3초다. 통과하지 않은 사람이 모두 "준비 완료"(ready)를 누르면 바로 카운트다운으로 넘어간다.
-// mainCount: 준비하는 문제 수. 규칙 안내 문구(위 rules)의 "30개"와 맞춰야 한다.
+// mainCount: 준비하는 문제 수. 화면의 "문제 n / 30"과 첫 문제 앞의 안내에 나온다.
 // source: 'gen'이면 문제를 매번 새로 만들고(square-count.gen.js), 'manual'이면 매뉴얼 부록 판을 1번부터 순서대로 낸다.
+// order: 'easy'(기본)면 작은 판 다섯 가지(3×3, 4×4, 1 가득, 곱셈, 음수)만 번호 순으로 되풀이한다(사용자 결정 12/11, square-count.gen.js의 EASY).
+//        'levels'면 예전 순서다: 몸풀기 뒤에 구조가 있는 판이 단계를 올려 가며 나온다. 아래 ramp와 kinds는 그 순서에서만 쓰인다.
+// easy: 쉬운 순서에서 도는 판의 목록. 비워 두면 EASY. 빼고 싶은 판은 지운다(예: 곱셈 판을 빼려면 ['num3', 'num4', 'ones', 'neg']).
 // ramp: 몸풀기 판(3×3, 4×4)이 끝나는 문제 번호 [3×3의 끝, 4×4의 끝]. 비워 두면 인원에 맞춰 정한다(square-count.gen.js의 planFor).
 // kinds: 몸풀기 뒤에 나오는 "구조가 있는 판"의 순서. 비워 두면 1 가득 → 곱셈 → 음수 → 덩어리 → 같은 숫자 묶음(square-count.gen.js의 KINDS).
-const DEFAULTS = { qMs: 300000, attempts: 1, lockMs: 30000, need: 2, gapMs: 18000, countMs: 3000, mainCount: 30, passCount: null, source: 'gen', ramp: null, kinds: null };
+const DEFAULTS = { qMs: 300000, attempts: 1, lockMs: 30000, need: 2, gapMs: 18000, countMs: 3000, mainCount: 30, passCount: null, source: 'gen', order: 'easy', easy: null, ramp: null, kinds: null };
 
 /** 규칙 안내에 보여 줄 예시 문제(매뉴얼 부록 1번 판). 본게임에는 나오지 않는다. */
 export const EXAMPLE = { grid: BOARDS[0].grid, target: BOARDS[0].target };
@@ -73,6 +73,8 @@ export function createState({ players, config = {}, seed = 1, now }) {
       qMs: cfg.qMs, attempts: Number.isInteger(cfg.attempts) && cfg.attempts > 0 ? cfg.attempts : 0, lockMs: cfg.lockMs,
       need: cfg.need, gapMs: cfg.gapMs, countMs: Math.min(cfg.countMs, cfg.gapMs),
       source: cfg.source === 'manual' ? 'manual' : 'gen',
+      order: cfg.order === 'levels' ? 'levels' : 'easy',
+      easy: Array.isArray(cfg.easy) && cfg.easy.length ? cfg.easy.slice() : EASY,
       ramp: Array.isArray(cfg.ramp) && cfg.ramp.length >= 2 ? cfg.ramp.slice(0, 2) : plan.ramp,
       kinds: Array.isArray(cfg.kinds) ? cfg.kinds : KINDS,
       mainCount: cfg.source === 'manual' ? Math.min(cfg.mainCount, BOARDS.length) : cfg.mainCount,
@@ -95,7 +97,10 @@ function openNext(st, now) {
   st.ready = {};
   if (st.qi >= st.cfg.mainCount) return finishByExhaustion(st);
   const board = st.cfg.source === 'manual' ? BOARDS[st.qi]
-    : makeQuestion(rngOf(st), st.qi + 1, { ramp: Array.isArray(st.cfg.ramp) && st.cfg.ramp.length >= 2 ? st.cfg.ramp : undefined, kinds: st.cfg.kinds || undefined });   // 예전 판에서 저장된 방은 기본 순서로 이어 간다
+    : makeQuestion(rngOf(st), st.qi + 1, {
+      easy: st.cfg.order === 'easy' ? st.cfg.easy : null,                                             // 예전 판에서 저장된 방(order가 없다)은 예전 순서로 이어 간다
+      ramp: Array.isArray(st.cfg.ramp) && st.cfg.ramp.length >= 2 ? st.cfg.ramp : undefined, kinds: st.cfg.kinds || undefined,
+    });
   const rects = solve(board.grid, board.target);
   // how: 풀이(구조가 있는 판에만 있다). 문제가 닫힐 때 정답과 함께 공개한다. 정답 개수는 언제나 전수 계산(solve)이 기준이다.
   st.q = { n: board.n, grid: board.grid, target: board.target, kind: board.kind || 'num', openAt: now, deadline: now + st.cfg.qMs, answer: rects.length, rects, how: board.how || null };
