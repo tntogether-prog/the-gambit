@@ -1,6 +1,7 @@
 // 무거운 13 화면.
 
-import { esc, attr, timer, urgent } from '../ui/dom.js';
+import { esc, attr, timer, urgent, demoHtml } from '../ui/dom.js';
+import { createState, applyAction } from './heavy13.logic.js';
 
 const COLOR_NAME = { R: '빨강', G: '초록', B: '파랑', W: '무지개' };
 const chip = (c, text = '') => `<i class="chip c-${c}">${text}</i>`;
@@ -9,7 +10,7 @@ const eul = (n) => ([2, 4, 5].includes(n) ? '를' : '을');
 const RULE = '놓는 순서: 무지개 → 큰 숫자 → 같으면 선(★)부터 자리 순서. 보류하면 맨 뒤로 가고, 보류한 사람끼리는 보류한 역순입니다(먼저 보류한 사람이 맨 마지막).';
 
 function pedestals(v) {
-  return `<div class="h13-peds">${['R', 'G', 'B'].map((c) => {
+  return `<div class="h13-peds h13-arena">${['R', 'G', 'B'].map((c) => {
     const rocks = v.ped[c];
     const sum = rocks.reduce((a, n) => a + n, 0);
     return `<div class="ped c-${c}"><h3>${COLOR_NAME[c]}</h3><div class="rocks">${rocks.map((n) => `<b class="rock">${n}</b>`).join('') || '<span class="hint">비어 있음</span>'}</div>
@@ -143,4 +144,54 @@ export function phoneHtml(v, pv, x) {
   const where = !meAt ? '' : meAt.st === 'done' ? `나는 ${COLOR_NAME[meAt.to]}에 놓았습니다.`
     : meAt.st === 'held' ? `나는 보류해서 맨 뒤에 놓입니다(${at + 1}번째).` : `나는 ${at + 1}번째입니다(앞에 ${at - list.findIndex((o) => o.st === 'cur')}명).`;
   return `${dealBox({ cap: capPlace, say: `${esc(x.name(v.cur))} 님 차례`, body: `${curTask(v)}. ${where}`, deadline: v.deadline, now: x.now })}${pedestals(v)}${orderHtml(v, x)}`;
+}
+
+// 규칙 안내의 움직이는 예시. 네 사람의 두 라운드를 규칙 파일로 그대로 진행하고, 2라운드를 장면으로 나눠 보여 준다.
+// 1라운드: A 4빨강, B 3빨강, C 1초록, D 2파랑. 2라운드: A 6빨강, B 5무지개(파랑에 놓음), C 6빨강, D 3초록. A가 보류한다.
+const DEMO_IDS = ['a', 'b', 'c', 'd'];
+const DEMO_SUBS = [[['a', 4, 'R'], ['b', 3, 'R'], ['c', 1, 'G'], ['d', 2, 'B']], [['a', 6, 'R'], ['b', 5, 'W'], ['c', 6, 'R'], ['d', 3, 'G']]];
+
+function demoPlay() {
+  const st = createState({ players: DEMO_IDS.map((id) => ({ id, name: id.toUpperCase() })), seed: 1, now: 0 });
+  Object.assign(st, { seats: DEMO_IDS.slice(), lead: 'a' });
+  const act = (pid, a) => { const r = applyAction(st, pid, { ...a, r: st.round }, { now: 0 }); if (!r.ok) throw new Error(`무거운 13 예시: ${r.error}`); };
+  const submit = (subs) => { for (const [id, n, c] of subs) act(id, { t: 'submit', n, c }); };
+  submit(DEMO_SUBS[0]);
+  while (st.phase === 'place') act(st.cur, { t: 'place' });
+  submit(DEMO_SUBS[1]);
+  const order = st.queue.slice(), ped0 = structuredClone(st.ped);
+  const noHold = structuredClone(st);                                  // 보류하지 않았다면: 비교용으로 따로 진행
+  const alt = (pid, a) => { const r = applyAction(noHold, pid, { ...a, r: noHold.round }, { now: 0 }); if (!r.ok) throw new Error(`무거운 13 예시: ${r.error}`); };
+  alt('b', { t: 'place', to: 'B' }); alt('a', { t: 'place' });
+  act('b', { t: 'place', to: 'B' });
+  act('a', { t: 'hold' });
+  act('c', { t: 'place' });
+  act('d', { t: 'place' });                                            // 보류한 A의 바위는 D 다음에 저절로 놓인다
+  return { order, ped0, log: st.prev.log, pen: st.pen, lead: st.lead, noHoldPen: noHold.pen.a };
+}
+
+export function rulesHtml() {
+  const d = demoPlay();
+  const [bLog, hold, cLog, dLog, aLog] = d.log;
+  if (d.order.join() !== 'b,a,c,d' || !hold.hold || cLog.pen !== 2 || aLog.pen !== 0 || d.lead !== 'c' || d.noHoldPen !== 2) throw new Error('무거운 13 예시: 결과가 어긋남');
+  const up = (id) => id.toUpperCase();
+  const sumOf = (rocks) => rocks.reduce((a, n) => a + n, 0);
+  const swap = (a, b, late = 'demo-late') => `<span class="demo-swap"><span class="demo-out">${a}</span><span class="${late}">${b}</span></span>`;
+  /** 받침대 하나. rocks: 이미 있던 바위, add: 새로 놓이는 바위 [{ n, cls }], gone: 있던 바위가 치워짐, sum: 합 줄. */
+  const ped = (c, rocks, { add = [], gone = false, sum = `합 <b>${sumOf(rocks)}</b>` } = {}) => `<div class="ped c-${c}"><h3>${COLOR_NAME[c]}</h3><div class="rocks">${rocks.map((n) => `<b class="rock ${gone ? 'h13-gone' : ''}">${n}</b>`).join('')}${add.map((r) => `<b class="rock ${r.cls}">${r.n}</b>`).join('')}</div><p class="sum">${sum}</p></div>`;
+  const peds = (R, G, B) => `<div class="h13-peds">${R}${G}${B}</div>`;
+  const line = (html, cls) => `<p class="h13-demo-line ${cls}">${html}</p>`;
+  const p0 = d.ped0, bAfter = [...p0.B, bLog.n];
+  const subs = DEMO_SUBS[1].map(([id, n, c]) => `<span class="h13-demo-sub"><b>${id === 'a' ? '★' : ''}${up(id)}</b>${swap('<span class="tag ok">제출</span>', `<span class="pair"><b>${n}</b>${chip(c)}</span>`)}</span>`).join('');
+  const orderText = d.order.map((id) => { const [, n, c] = DEMO_SUBS[1].find((x) => x[0] === id); return c === 'W' ? `${up(id)}(무지개)` : `${up(id)} ${n}`; }).join(' → ');
+  return demoHtml([
+    { caption: '모두 낸 뒤 함께 공개하고, 무지개부터, 그다음 큰 수부터 놓습니다.',
+      html: `<p class="h13-demo-head">2라운드 · 숫자와 색 칩 공개</p><div class="h13-demo-subs">${subs}</div>${peds(ped('R', p0.R), ped('G', p0.G), ped('B', p0.B))}${line(`순서 ${orderText}<br><span class="hint">같은 수는 선(★)부터</span>`, 'demo-after')}` },
+    { caption: '무지개는 받침대를 고릅니다. 보류(라운드에 한 번)하면 맨 뒤에 놓습니다.',
+      html: `<p class="h13-demo-head">B는 파랑에, A는 보류</p>${peds(ped('R', p0.R), ped('G', p0.G), ped('B', p0.B, { add: [{ n: bLog.n, cls: 'demo-in' }], sum: swap(`합 <b>${sumOf(p0.B)}</b>`, `합 <b>${bLog.sum}</b>`) }))}${line('<b>A</b> 보류 · 남이 다 놓은 뒤에 놓습니다', 'demo-late')}` },
+    { caption: '합이 13 이상이면 먼저 있던 바위 수(2)만큼 벌점이고, 새 바위만 남습니다.',
+      html: `<p class="h13-demo-head">C가 6을 빨강에</p>${peds(ped('R', p0.R, { add: [{ n: cLog.n, cls: 'demo-in' }], gone: true, sum: swap(`합 <b>${sumOf(p0.R)}</b>`, `합 <b>${cLog.sum}</b>`) }), ped('G', p0.G), ped('B', bAfter))}${line(`<b>C</b> 벌점 +${cLog.pen} · 빨강에는 ${cLog.n}만 남습니다`, 'demo-after bad')}` },
+    { caption: 'A는 보류 덕에 벌점을 피했습니다. 마지막으로 벌점을 받은 C가 다음 선입니다.',
+      html: `<p class="h13-demo-head">D는 초록에, 마지막으로 A가 빨강에</p>${peds(ped('R', [cLog.n], { add: [{ n: aLog.n, cls: 'demo-late' }], sum: swap(`합 <b>${cLog.n}</b>`, `합 <b>${aLog.sum}</b>`) }), ped('G', p0.G, { add: [{ n: dLog.n, cls: 'demo-in' }], sum: swap(`합 <b>${sumOf(p0.G)}</b>`, `합 <b>${dLog.sum}</b>`, 'demo-late') }), ped('B', bAfter))}${line(`<b>A</b> ${aLog.sum - aLog.n}+${aLog.n}=${aLog.sum} · 벌점 없음 · 다음 선 ★<b>C</b>`, 'demo-after')}` },
+  ], { sec: 4.5 });
 }

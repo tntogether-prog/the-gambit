@@ -1,8 +1,8 @@
 // 모노레일 화면. 놓인 타일은 모두에게 보인다. 판은 놓인 타일을 둘러싼 만큼에 한 칸씩 여유를 두고 그린다.
 // 폰에서는 모양을 고르고 빈칸을 눌러 놓을 타일을 미리 깔아 본 뒤 "놓기"로 보낸다. 미리 깐 것은 보내기 전까지 내 폰에만 있다.
 
-import { esc, attr, timer, urgent } from '../ui/dom.js';
-import { key, SHAPES, exitsOf, dirsOf, checkTiles, reasonOf } from './monorail.logic.js';
+import { esc, attr, timer, urgent, demoHtml } from '../ui/dom.js';
+import { key, SHAPES, exitsOf, dirsOf, checkTiles, reasonOf, startTiles, loopCheck, solve } from './monorail.logic.js';
 
 const nameOf = (v, side) => esc(v.names[v.pids[side]]);
 const MID = { 1: '5 0', 2: '10 5', 4: '5 10', 8: '0 5' };
@@ -19,14 +19,15 @@ export function tileSvg(s) {
 /**
  * 판. extra: 놓인 타일 위에 더해 그릴 것 { tiles: [[x, y, s]], cls: 'new'|'proof'|'bad' }.
  * edit: 폰에서 누를 수 있게 할 때 true(빈칸과 미리 깐 칸이 버튼이 된다).
+ * box: 그릴 칸의 범위 { x0, x1, y0, y1 }(규칙 안내 예시에서 장면마다 판 크기가 같게). 없으면 타일에 맞춘다.
  */
-function boardHtml(v, { extra = null, edit = false } = {}) {
+function boardHtml(v, { extra = null, edit = false, box = null } = {}) {
   const placed = new Map(v.tiles.map((t) => [key(t.x, t.y), t]));
   const more = new Map((extra ? extra.tiles : []).map(([x, y, s]) => [key(x, y), s]));
   const lastSet = new Set(v.last ? v.last.tiles.map(([x, y]) => key(x, y)) : []);
   const xs = [...v.tiles.map((t) => t.x), ...(extra ? extra.tiles.map((t) => t[0]) : [])];
   const ys = [...v.tiles.map((t) => t.y), ...(extra ? extra.tiles.map((t) => t[1]) : [])];
-  const x0 = Math.min(...xs) - 1, x1 = Math.max(...xs) + 1, y0 = Math.min(...ys) - 1, y1 = Math.max(...ys) + 1;
+  const { x0, x1, y0, y1 } = box || { x0: Math.min(...xs) - 1, x1: Math.max(...xs) + 1, y0: Math.min(...ys) - 1, y1: Math.max(...ys) + 1 };
   const cells = [];
   for (let y = y0; y <= y1; y++) {
     for (let x = x0; x <= x1; x++) {
@@ -85,11 +86,38 @@ function statusText(v, x, short = false) {
 }
 
 /** 규칙 안내 화면에 붙는 예시: 가장 작은 고리(역 2칸 + 철로 6장). */
+// ── 규칙 안내의 움직이는 예시 ──
+// 두 판을 보여 준다. 앞의 세 장면은 고리를 완성해 이기는 판, 뒤의 두 장면은 길을 막고 불가능을 선언하는 판.
+// 놓는 수마다 규칙 파일(checkTiles)로 확인하고, 완성과 불가능도 규칙 파일(loopCheck, solve)로 확인한 것만 그린다.
+const DEMO = { names: ['노랑', '파랑'], rails: 16, box: { x0: -2, x1: 3, y0: -1, y1: 2 } };
+/** tiles에 by가 adds([x, y, 모양]…)를 놓은 장면. 새 타일은 커지며 나타난다. */
+function demoPlace(tiles, by, adds) {
+  const used = tiles.filter((t) => t.by !== null).length;
+  const err = checkTiles(tiles, adds, DEMO.rails - used);
+  if (err) throw new Error(`모노레일 예시: ${err}`);
+  const next = [...tiles, ...adds.map(([x, y, s]) => ({ x, y, s, by }))];
+  const html = boardHtml({ tiles: next, last: { tiles: adds } }, { box: DEMO.box }).replace(/class="mr-c on (o\d) last"/g, 'class="mr-c on $1 last demo-in"');
+  return { tiles: next, html };
+}
+const demoTag = (text, cls) => `<b class="mr-demo-tag ${cls}">${esc(text)}</b>`;
+const withTag = (html, tag) => html.replace(/<\/div><\/div>$/, `${tag}</div></div>`);
+
 export function rulesHtml() {
-  const tiles = [{ x: 0, y: 0, s: 'A', by: null }, { x: 1, y: 0, s: 'B', by: null },
-    ...[[-1, 0, 'ES', 0], [-1, 1, 'NE', 1], [0, 1, 'H', 0], [1, 1, 'H', 1], [2, 1, 'WN', 0], [2, 0, 'SW', 1]].map(([x, y, s, by]) => ({ x, y, s, by }))];
-  return `<div class="panel mr-example"><h4>예시 <span class="hint">· 가장 작은 고리</span></h4>${boardHtml({ tiles, last: null })}
-    <p class="hint">초록 칸이 역입니다. 역 2칸과 철로 6장이 끊긴 곳 없이 한 바퀴로 이어져 완성입니다.</p></div>`;
+  const [Y, B] = [0, 1];
+  const s1 = demoPlace(startTiles(), Y, [[-1, 0, 'ES'], [-1, 1, 'NE']]);
+  const s2 = demoPlace(s1.tiles, B, [[0, 1, 'H'], [1, 1, 'H']]);
+  const s3 = demoPlace(s2.tiles, Y, [[2, 0, 'SW'], [2, 1, 'WN']]);
+  if (loopCheck(s2.tiles).ok || !loopCheck(s3.tiles).ok) throw new Error('모노레일 예시: 완성 판정이 어긋남');
+  const s4 = demoPlace(s1.tiles, B, [[2, 0, 'V']]);
+  if (solve(s4.tiles, DEMO.rails - 3) !== null) throw new Error('모노레일 예시: 막힌 판이 아님');
+  const s5 = boardHtml({ tiles: s4.tiles, last: null }, { box: DEMO.box }).replace('class="mr-c on o1"', 'class="mr-c on o1 bad"');
+  return demoHtml([
+    { caption: '차례마다 1~3장을 놓인 타일에 변이 닿게, 빈틈 없이 한 줄로 놓습니다.', html: s1.html },
+    { caption: '곧은 길이나 굽은 길을 아무 방향으로나 놓을 수 있습니다.', html: s2.html },
+    { caption: '두 역과 모든 타일이 고리 하나로 이어지면 놓은 사람이 바로 이깁니다.', html: withTag(s3.html, demoTag('고리 완성 · 노랑 승리', 'demo-after')) },
+    { caption: '다른 판입니다. 길이 이어지지 않게 놓아도 됩니다(역 오른쪽이 막힘).', html: s4.html },
+    { caption: '"불가능"을 선언하면 상대가 고리를 완성해 보여야 하고, 못 하면 선언한 쪽이 이깁니다.', html: withTag(s5, demoTag('노랑: 불가능 선언', 'demo-pop')) },
+  ], { sec: 3.2, title: '움직이는 예시 · 노랑과 파랑이 번갈아 놓음' });
 }
 
 export function publicHtml(v, x) {

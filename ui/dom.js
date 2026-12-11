@@ -16,7 +16,9 @@ export const BUILD = '__H13_BUILD__';
  *  - class="demo-late"인 것은 말이 도착한 뒤에 나타난다(새 벽),
  *  - class="demo-veil"인 것은 그 위를 덮은 판 색이 그다음에 걷힌다(새로 생긴 땅의 색),
  *  - class="demo-turn"인 것은 style의 --rot0만큼 돌아간 데서 제자리로 돈다(말 돌리기),
- *  - class="demo-after"인 것은 맨 나중(장면의 70% 무렵)에 나타나고, class="demo-fade"인 것은 그때 흐려진다(빛에 맞은 말).
+ *  - class="demo-after"인 것은 맨 나중(장면의 70% 무렵)에 나타나고, class="demo-fade"인 것은 그때 흐려진다(빛에 맞은 말),
+ *  - class="demo-out"인 것은 옮기는 말이 도착할 때 사라진다(잡힌 말, 내려놓은 포로, 가려지는 숫자),
+ *  - class="demo-in"인 것은 처음에 커지며 나타난다(놓는 타일, 고르는 칸), class="demo-off"인 것은 깜빡인 뒤 일찍 사라진다(철거권으로 지우는 벽).
  * 모두 장면이 열릴 때마다 한 번씩. 장면 안에서 따로 시간을 맞출 때는 장면 하나가 전체 주기의 100/장면 수 %다.
  * head: 제목 아래, 장면 위에 늘 보이는 것(말 이름표 등).
  */
@@ -31,8 +33,11 @@ export function demoHtml(scenes, { sec = 2.8, title = '움직이는 예시', hea
     + `@keyframes demo-veil-${n}{0%,${f(slot * 0.62)}%{opacity:1}${f(slot * 0.72)}%,100%{opacity:0}}`
     + `@keyframes demo-turn-${n}{0%,${f(slot * 0.12)}%{transform:rotate(var(--rot0))}${f(slot * 0.32)}%,100%{transform:rotate(0deg)}}`
     + `@keyframes demo-after-${n}{0%,${f(slot * 0.7)}%{opacity:0}${f(slot * 0.74)}%,100%{opacity:1}}`
-    + `@keyframes demo-fade-${n}{0%,${f(slot * 0.7)}%{opacity:1}${f(slot * 0.76)}%,100%{opacity:.4}}`;
-  const vars = ['go', 'pop', 'pulse', 'late', 'veil', 'turn', 'after', 'fade'].map((a) => `--demo-${a}:demo-${a}-${n}`).join(';');
+    + `@keyframes demo-fade-${n}{0%,${f(slot * 0.7)}%{opacity:1}${f(slot * 0.76)}%,100%{opacity:.4}}`
+    + `@keyframes demo-out-${n}{0%,${f(slot * 0.5)}%{opacity:1}${f(slot * 0.55)}%,100%{opacity:0}}`
+    + `@keyframes demo-in-${n}{0%,${f(slot * 0.15)}%{transform:scale(0)}${f(slot * 0.3)}%,100%{transform:scale(1)}}`
+    + `@keyframes demo-off-${n}{0%,${f(slot * 0.08)}%{opacity:1}${f(slot * 0.12)}%,${f(slot * 0.16)}%{opacity:.2}${f(slot * 0.2)}%{opacity:1}${f(slot * 0.26)}%,100%{opacity:0}}`;
+  const vars = ['go', 'pop', 'pulse', 'late', 'veil', 'turn', 'after', 'fade', 'out', 'off', 'in'].map((a) => `--demo-${a}:demo-${a}-${n}`).join(';');
   const body = scenes.map((s, k) => `<div class="demo-scene" style="--demo-cycle:${cycle}s;--demo-delay:${f(k * sec - cycle)}s;${vars};animation-name:demo-${n}">${s.html}<p class="demo-cap"><b>${k + 1}/${n}</b> ${esc(s.caption)}</p></div>`).join('');
   return `<figure class="demo"><figcaption class="demo-title">${esc(title)}</figcaption>${head}<style>${css}</style><div class="demo-stage">${body}</div></figure>`;
 }

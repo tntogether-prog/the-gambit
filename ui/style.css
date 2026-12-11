@@ -116,8 +116,13 @@ body.host section.rules .rule-list { font-size: .92em; gap: .38em; }
 .demo-late { animation: var(--demo-late) var(--demo-cycle) linear var(--demo-delay) infinite; }
 .demo-turn { animation: var(--demo-turn) var(--demo-cycle) ease-in-out var(--demo-delay) infinite; }
 .demo-after { animation: var(--demo-after) var(--demo-cycle) linear var(--demo-delay) infinite; }
+.demo-out { animation: var(--demo-out) var(--demo-cycle) linear var(--demo-delay) infinite; }
+.demo-off { animation: var(--demo-off) var(--demo-cycle) linear var(--demo-delay) infinite; }
+.demo-in { animation: var(--demo-in) var(--demo-cycle) linear var(--demo-delay) infinite; }
 .demo-fade { animation: var(--demo-fade) var(--demo-cycle) linear var(--demo-delay) infinite; }
 .demo-veil::before { content: ''; position: absolute; inset: 0; background: var(--veil, #232b3a); box-shadow: inherit; animation: var(--demo-veil) var(--demo-cycle) linear var(--demo-delay) infinite; }
+/* 같은 자리에서 앞의 것이 사라지고 뒤의 것이 나타남: <span class="demo-swap"><span class="demo-out">A</span><span class="demo-late">B</span></span> */
+.demo-swap { display: inline-grid; } .demo-swap > span { grid-area: 1 / 1; display: inline-grid; place-items: center; }
 /* 폰 규칙 안내의 "준비됐어요": 규칙이 길어도 화면 아래에 붙어 있다 */
 .ready-bar { position: sticky; bottom: 0; z-index: 5; display: flex; flex-direction: column; gap: .35em; padding: .6em .2em .4em; background: color-mix(in srgb, var(--bg) 92%, transparent); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 /* 폰 게임 중: 위쪽의 게임 이름과 "게임 설명" 버튼, 누르면 열리는 설명 창 */
@@ -218,8 +223,9 @@ body.sheet-open { overflow: hidden; }
 .h13-deal .clock small { color: var(--dim); font-size: .72em; margin-bottom: .15em; }
 .h13-deal .clock .timer { font-size: 2.3em; padding: 0; }
 .h13-deal .body { font-size: 1.02em; }
-body.phone .h13-peds { gap: .45em; } body.phone .ped { min-height: 5.2em; padding: .45em .5em; gap: .25em; } body.phone .ped h3 { font-size: .95em; }
-body.phone .rock { font-size: 1em; width: 1.75em; height: 1.75em; } body.phone .ped .sum { font-size: .78em; } body.phone .ped .sum .cnt { display: block; } body.phone .ped .sum .sep { display: none; }
+/* 게임 화면의 받침대만(규칙 안내의 움직이는 예시 .demo 안의 받침대는 건드리지 않는다) */
+body.phone .h13-arena { gap: .45em; } body.phone .h13-arena .ped { min-height: 5.2em; padding: .45em .5em; gap: .25em; } body.phone .h13-arena .ped h3 { font-size: .95em; }
+body.phone .h13-arena .rock { font-size: 1em; width: 1.75em; height: 1.75em; } body.phone .h13-arena .ped .sum { font-size: .78em; } body.phone .h13-arena .ped .sum .cnt { display: block; } body.phone .h13-arena .ped .sum .sep { display: none; }
 /* 놓는 순서와 자리 순서 */
 .h13-order, .h13-tie { margin-top: .7em; } body.phone .h13-order, body.phone .h13-tie { margin-top: 0; }
 .h13-order ol { display: flex; flex-wrap: wrap; gap: .35em; margin-bottom: .3em; }
@@ -229,7 +235,7 @@ body.phone .rock { font-size: 1em; width: 1.75em; height: 1.75em; } body.phone .
 .h13-order li.held { border-style: dashed; } .h13-order li.me .who, .h13-tie .me { color: var(--blue); font-weight: 700; }
 .h13-tie p { display: flex; flex-wrap: wrap; align-items: center; gap: .3em; } .h13-tie .arrow { color: var(--dim); font-style: normal; }
 /* 키가 작은 폰(360×640 등): 고르는 화면의 내기 버튼까지 한 화면에 들어오게 조금 줄인다 */
-@media (max-height: 700px) { body.phone .h13-deal .say > b { font-size: 1.2em; } body.phone .h13-deal .clock .timer { font-size: 2em; } body.phone .h13-deal .body { font-size: .93em; } body.phone .ped { min-height: 0; } }
+@media (max-height: 700px) { body.phone .h13-deal .say > b { font-size: 1.2em; } body.phone .h13-deal .clock .timer { font-size: 2em; } body.phone .h13-deal .body { font-size: .93em; } body.phone .h13-arena .ped { min-height: 0; } }
 body.phone .h13-order h4, body.phone .h13-tie h4 { font-size: .8em; margin-bottom: .2em; } body.phone .h13-order li { font-size: .9em; } body.phone .h13-order .hint { font-size: .78em; } body.phone .h13-tie p { font-size: .9em; }
 .h13-log { margin-top: .7em; } .h13-log ol { display: flex; flex-direction: column; gap: .15em; font-size: .9em; } .h13-log li.bad { color: var(--red); }
 .cards { display: grid; grid-template-columns: repeat(7, 1fr); gap: .35em; }
@@ -826,3 +832,31 @@ body.host .rules .demo .lj-wrap { width: calc(var(--demo-w) - 1em); }
 .demo-gone .lj-p { animation: var(--demo-fade) var(--demo-cycle) linear var(--demo-delay) infinite; }
 .demo-gone::after { content: '✕'; position: absolute; color: #ff3b30; font-weight: 800; font-size: 1.5em; line-height: 1; text-shadow: 0 0 .15em #000; animation: var(--demo-after) var(--demo-cycle) linear var(--demo-delay) infinite; }
 .demo-struck::before { content: ''; position: absolute; inset: 0; box-shadow: inset 0 0 0 .18em var(--red); animation: var(--demo-after) var(--demo-cycle) linear var(--demo-delay) infinite; }
+/* 모노레일·헥사곤 움직이는 예시 */
+.demo .mr-wrap { overflow: visible; }
+.demo .mr-board { position: relative; --cell: min(2.7em, calc((100vw - 5em) / var(--cols))); }
+body.host .rules .demo .mr-board { --cell: calc((var(--demo-w) + 1.6em) / var(--cols)); }
+.mr-demo-tag { position: absolute; left: 50%; top: 87.5%; transform: translate(-50%, -50%); z-index: 2; white-space: nowrap; padding: .35em .8em; border-radius: .5em; background: var(--amber); color: #10131a; font-size: .95em; box-shadow: 0 .2em .8em #0008; }
+.demo .hx-stack { position: relative; width: min(100%, 15em); margin: 0 auto; }
+body.host .rules .demo .hx-stack { width: var(--demo-w); }
+.demo .hx-stack .hx-board { width: 100%; }
+.hx-stack > .hx-board ~ .hx-board { position: absolute; inset: 0; }
+.hx-demo-top { position: relative; height: 1.5em; margin: 0 0 .3em; text-align: center; font-weight: 700; }
+.hx-demo-top > span { position: absolute; left: 0; right: 0; white-space: nowrap; } .hx-demo-top .ok { color: var(--mint); } .hx-demo-top .bad { color: var(--red); }
+/* 무거운 13 움직이는 예시 */
+.h13-demo-head { text-align: center; font-weight: 700; color: var(--amber); margin: 0; }
+.h13-demo-subs { display: grid; grid-template-columns: repeat(4, auto); justify-content: center; gap: .3em .7em; } .h13-demo-sub .tag { font-size: .75em; } .h13-demo-sub { display: inline-flex; align-items: center; gap: .35em; }
+.demo .h13-peds { gap: .4em; } .demo .ped { min-height: 0; padding: .4em .45em; gap: .25em; } .demo .ped h3 { font-size: .9em; margin: 0; } .demo .rock { width: 1.45em; height: 1.45em; font-size: 1em; } .demo .rocks { min-height: 1.5em; gap: .15em; flex-wrap: nowrap; } .demo .sum .demo-swap > span { display: inline-block; }
+.h13-demo-line { text-align: center; margin: .1em 0 0; font-weight: 600; } .h13-demo-line.bad { color: var(--red); }
+.h13-gone { position: relative; animation: var(--demo-fade) var(--demo-cycle) linear var(--demo-delay) infinite; }
+.h13-gone::after { content: '✕'; position: absolute; inset: 0; display: grid; place-items: center; color: #ff3b30; font-size: 1.3em; text-shadow: 0 0 .15em #000; animation: var(--demo-after) var(--demo-cycle) linear var(--demo-delay) infinite; }
+/* 돼지 저금통 움직이는 예시 */
+.pb-demo-seats { display: flex; justify-content: center; gap: 1em; } .pb-demo-seats .pb-score { font-size: 1.15em; }
+.pb-demo-cup { display: flex; align-items: center; justify-content: center; gap: .6em; padding: .35em; background: var(--panel2); border-radius: var(--r); }
+.pb-demo-cup .pb-cup { font-size: 1.2em; } .pb-demo-in { font-weight: 700; } .pb-demo-in .demo-swap > span { display: inline-block; }
+.pb-demo-line { text-align: center; margin: 0; } .pb-demo-line.big { font-size: 1.2em; font-weight: 700; } .pb-demo-line.strong { font-weight: 700; color: var(--amber); font-size: .92em; }
+/* 러시안 룰렛 움직이는 예시 */
+.demo .rr-ring { width: min(100%, 15em); font-size: .8em; } body.host .rules .demo .rr-ring { width: min(100%, calc(var(--demo-w) * .82)); }
+.rr-arrow-wrap { position: absolute; inset: 0; }
+.rr-demo-line { text-align: center; margin: 0; font-weight: 600; } .rr-demo-line small { color: var(--dim); font-weight: 400; } .rr-demo-line.bad { color: var(--red); }
+.rr-demo-envs { display: flex; flex-direction: column; align-items: center; gap: .15em; } .rr-demo-env small { color: var(--dim); }
