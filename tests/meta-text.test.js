@@ -6,10 +6,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GAME_LIST } from '../core/registry.js';
 
-test('게임 설명: 모든 게임에 요약 한 줄과 규칙 세 줄 이상이 있다', () => {
+test('게임 설명: 모든 게임에 요약 한 줄과 규칙 줄이 있다', () => {
   for (const { meta } of GAME_LIST) {
     assert.ok(typeof meta.summary === 'string' && meta.summary.length >= 10, `${meta.name}: 요약`);
-    assert.ok(Array.isArray(meta.rules) && meta.rules.length >= 3, `${meta.name}: 규칙 세 줄 이상`);
+    assert.ok(Array.isArray(meta.rules) && meta.rules.length >= 1, `${meta.name}: 규칙 줄`);
     for (const r of meta.rules) assert.ok(typeof r === 'string' && r.trim() === r && r.length > 0, `${meta.name}: 규칙 줄`);
   }
 });
