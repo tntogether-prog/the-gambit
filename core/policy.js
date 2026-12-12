@@ -5,27 +5,49 @@ import { getIn } from './util.js';
 
 const hostOf = (root, code) => getIn(root, ['rooms', code, 'meta', 'hostUid']);
 
-export function canRead(uid, parts, root) {
-  if (!uid || parts[0] !== 'rooms' || parts.length < 2) return false;
+// 잠금(2026-12-12): 방을 만들고 진행할 수 있는 것은 관리자가 만든 일회용 코드로 허락받은 기기뿐이다.
+//   admins/{uid}: true            관리자. Firebase 콘솔에서만 적는다
+//   hostCodes/{코드}: { exp, used: { by, at } }   관리자가 만들고, 허락받을 기기가 한 번 차지한다
+//   hosts/{uid}: { code, until, at, label, room, on }   허락 기록. until이 지나면 끝난다
+export const GRANT_MS = 86400000;                   // 허락 기간. 규칙 파일(database.rules.json)의 86400000과 같아야 한다
+export const CODE_MAX_MS = 900000;                  // 일회용 코드의 유효 시간 상한. 규칙 파일의 900000과 같아야 한다
+const isAdmin = (root, uid) => !!uid && getIn(root, ['admins', uid]) === true;
+const grantLive = (root, hostUid, now) => {
+  if (typeof hostUid !== 'string') return false;
+  const until = getIn(root, ['hosts', hostUid, 'until']);
+  return typeof until === 'number' && until > now;
+};
+const roomLive = (root, code, now) => grantLive(root, hostOf(root, code), now);
+
+export function canRead(uid, parts, root, now = Date.now()) {
+  if (!uid) return false;
+  if (parts[0] === 'admins') return parts.length >= 2 && parts[1] === uid;
+  if (parts[0] === 'hostCodes') return isAdmin(root, uid) || (parts.length >= 2 && getIn(root, ['hostCodes', parts[1], 'used', 'by']) === uid);
+  if (parts[0] === 'hosts') return isAdmin(root, uid) || (parts.length >= 2 && parts[1] === uid);
+  if (parts[0] !== 'rooms' || parts.length < 2) return false;
   const code = parts[1];
   if (hostOf(root, code) === uid) return true;            // 공용 화면은 자기 방 전체를 읽는다
   const section = parts[2];
-  if (section === 'meta' || section === 'public' || section === 'players' || section === 'presence') return true;
+  if (section === 'meta') return getIn(root, ['rooms', code, 'meta']) === null || roomLive(root, code, now);   // 없는 방은 "없음"으로 읽힌다
+  if (section === 'public' || section === 'players' || section === 'presence') return roomLive(root, code, now);   // 허락이 끝난 공용 화면의 방은 닫힌다
   if (section === 'private') return parts.length >= 4 && parts[3] === uid;
   return false;                                             // inbox, host, 방 전체는 공용 화면만
 }
 
 export function canWrite(uid, parts, root, newRoot, now) {
-  if (!uid || parts[0] !== 'rooms' || parts.length < 2) return false;
+  if (!uid || parts.length < 2) return false;
+  if (parts[0] === 'hostCodes') return writeHostCode(uid, parts, root, newRoot, now);
+  if (parts[0] === 'hosts') return writeHost(uid, parts, root, newRoot);
+  if (parts[0] !== 'rooms') return false;                   // admins를 포함해 그 밖의 경로에는 아무도 못 쓴다
   const code = parts[1];
   const oldRoom = getIn(root, ['rooms', code]);
   const newRoom = getIn(newRoot, ['rooms', code]);
   const oldHost = hostOf(root, code);
 
-  // 방이 없을 때 자기를 호스트로 적어 만들거나, 이미 호스트인 사람만 방 전체를 쓸 수 있다.
-  let granted = (oldRoom === null && getIn(newRoom, ['meta', 'hostUid']) === uid) || (oldHost !== null && oldHost === uid);
+  // 허락받은 기기가, 방이 없을 때 자기를 호스트로 적어 만들거나 이미 호스트인 방 전체를 쓸 수 있다.
+  let granted = grantLive(root, uid, now) && ((oldRoom === null && getIn(newRoom, ['meta', 'hostUid']) === uid) || (oldHost !== null && oldHost === uid));
 
-  if (!granted && parts.length >= 4 && oldHost !== null) {
+  if (!granted && parts.length >= 4 && oldHost !== null && roomLive(root, code, now)) {
     const [, , section, id] = parts;
     if (section === 'players' || section === 'presence') granted = id === uid;
     if (section === 'inbox') {
@@ -36,6 +58,52 @@ export function canWrite(uid, parts, root, newRoot, now) {
   }
   if (!granted) return false;
   return validate(parts, newRoom, now);
+}
+
+/** 일회용 코드: 관리자가 만들고 지운다. 그 밖의 사람은 살아 있고 아직 쓰이지 않은 코드에 자기를 적어 차지할 수만 있다. */
+function writeHostCode(uid, parts, root, newRoot, now) {
+  const code = parts[1];
+  const oldNode = getIn(root, ['hostCodes', code]);
+  const newNode = getIn(newRoot, ['hostCodes', code]);
+  let granted = isAdmin(root, uid);
+  if (!granted && parts[2] === 'used') {
+    const newUsed = getIn(newRoot, ['hostCodes', code, 'used']);
+    granted = oldNode !== null && typeof oldNode === 'object' && typeof oldNode.exp === 'number' && oldNode.exp > now &&
+      getIn(root, ['hostCodes', code, 'used']) === null && newUsed !== null && typeof newUsed === 'object' && newUsed.by === uid;
+  }
+  if (!granted) return false;
+  if (newNode === null) return true;
+  if (typeof newNode !== 'object' || typeof newNode.exp !== 'number' || newNode.exp > now + CODE_MAX_MS) return false;
+  const used = newNode.used;
+  if ((parts.length === 2 || parts[2] === 'used') && used !== undefined && used !== null) {
+    if (typeof used !== 'object' || typeof used.by !== 'string' || used.at !== now) return false;
+  }
+  return true;
+}
+
+/** 허락 기록: 관리자는 지울 수 있고, 기기는 자기가 차지한 코드로만, 그 코드가 정한 때까지만 자기 기록을 쓸 수 있다. */
+function writeHost(uid, parts, root, newRoot) {
+  const target = parts[1];
+  const newNode = getIn(newRoot, ['hosts', target]);
+  if (!(isAdmin(root, uid) || (uid === target && newNode !== null))) return false;
+  if (newNode === null) return true;
+  if (typeof newNode !== 'object' || newNode.code === undefined || newNode.code === null || newNode.until === undefined || newNode.until === null) return false;
+  const fields = parts.length === 2 ? Object.keys(newNode) : [parts[2]];
+  return fields.every((name) => {
+    const v = newNode[name];
+    if (v === undefined || v === null) return true;
+    if (parts.length > 3) return false;                     // 필드 아래에 더 깊이 쓰는 것은 어느 모양에도 맞지 않는다
+    if (name === 'code') return typeof v === 'string' && getIn(root, ['hostCodes', v, 'used', 'by']) === target;
+    if (name === 'until') {
+      const exp = typeof newNode.code === 'string' ? getIn(root, ['hostCodes', newNode.code, 'exp']) : null;
+      return typeof v === 'number' && typeof exp === 'number' && v <= exp + GRANT_MS;
+    }
+    if (name === 'at') return typeof v === 'number';
+    if (name === 'label') return typeof v === 'string' && v.length <= 40;
+    if (name === 'room') return typeof v === 'string' && v.length <= 8;
+    if (name === 'on') return typeof v === 'boolean';
+    return false;
+  });
 }
 
 function validate(parts, newRoom, now) {

@@ -15,9 +15,82 @@ const SV = { '.sv': 'timestamp' };
 const R = 'rooms/AAAAA';
 const doc = { v: 1, j: '{}' };
 const hour = 3600e3;
+const min = 60e3;
+const at = (ms) => () => Date.now() + ms;          // 사례를 실행하는 순간을 기준으로 한 시각
+
+// 사례를 돌리기 전에 서버에 들어 있는 것. 실제 서버에서는 관리자 등록을 Firebase 콘솔에서 하고, 나머지는 앱이 쓴다.
+//   H: 허락받은 공용 화면, X: 허락이 끝난 기기(옛 방 XXXXX가 남아 있다), ADMIN: 관리자, U1~U3: 그 밖의 사람
+const seed = () => ({
+  admins: { ADMIN: true },
+  hostCodes: {
+    HCODE0: { exp: Date.now() - hour, used: { by: 'H', at: Date.now() - hour - min } },
+    XCODE0: { exp: Date.now() - 30 * hour, used: { by: 'X', at: Date.now() - 30 * hour - min } },
+    OLDCD0: { exp: Date.now() - min },
+  },
+  hosts: {
+    H: { code: 'HCODE0', until: Date.now() + 20 * hour },
+    X: { code: 'XCODE0', until: Date.now() - hour },
+  },
+  rooms: { XXXXX: { meta: { hostUid: 'X', createdAt: 1 }, public: { v: 1, j: '{}' } } },
+});
 
 // [설명, 누가, 동작, 경로, 값, 허용 여부]. 위에서부터 순서대로 실행하며, 허용된 쓰기는 다음 사례에 반영된다.
 const CASES = [
+  // ----- 잠금: 일회용 코드와 허락 기록 -----
+  ['허락받지 않은 기기는 방을 만들 수 없다', 'U1', 'write', 'rooms/BBBBB/meta', { hostUid: 'U1', createdAt: SV }, false],
+  ['허락이 끝난 기기도 방을 만들 수 없다', 'X', 'write', 'rooms/BBBBB/meta', { hostUid: 'X', createdAt: SV }, false],
+  ['허락이 끝난 기기는 옛 방을 다시 진행할 수 없다', 'X', 'write', 'rooms/XXXXX/public', doc, false],
+  ['허락이 끝난 기기의 옛 방은 참가자에게 닫혀 있다', 'U1', 'read', 'rooms/XXXXX/public', null, false],
+  ['그 방의 정보도 읽을 수 없다', 'U1', 'read', 'rooms/XXXXX/meta', null, false],
+  ['그 방에는 등록할 수 없다', 'U1', 'write', 'rooms/XXXXX/players/U1', { name: '가', joinedAt: SV }, false],
+  ['없는 방의 정보는 "없음"으로 읽힌다', 'U1', 'read', 'rooms/QQQQQ/meta', null, true],
+  ['관리자 목록은 아무도 못 쓴다', 'U1', 'write', 'admins/U1', true, false],
+  ['관리자도 관리자 목록은 못 쓴다(콘솔에서만)', 'ADMIN', 'write', 'admins/U1', true, false],
+  ['자기가 관리자인지는 읽는다', 'ADMIN', 'read', 'admins/ADMIN', null, true],
+  ['남이 관리자인지는 못 읽는다', 'U1', 'read', 'admins/ADMIN', null, false],
+  ['관리자가 아니면 일회용 코드를 만들 수 없다', 'U1', 'write', 'hostCodes/MYCODE', { exp: at(min) }, false],
+  ['관리자도 오래가는 코드는 만들 수 없다', 'ADMIN', 'write', 'hostCodes/LONGCD', { exp: at(2 * hour) }, false],
+  ['관리자가 일회용 코드를 만든다', 'ADMIN', 'write', 'hostCodes/NEWCD0', { exp: at(10 * min), by: 'ADMIN', at: SV }, true],
+  ['코드 목록은 관리자만 읽는다', 'U1', 'read', 'hostCodes', null, false],
+  ['관리자는 코드 목록을 읽는다', 'ADMIN', 'read', 'hostCodes', null, true],
+  ['코드를 안다고 해서 그 기록을 읽을 수는 없다', 'U1', 'read', 'hostCodes/NEWCD0', null, false],
+  ['로그인하지 않으면 코드를 차지할 수 없다', null, 'write', 'hostCodes/NEWCD0/used', { by: 'U3', at: SV }, false],
+  ['없는 코드는 차지할 수 없다', 'U1', 'write', 'hostCodes/ZZZZZZ/used', { by: 'U1', at: SV }, false],
+  ['시간이 지난 코드는 차지할 수 없다', 'U1', 'write', 'hostCodes/OLDCD0/used', { by: 'U1', at: SV }, false],
+  ['남의 이름으로 코드를 차지할 수 없다', 'U1', 'write', 'hostCodes/NEWCD0/used', { by: 'U2', at: SV }, false],
+  ['코드의 유효 시간을 고칠 수 없다', 'U1', 'write', 'hostCodes/NEWCD0/exp', at(10 * hour), false],
+  ['차지하지 않은 코드로는 허락 기록을 쓸 수 없다', 'U3', 'write', 'hosts/U3', { code: 'NEWCD0', until: at(hour) }, false],
+  ['코드를 차지한다', 'U3', 'write', 'hostCodes/NEWCD0/used', { by: 'U3', at: SV }, true],
+  ['이미 쓴 코드는 다른 기기가 차지할 수 없다', 'U1', 'write', 'hostCodes/NEWCD0/used', { by: 'U1', at: SV }, false],
+  ['차지한 기기는 그 코드의 기록을 읽는다', 'U3', 'read', 'hostCodes/NEWCD0', null, true],
+  ['남이 차지한 코드로는 허락 기록을 쓸 수 없다', 'U1', 'write', 'hosts/U1', { code: 'NEWCD0', until: at(hour) }, false],
+  ['허락 기간을 정해진 것보다 길게 적을 수 없다', 'U3', 'write', 'hosts/U3', { code: 'NEWCD0', until: at(48 * hour) }, false],
+  ['코드 없이 허락 기간만 적을 수 없다', 'U3', 'write', 'hosts/U3', { until: at(hour) }, false],
+  ['차지한 코드로 허락 기록을 쓴다', 'U3', 'write', 'hosts/U3', { code: 'NEWCD0', until: at(23 * hour), at: SV, label: '크롬 · 윈도우' }, true],
+  ['허락 기간만 나중에 늘려 적을 수도 없다', 'U3', 'write', 'hosts/U3/until', at(72 * hour), false],
+  ['허락 기록에 정해지지 않은 칸은 못 쓴다', 'U3', 'write', 'hosts/U3/admin', true, false],
+  ['자기 허락 기록을 지울 수는 없다', 'U3', 'write', 'hosts/U3', null, false],
+  ['자기 허락 기록은 읽는다', 'U3', 'read', 'hosts/U3', null, true],
+  ['남의 허락 기록은 못 읽는다', 'U1', 'read', 'hosts/U3', null, false],
+  ['허락 목록은 관리자만 읽는다', 'U1', 'read', 'hosts', null, false],
+  ['관리자는 허락 목록을 읽는다', 'ADMIN', 'read', 'hosts', null, true],
+  ['남의 허락 기록은 못 쓴다', 'U1', 'write', 'hosts/U3/room', 'AAAAA', false],
+  ['허락받은 기기가 켜져 있다는 표시를 쓴다', 'U3', 'write', 'hosts/U3/on', true, true],
+  ['허락받은 기기가 그 표시를 지운다(끊길 때)', 'U3', 'write', 'hosts/U3/on', null, true],
+  ['허락받은 기기가 연 방 이름을 적는다', 'U3', 'write', 'hosts/U3/room', 'CCCCC', true],
+  ['허락받은 기기가 방을 만든다', 'U3', 'write', 'rooms/CCCCC/meta', { hostUid: 'U3', createdAt: SV }, true],
+  ['그 방에 참가자가 등록한다', 'U1', 'write', 'rooms/CCCCC/players/U1', { name: '가', joinedAt: SV }, true],
+  ['관리자가 아니면 남의 허락을 끊을 수 없다', 'U1', 'write', 'hosts/U3', null, false],
+  ['관리자가 허락을 끊는다', 'ADMIN', 'write', 'hosts/U3', null, true],
+  ['관리자가 그 코드도 지운다', 'ADMIN', 'write', 'hostCodes/NEWCD0', null, true],
+  ['끊긴 기기는 같은 코드로 다시 허락받을 수 없다', 'U3', 'write', 'hosts/U3', { code: 'NEWCD0', until: at(hour) }, false],
+  ['끊긴 기기는 자기 방을 더 진행할 수 없다', 'U3', 'write', 'rooms/CCCCC/public', doc, false],
+  ['끊긴 기기는 새 방도 만들 수 없다', 'U3', 'write', 'rooms/DDDDD/meta', { hostUid: 'U3', createdAt: SV }, false],
+  ['끊긴 방은 참가자에게 닫힌다', 'U1', 'read', 'rooms/CCCCC/public', null, false],
+  ['끊긴 방의 명단도 읽을 수 없다', 'U1', 'read', 'rooms/CCCCC/players', null, false],
+  ['끊긴 방에는 새로 등록할 수 없다', 'U2', 'write', 'rooms/CCCCC/players/U2', { name: '나', joinedAt: SV }, false],
+  ['끊긴 방에는 입력을 보낼 수 없다', 'U1', 'write', 'rooms/CCCCC/inbox/k1', { uid: 'U1', type: 'tap', at: SV }, false],
+  // ----- 방: 허락받은 공용 화면 H가 여는 방 -----
   ['로그인하지 않으면 방을 만들 수 없다', null, 'write', `${R}/meta`, { hostUid: 'H', createdAt: SV }, false],
   ['남을 호스트로 적어 방을 만들 수 없다', 'U1', 'write', `${R}/meta`, { hostUid: 'U2', createdAt: SV }, false],
   ['호스트가 방을 만든다', 'H', 'write', `${R}/meta`, { hostUid: 'H', createdAt: SV }, true],
@@ -75,9 +148,10 @@ const resolve = (value) => {
 
 function policyRunner() {
   const hub = new MemoryHub();
+  for (const [key, value] of Object.entries(seed())) hub.seed(key, value);
   const write = (uid, ops) => { try { hub.applyWrite(uid, ops); return true; } catch (e) { if (e.code === 'PERMISSION_DENIED') return false; throw e; } };
   return {
-    read: (uid, path) => canRead(uid, splitPath(path), hub.root),
+    read: (uid, path) => canRead(uid, splitPath(path), hub.root, hub.now()),
     write: (uid, path, value) => write(uid, [[path, value]]),
     update: (uid, base, patch) => write(uid, Object.entries(patch).map(([k, v]) => [`${base}/${k}`, v])),
   };
@@ -87,12 +161,12 @@ async function jsonRunner() {
   let targaryen;
   try { targaryen = (await import('targaryen')).default; } catch { return null; }
   const rules = JSON.parse(await readFile(new URL('../rules/database.rules.json', import.meta.url), 'utf8'));
-  let db = targaryen.database(rules, {});
+  let db = targaryen.database(rules, seed());
   // 로그인하지 않은 접속자는 지금 데이터로 새 평가기를 만들어 흉내 낸다(as(null)은 직전 사용자를 그대로 두기 때문이다).
   const as = (uid) => (uid ? db.as({ uid }) : targaryen.database(rules, db.snapshot('/').val() || {}));
   const keep = (result) => { if (result.allowed) db = result.newDatabase; return result.allowed; };
   return {
-    read: (uid, path) => as(uid).read(path).allowed,
+    read: (uid, path) => as(uid).read(path, Date.now()).allowed,          // 평가기는 읽기에서 현재 시각을 직접 넘겨 줘야 now를 안다
     write: (uid, path, value) => keep(as(uid).write(path, value)),
     update: (uid, base, patch) => keep(as(uid).update(base, patch)),
   };

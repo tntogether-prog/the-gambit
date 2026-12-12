@@ -23,7 +23,7 @@ export class World {
   constructor({ seed = 1, latency = [20, 250], hostLatency = [10, 60], skewMs = 4000, cfg = {}, detectMs = 0 } = {}) {
     this.rng = makeRng(seed);
     this.sim = new Sim();
-    this.hub = new MemoryHub({ now: () => this.sim.now });
+    this.hub = new MemoryHub({ now: () => this.sim.now, autoGrant: true });   // 잠금은 tests/rules.test.js와 tests/lock.test.js가 따로 본다
     this.sched = { after: (ms, fn) => this.sim.after(ms, fn), wall: () => this.sim.now, rnd: this.rng.next };
     this.opts = { latency, hostLatency, skewMs, detectMs };
     this.cfg = { engine: { confirmMs: 300, reconnectGraceMs: 1000, ...(cfg.engine || {}) }, games: cfg.games || {} };

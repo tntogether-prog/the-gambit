@@ -5,7 +5,7 @@ import { beep, primeSound } from './sound.js';
 export { esc };
 
 /** 올린 판을 구분하는 표시. 공용 화면 오른쪽 위에 보인다. 새로 올린 뒤 이 값이 바뀌어 보이면 새 파일이 열린 것이다. */
-export const BUILD = '12.12-2';
+export const BUILD = '12.12-3';
 
 /**
  * 움직이는 예시(규칙 안내와 폰의 "게임 설명"에 붙인다). 장면 [{ html, caption }]을 sec초씩 차례로 되풀이해 보여 준다.
@@ -220,6 +220,21 @@ export function keepAwake(onState = () => {}) {
 export function inAppBrowser(ua = navigator.userAgent) {
   const m = /KAKAOTALK|NAVER\(inapp|Instagram|FBAN|FBAV|Line\/|DaumApps|everytimeApp/i.exec(ua);
   return m ? m[0] : null;
+}
+
+/** 관리자 화면의 "허락한 기기" 목록에 보일 이 기기의 짧은 이름. 브라우저와 기기 종류만 적는다. */
+export function deviceLabel(ua = navigator.userAgent) {
+  const os = /iPad/.test(ua) ? '아이패드' : /iPhone/.test(ua) ? '아이폰' : /Android/.test(ua) ? '안드로이드' : /Windows/.test(ua) ? '윈도우' : /CrOS/.test(ua) ? '크롬북' : /Mac OS X|Macintosh/.test(ua) ? '맥' : /Linux/.test(ua) ? '리눅스' : '기기';
+  const br = /SamsungBrowser/.test(ua) ? '삼성 인터넷' : /Edg\//.test(ua) ? '엣지' : /Whale/.test(ua) ? '웨일' : /Firefox|FxiOS/.test(ua) ? '파이어폭스' : /CriOS|Chrome/.test(ua) ? '크롬' : /Safari/.test(ua) ? '사파리' : '브라우저';
+  return `${br} · ${os}`;
+}
+
+/** 남은 시간을 "23시간 12분", "9분 41초"처럼 적는다. */
+export function leftText(ms) {
+  const sec = Math.max(0, Math.ceil(ms / 1000));
+  if (sec >= 3600) return `${Math.floor(sec / 3600)}시간 ${Math.floor((sec % 3600) / 60)}분`;
+  if (sec >= 60) return `${Math.floor(sec / 60)}분 ${sec % 60}초`;
+  return `${sec}초`;
 }
 
 export const browserSched = {

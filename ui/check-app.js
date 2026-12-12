@@ -2,11 +2,14 @@
 // 로그인, 읽기·쓰기, 접근 규칙, 끊김 감지가 설계대로 동작하는지 차례로 확인한다.
 // 게임 진행에는 쓰이지 않는다. 점검용 방을 하나 만들었다가 끝나면 지운다.
 // 한 브라우저 안에서 "공용 화면 역할"과 "참가자 역할" 두 접속자를 따로 만들어 서로 확인한다.
+// 잠금(2026-12-12): 공용 화면 역할은 이 기기가 받은 허락으로 움직이고, 참가자 역할은 허락받지 않은 기기 노릇을 한다.
+// 그래서 이 점검은 공용 화면으로 허락받은 기기에서 돌려야 끝까지 간다.
 
 import { CONFIG } from '../config.js';
 import { connect, transportName } from '../core/transport.js';
-import { P, pack, unpack } from '../core/room.js';
+import { P, L, pack, unpack, readGrant, isDenied } from '../core/room.js';
 import { SERVER_TS, randomCode, esc } from '../core/util.js';
+import { leftText } from './dom.js';
 
 const app = document.getElementById('app');
 const steps = [];
@@ -15,7 +18,12 @@ let finished = false;
 let startedAt = null;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const isDenied = (err) => !!err && (err.code === 'PERMISSION_DENIED' || /permission[_ ]denied/i.test(String(err.message || err)));
+
+/** 통과도 실패도 아닌 것(앞 단계 때문에 확인할 수 없는 것). 건너뜀으로 적는다. */
+const skip = (note) => Object.assign(new Error(note), { skip: true });
+/** 실패지만 뒤 단계는 이어서 확인할 수 있는 것. */
+const soft = (note) => Object.assign(new Error(note), { soft: true });
+const NO_LOCK = '서버에 새 규칙(잠금)이 게시되어 있지 않습니다. 저장소의 rules/database.rules.json을 Firebase 콘솔 → Realtime Database → 규칙에 붙여 넣고 게시해 주세요.';
 
 /** 오래 걸리면 멈춘 것으로 본다. */
 function within(promise, ms, what) {
@@ -54,7 +62,8 @@ function explain(err) {
   else if (/too-many-requests/.test(code)) hint = '같은 인터넷 주소에서 새 로그인이 너무 많았습니다. 한 시간쯤 뒤에 다시 해 주세요.';
   else if (/api-key|invalid-api-key/.test(code)) hint = '설정값(apiKey)이 맞지 않습니다.';
   else if (/network-request-failed/.test(code)) hint = '인터넷 연결을 확인해 주세요.';
-  else if (isDenied(err)) hint = '서버가 거절했습니다. 보안 규칙이 게시되지 않았거나(잠금 모드 그대로) 내용이 다릅니다.';
+  else if (isDenied(err)) hint = '서버가 거절했습니다. 보안 규칙이 게시되지 않았거나(Firebase의 처음 상태 그대로) 내용이 다릅니다.';
+  if (err && (err.skip || err.soft)) return raw;
   return hint ? `${hint} [${code || raw}]` : (code ? `${raw} [${code}]` : raw);
 }
 
@@ -63,9 +72,10 @@ function render() {
   const done = steps.filter((s) => s.state === 'ok').length;
   const failed = steps.filter((s) => s.state === 'fail');
   let head;
-  if (!startedAt) head = '<p class="hint">서버에 실제로 붙어서 로그인과 읽기·쓰기 규칙을 확인합니다. 20초쯤 걸립니다.</p>';
+  if (!startedAt) head = '<p class="hint">서버에 실제로 붙어서 로그인과 읽기·쓰기 규칙, 잠금을 확인합니다. 20초쯤 걸립니다. 공용 화면으로 허락받은 기기에서 돌려 주세요.</p>';
   else if (!finished) head = `<p class="hint">점검 중… (${done}/${steps.length})</p>`;
-  else if (failed.length === 0) head = `<div class="panel hot"><b>전부 통과했습니다 (${done}/${steps.length})</b><span class="hint">이 화면을 캡처해 두면 됩니다.</span></div>`;
+  else if (failed.length === 0 && done === steps.length) head = `<div class="panel hot"><b>전부 통과했습니다 (${done}/${steps.length})</b><span class="hint">이 화면을 캡처해 두면 됩니다.</span></div>`;
+  else if (failed.length === 0) head = `<div class="panel bad"><b>확인하지 못한 단계가 있습니다</b><span>이 화면을 캡처해서 보내 주세요.</span></div>`;
   else head = `<div class="panel bad"><b>${failed.length}개가 통과하지 못했습니다</b><span>이 화면을 캡처해서 보내 주세요.</span></div>`;
   const list = steps.map((s) => `<li class="${s.state}"><span class="mark">${mark[s.state]}</span><span>${esc(s.label)}</span>${s.note ? `<span class="note">${esc(s.note)}</span>` : ''}</li>`).join('');
   const info = `연결: ${esc(transportName(CONFIG))} · 프로젝트: ${esc((CONFIG.firebase || {}).projectId || '-')} · 주소: ${esc(location.origin + location.pathname)} · ${esc(new Date().toLocaleString('ko-KR'))}<br>${esc(navigator.userAgent)}`;
@@ -79,9 +89,10 @@ async function run() {
   running = true; finished = false; startedAt = Date.now();
   steps.length = 0;
   const plan = [];
-  const add = (label, fn) => { const s = { label, state: 'wait', note: '' }; steps.push(s); plan.push({ s, fn }); };
+  // loose: 통과하지 못해도 뒤 단계를 이어서 확인한다(방을 만들기 전의 잠금 확인)
+  const add = (label, fn, { loose = false } = {}) => { const s = { label, state: 'wait', note: '' }; steps.push(s); plan.push({ s, fn, loose }); };
 
-  const ctx = { a: null, b: null, uidA: null, uidB: null, code: null, key: null, offs: [] };
+  const ctx = { a: null, b: null, uidA: null, uidB: null, code: null, key: null, offs: [], grant: null, open: false };
 
   add('앱 파일과 서버 연결부 불러오기', async () => {
     ctx.a = await connect(CONFIG);
@@ -105,6 +116,41 @@ async function run() {
     const diff = Math.round(ctx.a.serverNow() - Date.now());
     return `${diff >= 0 ? '+' : ''}${diff}ms (게임은 서버 시계를 기준으로 합니다)`;
   });
+  add('이 기기가 공용 화면으로 허락되어 있는지', async () => {
+    ctx.grant = await within(readGrant(ctx.a), 12000, '읽기');
+    if (ctx.grant.state === 'legacy') throw soft(NO_LOCK);
+    if (ctx.grant.state === 'none') { ctx.stop = true; throw new Error('이 기기는 공용 화면으로 허락되어 있지 않습니다. 관리자 화면에서 일회용 코드를 만들어 첫 화면에 넣은 뒤 다시 점검해 주세요.'); }
+    ctx.open = ctx.grant.until > Date.now() + 3650 * 86400000;
+    return ctx.open ? '잠금 없이 도는 시험 서버입니다(누구나 허락된 것으로 칩니다)' : `허락 ${leftText(ctx.grant.until - ctx.a.serverNow())} 남음`;
+  });
+  add('허락받지 않은 기기는 방을 만들 수 없음', async () => {
+    if (ctx.grant.state === 'legacy') throw skip('새 규칙이 게시되지 않아 확인하지 않았습니다');
+    if (ctx.open) return '잠금 없이 도는 시험 서버라 확인하지 않음';
+    const junk = randomCode(CONFIG.room.codeLen);
+    try { await within(ctx.b.set(P.meta(junk), { hostUid: ctx.uidB, createdAt: SERVER_TS }), 12000, '방 만들기'); } catch (err) {
+      if (isDenied(err)) return '';
+      throw soft(explain(err));
+    }
+    try { await within(ctx.b.set(P.room(junk), null), 8000, '지우기'); } catch { /* 무시 */ }
+    throw soft('허락받지 않은 기기가 방을 만들 수 있었습니다. 서버 규칙이 저장소의 rules/database.rules.json과 같은지 확인해 주세요.');
+  });
+  add('허락받지 않은 기기는 스스로 허락을 만들 수 없음', async () => {
+    if (ctx.grant.state === 'legacy') throw skip('새 규칙이 게시되지 않아 확인하지 않았습니다');
+    const fake = '0'.repeat(CONFIG.lock.codeLen);                  // 코드에 쓰지 않는 글자라 실제 코드와 겹치지 않는다
+    await mustDeny(ctx.b.set(`${L.code(fake)}/used`, { by: ctx.uidB, at: SERVER_TS }), '없는 코드 차지하기');
+    await mustDeny(ctx.b.set(L.code(fake), { exp: ctx.b.serverNow() + 60000 }), '코드 만들기');
+    await mustDeny(ctx.b.set(L.host(ctx.uidB), { code: fake, until: ctx.b.serverNow() + 60000 }), '허락 기록 쓰기');
+    await mustDeny(ctx.b.set(L.admin(ctx.uidB), true), '관리자 등록');
+    return '';
+  }, { loose: true });
+  add('남의 허락 기록과 코드 목록은 읽을 수 없음', async () => {
+    if (ctx.grant.state === 'legacy') throw skip('새 규칙이 게시되지 않아 확인하지 않았습니다');
+    await mustDeny(ctx.b.get(L.host(ctx.uidA)), '남의 허락 기록 읽기');
+    await mustDeny(ctx.b.get(L.hosts), '허락 목록 읽기');
+    await mustDeny(ctx.b.get(L.codes), '코드 목록 읽기');
+    await mustDeny(ctx.b.get(L.admin(ctx.uidA)), '남의 관리자 등록 읽기');
+    return '';
+  }, { loose: true });
   add('방 만들기 (공용 화면)', async () => {
     let last = null;
     for (let i = 0; i < 3; i++) {
@@ -116,6 +162,16 @@ async function run() {
       } catch (err) { last = err; if (!isDenied(err)) throw err; }
     }
     throw last;
+  });
+  add('허락 기록에 지금 연 방 적기 (관리자 화면에 보이는 표시)', async () => {
+    if (ctx.grant.state === 'legacy') throw skip('새 규칙이 게시되지 않아 확인하지 않았습니다');
+    const path = `${L.host(ctx.uidA)}/room`;
+    const before = await within(ctx.a.get(path), 12000, '읽기');
+    await within(ctx.a.set(path, ctx.code), 12000, '쓰기');
+    if ((await within(ctx.a.get(path), 12000, '읽기')) !== ctx.code) throw new Error('적은 내용이 읽히지 않습니다');
+    await within(ctx.a.set(path, before), 12000, '되돌리기');   // 이 기기에서 열어 둔 공용 화면이 있으면 그 방 표시로 되돌린다
+    await mustDeny(ctx.a.set(`${L.host(ctx.uidA)}/until`, ctx.a.serverNow() + 400 * 86400000), '허락 기간 늘리기');
+    return '';
   });
   add('방 정보 읽기 (참가자)', async () => {
     const meta = await within(ctx.b.get(P.meta(ctx.code)), 12000, '읽기');
@@ -197,13 +253,14 @@ async function run() {
 
   render();
   let broken = false;
-  for (const { s, fn } of plan) {
+  for (const { s, fn, loose } of plan) {
     if (broken) { s.state = 'skip'; s.note = '앞 단계가 통과하지 못해 건너뜀'; continue; }
     s.state = 'run'; render();
     try { s.note = (await fn()) || ''; s.state = 'ok'; } catch (err) {
-      s.state = 'fail'; s.note = explain(err);
+      s.state = err && err.skip ? 'skip' : 'fail'; s.note = explain(err);
       // 로그인·연결·방 만들기가 안 되면 뒤 단계는 의미가 없다. 그 밖의 실패는 계속 진행해 나머지도 확인한다.
-      if (!ctx.code || !ctx.uidA || !ctx.uidB) broken = true;
+      // (방을 만들기 전의 잠금 확인은 실패해도 이어서 본다. 다만 이 기기에 허락이 없으면 방을 만들 수 없으니 멈춘다.)
+      if (ctx.stop || !ctx.uidA || !ctx.uidB || (!ctx.code && !loose && !(err && (err.skip || err.soft)))) broken = true;
     }
     render();
   }

@@ -3,7 +3,7 @@
 // 제작 환경에서는 Firebase에 접속할 수 없다. 실제 서버 확인은 올린 주소의 연결 점검 화면(check.html)으로 한다(2026-12-05 통과, docs/REPORT.md 참조).
 
 import { initializeApp } from '../vendor/firebase/firebase-app.js';
-import { getAuth, signInAnonymously } from '../vendor/firebase/firebase-auth.js';
+import { getAuth, signInAnonymously, GoogleAuthProvider, signInWithPopup, signOut } from '../vendor/firebase/firebase-auth.js';
 import { getDatabase, ref, get, set, update, push, onValue, onChildAdded, onDisconnect, serverTimestamp, goOffline, goOnline } from '../vendor/firebase/firebase-database.js';
 import { isServerTs } from './util.js';
 
@@ -33,6 +33,27 @@ export class FirebaseConn {
     this.uid = user.uid;
     return this.uid;
   }
+
+  // ----- 관리자 화면 전용: 구글 계정 로그인 -----
+  // 익명 접속자(공용 화면, 폰)와 섞이지 않게, 관리자 화면은 이름을 준 별도 접속자를 만들어 이 함수들만 쓴다(signIn은 부르지 않는다).
+  // 함수 이름은 firebase 13.4.0의 묶음 파일(vendor/firebase/firebase-auth.js)이 내보내는 것을 확인했다. 실제 로그인은 제작 환경에서 해 보지 못했다.
+  /** 이미 구글 계정으로 로그인되어 있으면 { uid, name }, 아니면 null. */
+  async adminUser() {
+    await this.auth.authStateReady();
+    const user = this.auth.currentUser;
+    if (!user || user.isAnonymous) return null;
+    this.uid = user.uid;
+    return { uid: user.uid, name: user.displayName || user.email || '' };
+  }
+
+  /** 구글 로그인 창을 띄운다. 버튼을 누른 바로 그 순간에 불러야 브라우저가 창을 막지 않는다. */
+  async adminSignIn() {
+    const { user } = await signInWithPopup(this.auth, new GoogleAuthProvider());
+    this.uid = user.uid;
+    return { uid: user.uid, name: user.displayName || user.email || '' };
+  }
+
+  async adminSignOut() { await signOut(this.auth); this.uid = null; }
 
   serverNow() { return Date.now() + this.offset; }
 

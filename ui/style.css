@@ -903,3 +903,13 @@ body.host .rules .demo .hx-stack { width: var(--demo-w); }
   body.host .rules .gh-row { grid-template-columns: 3.3em auto 1fr; gap: .35em; padding: .15em .4em; }
 }
 @media (max-width: 760px) { body.host .rules .demo.gh-wide { width: 100%; } }
+/* 관리자 화면(admin.html)과 잠금 첫 화면 */
+main.admin { max-width: 34em; margin: 0 auto; padding: 1em .9em 3em; display: flex; flex-direction: column; gap: .8em; }
+.admin-head { display: flex; align-items: baseline; gap: .6em; } .admin-head h2 { margin: 0; } .admin-head .hint { margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.admin-dev { display: flex; flex-direction: column; gap: .3em; padding: .6em .7em; background: var(--panel2); border-radius: .5em; }
+.admin-dev .top { display: flex; align-items: center; gap: .5em; } .admin-dev .top b { flex: 1; min-width: 0; } .admin-dev .hint, main.admin .panel p { word-break: keep-all; }
+.row.left { justify-content: flex-start; align-items: center; }
+.btn.admin-google { background: #fff; color: #1f1f1f; border-color: #fff; gap: .6em; max-width: 20em; }
+.admin-gdot { width: 1.1em; height: 1.1em; border-radius: 50%; background: conic-gradient(#ea4335 0 25%, #fbbc05 0 50%, #34a853 0 75%, #4285f4 0); display: inline-block; flex: none; }
+.keep { word-break: keep-all; }
+.admin-uid { align-items: center; max-width: 100%; } .admin-uid .code { font-size: .95em; letter-spacing: .02em; word-break: break-all; user-select: all; }

@@ -11,8 +11,10 @@ export class DeniedError extends Error {
 }
 
 export class MemoryHub {
-  constructor({ now = () => Date.now() } = {}) {
+  /** autoGrant: 접속하는 누구에게나 공용 화면 허락을 미리 준다(잠금 없이 도는 시험용. 실제 서버에는 없는 동작이다). */
+  constructor({ now = () => Date.now(), autoGrant = false } = {}) {
     this.now = now;
+    this.autoGrant = autoGrant;
     this.root = null;
     this.clients = new Map();
     this.nextCid = 1;
@@ -22,7 +24,15 @@ export class MemoryHub {
   connect(uid) {
     const cid = 'c' + this.nextCid++;
     this.clients.set(cid, { uid, subs: new Map(), onDisconnect: [] });
+    if (this.autoGrant && getIn(this.root, ['hosts', uid]) === null) this.seed(`hosts/${uid}`, { code: 'OPEN', until: OPEN_UNTIL });
     return cid;
+  }
+
+  /** 규칙을 거치지 않고 값을 넣는다(관리자 등록처럼 실제 서버에서는 콘솔에서 하는 일, 그리고 테스트 준비). */
+  seed(path, value) {
+    const parts = splitPath(path);
+    this.root = setIn(this.root, parts, value);
+    this.notify([parts]);
   }
 
   disconnect(cid) {
@@ -42,7 +52,7 @@ export class MemoryHub {
 
   get(cid, path) {
     const parts = splitPath(path);
-    if (!canRead(this.client(cid).uid, parts, this.root)) { this.stats.denied++; throw new DeniedError('read', path); }
+    if (!canRead(this.client(cid).uid, parts, this.root, this.now())) { this.stats.denied++; throw new DeniedError('read', path); }
     return getIn(this.root, parts);
   }
 
@@ -72,7 +82,7 @@ export class MemoryHub {
   subscribe(cid, subId, path, kind, cb) {
     const client = this.client(cid);
     const parts = splitPath(path);
-    if (!canRead(client.uid, parts, this.root)) { this.stats.denied++; throw new DeniedError('read', path); }
+    if (!canRead(client.uid, parts, this.root, this.now())) { this.stats.denied++; throw new DeniedError('read', path); }
     const sub = { parts, kind, cb, seen: new Set() };
     client.subs.set(subId, sub);
     this.emit(sub);
@@ -101,6 +111,8 @@ export class MemoryHub {
     }
   }
 }
+
+const OPEN_UNTIL = 8640000000000000;        // 자바스크립트 날짜의 끝. autoGrant로 주는 허락은 끝나지 않는다
 
 function related(a, b) {
   const n = Math.min(a.length, b.length);

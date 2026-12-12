@@ -70,6 +70,24 @@ export class RelayConn {
     return this.uid;
   }
 
+  // ----- 관리자 화면 전용(실제 서버의 구글 로그인 대신) -----
+  // 시험 서버를 --lock으로 켜면 관리자 열쇠가 나온다. 그 열쇠를 내면 서버가 이 접속자를 관리자로 적는다.
+  async adminUser() {
+    let key = null;
+    try { key = sessionStorage.getItem('gambit.admin.key'); } catch { /* 저장이 막힌 브라우저 */ }
+    return key ? this.adminSignIn(key).catch(() => null) : null;
+  }
+
+  async adminSignIn(key) {
+    if (!key) throw Object.assign(new Error('시험 서버에서는 서버를 켤 때 나온 관리자 주소(admin.html?key=…)로 엽니다'), { code: 'relay/need-key' });
+    await this.signIn();
+    await this.post('/api/admin', { cid: this.cid, key });
+    try { sessionStorage.setItem('gambit.admin.key', key); } catch { /* 무시 */ }
+    return { uid: this.uid, name: '시험 서버 관리자' };
+  }
+
+  async adminSignOut() { try { sessionStorage.removeItem('gambit.admin.key'); } catch { /* 무시 */ } }
+
   async post(path, body) {
     const res = await fetch(this.base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     const data = await res.json().catch(() => ({}));
