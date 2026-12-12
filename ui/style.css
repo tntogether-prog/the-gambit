@@ -912,4 +912,9 @@ main.admin { max-width: 34em; margin: 0 auto; padding: 1em .9em 3em; display: fl
 .btn.admin-google { background: #fff; color: #1f1f1f; border-color: #fff; gap: .6em; max-width: 20em; }
 .admin-gdot { width: 1.1em; height: 1.1em; border-radius: 50%; background: conic-gradient(#ea4335 0 25%, #fbbc05 0 50%, #34a853 0 75%, #4285f4 0); display: inline-block; flex: none; }
 .keep { word-break: keep-all; }
+.admin-give { align-items: stretch; }
+.admin-qr { display: flex; justify-content: center; } .admin-qr .qr { display: block; width: min(15em, 70vw); height: auto; border-radius: .4em; }   /* 흰 바탕과 빈 테두리는 그림 안에 들어 있다 */
+.admin-or { display: flex; flex-direction: column; align-items: center; gap: .15em; text-align: center; }
+.admin-addr { font-size: 1.15em; letter-spacing: .01em; user-select: all; color: var(--ink); display: flex; flex-wrap: wrap; justify-content: center; } .admin-addr span { white-space: nowrap; }
+.foot-link { color: var(--dim); font-size: .8em; opacity: .7; text-decoration: none; padding: .4em .8em; } .foot-link:hover { opacity: 1; text-decoration: underline; }
 .admin-uid { align-items: center; max-width: 100%; } .admin-uid .code { font-size: .95em; letter-spacing: .02em; word-break: break-all; user-select: all; }

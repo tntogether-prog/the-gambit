@@ -5,7 +5,8 @@
 //  - 관리자가 끊으면 공용 화면에 알림이 뜨고 새 참가자는 못 들어온다. 새 코드를 받으면 같은 방을 이어 연다.
 //  - 허락이 한 시간 안으로 남으면 공용 화면 위쪽에 남은 시간이 보인다.
 //  - 연결 점검 화면은 허락받은 기기에서 끝까지 통과하고, 허락받지 않은 기기에서는 이유를 말하고 멈춘다.
-//  - 첫 화면 코드 칸에 ADMIN을 넣으면 관리자 화면으로 가고, 관리자로 들어간 적이 있는 기기의 첫 화면에만 "관리자 화면" 버튼이 보인다.
+//  - 첫 화면 맨 아래 작은 "관리자" 글자를 누르면 관리자 화면(로그인)으로 간다.
+//  - 관리자 화면에 코드와 함께 뜨는 QR의 주소를 새 기기에서 열면(카메라로 찍은 것과 같다) 코드를 넣지 않아도 바로 공용 화면이 열린다.
 //  - 관리자 화면의 "이 기기를 공용 화면으로"를 누르면 코드를 옮겨 적지 않고 그 기기에서 바로 공용 화면이 열린다.
 // 실제 서버의 구글 로그인 자리는 시험 서버의 관리자 열쇠가 대신한다. 구글 로그인과 실제 Firebase 규칙은 올린 주소에서 직접 봐야 한다.
 //   node tests-e2e/lock.e2e.js        SHOTS=폴더 CHROME=크롬경로 로 바꿀 수 있다
@@ -42,7 +43,8 @@ try {
   watch(laptop, '노트북');
   await laptop.goto(`${base}/index.html`);
   await laptop.waitForSelector('#enter input');
-  assert.equal(await laptop.locator('a, button').count(), 1, '첫 화면에는 "들어가기" 버튼 하나뿐이다(공용 화면 열기도, 다른 화면으로 가는 링크도 없다)');
+  assert.equal(await laptop.locator('button').count(), 1, '첫 화면의 버튼은 "들어가기" 하나뿐이다(공용 화면 열기가 없다)');
+  assert.deepEqual(await laptop.locator('a').evaluateAll((as) => as.map((a) => [a.textContent.trim(), a.getAttribute('href')])), [['관리자', 'admin.html']], '링크는 맨 아래 "관리자" 하나뿐이다');
   assert.equal(await laptop.locator('#enter input').count(), 1, '코드 칸은 하나다');
   await shot(laptop, '노트북-첫-화면');
 
@@ -65,9 +67,10 @@ try {
   assert.equal((await laptop.textContent('main')).replace(/\s+/g, ' ').trim(), deniedText, '틀린 코드는 어느 쪽이든 같은 말만 보여 준다');
   assert.deepEqual(rooms(), []);
   await laptop.goto(`${base}/index.html`);
-  await enter(laptop, 'admin');                                    // 코드 칸에 ADMIN을 넣으면 관리자 화면(로그인)으로 간다
+  await laptop.click('a:has-text("관리자")');                      // 맨 아래 "관리자"는 누구에게나 보이지만, 열리는 것은 로그인 화면뿐이다
   await laptop.waitForURL(/admin\.html$/);
   await laptop.waitForSelector('button:has-text("Google 계정으로 로그인")');
+  assert.equal(await laptop.locator('[data-act=make]').count(), 0);
 
   // ----- 2. 관리자 화면에서 코드 만들기 -----
   const admin = await (await browser.newContext(PHONE)).newPage();
@@ -82,17 +85,14 @@ try {
   await admin.waitForSelector('button:has-text("일회용 코드 만들기")');
   assert.match(await admin.textContent('main'), /지금 허락된 기기가 없습니다/);
   await shot(admin, '관리자-처음');
-  await admin.goto(`${base}/index.html`);                          // 관리자로 들어간 기기의 첫 화면에는 "관리자 화면" 버튼이 보인다
-  await admin.waitForSelector('#enter input');
-  await admin.waitForSelector('a:has-text("관리자 화면")');
-  await shot(admin, '관리자-기기의-첫-화면');
-  await admin.click('a:has-text("관리자 화면")');
-  await admin.waitForSelector('button:has-text("일회용 코드 만들기")');
   await admin.click('button:has-text("일회용 코드 만들기")');
   await admin.waitForSelector('[data-code]');
   const code1 = (await admin.textContent('[data-code]')).trim();
   assert.match(code1, /^[A-Z2-9]{6}$/, '일회용 코드는 여섯 글자다');
   assert.match(await admin.textContent('main'), /(9분 \d+초|10분 0초) 안에 한 번만 쓸 수 있습니다/);
+  assert.equal(await admin.getAttribute('[data-qr]', 'data-qr'), `${base}/host.html?key=${code1}&go=1`, 'QR에는 사이트 주소와 코드가 함께 들어 있다');
+  assert.equal(await admin.locator('[data-qr] svg.qr path').count(), 1, 'QR 그림이 있다');
+  assert.equal((await admin.textContent('[data-site]')).trim(), `127.0.0.1:${relay.port}`, '불러 줄 사이트 주소가 코드와 함께 보인다');
   await shot(admin, '관리자-코드');
   log(`관리자 화면: 일회용 코드 ${code1}`);
 
@@ -245,28 +245,52 @@ try {
   await other.waitForSelector('h1:has-text("들어갈 수 없습니다")');
   log('코드 없애기');
 
+  // ----- 9-2. QR로 새 기기(태블릿)를 공용 화면으로 -----
+  await admin.click('button:has-text("일회용 코드 만들기")');
+  await admin.waitForSelector('[data-qr]');
+  const code4 = (await admin.textContent('[data-code]')).trim();
+  const qrUrl = await admin.getAttribute('[data-qr]', 'data-qr');
+  await shot(admin, '관리자-코드와-QR');
+  const tablet = await (await browser.newContext({ viewport: { width: 1180, height: 820 }, isMobile: true, hasTouch: true, deviceScaleFactor: SCALE })).newPage();
+  watch(tablet, '태블릿');
+  await tablet.goto(qrUrl);                                        // 카메라로 QR을 찍으면 이 주소가 열린다
+  await tablet.waitForURL(/host\.html\?room=/);                   // 첫 화면을 거치지 않고 바로 공용 화면(새 방)
+  await tablet.waitForSelector('.code.xl');
+  const room3 = (await tablet.textContent('.code.xl')).trim();
+  assert.ok(!tablet.url().includes(code4), '주소창에 코드가 남지 않는다');
+  assert.ok(rooms().includes(room3) && room3 !== room);
+  await shot(tablet, '태블릿-QR로-연-공용-화면');
+  await admin.waitForSelector('.toast:has-text("코드가 쓰였습니다")');
+  assert.equal(await admin.locator('[data-qr]').count(), 0, '쓰인 코드의 QR은 사라진다');
+  await admin.waitForFunction(() => document.querySelectorAll('.admin-dev').length === 2);
+  const again = await (await browser.newContext(LAPTOP)).newPage(); // 같은 QR을 다른 기기가 다시 찍으면 안 된다
+  watch(again, '같은 QR');
+  await again.goto(qrUrl);
+  await again.waitForSelector('h1:has-text("들어갈 수 없습니다")');
+  await again.context().close();
+  await tablet.context().close();
+  log(`QR 주소로 태블릿이 바로 공용 화면이 됨: 방 ${room3}, 같은 QR은 두 번 못 씀`);
+
   // ----- 10. 관리자 기기를 바로 공용 화면으로 -----
   await admin.click('button:has-text("이 기기를 공용 화면으로")');
   await admin.waitForURL(/host\.html\?room=/);
   await admin.waitForSelector('.code.xl');
   const room2 = (await admin.textContent('.code.xl')).trim();
   assert.notEqual(room2, room);
-  assert.deepEqual(rooms().sort(), [room, room2].sort(), '관리자 기기가 새 방을 연다');
+  assert.equal(rooms().length, 3, '관리자 기기가 새 방을 연다');
   await shot(admin, '관리자-기기를-바로-공용-화면으로');
   await admin.goto(`${base}/admin.html`);
   await admin.waitForSelector('.admin-dev');
-  await admin.waitForFunction(() => document.querySelectorAll('.admin-dev').length === 2);
+  await admin.waitForFunction(() => document.querySelectorAll('.admin-dev').length === 3);
   assert.equal(relay.hub.root.hostCodes && Object.values(relay.hub.root.hostCodes).filter((c) => !c.used).length, 0, '쓰고 남은 코드가 없다');
-  await other.goto(`${base}/index.html`);
-  await other.waitForSelector('#enter input');
-  assert.equal(await other.locator('a:has-text("관리자 화면")').count(), 0, '관리자로 들어간 적이 없는 기기에는 버튼이 없다');
+  assert.ok(rooms().includes(room2) && room2 !== room3);
   log('관리자 기기를 버튼 하나로 공용 화면으로 엶');
 
   await admin.click('button:has-text("로그아웃")');
   await admin.waitForSelector('button:has-text("Google 계정으로 로그인")');
   await admin.goto(`${base}/index.html`);
   await admin.waitForSelector('a:has-text("공용 화면 열기")');      // 이 기기는 공용 화면 허락이 남아 있다
-  assert.equal(await admin.locator('a:has-text("관리자 화면")').count(), 0, '로그아웃하면 첫 화면의 관리자 버튼이 사라진다');
+  assert.equal(await admin.locator('a.foot-link[href="admin.html"]').count(), 1, '허락받은 기기의 첫 화면에도 맨 아래 "관리자"가 있다');
   log('로그아웃');
 
   assert.deepEqual(errors, [], '브라우저 오류가 없어야 한다');

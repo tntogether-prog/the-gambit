@@ -1,19 +1,24 @@
 // 관리자 화면. 공용 화면을 열어 줄 일회용 코드를 만들고, 허락한 기기를 보고 끊는다.
 // 구글 계정으로 로그인한 사람 가운데 서버의 admins 목록에 있는 계정만 쓸 수 있다(판정은 서버 규칙이 한다).
-// 코드는 이 화면에 뜬다. 문자나 메일로 보내지 않는다.
+// 코드는 이 화면에 뜬다. 문자나 메일로 보내지 않는다. 코드 옆에 QR(사이트 주소 + 코드)을 함께 띄워서, 공용 화면으로 쓸 기기가 카메라로 찍기만 하면 바로 공용 화면이 열리게 한다.
 
 import { CONFIG } from '../config.js';
 import { connect, transportName } from '../core/transport.js';
-import { L, isDenied, ADMIN_HINT } from '../core/room.js';
+import { L, isDenied } from '../core/room.js';
 import { SERVER_TS, randomCode } from '../core/util.js';
 import { morph, esc, leftText, inAppBrowser, BUILD } from './dom.js';
+import { qrSvg } from './qr.js';
 
 const app = document.getElementById('app');
 const ui = { stage: 'boot', me: null, error: null, codes: null, hosts: null, busy: false, confirm: null, toast: null, shown: null };
 let conn = null;
 const onRelay = transportName(CONFIG) !== 'Firebase';
 const now = () => (conn ? conn.serverNow() : Date.now());
-const hint = (on) => { try { if (on) localStorage.setItem(ADMIN_HINT, '1'); else localStorage.removeItem(ADMIN_HINT); } catch { /* 저장이 막힌 브라우저 */ } };
+const site = new URL('.', location.href);                  // 이 화면이 있는 폴더가 곧 사이트 주소다(실제 주소에서는 tntogether-prog.github.io/the-gambit)
+const siteText = (site.host + site.pathname).replace(/\/$/, '');
+const siteHtml = esc(siteText).replace(/\//, '/</span><span>');   // 좁은 화면에서는 "tntogether-prog.github.io/" 와 "the-gambit" 사이에서만 줄을 바꾼다
+const hostUrl = (code) => new URL(`host.html?key=${code}&go=1`, site).href;   // 찍으면 코드를 넣은 채로 공용 화면이 열리는 주소
+const qr = { code: null, svg: '' };                         // 화면을 1초마다 다시 그리므로 QR 그림은 코드가 바뀔 때만 새로 만든다
 
 async function boot() {
   try {
@@ -49,8 +54,7 @@ async function enter(me) {
     ui.stage = 'norules';                                   // 자기 등록 여부를 읽는 것조차 거절되면 서버에 옛 규칙이 게시되어 있는 것이다
     return render();
   }
-  if (!ok) { hint(false); ui.stage = 'notadmin'; return render(); }
-  hint(true);                                               // 이 기기의 첫 화면에 "관리자 화면" 버튼이 보이게 한다
+  if (!ok) { ui.stage = 'notadmin'; return render(); }
   ui.stage = 'run';
   conn.onValue(L.codes, (v) => { noteUsed(v || {}); ui.codes = v || {}; tidy(); render(); }, (err) => { fail(err); render(); });
   conn.onValue(L.hosts, (v) => { ui.hosts = v || {}; tidy(); render(); }, (err) => { fail(err); render(); });
@@ -104,7 +108,7 @@ async function act(name, arg) {
   ui.busy = true; ui.error = null; render();
   try {
     if (name === 'login') await enter(await conn.adminSignIn());
-    else if (name === 'logout') { hint(false); await conn.adminSignOut(); location.replace(location.pathname); return; }   // 주소에 붙은 것(시험 서버의 열쇠)을 떼고 다시 연다
+    else if (name === 'logout') { await conn.adminSignOut(); location.replace(location.pathname); return; }   // 주소에 붙은 것(시험 서버의 열쇠)을 떼고 다시 연다
     else if (name === 'recheck') await enter(ui.me);
     else if (name === 'copy') { await navigator.clipboard.writeText(ui.me.uid); toast('복사했습니다'); }
     else if (name === 'make') ui.shown = await makeCode();
@@ -172,14 +176,22 @@ function html() {
       <div class="row"><button class="btn primary" data-act="recheck" ${ui.busy ? 'disabled' : ''}>다시 확인</button><button class="btn" data-act="logout">로그아웃</button></div>${err}${toastHtml}</main>`;
   }
   const cur = activeCode();
+  if (cur && qr.code !== cur.code) {
+    qr.code = cur.code;
+    try { qr.svg = qrSvg(hostUrl(cur.code), { label: '공용 화면을 여는 QR 코드' }); } catch (err) { console.error(err); qr.svg = ''; }   // 만들지 못하면 QR 없이 주소와 코드만 보인다
+  }
   const codeBox = cur
-    ? `<div class="panel hot"><h3>공용 화면 열어 주기</h3>
+    ? `<div class="panel hot admin-give"><h3>공용 화면 열어 주기</h3>
+        ${qr.svg ? `<div class="admin-qr" data-qr="${esc(hostUrl(cur.code))}">${qr.svg}</div>
+        <p class="center keep">공용 화면으로 쓸 기기의 <b>카메라로 이 QR을 찍으면</b> 바로 열립니다</p>` : ''}
+        <div class="admin-or keep"><span class="hint">${qr.svg ? '찍기 어려우면 ' : ''}그 기기에서 이 주소를 열고</span><b class="admin-addr" data-site><span>${siteHtml}</span></b><span class="hint">아래 코드를 넣으세요</span></div>
         <div class="code xl center" data-code>${esc(cur.code)}</div>
         <p class="center"><b>${leftText(cur.exp - now())}</b> 안에 <b>한 번만</b> 쓸 수 있습니다</p>
-        <div class="row"><button class="btn small" data-act="make" ${ui.busy ? 'disabled' : ''}>새 코드 만들기</button><button class="btn small" data-act="drop" ${ui.busy ? 'disabled' : ''}>이 코드 없애기</button></div></div>`
+        <div class="row"><button class="btn small" data-act="make" ${ui.busy ? 'disabled' : ''}>새 코드 만들기</button><button class="btn small" data-act="drop" ${ui.busy ? 'disabled' : ''}>이 코드 없애기</button></div>
+        <p class="hint keep">윈도우 노트북은 '카메라' 앱의 바코드 모드로 QR을 찍을 수 있습니다.</p></div>`
     : `<div class="panel"><h3>공용 화면 열어 주기</h3>
         <button class="btn primary wide" data-act="make" ${ui.busy || !ui.codes ? 'disabled' : ''}>일회용 코드 만들기</button>
-        <p class="hint keep">공용 화면으로 쓸 기기에서 사이트 주소를 열고, 여기서 만든 코드를 넣으면 그 기기가 공용 화면이 됩니다.</p></div>`;
+        <p class="hint keep">코드를 만들면 QR도 함께 뜹니다. 공용 화면으로 쓸 기기의 카메라로 QR을 찍거나, 그 기기에서 사이트 주소를 열고 코드를 넣으면 그 기기가 공용 화면이 됩니다.</p></div>`;
   const selfBox = `<div class="panel"><button class="btn wide" data-act="self" ${ui.busy || !ui.codes ? 'disabled' : ''}>이 기기를 공용 화면으로</button>
       <p class="hint keep">지금 이 화면을 연 기기를 그대로 공용 화면으로 씁니다. 코드를 옮겨 적지 않아도 됩니다.</p></div>`;
   const hosts = liveHosts();

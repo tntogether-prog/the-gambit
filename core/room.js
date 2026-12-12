@@ -23,8 +23,6 @@ export const L = {
   host: (uid) => `hosts/${uid}`,
 };
 export const GRANT_HINT = 'gambit.host.until';      // 이 브라우저가 허락받은 때까지의 시각을 적어 두는 자리(첫 화면이 서버에 묻지 않고 안내를 고르는 데만 쓴다)
-export const ADMIN_HINT = 'gambit.admin';           // 이 브라우저에서 관리자로 들어간 적이 있다는 표시. 첫 화면이 "관리자 화면" 버튼을 보일지 고르는 데만 쓴다(판정은 서버가 한다)
-export const ADMIN_WORD = 'ADM1N';                  // 첫 화면 코드 칸에 ADMIN을 넣으면 관리자 화면으로 간다(normalizeCode가 I를 1로 바꾼다. 방 코드와 일회용 코드에는 1이 없어서 겹치지 않는다)
 export const isDenied = (err) => !!err && (err.code === 'PERMISSION_DENIED' || /permission[_ ]denied/i.test(String(err.message || err)));
 
 /**
