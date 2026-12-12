@@ -10,9 +10,13 @@ import { morph, esc, attr, timer, startTicker, keepAwake, browserSched, resultHt
 import { speech, primeSpeech, toggleSpeech, say, sayAll, stopReading, isReading } from './speech.js';
 import { VIEWS } from './views.js';
 import { qrSvg } from './qr.js';
+import { cardOf, computeScorecard } from '../core/scorecard.js';
+import { scorecardHtml } from './scorecard-view.js';
 
 const app = document.getElementById('app');
-const ui = { stage: 'boot', error: null, online: {}, confirm: null, toast: null, awake: false, saved: null, grant: null, openLog: null };
+const ui = { stage: 'boot', error: null, online: {}, confirm: null, toast: null, awake: false, saved: null, grant: null, openLog: null, card: null, cardSeen: null };
+// card: 오늘의 스코어카드를 보고 있으면 쪽 번호(0 라운드별, 1 특별상, 2 사람별), 아니면 null.
+// cardSeen: 우승자가 정해져 스코어카드를 저절로 띄운 때의 게임 수. 닫은 뒤 다시 저절로 뜨지 않게 기억한다(되살려서 게임을 더 하면 수가 바뀌어 다시 뜬다).
 let conn = null, engine = null, code = '';
 
 const store = {
@@ -224,7 +228,28 @@ function html() {
   const paused = pub.paused ? `<div class="banner hot">일시정지 중입니다. 시간이 멈춰 있습니다.</div>` : '';
   const ended = left === 0 ? `<div class="banner bad">공용 화면 허락이 끝나 진행이 기록되지 않습니다. 관리자에게 새 코드를 받아 <a href="index.html?code=1" style="color:inherit">첫 화면</a>에서 넣으면 이 방을 이어서 엽니다.</div>` : '';
   const toastHtml = ui.toast ? `<div class="toast">${esc(ui.toast)}</div>` : '';
+  const card = scorecardScreen(pub);
+  if (card) return `${ended}${err}${card}${toastHtml}${overlay}`;      // 스코어카드는 위쪽 띠 없이 화면 전체에(스크린샷 한 장에 들어가게)
   return `${bar}${ended}${err}${paused}<main class="stage phase-${pub.phase}">${phaseHtml(pub, x)}</main>${toastHtml}${overlay}`;
+}
+
+/**
+ * 오늘의 스코어카드(QUESTIONS 48). 탈락 기록 중 대기실에서만 연다.
+ *  - 저녁 도중에는 대기실의 "오늘 결과 보기"를 눌러 공용 화면에서만 본다(폰에는 가지 않는다).
+ *  - 한 명만 남아(우승자가 정해져) 대기실로 돌아오면 저절로 뜬다. 같은 때 엔진이 폰에도 재료를 보내 모든 폰에 뜬다(engine.finished()).
+ * 보여 줄 것이 없으면 빈 글자를 돌려준다.
+ */
+let scMemo = { key: null, sc: null, card: null };
+function scorecardScreen(pub) {
+  const eve = engine.s.eve;
+  if (pub.phase !== 'lobby' || !eve || !eve.games) { ui.card = null; return ''; }
+  if (pub.eve && pub.eve.card && ui.cardSeen !== eve.games) { ui.cardSeen = eve.games; ui.card = 0; }   // 우승자가 정해지면 한 번 저절로 연다
+  if (ui.card === null) return '';
+  // 계산은 기록이 바뀔 때만 다시 한다(화면은 시계 때문에 자주 다시 그린다)
+  const alive = engine.aliveIds();
+  const key = `${eve.at}|${eve.log.length}|${alive.join(',')}`;
+  if (scMemo.key !== key) { const card = cardOf(eve, engine.s.roster, alive); scMemo = { key, card, sc: computeScorecard(card) }; }
+  return scorecardHtml(scMemo.sc, scMemo.card, { page: ui.card, close: '대기실로' });
 }
 
 /** 탈락한 사람 옆에 붙이는 말: 몇 번째 게임에서 탈락했는지. 공용 화면에서 손으로 처리했으면 "직접 처리". */
@@ -371,7 +396,9 @@ function eveNoteHtml() {
   const eve = engine.s.eve;
   const last = eve ? eve.log.filter((e) => e.k === 'game').pop() : null;
   if (!last) return '';
-  return `<p class="hint left eve-note"><b>${last.n}번째 게임으로 기록했습니다.</b> ${last.out.length ? `탈락 ${last.out.length}명: ${esc(last.out.map(nameOf).join(', '))}.` : '이 게임은 탈락이 없습니다.'} 더 떨어뜨리거나 되돌릴 사람은 대기실 명단에서 고칩니다.</p>`;
+  // 한 명만 남았으면(우승자가 정해졌으면) 대기실로 가는 순간 스코어카드가 공용 화면과 모든 폰에 뜬다는 것을 미리 알린다
+  const fin = engine.aliveIds().length === 1 ? ' <b>대기실로를 누르면 오늘의 스코어카드가 공용 화면과 모든 폰에 뜹니다.</b>' : ' 더 떨어뜨리거나 되돌릴 사람은 대기실 명단에서 고칩니다.';
+  return `<p class="hint left eve-note"><b>${last.n}번째 게임으로 기록했습니다.</b> ${last.out.length ? `탈락 ${last.out.length}명: ${esc(last.out.map(nameOf).join(', '))}.` : '이 게임은 탈락이 없습니다.'}${fin}</p>`;
 }
 
 function phaseHtml(pub, x) {
@@ -383,7 +410,9 @@ function phaseHtml(pub, x) {
     // 탈락 기록을 켜고 끄는 버튼은 명단 제목 옆에 둔다(아래 버튼 줄은 폰 너비에서 세 개가 한계다)
     const eveBtn = eve ? `<button class="btn small ghost" data-ask='${attr({ key: 'eveEnd' })}'>탈락 기록 끝내기</button>`
       : `<button class="btn small" ${pub.roster.length ? '' : 'disabled'} ${cmd('eve.start', {})} title="켜 두면 게임이 끝날 때마다 탈락한 사람과 순위가 이 방에 남고, 탈락한 사람은 다음 게임의 참가자에서 빠집니다">탈락 기록 시작</button>`;
-    const head = eve ? `<h2 class="roster-head">생존 ${alive}명 <small>(탈락 ${pub.roster.length - alive}명 · 접속 ${online}명)</small> ${eveBtn}</h2>` : `<h2 class="roster-head">참가자 ${pub.roster.length}명 <small>(접속 ${online}명)</small> ${eveBtn}</h2>`;
+    // 게임을 하나라도 기록했으면 "오늘 결과 보기"로 스코어카드를 연다(공용 화면에서만. 폰에는 우승자가 정해졌을 때만 간다)
+    const scBtn = eve && eve.n ? `<button class="btn small sc-open" data-act="sc-open" title="오늘 지금까지의 라운드별 결과, 특별상, 사람별 성적을 공용 화면에 띄웁니다">오늘 결과 보기</button>` : '';
+    const head = eve ? `<h2 class="roster-head">생존 ${alive}명 <small>(탈락 ${pub.roster.length - alive}명 · 접속 ${online}명)</small> ${scBtn}${eveBtn}</h2>` : `<h2 class="roster-head">참가자 ${pub.roster.length}명 <small>(접속 ${online}명)</small> ${eveBtn}</h2>`;
     const eveTip = eve ? '<p class="hint lobby-tip">게임이 끝나면 탈락한 사람이 아래 칸으로 내려가고 다음 게임의 참가자에서 빠집니다. 더 떨어뜨리거나 되돌릴 때는 이름 옆의 <b>탈락</b>, <b>되살리기</b>를 두 번 누르세요.</p>' : '';
     const body = `<section class="lobby"><div class="join-box ${qr ? 'has-qr' : ''} ${eve ? 'compact' : ''}">${qr ? `<div class="join-qr" data-url="${esc(joinUrl())}">${qr}</div>` : ''}<div class="join-text"><p>폰으로 들어오세요</p>${qr ? '<p class="hint">폰 카메라로 QR 코드를 찍거나, 방 코드를 넣으세요</p>' : ''}<p class="code xl">${esc(code)}</p><p class="url">${esc(joinUrl())}</p></div></div>
       ${head}${rosterHtml(pub, { kick: true })}${eveTip}
@@ -456,6 +485,13 @@ function phaseHtml(pub, x) {
 app.addEventListener('click', (ev) => {
   primeSpeech();                                                      // 브라우저는 화면을 누른 뒤에만 소리를 내게 한다
   if (ev.target.closest('[data-act="voice"]')) { if (toggleSpeech() && !isReading()) say('음성 안내를 켰습니다.'); render(); return; }
+  const sc = ev.target.closest('[data-act^="sc-"]');                // 오늘의 스코어카드: 열기, 쪽 넘기기, 닫기(이 화면 안에서만 바뀐다)
+  if (sc) {
+    const kind = sc.getAttribute('data-act');
+    ui.card = kind === 'sc-close' ? null : kind === 'sc-page' ? Number(sc.getAttribute('data-p')) || 0 : 0;
+    render();
+    return;
+  }
   const logBtn = ev.target.closest('[data-act="log"]');
   if (logBtn) { const n = Number(logBtn.getAttribute('data-n')); ui.openLog = ui.openLog === n ? null : n; render(); return; }   // 지난 게임의 순위 보기/접기
   const ask = ev.target.closest('[data-ask]');

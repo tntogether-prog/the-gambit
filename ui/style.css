@@ -953,3 +953,102 @@ body.host .eve-log .ranks { display: block; columns: 2; column-gap: .6em; } body
 .eve-me.ok { border-color: color-mix(in srgb, var(--mint) 50%, transparent); } .eve-me.ok b { color: var(--mint); }
 .eve-me.bad { border-color: color-mix(in srgb, var(--red) 50%, transparent); } .eve-me.bad b { color: var(--red); }
 @media (max-width: 760px) { body.host .eve-log .ranks { columns: 1; } .controls .eve-note { display: none; } }
+
+/* ----- 오늘의 스코어카드(QUESTIONS 48): 저녁이 끝나면 스크린샷 한 장으로 남기는 결과 화면. 그리는 곳은 ui/scorecard-view.js ----- */
+.sc { display: flex; flex-direction: column; min-height: 100dvh; }
+.sc-head { display: flex; align-items: center; flex-wrap: wrap; gap: .3em 1em; padding: .7em 1.1em .6em; background: var(--panel); border-bottom: 1px solid var(--line); }
+.sc-head .brand { font-weight: 800; letter-spacing: -.02em; font-size: 1.05em; }
+.sc-head .ttl { font-weight: 800; font-size: 1.25em; }
+.sc-head .meta { color: var(--dim); font-size: .85em; }
+.sc-pod { margin-left: auto; display: flex; flex-wrap: wrap; gap: .3em .9em; align-items: center; font-weight: 700; }
+.sc-pod span { display: inline-flex; align-items: center; gap: .3em; }
+.sc-pod small { color: var(--dim); font-weight: 600; font-size: .75em; }
+/* 1·2·3위 동그라미: 금·은·동 */
+.sc-m { display: inline-flex; align-items: center; justify-content: center; width: 1.35em; height: 1.35em; border-radius: 50%; font-style: normal; font-weight: 800; font-size: .78em; color: #111; flex: none; }
+.sc-m.m1 { background: var(--amber); } .sc-m.m2 { background: #c9d1dc; } .sc-m.m3 { background: #d08a52; }
+.sc-body { flex: 1; padding: .8em 1.1em; display: flex; flex-direction: column; gap: .6em; }
+.sc-foot { display: flex; gap: .6em; align-items: center; flex-wrap: wrap; padding: .55em 1.1em; border-top: 1px solid var(--line); background: var(--panel); position: sticky; bottom: 0; }
+.sc-foot .btn { min-height: 2.4em; padding: .4em 1em; font-size: .85em; }
+.sc-foot .hint { margin-right: auto; }
+.sc-legend { color: var(--dim); font-size: .72em; display: flex; gap: .3em 1.1em; flex-wrap: wrap; align-items: center; }
+.sc-legend > span { display: inline-flex; align-items: center; gap: .25em; }
+.sc-ok { color: var(--mint); } .sc-x { color: var(--red); text-decoration: line-through; } .sc-cut { color: var(--red); font-weight: 800; }
+/* 1쪽 공용 화면: 골프 스코어처럼 라운드가 열을 이루는 표. 칸 사이 선은 1px 틈으로 그린다(결승 칸이 세 줄을 합쳐도 선이 깔끔하다) */
+.sc-grid { display: grid; grid-template-columns: 6.2em repeat(var(--cols), minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.sc-grid > div { padding: .45em .55em; font-size: .78em; min-width: 0; background: var(--panel); }
+.sc-grid .rh { background: var(--panel2); color: var(--dim); font-weight: 700; display: flex; align-items: center; }
+.sc-grid .rh.main { color: var(--mint); } .sc-grid .rh.prison { color: var(--amber); } .sc-grid .rh.death { color: var(--red); }
+.sc-grid .ch { background: var(--panel2); font-weight: 800; text-align: center; font-size: .9em; }
+.sc-grid .ch small { color: var(--dim); font-weight: 600; font-size: .8em; margin-left: .3em; }
+/* 라운드가 많아 두 줄로 나눌 때는 글자를 줄이고 1·2·3위를 한 줄에 */
+.sc-grid.small > div { font-size: .66em; padding: .3em .45em; } .sc-grid.small .sc-g { margin-bottom: .1em; } .sc-grid.small .sc-final .win { font-size: 1.3em; }
+.sc-grid.small .sc-top { flex-direction: row; flex-wrap: wrap; gap: .1em .55em; } .sc-grid.small .sc-sub { margin-top: .1em; }
+body.host .sc-body:has(.sc-grid.small) { gap: .4em; padding-top: .5em; padding-bottom: .35em; }
+.sc-g { font-weight: 700; color: var(--ink); display: block; margin-bottom: .2em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sc-g small { color: var(--dim); font-weight: 500; }
+.sc-names + .sc-g { margin-top: .45em; }
+.sc-top { display: flex; flex-direction: column; gap: .15em; }
+.sc-top > span { display: flex; align-items: center; gap: .35em; white-space: nowrap; overflow: hidden; }
+.sc-sub { color: var(--dim); font-size: .9em; margin-top: .2em; display: block; }
+.sc-names { display: flex; flex-wrap: wrap; gap: .1em .5em; }
+.sc-names .live { color: var(--ink); } .sc-names .live::after { content: ' ✓'; color: var(--mint); font-size: .85em; }
+.sc-names .dead { color: var(--red); text-decoration: line-through; }
+.sc-none { color: var(--line); }
+.sc-grid .sc-final { grid-row: span 3; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: .35em; text-align: center; background: color-mix(in srgb, var(--amber) 9%, var(--panel)); }
+.sc-final .crown { font-size: .75em; color: var(--amber); font-weight: 800; letter-spacing: .1em; }
+.sc-final .win { font-size: 1.6em; font-weight: 800; color: var(--amber); line-height: 1.1; }
+.sc-grid .sc-left { text-align: center; color: var(--dim); } .sc-left b { color: var(--ink); }
+/* 1쪽 폰: 라운드마다 카드 한 장 */
+.sc-rcard { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: .4em .6em; display: flex; flex-direction: column; gap: .15em; font-size: .8em; }
+.sc-rcard.final { border-color: color-mix(in srgb, var(--amber) 55%, transparent); }
+.sc-rcard .rt { display: flex; align-items: baseline; gap: .4em; font-weight: 800; }
+.sc-rcard .rt small { color: var(--dim); font-weight: 600; font-size: .85em; }
+.sc-rline { display: grid; grid-template-columns: 3.2em 5.6em 1fr; gap: .3em; align-items: start; }
+.sc-rline .lb { font-weight: 700; font-size: .9em; color: var(--dim); }
+.sc-rline .lb.main { color: var(--mint); } .sc-rline .lb.prison { color: var(--amber); } .sc-rline .lb.death { color: var(--red); } .sc-rline .lb.gold { color: var(--amber); }
+.sc-rline .gn { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .sc-rline .gn.win { color: var(--amber); font-size: 1.15em; }
+.sc-rline .top { display: flex; gap: .2em .45em; flex-wrap: wrap; } .sc-rline .top > span { display: inline-flex; gap: .2em; align-items: center; }
+.sc-rline .sc-sub { margin-top: 0; }
+/* 2쪽: 특별상 */
+.sc-awards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .55em; }
+.sc-aw { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: .55em .75em; display: flex; flex-direction: column; gap: .1em; min-width: 0; }
+.sc-aw .t { color: var(--amber); font-weight: 800; font-size: .82em; }
+.sc-aw .n { font-weight: 800; font-size: 1.25em; line-height: 1.2; } .sc-aw .n small { color: var(--dim); font-size: .6em; font-weight: 600; }
+.sc-aw .v { font-size: .8em; color: var(--ink); }
+.sc-aw .w { font-size: .68em; color: var(--dim); }
+.sc-aw.big { border-color: color-mix(in srgb, var(--amber) 60%, transparent); background: color-mix(in srgb, var(--amber) 10%, var(--panel)); }
+.sc-aw.big .n { color: var(--amber); }
+/* 3쪽: 사람별(사람마다 한 줄, 라운드마다 한 칸) */
+.sc-tablewrap { overflow-x: auto; }
+.sc-ptab { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); font-size: .78em; }
+.sc-ptab th, .sc-ptab td { border-bottom: 1px solid var(--line); padding: .22em .4em; text-align: center; white-space: nowrap; }
+.sc-ptab th { background: var(--panel2); color: var(--dim); font-weight: 700; }
+.sc-ptab .who { text-align: left; } .sc-ptab td.who { font-weight: 700; }
+.sc-ptab td.pl { color: var(--amber); font-weight: 800; }
+.sc-ptab .c { display: inline-flex; align-items: center; gap: .25em; }
+.sc-ptab .x { color: var(--red); font-weight: 800; }
+.sc .d { color: var(--dim); }
+.sc .k { display: inline-flex; align-items: center; justify-content: center; min-width: 1.4em; padding: 0 .2em; border-radius: .35em; font-size: .85em; font-weight: 800; }
+.sc .k.ok { background: color-mix(in srgb, var(--mint) 22%, transparent); color: var(--mint); }
+.sc .k.no { background: color-mix(in srgb, var(--red) 22%, transparent); color: var(--red); }
+.sc-ptab td.cut { background: color-mix(in srgb, var(--red) 10%, transparent); }
+.sc-ptab td.champ { color: var(--amber); font-weight: 800; }
+.sc-ptab td.num { color: var(--ink); font-weight: 700; }
+body.host .sc-ptab.many th, body.host .sc-ptab.many td { padding: .12em .4em; }
+.sc-mine td { background: color-mix(in srgb, var(--blue) 14%, transparent); } .sc-mine td.who { color: var(--blue); }
+/* 폰 */
+body.phone .sc-tabs { display: flex; gap: .3em; padding: .5em .7em 0; }
+body.phone .sc-tabs .btn { flex: 1; min-height: 2.3em; padding: .3em .4em; font-size: .82em; }
+body.phone .sc-head { gap: .2em .6em; padding: .5em .8em; background: none; border-bottom: 0; }
+body.phone .sc-head .ttl { font-size: 1.1em; }
+body.phone .sc-pod { margin-left: 0; width: 100%; gap: .2em .7em; font-size: .9em; }
+body.phone .sc-body { padding: .3em .7em .6em; gap: .5em; }
+body.phone .sc-awards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4em; }
+body.phone .sc-aw { padding: .4em .55em; } body.phone .sc-aw .n { font-size: 1.05em; } body.phone .sc-aw .w { display: none; }
+body.phone .sc-ptab { font-size: .7em; } body.phone .sc-ptab th, body.phone .sc-ptab td { padding: .28em .22em; }
+body.phone .sc-ptab.tight th, body.phone .sc-ptab.tight td { padding: .26em .12em; }
+body.phone .sc-foot { padding: .5em .7em; }
+/* 대기실의 "오늘 결과 보기"(명단 제목 옆, "탈락 기록 끝내기" 앞)와 폰 대기실의 "오늘의 스코어카드 보기" */
+.roster-head .sc-open + .btn { margin-left: 0; }
+.panel .sc-open { margin-top: .2em; }
+@media (max-width: 760px) { body.host .sc-awards { grid-template-columns: repeat(2, minmax(0, 1fr)); } body.host .sc-foot .hint { display: none; } }

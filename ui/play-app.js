@@ -9,9 +9,13 @@ import { normalizeCode } from '../core/util.js';
 import { morph, esc, attr, startTicker, keepAwake, browserSched, inAppBrowser, resultHtml, demoAlert, BUILD } from './dom.js';
 import { sound, primeSound } from './sound.js';
 import { VIEWS } from './views.js';
+import { computeScorecard } from '../core/scorecard.js';
+import { scorecardHtml } from './scorecard-view.js';
 
 const app = document.getElementById('app');
-const ui = { stage: 'boot', error: null, local: {}, localKey: null, toast: null, toastKey: null, busyName: false, awake: false, sheet: false, more: false };
+const ui = { stage: 'boot', error: null, local: {}, localKey: null, toast: null, toastKey: null, busyName: false, awake: false, sheet: false, more: false, scPage: 0, scHide: null };
+// scPage: 오늘의 스코어카드에서 보고 있는 쪽(0 라운드별, 1 특별상, 2 사람별). 폰마다 따로 넘긴다.
+// scHide: "대기실 화면으로"를 눌러 스코어카드를 닫은 때의 게임 수. 같은 저녁이 이어지는 동안 다시 저절로 뜨지 않게 한다.
 let conn = null, session = null, code = '';
 
 async function boot() {
@@ -110,6 +114,9 @@ function runHtml() {
   const awake = ui.awake ? '' : `<span class="pill quiet" title="화면 꺼짐 방지가 걸리지 않았습니다. 화면이 꺼지면 다시 켜 주세요.">화면 꺼짐 주의</span>`;
   const bar = `<header class="topbar"><span class="who">${esc(mine ? mine.name : session.name)}</span>${mine && mine.out ? '<span class="tag bad">탈락</span>' : ''}<span class="room">방 <b class="code">${esc(code)}</b></span><span class="grow"></span>${awake}${net}</header>`;
   if (!mine) return `${bar}<main class="center-page"><h2>명단에 없습니다</h2><p>공용 화면에서 내보냈거나 아직 등록되지 않았습니다.</p><button class="btn primary" data-act="rejoin">다시 참가</button></main>`;
+  const toastEarly = ui.toast ? `<div class="toast ${ui.toast.ok ? 'ok' : 'bad'}">${esc(ui.toast.msg)}</div>` : '';
+  const card = scorecardScreen(pub, me);
+  if (card) return `${card}${toastEarly}`;                    // 우승자가 정해지면 대기실 대신 오늘의 스코어카드(스크린샷 한 장에 들어가게 위쪽 띠 없이)
   const x = { me, now: screenNow(), name: nameOf, local: ui.local, busy: session.busy };
   const paused = pub.paused ? `<div class="banner hot">일시정지 중입니다</div>` : '';
   const toast = ui.toast ? `<div class="toast ${ui.toast.ok ? 'ok' : 'bad'}">${esc(ui.toast.msg)}</div>` : '';
@@ -119,6 +126,19 @@ function runHtml() {
   const sheet = meta && ui.sheet ? `<div class="sheet" role="dialog" aria-label="${esc(meta.name)} 게임 설명"><div class="sheet-head"><b>${esc(meta.name)} 설명</b><button class="btn small" data-act="sheet-close">닫기</button></div>
     ${rulesContent(meta)}<button class="btn primary wide" data-act="sheet-close">닫고 게임으로</button></div>` : '';
   return `${bar}${gameBar}${paused}<main class="phone phase-${pub.phase}">${phaseHtml(pub, priv, x, mine)}</main>${sheet}${toast}`;
+}
+
+/**
+ * 오늘의 스코어카드(QUESTIONS 48). 공용 화면 엔진은 탈락 기록 중 한 명만 남아 대기실로 돌아왔을 때만 재료(pub.eve.card)를 보낸다.
+ * 재료가 있고 이 폰에서 닫지 않았으면 스코어카드 화면 전체를 돌려주고, 아니면 빈 글자를 돌려준다.
+ * 저녁 도중의 결과는 폰에 보내지 않는다(공용 화면의 "오늘 결과 보기"로만 본다. 46-마: 순위가 담긴 기록은 공용 화면만 가진다).
+ */
+let scMemo = { card: null, sc: null };
+function scorecardScreen(pub, me) {
+  const card = pub.phase === 'lobby' && pub.eve && pub.eve.card;
+  if (!card || ui.scHide === pub.eve.n) return '';
+  if (scMemo.card !== card) scMemo = { card, sc: computeScorecard(card) };   // 같은 재료면 다시 계산하지 않는다
+  return scorecardHtml(scMemo.sc, card, { phone: true, page: ui.scPage, me, close: '대기실 화면으로' });
 }
 
 /**
@@ -146,7 +166,8 @@ function readyBar(pub, x, inGame) {
 
 function phaseHtml(pub, priv, x, mine) {
   if (pub.phase === 'lobby') {
-    return `<div class="panel center"><p class="big">대기실</p>${eveStatus(pub, x.me)}<p class="hint">참가자 ${pub.roster.length}명 · 공용 화면에서 시작하면 여기 화면이 바뀝니다</p>
+    const scBtn = pub.eve && pub.eve.card ? '<button class="btn wide sc-open" data-act="sc-open">오늘의 스코어카드 보기</button>' : '';   // 닫은 스코어카드를 다시 연다
+    return `<div class="panel center"><p class="big">대기실</p>${eveStatus(pub, x.me)}${scBtn}<p class="hint">참가자 ${pub.roster.length}명 · 공용 화면에서 시작하면 여기 화면이 바뀝니다</p>
       <button class="btn ${mine.ready ? 'ok' : 'primary'} wide" data-act="ready">${mine.ready ? '준비 완료 (누르면 취소)' : '준비됐어요'}</button></div>
       <p class="hint center">버전 ${BUILD}</p>`;
   }
@@ -251,6 +272,9 @@ app.addEventListener('click', (ev) => {
   const kind = act.getAttribute('data-act');
   if (kind === 'ready') { const mine = session.pub.roster.find((r) => r.id === session.uid); session.send('ready', { on: !(mine && mine.ready) }); }
   if (kind === 'rulesOk' && session.pub.rules) session.send('rulesOk', { on: !session.pub.rules.ok.includes(session.uid) });
+  if (kind === 'sc-page') ui.scPage = Number(act.getAttribute('data-p')) || 0;
+  if (kind === 'sc-close') ui.scHide = session.pub && session.pub.eve ? session.pub.eve.n : null;
+  if (kind === 'sc-open') { ui.scHide = null; ui.scPage = 0; }
   if (kind === 'sheet') ui.sheet = true;
   if (kind === 'sheet-close') ui.sheet = false;
   if (kind === 'more') ui.more = !ui.more;

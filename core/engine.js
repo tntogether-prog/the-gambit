@@ -7,6 +7,7 @@
 import { SERVER_TS, clone, pushId, majorityOf } from './util.js';
 import { rngOf, seedFrom } from './rng.js';
 import { P, unpack } from './room.js';
+import { cardOf } from './scorecard.js';
 
 export const HOST = '@host';
 const ok = () => ({ ok: true });
@@ -111,6 +112,16 @@ export class HostEngine {
 
   activeIds() {
     return Object.entries(this.s.roster).filter(([, r]) => !r.gone).sort((a, b) => a[1].seat - b[1].seat).map(([id]) => id);
+  }
+
+  /**
+   * 저녁이 끝났는지: 탈락 기록 중이고, 게임을 하나 이상 남겼고, 살아 있는 사람이 한 명이고, 대기실에 있다.
+   * 따로 "끝남" 상태를 두지 않고 그때그때 센다. 그래서 되살리기(eve.in)로 둘 이상이 되면 저절로 끝나지 않은 것으로 돌아가고,
+   * 결과 화면에서 "대기실로"를 누르기 전에는 폰에 스코어카드가 뜨지 않는다(결과 화면을 먼저 본다).
+   */
+  finished() {
+    const s = this.s;
+    return !!s.eve && s.eve.games > 0 && s.phase === 'lobby' && this.aliveIds().length === 1;
   }
 
   /** 다음 게임에 나갈 수 있는 사람들. 탈락 기록이 켜져 있으면 탈락하지 않은 사람만, 꺼져 있으면 명단 전원이다. */
@@ -302,7 +313,9 @@ export class HostEngine {
    * 탈락 기록(저녁 한 판의 기억). 대기실에서 켜 두면 끝난 게임마다 누가 했고 어떤 순위였고 누가 탈락했는지를 방에 남기고,
    * 탈락한 사람을 명단에 표시한다. 꺼져 있으면(s.eve가 null) 아무것도 남기지 않는다. 중단한 게임과 오류로 끝난 게임은 남기지 않는다.
    *   s.eve = { at, games: 지금까지 남긴 게임 수, out: { uid: { n: 몇 번째 게임(뒤)인지, at, by: 'game' | 'host' } }, log: [...] }
-   *   log의 한 줄은 게임({ k: 'game', n, id, name, at, players, ranks, out })이거나 공용 화면에서 손으로 고친 것({ k: 'out' | 'in', uid, n, at })이다.
+   *   log의 한 줄은 게임({ k: 'game', n, id, name, at, players, ranks, out, alive })이거나 공용 화면에서 손으로 고친 것({ k: 'out' | 'in', uid, n, at })이다.
+   *   alive(12.12-8부터): 이 게임의 탈락을 반영하기 전에 살아 있던 사람 수. 스코어카드가 이 게임이 살아 있는 사람 전원이 한
+   *   게임(메인 매치)이었는지 알아보는 데 쓴다(core/scorecard.js). 게임 사이에 명단에서 내보낸 사람이 있어도 틀리지 않게 그때 센다.
    */
   recordResult(now) {
     const s = this.s;
@@ -316,6 +329,7 @@ export class HostEngine {
       k: 'game', n, id: s.result.gameId, name: s.result.name, at: now, players: [...s.game.players],
       ranks: [...(res.rankings || []).map((r) => row(r, r.rank)), ...(res.unranked || []).map((r) => row(r, null))],
       out,
+      alive: this.aliveIds().length,                             // 아래에서 이 게임의 탈락을 반영하기 전에 센다
     });
     for (const id of out) if (!eve.out[id]) eve.out[id] = { n, at: now, by: 'game' };
   }
@@ -514,7 +528,9 @@ export class HostEngine {
     return {
       phase: s.phase, code: s.code, paused: !!s.paused, pausedAt: s.paused ? s.paused.at : null, sensed: !!s.sensed,
       roster: this.activeIds().map((id) => ({ id, name: s.roster[id].name, ready: !!s.roster[id].ready, ...(s.eve && s.eve.out[id] ? { out: 1 } : {}) })),
-      eve: s.eve ? { n: s.eve.games, out: eveOut(s.eve) } : null,   // 탈락 기록: 폰에는 몇 번째 게임까지 했는지와 누가 어느 게임에서 탈락했는지만 보낸다(순위가 담긴 전체 기록은 공용 화면만 가진다)
+      // 탈락 기록: 폰에는 몇 번째 게임까지 했는지와 누가 어느 게임에서 탈락했는지만 보낸다(순위가 담긴 전체 기록은 공용 화면만 가진다).
+      // 단, 우승자가 정해져 대기실로 돌아오면 스코어카드 재료(card)를 함께 보내 모든 폰에 오늘의 스코어카드가 뜨게 한다(QUESTIONS 48).
+      eve: s.eve ? { n: s.eve.games, out: eveOut(s.eve), ...(this.finished() ? { card: cardOf(s.eve, s.roster, this.aliveIds()) } : {}) } : null,
       check: s.check && {
         secret: s.check.secret && { shown: s.check.secret.shown, codes: s.check.secret.shown ? s.check.secret.codes : null },
         order: order && { open: order.open, n: order.n, taps: order.taps.map((t) => ({ id: t.uid, ms: t.at - order.taps[0].at })) },

@@ -1,0 +1,197 @@
+// 오늘의 스코어카드: 탈락 기록(s.eve)만으로 저녁 결과를 계산한다. 공용 화면과 폰이 같은 함수를 쓴다.
+//
+// 왜 따로 두나
+//  - 공용 화면 엔진은 탈락 기록(게임마다 참가자·순위·탈락)을 이미 남긴다(QUESTIONS 46). 스코어카드는 그 기록을 읽기만 한다.
+//    그래서 엔진이 판정하는 방식은 바뀌지 않고, 계산이 틀려도 게임 진행에는 영향이 없다.
+//  - 화면(ui/scorecard-view.js)은 이 결과를 그리기만 한다. 계산과 그리기를 나눠서 계산만 따로 시험한다(tests/scorecard.test.js).
+//
+// 기록에 없는 것을 어떻게 메우나 (QUESTIONS 48. 2026-12-12 YS가 "추천대로 만들기"로 정함)
+//  - 라운드와 매치 종류는 기록에 없다. 그 게임에 누가 나왔는지로 짐작한다.
+//      · 그때 살아 있는 사람이 모두 나온 게임 = 메인 매치. 새 라운드를 연다.
+//      · 일부만 나온 게임: 3명 이상이면 감옥동, 2명이면 데스매치. 바로 앞 메인 매치의 라운드에 붙는다.
+//      · 살아 있는 사람이 2명이고 둘이 함께 한 게임 = 결승.
+//    약점: 메인 매치에 살아 있는 사람이 한 명이라도 빠지면 그 게임은 감옥동으로 붙는다.
+//    진행 2단계(순서표)가 생기면 순서표가 정한 구분으로 바꾼다.
+//  - "그때 살아 있는 사람 수"는 엔진이 게임 기록에 함께 남긴다(log의 alive, 12.12-8부터). 그 전 판의 기록에는 없어서,
+//    없으면 기록을 처음부터 따라가며 센다(도중에 내보낸 사람이 있으면 틀릴 수 있다).
+//  - 최종 순위: 지금 살아 있는 사람이 1위, 그 뒤로는 늦게 탈락한 사람이 위다. 같은 게임에서 함께 떨어지면 같은 순위다.
+//    손으로 탈락시킨 사람은 그 시각으로 줄 세운다. 되살렸다가 다시 떨어진 사람은 마지막 탈락만 센다.
+
+/**
+ * 공용 화면이 폰에 보낼 스코어카드 재료. 탈락 기록에서 필요한 것만 추린다(이름은 지금 명단에서).
+ *   eve: 엔진의 s.eve, roster: s.roster, alive: 지금 살아 있는 사람의 uid 목록(엔진의 aliveIds())
+ */
+export function cardOf(eve, roster, alive) {
+  const ids = new Set(alive);
+  for (const e of eve.log) {
+    if (e.k === 'game') { e.players.forEach((id) => ids.add(id)); e.ranks.forEach((r) => r.ids.forEach((id) => ids.add(id))); }
+    else if (e.uid) ids.add(e.uid);
+  }
+  Object.keys(eve.out).forEach((id) => ids.add(id));
+  const names = {};
+  for (const id of ids) names[id] = (roster[id] && roster[id].name) || nameInLog(eve, id) || '?';
+  return {
+    at: eve.at,
+    names,
+    alive: [...alive],
+    out: Object.fromEntries(Object.entries(eve.out).map(([id, o]) => [id, { at: o.at }])),
+    log: eve.log.map((e) => (e.k === 'game'
+      ? { k: 'game', n: e.n, id: e.id, name: e.name, at: e.at, players: e.players, ranks: e.ranks.map((r) => ({ r: r.r, ids: r.ids })), out: e.out, ...(e.alive != null ? { alive: e.alive } : {}) }
+      : { k: e.k, uid: e.uid, at: e.at })),
+  };
+}
+
+/** 명단에서 빠진(내보낸) 사람의 이름은 그 사람이 나온 게임의 순위표에서 찾는다. */
+function nameInLog(eve, id) {
+  for (const e of eve.log) if (e.k === 'game') for (const r of e.ranks) if (r.ids.length === 1 && r.ids[0] === id && r.name) return r.name;
+  return null;
+}
+
+/** 순위가 있는 줄(r이 숫자)과 없는 줄(네모 세기 미통과 등)을 나눈다. */
+const rankedOf = (g) => g.ranks.filter((x) => x.r != null);
+
+/**
+ * 스코어카드 계산. card는 cardOf()가 만든 것.
+ * 돌려주는 것
+ *   rounds: [{ no, final, alive, left, main, side: [게임], manual: [{ k: 'out'|'in', uid }] }]
+ *           게임마다 role('main' | 'prison' | 'death' | 'final')이 붙는다.
+ *   people: 사람마다 쌓은 숫자(최종 순위 순). place가 없으면(내보낸 사람) 맨 뒤.
+ *   awards: 특별상 [{ key, title, what, text, ids }]
+ *   champ: 우승자 uid(한 명이 남았을 때만), games: 게임 수, minutes: 탈락 기록을 켠 때부터 마지막 게임까지 분
+ */
+export function computeScorecard(card) {
+  const names = card.names || {};
+  const nameOf = (id) => names[id] || '?';
+  const games = card.log.filter((e) => e.k === 'game');
+
+  // ----- 라운드 나누기 -----
+  // 살아 있는 사람 수를 따라간다. 게임 기록에 alive가 있으면 그것을 믿고, 없으면 처음 사람 수에서 탈락을 빼 가며 센다.
+  const everyone = Object.keys(names);
+  // 첫 게임 전에 손으로 고친 것(탈락 처리·되살리기)은 첫 라운드에 붙인다. 그 전에는 라운드가 없으므로 모아 둔다.
+  const before = [];
+  for (const e of card.log) { if (e.k === 'game') break; before.push({ k: e.k, uid: e.uid }); }
+  const firstAlive = games.length && games[0].alive != null ? games[0].alive : null;
+  // 처음 사람 수: 첫 게임 기록에 alive가 있으면 거기서 첫 게임 전의 손 고침을 되돌려 센다. 없으면 기록에 나온 사람 전원.
+  let count = firstAlive != null ? firstAlive + before.filter((m) => m.k === 'out').length - before.filter((m) => m.k === 'in').length : everyone.length;
+  const rounds = [];
+  let cur = null;
+  const openRound = (final) => { cur = { no: rounds.length + 1, final, alive: count, left: count, main: null, side: [], manual: [] }; rounds.push(cur); };
+  for (const e of card.log) {
+    if (e.k === 'game') {
+      if (e.alive != null) count = e.alive;
+      const role = count === 2 && e.players.length === 2 ? 'final'
+        : e.players.length >= count ? 'main'
+          : e.players.length === 2 ? 'death' : 'prison';
+      const g = { ...e, role };
+      if (role === 'main' || role === 'final' || !cur || cur.final) {
+        // 새 라운드. 메인 매치 없이 감옥동·데스매치가 먼저 오면(첫 게임이 일부만 한 게임 등) 메인 칸을 비운 라운드가 된다.
+        openRound(role === 'final');
+        if (rounds.length === 1) cur.manual.push(...before);
+        if (role === 'prison' || role === 'death') cur.side.push(g); else cur.main = g;
+      } else cur.side.push(g);
+      count -= e.out.length;
+    } else {
+      count += e.k === 'in' ? 1 : -1;
+      if (cur) cur.manual.push({ k: e.k, uid: e.uid });   // 첫 게임 전의 것은 위에서 모아 두었다가 첫 라운드에 붙인다
+    }
+    if (cur) cur.left = count;
+  }
+  if (!rounds.length && before.length) { openRound(false); cur.manual.push(...before); cur.left = count; }   // 게임 없이 손으로 고친 것만 있을 때
+
+  // ----- 최종 순위 -----
+  const place = {};
+  const alive = card.alive || [];
+  alive.forEach((id) => { place[id] = 1; });
+  const outs = Object.entries(card.out || {}).filter(([id]) => !alive.includes(id)).sort((a, b) => b[1].at - a[1].at);
+  let p = alive.length + 1;
+  for (let i = 0; i < outs.length;) {
+    let j = i;
+    while (j < outs.length && outs[j][1].at === outs[i][1].at) { place[outs[j][0]] = p; j++; }   // 같은 시각(같은 게임)에 떨어진 사람은 같은 순위
+    p += j - i; i = j;
+  }
+  const champ = alive.length === 1 ? alive[0] : null;
+
+  // ----- 사람마다 쌓는 숫자 -----
+  const st = {};
+  for (const id of everyone) st[id] = { id, name: nameOf(id), place: place[id] || null, played: 0, wins: 0, seconds: 0, podium: 0, sideGo: 0, sideLive: 0, duelWins: 0, close: 0, clean: 0, firstSide: null };
+  const normal = rounds.filter((r) => !r.final);
+  for (const r of rounds) {
+    for (const g of [r.main, ...r.side].filter(Boolean)) {
+      const ranked = rankedOf(g);
+      const many = g.players.length >= 3;
+      for (const id of g.players) if (st[id]) st[id].played++;
+      for (const x of ranked) for (const id of x.ids) {
+        if (!st[id]) continue;
+        if (x.r === 1) st[id].wins++;                                   // 1등 제조기: 모든 게임의 1위(공동 1위 포함)
+        if (x.r === 2 && many) st[id].seconds++;                        // 은메달 수집가: 3명 이상 게임의 2위(1:1의 2위는 그냥 패배라 세지 않음)
+        if (x.r <= 3 && many && g.role === 'main') st[id].podium++;     // 시상대 단골: 메인 매치의 1·2·3위
+        if (x.r === 1 && g.players.length === 2) st[id].duelWins++;     // 결투왕: 1:1 게임의 승리(결승 포함)
+      }
+      // 간당간당: 3명 이상 게임에서 떨어지는 쪽(탈락 또는 순위 없음 = 네모 세기 미통과) 바로 위로 살아남은 사람
+      if (many) {
+        const live = ranked.filter((x) => !x.ids.some((id) => g.out.includes(id)));
+        const below = g.out.length > 0 || ranked.length < g.ranks.length;
+        if (live.length && below) {
+          const worst = Math.max(...live.map((x) => x.r));
+          for (const x of live) if (x.r === worst) x.ids.forEach((id) => { if (st[id]) st[id].close++; });
+        }
+      }
+      // 탈옥왕: 감옥동·데스매치에 가서 살아 돌아온 횟수
+      if (g.role === 'prison' || g.role === 'death') {
+        for (const id of g.players) {
+          if (!st[id]) continue;
+          st[id].sideGo++;
+          if (!g.out.includes(id)) st[id].sideLive++;
+          if (st[id].firstSide == null) st[id].firstSide = r.no;
+        }
+      }
+    }
+  }
+  // 생활동 지킴이: 1라운드부터 감옥동·데스매치에 한 번도 안 가고 메인 매치를 이어서 버틴 라운드 수(결승 라운드는 세지 않음)
+  for (const s of Object.values(st)) {
+    let c = 0;
+    for (const r of normal) {
+      if (!r.main || !r.main.players.includes(s.id)) break;
+      if (r.side.some((g) => g.players.includes(s.id))) break;
+      if (r.main.out.includes(s.id)) break;
+      c++;
+    }
+    s.clean = c;
+  }
+
+  // ----- 특별상 -----
+  // 기록이 가장 큰 사람에게 준다. 동점이면 함께 받는다(QUESTIONS 48). 기록이 0이거나, 모두가 같은 기록이면 상을 내지 않는다.
+  const people = Object.values(st);
+  const playedPeople = people.filter((s) => s.played > 0);
+  const best = (key) => {
+    const v = Math.max(0, ...playedPeople.map((s) => s[key]));
+    if (v < 1) return null;
+    const ids = playedPeople.filter((s) => s[key] === v).map((s) => s.id);
+    if (playedPeople.length > 1 && ids.length === playedPeople.length) return null;   // 모두 같으면 자랑거리가 아니다
+    return { v, ids };
+  };
+  const awards = [];
+  const add = (key, title, what, text) => { const b = best(key); if (b) awards.push({ key, title, what, text: text(b.v), ids: b.ids }); };
+  if (champ) awards.push({ key: 'champ', title: '우승', what: '마지막까지 살아남은 사람', text: '최종 1위', ids: [champ] });
+  const second = people.filter((s) => s.place === 2).map((s) => s.id);
+  if (champ && second.length) awards.push({ key: 'second', title: '준우승', what: '마지막에 아깝게 떨어진 사람', text: '최종 2위', ids: second });
+  add('wins', '1등 제조기', '1위를 가장 많이 한 사람', (v) => `1위 ${v}번`);
+  add('seconds', '은메달 수집가', '3명 이상 게임에서 2위를 가장 많이 한 사람', (v) => `2위 ${v}번`);
+  add('podium', '시상대 단골', '메인 매치 1·2·3위에 가장 많이 든 사람', (v) => `${v}번 입상`);
+  add('clean', '생활동 지킴이', '감옥동·데스매치에 안 가고 가장 오래 버틴 사람', (v) => (v >= normal.length ? `${v}라운드 내내 한 번도 안 감` : `${v}라운드 연속 무사`));
+  add('sideLive', '탈옥왕', '감옥동·데스매치에서 살아 돌아온 횟수가 가장 많은 사람', (v) => `${v}번 살아 돌아옴`);
+  add('duelWins', '결투왕', '1:1 게임을 가장 많이 이긴 사람', (v) => `1:1 ${v}승`);
+  add('close', '간당간당', '떨어지는 자리 바로 위로 살아남은 횟수가 가장 많은 사람', (v) => `${v}번 턱걸이`);
+  add('played', '철인', '가장 많은 게임에 나간 사람', (v) => `${v}게임 출전`);
+  // 역전의 명수: 감옥동·데스매치에 다녀온 사람 가운데 최종 순위가 가장 높은 사람(순위가 있는 사람만)
+  const back = people.filter((s) => s.sideGo > 0 && s.place).sort((a, b) => a.place - b.place);
+  if (back.length) {
+    const top = back[0].place;
+    const ids = back.filter((s) => s.place === top).map((s) => s.id);
+    awards.push({ key: 'comeback', title: '역전의 명수', what: '감옥동·데스매치를 다녀와서 가장 높이 올라간 사람', text: ids.length === 1 ? `${back[0].firstSide}라운드에 다녀와서 최종 ${top}위` : `다녀와서 최종 ${top}위`, ids });
+  }
+
+  const lastAt = games.length ? games[games.length - 1].at : card.at;
+  const sorted = people.slice().sort((a, b) => (a.place || 1e9) - (b.place || 1e9) || b.played - a.played);
+  return { rounds, people: sorted, awards, champ, place, games: games.length, minutes: Math.max(0, Math.round((lastAt - card.at) / 60000)), nameOf };
+}
