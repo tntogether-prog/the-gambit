@@ -26,6 +26,7 @@
 8. 수식은 복잡할 때만 LaTeX을 씁니다.
 9. 사용자는 의견을 음성 입력으로 길게, 여러 항목을 한 번에 보냅니다. 항목을 빠짐없이 나눠 처리하고, 애매한 문장은 어떻게 받아들였는지 적어 둡니다(예: "무거운 13도 30초"를 놓는 차례의 제한시간으로 해석하고 QUESTIONS 4번에 적음).
 10. 코드를 고치면 `main`에 올려서 사용자가 실제 주소에서 바로 눌러 볼 수 있게 합니다. 화면이 바뀌었으면 캡처를 함께 보냅니다.
+11. **ChatGPT와 나눠 일한다(12월 12일부터).** 만드는 것은 Claude, 코드 검수와 자료 찾기, 작업 지시서 초안은 ChatGPT가 맡습니다. ChatGPT는 코드를 고치지 않고 의견만 씁니다. 둘은 `docs/ai/`의 문서로 주고받습니다(`TO-GPT.md`에 요청, `FROM-GPT.md`에 답). `main`에 올릴 때마다 `docs/ai/TO-GPT.md`에 검수 요청을 남기고, 코드에는 주석을 넉넉히 답니다. 규칙은 `docs/ai/README.md`.
 
 ## 3. 지금 상태 (2026년 12월 12일 저녁)
 
@@ -320,6 +321,7 @@ node server/relay.js --lock   실제 서버처럼 잠근 시험 서버(켤 때 �
 | 매뉴얼 검산과 시뮬레이션 스크립트 | `tools/manual-check/` | 매뉴얼을 글로 바꾼 뒤 실행한다(`tools/manual-check/README.md`) |
 | 열린 질문, 보고서, 점검표, 서버 준비 안내 | `docs/QUESTIONS.md`, `docs/REPORT.md`, `docs/PHONE_CHECKLIST.md`, `docs/FIREBASE_SETUP.md` | |
 | 개발 도구 | `tools/README.md` | |
+| ChatGPT와 주고받는 요청과 답 | `docs/ai/` (`README.md` 규칙, `TO-GPT.md` 요청과 지금 상황, `FROM-GPT.md` 답, `archive/` 끝난 것) | 일을 시작하고 끝낼 때 `TO-GPT.md`의 지금 상황을 고치고, 올릴 때 검수 요청을 남긴다 |
 
 Claude 문서 두 개는 이 저장소에 넣지 않았습니다. 저장소가 공개라서, 조사와 결정 기록을 공개할지는 사용자가 정할 일이기 때문입니다. 링크로 읽히지 않으면 사용자가 문서 제목 메뉴의 내보내기(Export)로 내려받아 프로젝트의 컨텍스트에 넣으면 됩니다.
 
