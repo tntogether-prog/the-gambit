@@ -2,6 +2,7 @@
 //  - 방 코드(공용 화면에 보이는 코드)를 넣으면 참가자로 들어간다.
 //  - 관리자가 만든 일회용 코드를 넣으면 이 기기가 공용 화면으로 허락받는다(글자 수가 달라서 구별한다. 맞는지는 서버가 판정한다).
 //  - 이미 허락받은 기기에서는 코드 칸 대신 "공용 화면 열기"를 보여 준다. 이 안내는 이 브라우저에 적어 둔 시각만 보고 고른 것이고, 실제 판정은 서버가 한다.
+//  - 맨 아래 작은 "관리자" 글자는 관리자 화면으로 간다. 누구에게나 보이지만, 관리자로 등록된 구글 계정만 그 안을 쓸 수 있다(판정은 서버가 한다).
 
 import { CONFIG } from '../config.js';
 import { normalizeCode } from '../core/util.js';
@@ -31,5 +32,6 @@ if (until > Date.now() && !params.has('code')) {
     <p class="hint">${far ? '잠금 없이 도는 시험 서버입니다' : `${when}까지 · 그 전에 관리자가 끊을 수 있습니다`}</p>
     <div class="row"><a class="btn primary" href="host.html">공용 화면 열기</a></div>
     <p class="hint"><a href="bots.html" style="color:inherit">연습 상대 들여보내기 (혼자 시험할 때)</a> · <a href="check.html" style="color:inherit">연결 점검</a></p>
-    <p class="hint"><a href="index.html?code=1" style="color:inherit">코드 넣는 화면으로</a></p>`;
+    <p class="hint"><a href="index.html?code=1" style="color:inherit">코드 넣는 화면으로</a></p>
+    <a class="foot-link" href="admin.html">관리자</a>`;
 }
