@@ -1,16 +1,23 @@
 // 관리자 화면. 공용 화면을 열어 줄 일회용 코드를 만들고, 허락한 기기를 보고 끊는다.
 // 구글 계정으로 로그인한 사람 가운데 서버의 admins 목록에 있는 계정만 쓸 수 있다(판정은 서버 규칙이 한다).
 // 코드는 이 화면에 뜬다. 문자나 메일로 보내지 않는다. 코드 옆에 QR(사이트 주소 + 코드)을 함께 띄워서, 공용 화면으로 쓸 기기가 카메라로 찍기만 하면 바로 공용 화면이 열리게 한다.
+// 맨 아래에는 서버에 남아 있는 방 목록을 보여 주고 지울 수 있게 한다(질문 47). 공용 화면이 꺼진 뒤 오래된 방(CONFIG.room.keepMs)은
+// 이 화면을 열 때와 열어 둔 동안 몇 분마다 저절로 지운다. Firebase 무료 요금제에는 서버가 혼자 도는 기능이 없어서 관리자 화면이 맡는다.
 
 import { CONFIG } from '../config.js';
 import { connect, transportName } from '../core/transport.js';
-import { L, isDenied } from '../core/room.js';
+import { L, P, isDenied, roomInfo, hostState, staleRooms } from '../core/room.js';
 import { SERVER_TS, randomCode } from '../core/util.js';
 import { morph, esc, leftText, inAppBrowser, BUILD } from './dom.js';
 import { qrSvg } from './qr.js';
 
 const app = document.getElementById('app');
-const ui = { stage: 'boot', me: null, error: null, codes: null, hosts: null, busy: false, confirm: null, toast: null, shown: null };
+const ui = { stage: 'boot', me: null, error: null, codes: null, hosts: null, busy: false, confirm: null, toast: null, shown: null,
+  rooms: null,          // 서버에 있는 방 목록(core/room.js의 roomInfo 모양). null이면 아직 못 읽음, 'denied'면 서버 규칙이 관리자에게 방 목록을 열어 주지 않음(새 규칙을 게시하기 전)
+  roomsAt: null,        // 방 목록을 마지막으로 읽은 때
+  roomAsk: null,        // "이 방을 지울까요?"를 띄운 방 코드
+  swept: null,          // 이 화면이 마지막으로 저절로 지운 것 { n, at }. 알림은 몇 초 뒤 사라지므로 방 목록 칸에도 한 줄 남긴다
+  loadingRooms: false };
 let conn = null;
 const onRelay = transportName(CONFIG) !== 'Firebase';
 const now = () => (conn ? conn.serverNow() : Date.now());
@@ -57,9 +64,17 @@ async function enter(me) {
   if (!ok) { ui.stage = 'notadmin'; return render(); }
   ui.stage = 'run';
   conn.onValue(L.codes, (v) => { noteUsed(v || {}); ui.codes = v || {}; tidy(); render(); }, (err) => { fail(err); render(); });
-  conn.onValue(L.hosts, (v) => { ui.hosts = v || {}; tidy(); render(); }, (err) => { fail(err); render(); });
+  conn.onValue(L.hosts, (v) => {
+    const first = ui.hosts === null;
+    ui.hosts = v || {};
+    if (Array.isArray(ui.rooms)) for (const r of ui.rooms) Object.assign(r, hostState(r.code, r.hostUid, ui.hosts));   // 켜짐·꺼짐 표시는 실시간으로 맞춘다
+    tidy();
+    if (first) loadRooms();                                 // 방마다 공용 화면이 켜져 있는지 알아야 오래된 방을 가릴 수 있으므로, 허락 기록을 받은 뒤에 방 목록을 읽는다
+    render();
+  }, (err) => { fail(err); render(); });
   setInterval(() => { if (ui.stage === 'run') render(); }, 1000);
   setInterval(tidy, 60000);
+  setInterval(() => { if (ui.stage === 'run' && document.visibilityState !== 'hidden') loadRooms(); }, CONFIG.room.sweepMs || 600000);
   return render();
 }
 
@@ -103,6 +118,33 @@ function tidy() {
   if (Object.keys(map).length) conn.update(map).catch(() => {});
 }
 
+/**
+ * 서버의 방 목록을 한 번 읽고, 오래된 방을 지운다.
+ * 실시간으로 지켜보지 않고 한 번씩만 읽는다: 게임 중인 방은 1초에도 여러 번 바뀌므로 지켜보면 관리자 폰이 그 내용을 계속 내려받게 된다.
+ * 읽기가 거절되면 서버에 아직 방 목록을 열어 주는 규칙이 게시되지 않은 것이다(12.12-6까지의 규칙). 그때는 목록 자리에 안내만 띄운다.
+ */
+async function loadRooms() {
+  if (ui.loadingRooms || ui.stage !== 'run' || ui.hosts === null) return;
+  ui.loadingRooms = true; render();
+  try {
+    const all = (await conn.get(P.rooms)) || {};
+    const list = Object.entries(all).map(([code, room]) => roomInfo(code, room, ui.hosts));
+    ui.rooms = list; ui.roomsAt = now();
+    const stale = staleRooms(list, now(), CONFIG.room.keepMs);
+    if (stale.length) {
+      await conn.update(Object.fromEntries(stale.map((code) => [P.room(code), null])));
+      ui.rooms = list.filter((r) => !stale.includes(r.code));
+      if (stale.includes(ui.roomAsk)) ui.roomAsk = null;
+      ui.swept = { n: stale.length, at: now() };
+      toast(`오래된 방 ${stale.length}개를 지웠습니다`);
+    }
+  } catch (err) {
+    if (isDenied(err)) ui.rooms = 'denied'; else fail(err);
+  }
+  ui.loadingRooms = false;
+  render();
+}
+
 async function act(name, arg) {
   if (ui.busy) return;
   ui.busy = true; ui.error = null; render();
@@ -121,7 +163,15 @@ async function act(name, arg) {
       if (cur) await conn.set(L.code(cur.code), null);
       ui.shown = null;
     } else if (name === 'ask') ui.confirm = arg;
-    else if (name === 'cancel') ui.confirm = null;
+    else if (name === 'cancel') { ui.confirm = null; ui.roomAsk = null; }
+    else if (name === 'rooms') { ui.busy = false; await loadRooms(); }   // 새로 고침(오래된 방 정리도 함께 한다)
+    else if (name === 'askRoom') ui.roomAsk = arg;
+    else if (name === 'delRoom') {                          // 손으로 지우기: 켜져 있는 방도 지울 수 있다(확인 줄에서 경고한다)
+      await conn.set(P.room(arg), null);
+      if (Array.isArray(ui.rooms)) ui.rooms = ui.rooms.filter((r) => r.code !== arg);
+      ui.roomAsk = null;
+      toast(`${arg} 방을 지웠습니다`);
+    }
     else if (name === 'cut') {
       const g = (ui.hosts || {})[arg];
       const map = { [L.host(arg)]: null };
@@ -151,8 +201,43 @@ function when(ts) {
   if (typeof ts !== 'number') return '';
   const d = new Date(ts), t = new Date();
   const days = Math.round((new Date(t.getFullYear(), t.getMonth(), t.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
-  const day = days === 0 ? '오늘' : days === 1 ? '어제' : `${d.getMonth() + 1}월 ${d.getDate()}일`;
+  const day = days === 0 ? '오늘' : days === 1 ? '어제' : days === -1 ? '내일' : `${d.getMonth() + 1}월 ${d.getDate()}일`;
   return `${day} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+const PHASE = { lobby: '대기실', check: '시작 전 점검', setup: '게임 고르는 중', rules: '규칙 안내', play: '게임 중', result: '결과 화면' };
+/** 남길 시간을 사람 말로(24시간, 3일). */
+function span(ms) { const h = Math.round(ms / 3600000); return h % 24 === 0 && h >= 48 ? `${h / 24}일` : `${h}시간`; }
+
+/** "서버에 있는 방" 칸. 켜져 있는 방을 위에, 그다음은 마지막으로 켜져 있던 때가 늦은 순서로. */
+function roomsHtml() {
+  const keep = CONFIG.room.keepMs;
+  const rule = keep > 0
+    ? `공용 화면이 꺼진 뒤 <b>${span(keep)}</b>이 지난 방은 이 화면을 열 때 저절로 지웁니다. 공용 화면이 켜져 있는 방은 지우지 않습니다.`
+    : '저절로 지우지 않습니다. 필요 없는 방은 여기서 지워 주세요.';
+  const head = `<div class="top"><h3>서버에 있는 방${Array.isArray(ui.rooms) ? ` <span class="hint">${ui.rooms.length}개</span>` : ''}</h3>
+    <button class="btn small" data-act="rooms" ${ui.loadingRooms || ui.rooms === 'denied' ? 'disabled' : ''}>${ui.loadingRooms ? '읽는 중…' : '새로 고침'}</button></div>`;
+  if (ui.rooms === 'denied') {
+    return `<div class="panel admin-rooms">${head}<p class="keep">방 목록은 Firebase 콘솔에 새 서버 규칙을 게시한 뒤에 보입니다(안내: docs/FIREBASE_SETUP.md 6절).</p></div>`;
+  }
+  if (!Array.isArray(ui.rooms)) return `<div class="panel admin-rooms">${head}<p class="hint">불러오는 중…</p></div>`;
+  const list = ui.rooms.slice().sort((a, b) => (b.on - a.on) || ((b.last || 0) - (a.last || 0)));
+  const rows = list.map((r) => {
+    const what = [r.phase ? PHASE[r.phase] || r.phase : '상태 모름', r.phase === 'play' || r.phase === 'rules' || r.phase === 'result' ? r.game : '', `참가자 ${r.players}명`, r.games ? `탈락 기록 게임 ${r.games}개` : ''].filter(Boolean).join(' · ');
+    const end = r.on ? '공용 화면이 켜져 있어 지우지 않음'
+      : keep > 0 && typeof r.last === 'number' ? (r.last + keep <= now() ? '곧 지워짐' : `${when(r.last + keep)}에 저절로 지워짐`) : '';
+    const times = [when(r.createdAt) ? `${when(r.createdAt)}에 만듦` : '', !r.on && when(r.last) ? `마지막으로 켜져 있던 때 ${when(r.last)}` : '', end].filter(Boolean).join(' · ');
+    const lost = [r.players ? `참가자 명단(${r.players}명)` : '', r.games ? `탈락 기록(게임 ${r.games}개)` : ''].filter(Boolean).join('과 ');
+    const ask = ui.roomAsk === r.code
+      ? `<div class="admin-ask ${r.on ? 'hot' : ''}"><span>${r.on ? '<b>지금 공용 화면이 켜져 있는 방입니다.</b> 지우면 진행 중인 게임이 멈추고 참가자 화면이 닫힙니다. ' : ''}${esc(r.code)} 방을 지울까요?${lost ? ` ${esc(lost)}도 함께 사라집니다.` : ''} 되돌릴 수 없습니다.</span>
+          <div class="row left"><button class="btn small" data-act="cancel">취소</button><button class="btn small danger" data-act="delRoom" data-arg="${esc(r.code)}" ${ui.busy ? 'disabled' : ''}>지우기</button></div></div>`
+      : `<div class="row left"><button class="btn small danger" data-act="askRoom" data-arg="${esc(r.code)}">지우기</button></div>`;
+    return `<div class="admin-room" data-room="${esc(r.code)}"><div class="top"><b class="code">${esc(r.code)}</b>
+        <span class="pill ${r.on ? 'ok' : 'quiet'}">${r.on ? `공용 화면 켜짐${r.label ? ` · ${esc(r.label)}` : ''}` : '꺼져 있음'}</span></div>
+      <span>${esc(what)}</span><span class="hint">${esc(times)}</span>${ask}</div>`;
+  }).join('');
+  const swept = ui.swept ? `<p class="keep">${esc(when(ui.swept.at))}에 오래된 방 ${ui.swept.n}개를 지웠습니다.</p>` : '';
+  return `<div class="panel admin-rooms">${head}<p class="hint keep">${rule}</p>${swept}${rows || '<p class="hint">서버에 남은 방이 없습니다.</p>'}</div>`;
 }
 
 function html() {
@@ -204,7 +289,7 @@ function html() {
         : `<div class="row left"><button class="btn small danger" data-act="ask" data-arg="${esc(g.uid)}">지금 끊기</button></div>`}</div>`;
   }).join('') : `<p class="hint">${ui.hosts ? '지금 허락된 기기가 없습니다.' : '불러오는 중…'}</p>`;
   return `<main class="admin"><div class="admin-head"><h2>관리자</h2><span class="hint">${esc(ui.me.name || '로그인됨')}</span><button class="btn small ghost" data-act="logout">로그아웃</button></div>
-    ${codeBox}${selfBox}<div class="panel"><h3>허락한 기기</h3>${list}</div>${err}
+    ${codeBox}${selfBox}<div class="panel"><h3>허락한 기기</h3>${list}</div>${roomsHtml()}${err}
     <p class="hint center">${esc(transportName(CONFIG))} · 버전 ${BUILD}</p>${toastHtml}</main>`;
 }
 

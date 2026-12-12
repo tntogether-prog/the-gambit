@@ -137,7 +137,23 @@ const CASES = [
   ['참가자는 방을 지울 수 없다', 'U1', 'write', R, null, false],
   ['방 밖의 경로에는 아무도 못 쓴다', 'U1', 'write', 'other/x', 1, false],
   ['방 밖의 경로는 아무도 못 읽는다', 'U1', 'read', 'other', null, false],
+  // ----- 방 목록과 오래된 방 정리(질문 47): 관리자는 방 목록을 읽고 방을 통째로 지울 수만 있다 -----
+  ['참가자는 방 목록을 못 읽는다', 'U1', 'read', 'rooms', null, false],
+  ['공용 화면도 방 목록은 못 읽는다', 'H', 'read', 'rooms', null, false],
+  ['관리자는 방 목록을 읽는다', 'ADMIN', 'read', 'rooms', null, true],
+  ['관리자는 남의 방의 복구 기록도 읽는다', 'ADMIN', 'read', `${R}/host/snap`, null, true],
+  ['공용 화면이 "아직 쓰는 중" 표시를 적는다', 'H', 'write', `${R}/host/beat`, { at: SV, phase: 'lobby', game: '' }, true],
+  ['참가자는 그 표시를 못 쓴다', 'U1', 'write', `${R}/host/beat`, { at: SV }, false],
+  ['관리자도 그 표시를 고칠 수는 없다', 'ADMIN', 'write', `${R}/host/beat`, { at: SV }, false],
+  ['관리자도 방 안의 내용을 고칠 수는 없다', 'ADMIN', 'write', `${R}/public`, doc, false],
+  ['관리자도 방의 일부만 지울 수는 없다', 'ADMIN', 'write', `${R}/players`, null, false],
+  ['관리자도 방을 새로 만들 수는 없다', 'ADMIN', 'write', 'rooms/EEEEE/meta', { hostUid: 'ADMIN', createdAt: SV }, false],
+  ['공용 화면은 남의 방을 지울 수 없다', 'H', 'write', 'rooms/XXXXX', null, false],
+  ['관리자가 오래된 방 여러 개를 한 번에 지운다', 'ADMIN', 'update', 'rooms', { XXXXX: null, CCCCC: null }, true],
   ['호스트는 자기 방을 지울 수 있다', 'H', 'write', R, null, true],
+  ['호스트가 방을 다시 만든다', 'H', 'write', 'rooms/FFFFF/meta', { hostUid: 'H', createdAt: SV }, true],
+  ['관리자는 공용 화면이 쓰는 방도 지울 수 있다(관리자 화면이 확인 줄에서 경고한다)', 'ADMIN', 'write', 'rooms/FFFFF', null, true],
+  ['지워진 방의 공용 화면은 그 방에 더 쓸 수 없다(방이 저절로 되살아나지 않는다)', 'H', 'write', 'rooms/FFFFF/public', doc, false],
 ];
 
 const resolve = (value) => {

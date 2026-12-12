@@ -1,7 +1,8 @@
 // 탈락 기록(저녁 한 판의 기억) 화면 시험. 로컬 시험 서버를 띄우고 크롬에서 공용 화면 1개, 연습 상대 화면 1개(연습 상대 9명), 사람 역할 폰 1개를 연다.
 // 사람 역할 폰('가온')은 아무것도 누르지 않는다. 12월 11일 모임과 같은 흐름을 짧게 돌린다.
 //   켜기 전 게임 고르기(인원별 묶음) → 탈락 기록 시작 → 네모 세기 10명(탈락 없음) → 미통과자끼리 시간 경매(꼴찌 탈락) → 손으로 한 명 더 탈락
-//   → 러시안 룰렛 6명(2명 탈락) → 흑과 백(1명 탈락) → 5명이 남았을 때 고를 수 없는 게임 → 되살리기 → 공용 화면 새로고침 → 기록 끝내기
+//   → 러시안 룰렛 6명(2명 탈락) → 흑과 백(1명 탈락) → 5명이 남았을 때 고를 수 없는 게임 → 되살리기
+//   → 오늘 결과 보기(공용 화면에만 스코어카드) → 공용 화면 새로고침 → 손으로 한 명만 남기기(스코어카드가 공용 화면과 폰에 저절로 뜸) → 되살려서 닫힘 → 기록 끝내기
 //   node tests-e2e/record.e2e.js        SHOTS=폴더 FULL=1(긴 화면을 통째로) DSF=2(두 배 해상도) CHROME=크롬경로 로 바꿀 수 있다
 
 import assert from 'node:assert/strict';
@@ -248,6 +249,28 @@ if (r4.eliminated[0] !== me) {
 }
 log(`되살리기: ${second} 복귀`);
 
+// ───── 오늘 결과 보기: 저녁 도중에는 공용 화면에서만 스코어카드를 연다(QUESTIONS 48) ─────
+await hostClick('오늘 결과 보기');
+await host.waitForSelector('.sc .sc-grid');
+assert.ok((await hostText('.sc-head')).includes('오늘의 스코어카드'));
+assert.ok((await hostText('.sc-head')).includes('아직 진행 중'), '우승자가 없으면 "아직 진행 중"');
+assert.ok((await hostText('.sc-head')).includes('게임 4개'));
+assert.ok((await hostText('.sc-grid')).includes('네모 세기') && (await hostText('.sc-grid')).includes('메인 매치'), '첫 게임(10명 전원) = 1라운드 메인 매치');
+assert.equal(await host.$('.topbar'), null, '스코어카드는 위쪽 띠 없이 화면 전체에');
+assert.equal(await phone.$('.sc'), null, '저녁 도중에는 폰에 스코어카드가 가지 않는다');
+await shot(host, 'host-scorecard-mid-1');
+await hostClick('2 특별상');
+await host.waitForSelector('.sc-awards .sc-aw');
+assert.equal(await host.$('.sc-aw:has(.t:text-is("우승"))'), null, '우승자가 없으면 우승 상도 없다');
+await shot(host, 'host-scorecard-mid-2');
+await hostClick('3 사람별');
+await host.waitForSelector('.sc-ptab');
+assert.equal(await host.$$eval('.sc-ptab tr', (els) => els.length), N + 1, '사람마다 한 줄(머리 줄 포함)');
+await shot(host, 'host-scorecard-mid-3');
+await host.click('.sc-foot button:text-is("대기실로")');
+await host.waitForSelector('.lobby .roster');
+log('오늘 결과 보기: 공용 화면에만 세 쪽, 폰에는 없음');
+
 // ───── 공용 화면 새로고침: 생존·탈락과 지난 게임이 그대로다 ─────
 const before = await host.evaluate(() => JSON.stringify(window.__engine.s.eve));
 const outsBefore = (await outNames()).sort();
@@ -258,6 +281,37 @@ assert.deepEqual((await outNames()).sort(), outsBefore);
 assert.equal(await host.$$eval('.eve-log > li:not(.edit)', (els) => els.length), 4);
 log('공용 화면 새로고침 뒤에도 기록이 그대로');
 await shot(host, 'host-lobby-final');
+
+// ───── 한 명만 남으면 스코어카드가 공용 화면과 모든 폰에 저절로 뜬다. 되살려서 둘이 되면 닫힌다 ─────
+const keep = (await aliveBots())[0];
+for (const name of await host.$$eval('.roster:not(.outs) .who', (els) => els.map((e) => e.textContent))) {
+  if (name !== keep) await tapTwice(name, '탈락', '탈락 처리?');
+}
+await host.waitForSelector('.sc .sc-pod');
+assert.ok((await hostText('.sc-pod')).includes(keep) && (await hostText('.sc-pod')).includes('우승'));
+await phone.waitForSelector('.sc .sc-tabs');
+assert.ok((await phone.textContent('.sc-head')).includes('오늘의 스코어카드'));
+await shot(host, 'host-scorecard-fin-1'); await shot(phone, 'phone-scorecard-fin-1');
+await phone.click('.sc-tabs button:has-text("특별상")');
+await phone.waitForSelector('.sc-aw:has(.t:text-is("우승"))');
+assert.ok((await phone.textContent('.sc-aw:has(.t:text-is("우승"))')).includes(keep));
+await shot(phone, 'phone-scorecard-fin-2');
+await phone.click('.sc-tabs button:has-text("사람별")');
+await phone.waitForSelector('.sc-ptab tr.sc-mine');
+assert.ok((await phone.textContent('.sc-ptab tr.sc-mine')).includes('가온'), '폰에서는 자기 줄이 표시된다');
+await shot(phone, 'phone-scorecard-fin-3');
+await phone.click('button:has-text("대기실 화면으로")');
+await phone.waitForSelector('button:has-text("오늘의 스코어카드 보기")');
+assert.equal(await phone.$('.sc'), null);
+await phone.click('button:has-text("오늘의 스코어카드 보기")');
+await phone.waitForSelector('.sc .sc-tabs');
+await host.click('.sc-foot button:text-is("대기실로")');
+await host.waitForSelector('.lobby .roster');
+await sleep(1500);
+assert.equal(await host.$('.sc'), null, '닫은 뒤에는 다시 저절로 뜨지 않는다');
+await tapTwice(keep === second ? out2 : second, '되살리기', '되살릴까요?');
+await phone.waitForFunction(() => !document.querySelector('.sc'));
+log(`한 명(${keep})만 남기자 공용 화면과 폰에 스코어카드, 되살리자 폰에서 닫힘`);
 
 // ───── 기록 끝내기: 한 번 묻고, 끝내면 전과 같은 대기실로 돌아간다 ─────
 await hostClick('탈락 기록 끝내기');

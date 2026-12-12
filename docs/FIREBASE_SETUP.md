@@ -62,6 +62,22 @@ Firebase 호스팅을 쓰려면 공식 문서의 호스팅 시작 안내를 따�
 
 나중에 관리자를 더하려면 그 사람이 3번을 하고, 받은 식별값을 4번처럼 `admins` 아래에 한 줄 더 적습니다. 빼려면 그 줄을 지웁니다.
 
+## 6. 관리자 화면에 방 목록 열기 (2026년 12월 12일 저녁, 판 표시 `12.12-7`부터)
+
+관리자 화면 맨 아래 "서버에 있는 방"은 관리자에게 방 목록을 읽고 방을 지우는 것을 허락하는 규칙이 있어야 보입니다(`docs/QUESTIONS.md` 47번). 5절의 규칙에 이 허락이 더해졌으니 한 번 더 게시합니다. 관리자 권한만 더한 것이라 게임 중에 게시해도 진행 중인 방은 그대로입니다.
+
+1. 이 주소를 엽니다: https://github.com/tntogether-prog/the-gambit/blob/main/rules/database.rules.json
+2. 글 상자 오른쪽 위의 **복사 단추**(네모 두 개 겹친 모양, "Copy raw file")를 누릅니다.
+3. 이 주소를 엽니다: https://console.firebase.google.com/project/ysplayground/database/ysplayground-default-rtdb/rules (열리지 않으면 Firebase 콘솔 → ysplayground → 왼쪽 메뉴 Realtime Database → 위쪽 **규칙** 탭)
+4. 규칙 칸을 한 번 누르고 **전체 선택**합니다(컴퓨터 Ctrl+A, 맥 ⌘+A).
+5. **붙여넣기**합니다(Ctrl+V, ⌘+V). 지금 있던 내용이 새 내용으로 바뀝니다.
+6. 위쪽의 **게시**를 누릅니다.
+7. 관리자 화면을 새로고침합니다. "서버에 있는 방"에 목록이 나오면 됩니다. 처음 열 때 공용 화면이 꺼진 지 24시간이 지난 예전 방들은 저절로 지워지고 "오래된 방 N개를 지웠습니다"가 뜹니다.
+
+콘솔의 주소와 메뉴 이름은 제작 환경에서 콘솔을 열어 볼 수 없어 직접 확인하지 못했습니다. 다르게 보이면 캡처를 보내 주세요.
+
+되돌리기: 이 단계 전의 규칙은 https://github.com/tntogether-prog/the-gambit/blob/9d492ae/rules/database.rules.json 입니다. 그 내용을 같은 방법으로 붙여 넣고 게시하면 방 목록 칸에 안내 문구만 나오고 나머지는 그대로 동작합니다.
+
 ## 무료 요금제 한도
 
 | 항목 | 한도 | 이 앱 |

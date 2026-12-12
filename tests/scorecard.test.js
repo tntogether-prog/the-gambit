@@ -1,0 +1,269 @@
+// 오늘의 스코어카드 계산 시험(core/scorecard.js). 엔진 없이 탈락 기록(s.eve)과 같은 모양의 기록을 만들어 넣는다.
+// - 라운드 짐작: 살아 있는 사람 전원이 한 게임 = 메인 매치, 일부 3명 이상 = 감옥동, 2명 = 데스매치, 둘 남아 둘이 한 게임 = 결승
+// - 최종 순위: 살아 있는 사람이 1위, 늦게 떨어진 사람이 위, 같은 게임에서 함께 떨어지면 같은 순위
+// - 특별상: 기록이 가장 큰 사람, 동점이면 함께, 모두 같거나 0이면 내지 않음
+// - 손으로 고친 탈락·되살리기, 예전 기록(alive 없음), 내보낸 사람, 아직 우승자가 없을 때
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { cardOf, computeScorecard } from '../core/scorecard.js';
+import { World } from './helpers/world.js';
+import { BOTS } from '../core/bots.js';
+
+/**
+ * 기록 만들기. 엔진의 recordResult와 같은 모양으로 log를 쌓는다.
+ *   b.game(id, name, rows, out): rows = [[이름, 순위(null = 순위 없음), 꼬리표]], out = 탈락자 이름들
+ *   b.out(이름) / b.in(이름): 공용 화면에서 손으로 탈락 처리 / 되살리기
+ *   b.kick(이름): 명단에서 내보냄(살아 있는 사람에서 빠지지만 탈락 기록에는 없다)
+ *   b.eve(): s.eve, b.roster(): s.roster, b.alive(): aliveIds()
+ * withAlive가 false면 게임 기록에 alive를 남기지 않는다(12.12-8 전 기록).
+ */
+function builder(names, { withAlive = true } = {}) {
+  const ID = Object.fromEntries(names.map((n, i) => [n, 'u' + i]));
+  const T0 = Date.parse('2026-12-12T19:00:00+09:00');
+  let t = T0, n = 0;
+  const log = [], out = {}, gone = new Set();
+  const aliveIds = () => names.map((nm) => ID[nm]).filter((id) => !out[id] && !gone.has(id));
+  const b = {
+    ID,
+    game(id, name, rows, outs = []) {
+      t += 10 * 60000; n++;
+      const row = {
+        k: 'game', n, id, name, at: t,
+        players: rows.map((r) => ID[r[0]]),
+        ranks: rows.map(([who, r, l]) => ({ r, ids: [ID[who]], name: who, ...(l ? { l } : {}) })),
+        out: outs.map((w) => ID[w]),
+      };
+      if (withAlive) row.alive = aliveIds().length;
+      log.push(row);
+      for (const id of row.out) if (!out[id]) out[id] = { n, at: t, by: 'game' };
+      return b;
+    },
+    out(who) { t += 60000; out[ID[who]] = { n, at: t, by: 'host' }; log.push({ k: 'out', uid: ID[who], n, at: t }); return b; },
+    in(who) { t += 60000; delete out[ID[who]]; log.push({ k: 'in', uid: ID[who], n, at: t }); return b; },
+    kick(who) { gone.add(ID[who]); return b; },
+    eve: () => ({ at: T0, games: n, out: { ...out }, log: log.slice() }),
+    roster: () => Object.fromEntries(names.filter((nm) => !gone.has(ID[nm])).map((nm) => [ID[nm], { name: nm }])),
+    alive: aliveIds,
+    card() { return cardOf(b.eve(), b.roster(), b.alive()); },
+    sc() { return computeScorecard(b.card()); },
+  };
+  return b;
+}
+
+// 시안에 쓴 10명 저녁(게임 12개). 1~5라운드와 결승.
+const TEN = ['서연', '도윤', '지훈', '하늘', '수아', '예준', '민수', '지우', '현우', '채원'];
+function sampleEvening(opts) {
+  const b = builder(TEN, opts);
+  const pass = (list) => list.map((nm, i) => [nm, i + 1, `${i + 1}번째 통과`]);
+  const fail = (list) => list.map((nm) => [nm, null, '미통과']);
+  b.game('square-count', '네모 세기', [...pass(['서연', '도윤', '지훈', '하늘', '수아']), ...fail(['예준', '민수', '지우', '현우', '채원'])]);
+  b.game('time-auction', '시간 경매', [['예준', 1], ['민수', 2], ['지우', 3], ['현우', 4], ['채원', 5]], ['채원']);
+  b.game('square-count', '네모 세기', [...pass(['지훈', '서연', '예준', '도윤', '민수']), ...fail(['하늘', '수아', '지우', '현우'])]);
+  b.game('black-white', '흑과 백', [['하늘', 1], ['수아', 2]], ['수아']);
+  b.game('indian-poker', '인디언 포커', [['지우', 1], ['현우', 2]], ['현우']);
+  b.game('square-count', '네모 세기', [...pass(['서연', '하늘', '도윤', '지훈']), ...fail(['예준', '민수', '지우'])]);
+  b.game('wall-baduk', '벽바둑', [['예준', 1], ['민수', 2], ['지우', 3]], ['지우']);
+  b.game('time-auction', '시간 경매', [['도윤', 1], ['하늘', 2], ['서연', 3], ['예준', 4], ['지훈', 5], ['민수', 6]], ['민수']);
+  b.game('laser-janggi', '레이저 장기', [['예준', 1], ['지훈', 2]], ['지훈']);
+  b.game('piggy-bank', '돼지 저금통', [['서연', 1], ['하늘', 2], ['도윤', 3], ['예준', 4]], ['예준']);
+  b.game('monorail', '모노레일', [['하늘', 1], ['도윤', 2]], ['도윤']);
+  b.game('point-omok', '포인트 오목', [['서연', 1], ['하늘', 2]], ['하늘']);
+  return b;
+}
+
+const shape = (sc) => sc.rounds.map((r) => ({
+  no: r.no, final: r.final, alive: r.alive, left: r.left,
+  main: r.main ? `${r.main.role}:${r.main.name}` : null,
+  side: r.side.map((g) => `${g.role}:${g.name}`),
+}));
+const award = (sc, key) => { const a = sc.awards.find((x) => x.key === key); return a ? { names: a.ids.map(sc.nameOf), text: a.text } : null; };
+
+test('스코어카드: 10명 저녁을 라운드 다섯 개와 결승으로 나누고, 게임마다 메인 매치·감옥동·데스매치·결승을 붙인다', () => {
+  const sc = sampleEvening().sc();
+  assert.deepEqual(shape(sc), [
+    { no: 1, final: false, alive: 10, left: 9, main: 'main:네모 세기', side: ['prison:시간 경매'] },
+    { no: 2, final: false, alive: 9, left: 7, main: 'main:네모 세기', side: ['death:흑과 백', 'death:인디언 포커'] },
+    { no: 3, final: false, alive: 7, left: 6, main: 'main:네모 세기', side: ['prison:벽바둑'] },
+    { no: 4, final: false, alive: 6, left: 4, main: 'main:시간 경매', side: ['death:레이저 장기'] },
+    { no: 5, final: false, alive: 4, left: 2, main: 'main:돼지 저금통', side: ['death:모노레일'] },
+    { no: 6, final: true, alive: 2, left: 1, main: 'final:포인트 오목', side: [] },
+  ]);
+  assert.equal(sc.games, 12);
+  assert.equal(sc.minutes, 120, '탈락 기록을 켠 때부터 마지막 게임까지(게임마다 10분)');
+  assert.equal(sc.nameOf(sc.champ), '서연');
+});
+
+test('스코어카드: 최종 순위는 살아 있는 사람이 1위이고, 늦게 떨어진 사람일수록 위다', () => {
+  const sc = sampleEvening().sc();
+  const order = sc.people.map((p) => `${p.place}${p.name}`);
+  assert.deepEqual(order, ['1서연', '2하늘', '3도윤', '4예준', '5지훈', '6민수', '7지우', '8현우', '9수아', '10채원']);
+});
+
+test('스코어카드: 특별상 열한 개가 기록대로 나간다', () => {
+  const sc = sampleEvening().sc();
+  assert.deepEqual(sc.awards.map((a) => a.key), ['champ', 'second', 'wins', 'seconds', 'podium', 'clean', 'sideLive', 'duelWins', 'close', 'played', 'comeback']);
+  assert.deepEqual(award(sc, 'champ'), { names: ['서연'], text: '최종 1위' });
+  assert.deepEqual(award(sc, 'second'), { names: ['하늘'], text: '최종 2위' });
+  assert.deepEqual(award(sc, 'wins'), { names: ['서연'], text: '1위 4번' });
+  assert.deepEqual(award(sc, 'seconds'), { names: ['하늘'], text: '2위 3번' });
+  assert.deepEqual(award(sc, 'podium'), { names: ['서연'], text: '5번 입상' });
+  assert.deepEqual(award(sc, 'clean'), { names: ['서연'], text: '5라운드 내내 한 번도 안 감' });
+  assert.deepEqual(award(sc, 'sideLive'), { names: ['예준'], text: '3번 살아 돌아옴' });
+  assert.deepEqual(award(sc, 'duelWins'), { names: ['하늘'], text: '1:1 2승' });
+  assert.deepEqual(award(sc, 'close'), { names: ['지훈', '민수'], text: '2번 턱걸이' }, '동점이면 함께 받는다');
+  assert.deepEqual(award(sc, 'played'), { names: ['하늘', '예준'], text: '8게임 출전' });
+  assert.deepEqual(award(sc, 'comeback'), { names: ['하늘'], text: '2라운드에 다녀와서 최종 2위' });
+});
+
+test('스코어카드: 예전 기록(게임마다 살아 있는 사람 수가 없음)도 처음부터 따라가며 같은 라운드로 나눈다', () => {
+  const a = sampleEvening().sc();
+  const b = sampleEvening({ withAlive: false }).sc();
+  assert.deepEqual(shape(b), shape(a));
+  assert.deepEqual(b.awards, a.awards);
+});
+
+test('스코어카드: 같은 게임에서 함께 떨어진 사람은 같은 순위이고, 그 다음 순위는 그 인원만큼 건너뛴다', () => {
+  const b = builder(['가', '나', '다', '라', '마']);
+  b.game('russian-roulette', '러시안 룰렛', [['가', 1], ['나', 2], ['다', 3], ['라', 4], ['마', 5]], ['라', '마']);
+  b.game('heavy13', '무거운 13', [['가', 1], ['나', 2], ['다', 3]], ['다']);
+  const sc = b.sc();
+  assert.deepEqual(sc.people.map((p) => `${p.place}${p.name}`), ['1가', '1나', '3다', '4라', '4마']);
+  assert.equal(sc.champ, null, '두 명이 살아 있으면 우승자가 없다');
+  assert.equal(award(sc, 'champ'), null);
+  assert.equal(award(sc, 'second'), null, '우승자가 없으면 준우승도 없다');
+  assert.equal(award(sc, 'comeback'), null, '감옥동·데스매치에 간 사람이 없으면 역전의 명수도 없다');
+  assert.equal(sc.rounds.length, 2);
+  assert.equal(sc.rounds[1].main.role, 'main', '살아 있는 세 명이 모두 한 게임은 메인 매치(새 라운드)');
+});
+
+test('스코어카드: 모두 같은 기록이면 그 상은 내지 않는다(1:1 한 판이면 철인이 없다)', () => {
+  const b = builder(['가', '나']);
+  b.game('black-white', '흑과 백', [['가', 1], ['나', 2]], ['나']);
+  const sc = b.sc();
+  assert.equal(sc.rounds.length, 1);
+  assert.equal(sc.rounds[0].final, true);
+  assert.equal(award(sc, 'played'), null);
+  assert.deepEqual(award(sc, 'champ'), { names: ['가'], text: '최종 1위' });
+  assert.deepEqual(award(sc, 'duelWins'), { names: ['가'], text: '1:1 1승' });
+  assert.equal(award(sc, 'seconds'), null, '1:1의 2위는 은메달로 세지 않는다');
+});
+
+test('스코어카드: 손으로 탈락시킨 사람은 그 시각으로 줄 서고, 되살린 사람은 마지막 탈락만 센다', () => {
+  const b = builder(['가', '나', '다', '라']);
+  b.game('square-count', '네모 세기', [['가', 1], ['나', 2], ['다', null], ['라', null]]);
+  b.game('black-white', '흑과 백', [['다', 1], ['라', 2]], ['라']);
+  b.in('라');                    // 되살림
+  b.out('다');                   // 손으로 탈락(예: 집에 감)
+  b.game('heavy13', '무거운 13', [['가', 1], ['나', 2], ['라', 3]], ['라']);
+  const sc = b.sc();
+  assert.deepEqual(sc.people.map((p) => `${p.place}${p.name}`), ['1가', '1나', '3라', '4다'], '라는 두 번째 탈락이 마지막이라 다보다 위');
+  assert.deepEqual(sc.rounds.map((r) => ({ main: r.main && r.main.name, side: r.side.map((g) => g.name), manual: r.manual.map((m) => `${m.k}:${sc.nameOf(m.uid)}`) })), [
+    { main: '네모 세기', side: ['흑과 백'], manual: ['in:라', 'out:다'] },
+    { main: '무거운 13', side: [], manual: [] },
+  ]);
+});
+
+test('스코어카드: 첫 게임 전에 손으로 탈락시킨 것은 첫 라운드에 붙고, 첫 라운드 인원은 첫 게임 때 살아 있던 수다', () => {
+  const b = builder(['가', '나', '다', '라']);
+  b.out('라');
+  b.game('heavy13', '무거운 13', [['가', 1], ['나', 2], ['다', 3]], ['다']);
+  const sc = b.sc();
+  assert.equal(sc.rounds.length, 1);
+  assert.equal(sc.rounds[0].alive, 3);
+  assert.equal(sc.rounds[0].main.role, 'main');
+  assert.deepEqual(sc.rounds[0].manual, [{ k: 'out', uid: b.ID['라'] }]);
+});
+
+test('스코어카드: 명단에서 내보낸 사람이 있어도 게임 기록의 인원으로 메인 매치를 알아보고, 이름은 순위표에서 찾는다', () => {
+  const b = builder(['가', '나', '다', '라', '마']);
+  b.game('square-count', '네모 세기', [['가', 1], ['나', 2], ['다', 3], ['라', null], ['마', null]]);
+  b.kick('마');                  // 게임 사이에 집에 가서 명단에서 내보냄(탈락 기록에는 없음)
+  b.game('heavy13', '무거운 13', [['가', 1], ['나', 2], ['다', 3], ['라', 4]], ['라']);
+  const card = b.card();
+  assert.equal(card.names[b.ID['마']], '마', '명단에 없는 사람의 이름은 순위표에서');
+  const sc = computeScorecard(card);
+  assert.equal(sc.rounds.length, 2, '살아 있는 네 명이 모두 한 게임이라 메인 매치(새 라운드)');
+  assert.equal(sc.rounds[1].main.name, '무거운 13');
+  const ma = sc.people.find((p) => p.name === '마');
+  assert.equal(ma.place, null, '내보낸 사람은 순위가 없다');
+  assert.equal(sc.people[sc.people.length - 1].name, '마', '순위가 없는 사람은 맨 뒤');
+});
+
+test('스코어카드: 폰에 보낼 재료에는 꼬리표(점수 글)와 순위표의 이름을 빼고 필요한 것만 담는다', () => {
+  const b = sampleEvening();
+  const card = b.card();
+  assert.deepEqual(Object.keys(card).sort(), ['alive', 'at', 'log', 'names', 'out']);
+  assert.equal(Object.keys(card.names).length, 10);
+  const g = card.log[0];
+  assert.deepEqual(Object.keys(g).sort(), ['alive', 'at', 'id', 'k', 'n', 'name', 'out', 'players', 'ranks']);
+  assert.deepEqual(Object.keys(g.ranks[0]).sort(), ['ids', 'r']);
+  assert.deepEqual(card.alive, [b.ID['서연']]);
+  assert.deepEqual(Object.keys(card.out[b.ID['하늘']]), ['at']);
+  assert.ok(JSON.stringify(card).length < 4000, '10명 12게임이 4KB 안쪽');
+});
+
+test('스코어카드: 메인 매치 없이 일부만 한 게임으로 시작해도 라운드를 연다', () => {
+  const b = builder(['가', '나', '다', '라']);
+  b.game('black-white', '흑과 백', [['가', 1], ['나', 2]], ['나']);
+  const sc = b.sc();
+  assert.equal(sc.rounds.length, 1);
+  assert.equal(sc.rounds[0].main, null);
+  assert.equal(sc.rounds[0].side[0].role, 'death');
+});
+
+// ----- 엔진과 함께: 우승자가 정해져 대기실로 돌아오면 폰에도 스코어카드 재료가 간다 -----
+async function playGame(w, id, uids) {
+  assert.equal(w.cmd('setup.open').ok, true);
+  assert.equal(w.cmd('setup.game', { id }).ok, true);
+  w.cmd('setup.none');
+  for (const uid of uids) assert.equal(w.cmd('setup.toggle', { uid }).ok, true);
+  assert.equal(w.cmd('setup.rules').ok, true);
+  assert.equal(w.cmd('rules.start').ok, true);
+  const began = w.sim.now;
+  while (w.s.phase === 'play') {
+    assert.ok(w.sim.now - began < 3 * 3600e3, `${id}: 가상 시간 안에 끝나지 않았습니다`);
+    await w.sim.advance(150 + w.rng.int(600));
+    for (const uid of uids) {
+      const s = w.phone(uid).session;
+      if (!s.pub || !s.pub.game || s.pub.game.id !== id || s.pub.phase !== 'play' || w.rng.next() < 0.4) continue;
+      const action = BOTS[id](s.pub.game.view, s.priv && s.priv.view, uid, w.rng, w.phone(uid).conn.serverNow());
+      if (action) s.sendGame(action);
+    }
+  }
+  await w.idle(5000);
+  assert.equal(w.s.phase, 'result');
+  return w.s.result.res;
+}
+
+test('스코어카드(엔진): 한 명이 남아 대기실로 돌아오면 공용 화면과 폰에 재료가 가고, 되살리면 사라진다', async () => {
+  const w = new World({ seed: 48 });
+  await w.openRoom();
+  for (const nm of ['민수', '지은', '서준']) await w.addPhone(nm);
+  await w.idle(3000);
+  assert.equal(w.cmd('eve.start').ok, true);
+  assert.equal(w.cmd('eve.out', { uid: 'U03' }).ok, true);     // 한 명은 손으로 탈락(집에 감)
+  await w.idle(1000);
+  assert.equal(w.pub.eve.card, undefined, '살아 있는 사람이 둘이면 아직 없다');
+  const res = await playGame(w, 'black-white', ['U01', 'U02']);
+  const row = w.s.eve.log.find((e) => e.k === 'game');
+  assert.equal(row.alive, 2, '게임 기록에 그때 살아 있던 사람 수가 남는다');
+  assert.equal(w.pub.eve.card, undefined, '결과 화면에서는 아직 보내지 않는다(결과를 먼저 본다)');
+  assert.equal(w.cmd('result.close').ok, true);
+  await w.idle(2000);
+  const card = w.pub.eve.card;
+  assert.ok(card, '대기실로 돌아오면 보낸다');
+  const phoneCard = w.phone('U01').session.pub.eve.card;
+  assert.deepEqual(phoneCard, card, '폰도 같은 재료를 받는다');
+  const sc = computeScorecard(phoneCard);
+  const winner = res.rankings.find((r) => r.rank === 1).ids[0];
+  assert.equal(sc.champ, winner);
+  assert.equal(sc.rounds.length, 1);
+  assert.equal(sc.rounds[0].main.role, 'final', '둘이 남아 둘이 한 게임은 결승');
+  assert.deepEqual(sc.people.map((p) => p.place), [1, 2, 3], '손으로 먼저 탈락한 사람이 3위');
+  assert.equal(w.cmd('eve.in', { uid: res.eliminated[0] }).ok, true);   // 되살리면 다시 둘이 살아 있다
+  await w.idle(1000);
+  assert.equal(w.pub.eve.card, undefined, '되살려서 둘이 되면 다시 없다');
+  assert.deepEqual(w.log, [], '엔진 오류 기록');
+  assert.deepEqual(w.mismatches(), []);
+});
