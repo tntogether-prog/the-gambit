@@ -19,6 +19,12 @@ export const CONFIG = {
 
   room: { codeLen: 5 },
 
+  // 잠금: 공용 화면은 관리자 화면(admin.html)에서 만든 일회용 코드로 허락받은 기기에서만 열린다.
+  // codeLen(일회용 코드 글자 수)은 방 코드(room.codeLen)와 달라야 한다. 첫 화면의 코드 칸이 글자 수로 둘을 가른다.
+  // codeMs(코드를 쓸 수 있는 시간 10분)는 15분을 넘길 수 없고, grantMs(허락 기간 24시간)는 서버 규칙에도 적혀 있다.
+  // 바꾸려면 rules/database.rules.json의 900000, 86400000과 core/policy.js의 CODE_MAX_MS, GRANT_MS도 함께 바꾸고 규칙을 다시 게시한다.
+  lock: { codeLen: 6, codeMs: 600000, grantMs: 86400000, warnMs: 3600000 },   // warnMs: 허락이 이만큼 남으면 공용 화면 위쪽에 알린다
+
   engine: {
     confirmMs: 300,          // 순서가 승패를 가르는 입력과 마감을 확정하기 전에 기다리는 시간
     reconnectGraceMs: 1000,  // 공용 화면이 다시 연결된 뒤 밀린 입력을 받기 위해 기다리는 시간

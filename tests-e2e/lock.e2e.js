@@ -1,0 +1,243 @@
+// 잠금 흐름을 실제 브라우저로 확인한다. 로컬 시험 서버를 실제 서버처럼 잠가서(--lock과 같다) 돌린다.
+//  - 첫 화면에는 코드 칸 하나뿐이고, 허락받지 않은 기기는 공용 화면 주소를 직접 쳐도 첫 화면으로 돌아온다(방도 생기지 않는다).
+//  - 관리자 화면에서 일회용 코드를 만들고, 노트북의 첫 화면에 넣으면 그 노트북이 공용 화면이 된다. 같은 코드는 두 번 못 쓴다.
+//  - 참가자는 공용 화면에 뜬 방 코드를 같은 칸에 넣어 들어온다. 틀린 코드는 어느 쪽이든 같은 말만 듣는다.
+//  - 관리자가 끊으면 공용 화면에 알림이 뜨고 새 참가자는 못 들어온다. 새 코드를 받으면 같은 방을 이어 연다.
+//  - 허락이 한 시간 안으로 남으면 공용 화면 위쪽에 남은 시간이 보인다.
+//  - 연결 점검 화면은 허락받은 기기에서 끝까지 통과하고, 허락받지 않은 기기에서는 이유를 말하고 멈춘다.
+// 실제 서버의 구글 로그인 자리는 시험 서버의 관리자 열쇠가 대신한다. 구글 로그인과 실제 Firebase 규칙은 올린 주소에서 직접 봐야 한다.
+//   node tests-e2e/lock.e2e.js        SHOTS=폴더 CHROME=크롬경로 로 바꿀 수 있다
+
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { chromium } from 'playwright-core';
+import { startRelay } from '../server/relay.js';
+
+const SHOTS = process.env.SHOTS || null;
+const SCALE = Number(process.env.SHOT_SCALE) || 1;
+const KEY = 'e2e-admin-key';
+const started = Date.now();
+const log = (...a) => console.log(`[${((Date.now() - started) / 1000).toFixed(1).padStart(5)}초]`, ...a);
+const relay = await startRelay({ port: 0, quiet: true, lock: true, adminKey: KEY });
+const base = `http://127.0.0.1:${relay.port}`;
+const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
+const errors = [];
+const watch = (page, tag) => {
+  page.on('pageerror', (e) => errors.push(`${tag}: ${e.message}`));
+  page.on('console', (m) => { if (m.type() === 'error' && !/403 \(Forbidden\)|PERMISSION_DENIED/.test(m.text())) errors.push(`${tag} console: ${m.text()}`); });   // 거절(403, 틀린 관리자 열쇠)은 이 시험이 일부러 일으킨다
+};
+if (SHOTS) await mkdir(SHOTS, { recursive: true });
+let shotNo = 0;
+const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${String(++shotNo).padStart(2, '0')}-${name}.png` }); };
+const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: SCALE };
+const LAPTOP = { viewport: { width: 1366, height: 768 }, deviceScaleFactor: SCALE };
+const rooms = () => Object.keys((relay.hub.root || {}).rooms || {});
+const enter = async (page, code) => { await page.fill('#enter input', code); await page.click('#enter button'); };
+
+try {
+  // ----- 1. 허락받지 않은 노트북 -----
+  const laptop = await (await browser.newContext(LAPTOP)).newPage();
+  watch(laptop, '노트북');
+  await laptop.goto(`${base}/index.html`);
+  await laptop.waitForSelector('#enter input');
+  assert.equal(await laptop.locator('a, button').count(), 1, '첫 화면에는 "들어가기" 버튼 하나뿐이다(공용 화면 열기도, 다른 화면으로 가는 링크도 없다)');
+  assert.equal(await laptop.locator('#enter input').count(), 1, '코드 칸은 하나다');
+  await shot(laptop, '노트북-첫-화면');
+
+  for (const path of ['host.html', 'host.html?new=1', 'host.html?room=ABCDE']) {
+    await laptop.goto(`${base}/${path}`);
+    await laptop.waitForURL(/index\.html$/);
+    await laptop.waitForSelector('#enter input');
+  }
+  assert.deepEqual(rooms(), [], '허락받지 않은 기기가 공용 화면 주소를 직접 쳐도 방이 생기지 않는다');
+  log('허락받지 않은 노트북: 공용 화면 주소를 직접 쳐도 첫 화면으로 돌아옴');
+
+  await enter(laptop, 'zzzzzz');                                   // 없는 일회용 코드(여섯 글자)
+  await laptop.waitForSelector('h1:has-text("들어갈 수 없습니다")');
+  const deniedText = (await laptop.textContent('main')).replace(/\s+/g, ' ').trim();
+  await shot(laptop, '노트북-틀린-코드');
+  await laptop.click('a:has-text("코드 다시 넣기")');
+  await laptop.waitForSelector('#enter input');
+  await enter(laptop, 'zzzzz');                                    // 없는 방 코드(다섯 글자)
+  await laptop.waitForSelector('h1:has-text("들어갈 수 없습니다")');
+  assert.equal((await laptop.textContent('main')).replace(/\s+/g, ' ').trim(), deniedText, '틀린 코드는 어느 쪽이든 같은 말만 보여 준다');
+  assert.deepEqual(rooms(), []);
+
+  // ----- 2. 관리자 화면에서 코드 만들기 -----
+  const admin = await (await browser.newContext(PHONE)).newPage();
+  watch(admin, '관리자');
+  await admin.goto(`${base}/admin.html`);
+  await admin.waitForSelector('button:has-text("Google 계정으로 로그인")');
+  await shot(admin, '관리자-로그인');
+  await admin.goto(`${base}/admin.html?key=wrong-key`);
+  await admin.waitForSelector('button:has-text("Google 계정으로 로그인")');
+  assert.equal(await admin.locator('[data-act=make]').count(), 0, '열쇠가 틀리면 관리자 화면이 열리지 않는다');
+  await admin.goto(`${base}/admin.html?key=${KEY}`);
+  await admin.waitForSelector('button:has-text("일회용 코드 만들기")');
+  assert.match(await admin.textContent('main'), /지금 허락된 기기가 없습니다/);
+  await shot(admin, '관리자-처음');
+  await admin.click('button:has-text("일회용 코드 만들기")');
+  await admin.waitForSelector('[data-code]');
+  const code1 = (await admin.textContent('[data-code]')).trim();
+  assert.match(code1, /^[A-Z2-9]{6}$/, '일회용 코드는 여섯 글자다');
+  assert.match(await admin.textContent('main'), /(9분 \d+초|10분 0초) 안에 한 번만 쓸 수 있습니다/);
+  await shot(admin, '관리자-코드');
+  log(`관리자 화면: 일회용 코드 ${code1}`);
+
+  // ----- 3. 노트북에 코드를 넣어 공용 화면으로 -----
+  await laptop.goto(`${base}/index.html`);
+  await laptop.waitForSelector('#enter input');
+  await laptop.fill('#enter input', code1.toLowerCase());          // 소문자로 넣어도 된다
+  await shot(laptop, '노트북-코드-넣기');
+  await laptop.click('#enter button');
+  await laptop.waitForSelector('.pill.ok:has-text("이 기기는 공용 화면으로 허락되었습니다")');
+  assert.match(await laptop.textContent('main'), /내일 \d\d:\d\d까지 · 그 전에 관리자가 끊을 수 있습니다/);
+  await shot(laptop, '노트북-허락됨');
+  await admin.waitForSelector('.admin-dev');
+  assert.match(await admin.textContent('.toast'), /코드가 쓰였습니다/);
+  assert.equal(await admin.locator('[data-code]').count(), 0, '쓰인 코드는 관리자 화면에서 사라진다');
+  await shot(admin, '관리자-코드-쓰임');
+
+  // 같은 코드를 다른 기기가 넣으면 안 된다.
+  const other = await (await browser.newContext(LAPTOP)).newPage();
+  watch(other, '다른 기기');
+  await other.goto(`${base}/index.html`);
+  await enter(other, code1);
+  await other.waitForSelector('h1:has-text("들어갈 수 없습니다")');
+  await other.goto(`${base}/host.html`);
+  await other.waitForURL(/index\.html$/);
+  assert.equal(await admin.locator('.admin-dev').count(), 1, '허락된 기기는 여전히 하나다');
+  log('같은 코드를 다른 기기가 넣으면 거절됨');
+
+  await laptop.click('a:has-text("공용 화면 열기")');
+  await laptop.waitForSelector('.code.xl');
+  const room = (await laptop.textContent('.code.xl')).trim();
+  assert.deepEqual(rooms(), [room]);
+  assert.equal(await laptop.locator('.topbar .pill.hot, .pill.hot:has-text("허락")').count(), 0, '허락이 넉넉히 남았을 때는 남은 시간을 띄우지 않는다');
+  await shot(laptop, '공용-화면-대기실');
+  await admin.waitForSelector('.admin-dev .pill.ok:has-text("공용 화면 켜짐")');
+  const devText = (await admin.textContent('.admin-dev')).replace(/\s+/g, ' ');
+  assert.match(devText, /크롬 · 리눅스/);
+  assert.match(devText, new RegExp(`오늘 \\d\\d:\\d\\d에 허락 · 방 ${room} · (23시간 \\d+분|24시간 \\d+분) 남음`));
+  await shot(admin, '관리자-허락한-기기');
+  log(`공용 화면이 열림: 방 ${room}`);
+
+  // ----- 4. 참가자는 같은 칸에 방 코드를 넣는다 -----
+  const phone = await (await browser.newContext(PHONE)).newPage();
+  watch(phone, '폰');
+  await phone.goto(`${base}/`);
+  await phone.waitForSelector('#enter input');
+  await shot(phone, '폰-첫-화면');
+  await enter(phone, room);
+  await phone.waitForSelector('form[data-form=name] input');
+  await phone.fill('form[data-form=name] input', '가온');
+  await phone.click('form[data-form=name] button');
+  await laptop.waitForSelector('text=가온');
+  await phone.goto(`${base}/play.html`);                           // 코드 없이 참가 화면 주소를 치면 첫 화면으로 간다
+  await phone.waitForURL(/index\.html\?code=1$/);
+  await phone.goto(`${base}/host.html`);                           // 폰에서 공용 화면 주소를 쳐도 마찬가지
+  await phone.waitForURL(/index\.html$/);
+  log('참가자: 첫 화면의 코드 칸에 방 코드를 넣어 입장');
+
+  // ----- 5. 연결 점검 -----
+  const check = await laptop.context().newPage();                  // 허락받은 노트북과 같은 브라우저
+  watch(check, '점검');
+  await check.goto(`${base}/check.html`);
+  await check.click('button:has-text("점검 시작")');
+  await check.waitForFunction(() => window.__check, null, { timeout: 90000 });
+  const result = await check.evaluate(() => window.__check);
+  for (const s of result.steps) console.log(`        ${s.state === 'ok' ? '통과' : s.state.padEnd(4)}  ${s.label}${s.note ? `  — ${s.note}` : ''}`);
+  assert.equal(result.ok, true, '허락받은 기기에서는 연결 점검이 끝까지 통과한다');
+  assert.match(result.steps.find((s) => s.label.includes('허락되어 있는지')).note, /허락 2[34]시간 \d+분 남음/);
+  assert.equal(result.steps.find((s) => s.label === '허락받지 않은 기기는 방을 만들 수 없음').note, '', '잠근 서버에서는 실제로 거절되는지 확인한다');
+  if (SHOTS) await check.screenshot({ path: `${SHOTS}/${String(++shotNo).padStart(2, '0')}-연결-점검-허락받은-기기.png`, fullPage: true });
+  await check.close();
+  assert.deepEqual(rooms(), [room], '점검용 방은 지워지고 공용 화면의 방만 남는다');
+  assert.equal(relay.hub.root.hosts[Object.keys(relay.hub.root.hosts)[0]].room, room, '점검이 끝나면 허락 기록의 방 표시가 원래대로 돌아온다');
+
+  await other.goto(`${base}/check.html`);
+  await other.click('button:has-text("점검 시작")');
+  await other.waitForFunction(() => window.__check, null, { timeout: 90000 });
+  const refused = await other.evaluate(() => window.__check);
+  assert.equal(refused.ok, false);
+  assert.match(refused.steps.find((s) => s.state === 'fail').note, /이 기기는 공용 화면으로 허락되어 있지 않습니다/);
+  assert.ok(refused.steps.slice(-1)[0].state === 'skip', '허락이 없으면 뒤 단계는 건너뛴다');
+  if (SHOTS) await other.screenshot({ path: `${SHOTS}/${String(++shotNo).padStart(2, '0')}-연결-점검-허락-없는-기기.png`, fullPage: true });
+  assert.deepEqual(rooms(), [room]);
+  log('연결 점검: 허락받은 기기는 통과, 허락 없는 기기는 이유를 말하고 멈춤');
+
+  // ----- 6. 허락이 한 시간 안으로 남으면 공용 화면에 남은 시간이 보인다 -----
+  const hostUid = relay.hub.root.rooms[room].meta.hostUid;
+  const full = relay.hub.root.hosts[hostUid].until;
+  relay.hub.seed(`hosts/${hostUid}/until`, Date.now() + 25 * 60000);
+  await laptop.waitForSelector('.pill.hot:has-text("허락 2")');
+  assert.match(await laptop.textContent('.pill.hot'), /허락 2[45]분 \d+초 남음/);
+  await shot(laptop, '공용-화면-허락-곧-끝남');
+  relay.hub.seed(`hosts/${hostUid}/until`, full);
+  await laptop.waitForSelector('.pill.hot', { state: 'detached' });
+
+  // ----- 7. 관리자가 끊는다 -----
+  await admin.click('button:has-text("지금 끊기")');
+  await admin.waitForSelector('text=이 기기를 끊을까요?');
+  await shot(admin, '관리자-끊기-확인');
+  await admin.click('button:has-text("취소")');
+  assert.equal(await admin.locator('.admin-dev').count(), 1);
+  await admin.click('button:has-text("지금 끊기")');
+  await admin.click('.admin-dev button.danger:has-text("끊기"):not(:has-text("지금"))');
+  await admin.waitForSelector('text=지금 허락된 기기가 없습니다');
+  await laptop.waitForSelector('.banner.bad:has-text("공용 화면 허락이 끝나")');
+  await shot(laptop, '공용-화면-끊김');
+  assert.equal(relay.hub.root.hostCodes, undefined, '끊으면 그 기기가 쓴 코드도 지워진다');
+
+  const late = await (await browser.newContext(PHONE)).newPage();
+  watch(late, '늦은 폰');
+  await late.goto(`${base}/`);
+  await enter(late, room);
+  await late.waitForSelector('h1:has-text("들어갈 수 없습니다")');
+  await shot(late, '폰-끊긴-방');
+  await other.goto(`${base}/index.html`);
+  await enter(other, code1);                                       // 끊긴 뒤에는 예전 코드가 어디서도 안 통한다
+  await other.waitForSelector('h1:has-text("들어갈 수 없습니다")');
+  log('관리자가 끊음: 공용 화면에 알림, 새 참가자와 예전 코드는 거절');
+
+  // ----- 8. 새 코드를 받아 같은 방을 이어 연다 -----
+  await laptop.click('.banner.bad a');
+  await laptop.waitForSelector('#enter input');                    // 허락이 끊긴 기기의 첫 화면은 다시 코드 칸이다
+  await admin.click('button:has-text("일회용 코드 만들기")');
+  await admin.waitForSelector('[data-code]');
+  const code2 = (await admin.textContent('[data-code]')).trim();
+  assert.notEqual(code2, code1);
+  await enter(laptop, code2);
+  await laptop.waitForSelector('a:has-text("공용 화면 열기")');
+  await laptop.click('a:has-text("공용 화면 열기")');
+  await laptop.waitForSelector('a:has-text("이어서 열기")');
+  await laptop.click('a:has-text("이어서 열기")');
+  await laptop.waitForSelector('.code.xl');
+  assert.equal((await laptop.textContent('.code.xl')).trim(), room, '같은 방을 이어서 연다');
+  await laptop.waitForSelector('text=가온');
+  assert.equal(await laptop.locator('.banner.bad').count(), 0);
+  await late.goto(`${base}/`);
+  await enter(late, room);
+  await late.waitForSelector('form[data-form=name] input');
+  assert.deepEqual(rooms(), [room]);
+  log('새 코드를 받아 같은 방을 이어서 엶');
+
+  // ----- 9. 코드 없애기, 관리자 화면 나가기 -----
+  await admin.click('button:has-text("일회용 코드 만들기")');
+  await admin.waitForSelector('[data-code]');
+  const code3 = (await admin.textContent('[data-code]')).trim();
+  await admin.click('button:has-text("이 코드 없애기")');
+  await admin.waitForSelector('button:has-text("일회용 코드 만들기")');
+  await other.goto(`${base}/index.html`);
+  await enter(other, code3);
+  await other.waitForSelector('h1:has-text("들어갈 수 없습니다")');
+  await admin.click('button:has-text("로그아웃")');
+  await admin.waitForSelector('button:has-text("Google 계정으로 로그인")');
+  log('코드 없애기와 로그아웃');
+
+  assert.deepEqual(errors, [], '브라우저 오류가 없어야 한다');
+  console.log('잠금 흐름: 코드 없이는 첫 화면뿐, 일회용 코드로 허락, 방 코드로 참가, 끊기와 다시 허락, 연결 점검까지 확인');
+} finally {
+  await browser.close();
+  await relay.close();
+}

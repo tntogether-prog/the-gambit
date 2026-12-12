@@ -11,15 +11,13 @@
   <div id="app">
     <main class="center-page">
       <h1>바보 중에 젤 똑똑이</h1>
-      <p class="hint">공용 화면 한 대와 각자의 폰으로 하는 두뇌 게임</p>
-      <form class="stack" action="play.html" method="get">
-        <label>방 코드<input name="room" inputmode="latin" autocapitalize="characters" autocomplete="off" maxlength="8" placeholder="공용 화면의 코드" required></label>
-        <button class="btn primary wide">참가하기</button>
+      <form class="stack" id="enter" action="play.html" method="get">
+        <label>코드<input name="room" inputmode="latin" autocapitalize="characters" autocomplete="off" maxlength="8" placeholder="받은 코드를 넣으세요" style="text-transform:uppercase" required></label>
+        <button class="btn primary wide">들어가기</button>
       </form>
-      <a class="btn wide" style="max-width:22em" href="host.html">공용 화면 열기</a>
-      <p class="hint">공용 화면은 모두가 볼 수 있는 기기(iPad 등) 한 대에서만 엽니다</p>
-      <p class="hint"><a href="bots.html" style="color:inherit">연습 상대 들여보내기 (혼자 시험할 때)</a> · <a href="check.html" style="color:inherit">연결 점검</a></p>
+      <p class="hint">코드를 받은 사람만 들어올 수 있습니다</p>
     </main>
   </div>
+  <script type="module" src="ui/index-app.js"></script>
 </body>
 </html>

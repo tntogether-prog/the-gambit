@@ -1,5 +1,6 @@
 // 로컬 시험 서버. Firebase 없이 같은 와이파이 안에서 앱을 돌려 볼 때 쓴다.
-//   node server/relay.js        → http://이컴퓨터주소:8080 을 공용 화면과 폰에서 연다
+//   node server/relay.js        → http://이컴퓨터주소:8080 을 공용 화면과 폰에서 연다 (잠금 없음: 누구나 host.html로 공용 화면을 연다)
+//   node server/relay.js --lock → 실제 서버처럼 잠근다. 켤 때 나오는 관리자 주소(admin.html?key=…)에서 일회용 코드를 만들어 쓴다
 // 페이지 파일을 내주고, Firebase 실시간 DB와 같은 방식으로 동작하는 메모리 서버(core/hub-memory.js)를 연결해 준다.
 // 주의: 로그인 확인이 없다(접속자가 자기 식별값을 직접 정한다). 시험과 비상용이며, 서버를 끄면 방도 사라진다.
 
@@ -13,8 +14,9 @@ import { MemoryHub } from '../core/hub-memory.js';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.md': 'text/plain; charset=utf-8' };
 
-export function startRelay({ port = 8080, host = '0.0.0.0', quiet = false, files = {} } = {}) {   // files: 특정 경로를 다른 내용으로 내준다(테스트용)
-  const hub = new MemoryHub();
+// files: 특정 경로를 다른 내용으로 내준다(테스트용). lock: 실제 서버처럼 허락받은 기기만 방을 만든다. adminKey: 잠갔을 때 관리자 화면을 여는 열쇠
+export function startRelay({ port = 8080, host = '0.0.0.0', quiet = false, files = {}, lock = false, adminKey = null } = {}) {
+  const hub = new MemoryHub({ autoGrant: !lock });
   const streams = new Map();          // 접속 번호 → 열려 있는 이벤트 통로
   const waiting = new Map();          // 통로가 열리기 전에 생긴 이벤트
   const orphanTimers = new Map();
@@ -97,6 +99,14 @@ export function startRelay({ port = 8080, host = '0.0.0.0', quiet = false, files
         req.on('close', () => drop(cid));                                   // 통로가 닫히면 끊긴 것으로 본다
         return undefined;
       }
+      if (url.pathname === '/api/admin' && req.method === 'POST') {            // 실제 서버의 구글 로그인 대신: 열쇠가 맞으면 이 접속자를 관리자로 적는다
+        const { cid, key } = await readBody(req);
+        const client = hub.clients.get(String(cid));
+        if (!client) return json(res, 409, { error: 'NOT_CONNECTED' });
+        if (!lock || !adminKey || key !== adminKey) return json(res, 403, { error: 'PERMISSION_DENIED' });
+        hub.seed(`admins/${client.uid}`, true);
+        return json(res, 200, { ok: true, uid: client.uid });
+      }
       if (url.pathname === '/api/op' && req.method === 'POST') {
         const m = await readBody(req);
         try { return json(res, 200, { ok: true, ...handleOp(m) }); } catch (err) {
@@ -129,6 +139,8 @@ export function startRelay({ port = 8080, host = '0.0.0.0', quiet = false, files
       if (!quiet) {
         const addrs = Object.values(os.networkInterfaces()).flat().filter((n) => n && n.family === 'IPv4' && !n.internal).map((n) => `http://${n.address}:${actual}`);
         console.log(`로컬 시험 서버가 켜졌습니다.\n  이 컴퓨터: http://localhost:${actual}\n  같은 와이파이의 다른 기기: ${addrs.join(', ') || '(주소를 찾지 못했습니다)'}`);
+        if (lock) console.log(`  잠금 켜짐. 관리자 화면: http://localhost:${actual}/admin.html?key=${adminKey}`);
+        else console.log(`  잠금 없음. 공용 화면: http://localhost:${actual}/host.html (실제 서버처럼 잠그려면 --lock)`);
       }
       resolve({ port: actual, hub, close: () => new Promise((done) => { clearInterval(beat); for (const res of streams.values()) res.end(); for (const m of muxes.values()) m.res.end(); server.close(() => done()); server.closeAllConnections?.(); }) });
     });
@@ -136,5 +148,6 @@ export function startRelay({ port = 8080, host = '0.0.0.0', quiet = false, files
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  startRelay({ port: Number(process.env.PORT) || 8080 });
+  const lock = process.argv.includes('--lock');
+  startRelay({ port: Number(process.env.PORT) || 8080, lock, adminKey: lock ? (process.env.ADMIN_KEY || Math.random().toString(36).slice(2, 10)) : null });
 }

@@ -1,7 +1,7 @@
 // 참가자 폰 쪽 연결. 자기 화면에 필요한 것만 읽고, 누른 것은 입력함(inbox)에만 쓴다.
 
 import { SERVER_TS, pushId } from './util.js';
-import { P, unpack } from './room.js';
+import { P, unpack, isDenied } from './room.js';
 
 export class PlayerSession {
   constructor({ conn, code, sched, onChange = () => {}, ackTimeoutMs = 8000, giveUpMs = 25000 }) {
@@ -21,7 +21,8 @@ export class PlayerSession {
   /** 로그인하고 방이 있는지, 이미 입장한 적이 있는지 확인한다. */
   async open() {
     this.uid = await this.conn.signIn();
-    const meta = await this.conn.get(P.meta(this.code));
+    let meta = null;
+    try { meta = await this.conn.get(P.meta(this.code)); } catch (err) { if (!isDenied(err)) throw err; }   // 공용 화면의 허락이 끝난 방은 서버가 읽기를 거절한다. 없는 방과 똑같이 다룬다
     if (!meta) return { exists: false, registered: false };
     const mine = await this.conn.get(`${P.players(this.code)}/${this.uid}`);
     this.registered = !!mine;

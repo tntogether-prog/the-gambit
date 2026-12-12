@@ -16,7 +16,7 @@ let conn = null, session = null, code = '';
 
 async function boot() {
   code = normalizeCode(new URLSearchParams(location.search).get('room') || '');
-  if (!code) { ui.stage = 'code'; return render(); }
+  if (!code) { ui.stage = 'code'; render(); location.replace('index.html?code=1'); return; }   // 코드는 첫 화면 한곳에서만 받는다
   ui.stage = 'connecting';
   render();
   setTimeout(() => { if (ui.stage === 'connecting') { ui.slow = true; render(); } }, 8000);
@@ -92,10 +92,8 @@ function shell(body) {
 
 function html() {
   if (ui.stage === 'boot' || ui.stage === 'connecting') return shell(`<main class="center-page"><h1>바보 중에 젤 똑똑이</h1><p class="hint">방 ${esc(code)}에 연결하는 중…</p>${ui.slow ? '<p class="hint bad">연결이 오래 걸립니다. 인터넷 연결을 확인해 주세요.</p>' : ''}</main>`);
-  if (ui.stage === 'code') return shell(`<main class="center-page"><h1>바보 중에 젤 똑똑이</h1>
-    <form data-form="code" class="stack"><label>방 코드<input name="code" inputmode="latin" autocapitalize="characters" autocomplete="off" maxlength="8" placeholder="공용 화면의 코드" required></label>
-    <button class="btn primary wide">들어가기</button></form></main>`);
-  if (ui.stage === 'noroom') return shell(`<main class="center-page"><h1>방을 찾을 수 없습니다</h1><p>코드 <b class="code">${esc(code)}</b> 을(를) 다시 확인해 주세요.</p><a class="btn primary" href="play.html">코드 다시 입력</a></main>`);
+  if (ui.stage === 'code') return shell(`<main class="center-page"><p class="hint">첫 화면으로 가는 중…</p></main>`);
+  if (ui.stage === 'noroom') return shell(`<main class="center-page"><h1>들어갈 수 없습니다</h1><p>맞는 코드가 아니거나 이미 끝난 코드입니다.</p><a class="btn primary" href="index.html?code=1">코드 다시 넣기</a></main>`);
   if (ui.stage === 'error') return shell(`<main class="center-page"><h1>연결 실패</h1><p>${esc(ui.error)}</p><a class="btn primary" href="${esc(location.href)}">다시 시도</a></main>`);
   if (ui.stage === 'name') return shell(`<main class="center-page"><h1>방 ${esc(code)}</h1>
     <form data-form="name" class="stack"><label>닉네임<input name="name" maxlength="${CONFIG.engine.nameMax}" autocomplete="off" placeholder="${CONFIG.engine.nameMax}자까지" required></label>
@@ -271,11 +269,6 @@ app.addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const form = ev.target;
   const data = new FormData(form);
-  if (form.getAttribute('data-form') === 'code') {
-    const next = normalizeCode(data.get('code'));
-    if (next) location.href = `play.html?room=${next}`;
-    return;
-  }
   if (form.getAttribute('data-form') === 'name') {
     ui.busyName = true; ui.error = null; render();
     try {

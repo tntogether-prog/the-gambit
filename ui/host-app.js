@@ -4,33 +4,53 @@ import { CONFIG } from '../config.js';
 import { connect, transportName } from '../core/transport.js';
 import { HostEngine, problemWith, majorityOf } from '../core/engine.js';
 import { GAMES, GAME_LIST } from '../core/registry.js';
-import { createRoom, P } from '../core/room.js';
+import { createRoom, P, L, GRANT_HINT, readGrant, claimHost } from '../core/room.js';
 import { normalizeCode } from '../core/util.js';
-import { morph, esc, attr, timer, startTicker, keepAwake, browserSched, resultHtml, BUILD } from './dom.js';
+import { morph, esc, attr, timer, startTicker, keepAwake, browserSched, resultHtml, deviceLabel, leftText, BUILD } from './dom.js';
 import { speech, primeSpeech, toggleSpeech, say, sayAll, stopReading, isReading } from './speech.js';
 import { VIEWS } from './views.js';
 import { qrSvg } from './qr.js';
 
 const app = document.getElementById('app');
-const ui = { stage: 'boot', error: null, online: {}, confirm: null, toast: null, awake: false, saved: null, openLog: null };
+const ui = { stage: 'boot', error: null, online: {}, confirm: null, toast: null, awake: false, saved: null, grant: null, openLog: null };
 let conn = null, engine = null, code = '';
 
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* 저장이 막힌 브라우저 */ } },
+  del(k) { try { localStorage.removeItem(k); } catch { /* 무시 */ } },
 };
 
 async function boot() {
   const params = new URLSearchParams(location.search);
   code = normalizeCode(params.get('room') || '');
+  const key = normalizeCode(params.get('key') || '');         // 첫 화면에서 넣은 일회용 코드
   ui.saved = store.get('gambit.host.room');
-  if (!code && !params.has('new') && ui.saved) { ui.stage = 'choose'; return render(); }
   ui.stage = 'connecting';
   render();
   setTimeout(() => { if (ui.stage === 'connecting') { ui.slow = true; render(); } }, 8000);
   try {
     conn = await connect(CONFIG);
     await conn.signIn();
+    // 잠금: 공용 화면은 관리자가 만든 일회용 코드로 허락받은 기기에서만 열린다. 판정은 서버 규칙이 하고, 여기서는 안내만 고른다.
+    if (key) {
+      const got = await claimHost(conn, key, { grantMs: CONFIG.lock.grantMs, label: deviceLabel() });
+      if (!got) { ui.stage = 'denied'; return render(); }
+      store.set(GRANT_HINT, String(got.until));
+      location.replace('index.html');                           // 첫 화면이 "허락되었습니다" 안내를 보여 준다
+      return undefined;
+    }
+    const grant = await readGrant(conn);
+    if (grant.state === 'none') {
+      const had = store.get(GRANT_HINT);
+      store.del(GRANT_HINT);
+      if (!had) { location.replace('index.html'); return undefined; }   // 허락받은 적 없는 기기에는 이런 화면이 있다는 것도 보이지 않게 한다
+      ui.stage = 'ended';
+      return render();
+    }
+    ui.grant = grant;                                            // 'legacy'는 서버에 옛 규칙이 게시되어 있는 동안만 나온다(그때는 서버도 막지 않는다)
+    if (grant.state === 'ok') store.set(GRANT_HINT, String(grant.until));
+    if (!code && !params.has('new') && ui.saved) { ui.stage = 'choose'; return render(); }
     if (!code) {
       code = await createRoom(conn, { len: CONFIG.room.codeLen });
       history.replaceState(null, '', `?room=${code}`);
@@ -43,6 +63,7 @@ async function boot() {
       render();
     });
     setInterval(watchAway, 1000);
+    watchGrant();
     ui.stage = 'run';
     window.__engine = engine;                           // 점검용
   } catch (err) {
@@ -53,6 +74,34 @@ async function boot() {
       : `연결하지 못했습니다: ${err && err.message ? err.message : err}`;
   }
   render();
+}
+
+/**
+ * 허락 지켜보기. 관리자가 끊거나 기간이 끝나면 서버가 이 화면의 기록을 거절하므로, 바로 알 수 있게 위쪽에 알린다.
+ * 관리자 화면의 "허락한 기기" 목록에 보이도록 지금 연 방과 켜져 있다는 표시도 적어 둔다(끊기면 서버가 표시를 지운다).
+ */
+function watchGrant() {
+  if (!ui.grant || ui.grant.state !== 'ok') return;
+  const path = L.host(conn.uid);
+  conn.onValue(path, (g) => {
+    ui.grant = g && typeof g.until === 'number' ? { state: 'ok', until: g.until } : { state: 'gone' };
+    if (ui.grant.state === 'ok') store.set(GRANT_HINT, String(g.until)); else store.del(GRANT_HINT);
+    render();
+  }, () => {});
+  conn.set(`${path}/room`, code).catch(() => {});
+  conn.onConnection((on) => {
+    if (!on) return;
+    conn.onDisconnectSet(`${path}/on`, null);
+    conn.set(`${path}/on`, true).catch(() => {});
+  });
+  setInterval(() => { const left = grantLeft(); if (left !== null && left <= CONFIG.lock.warnMs) render(); }, 15000);   // 남은 시간 표시와 "끝났습니다" 안내가 제때 바뀌게
+}
+/** 허락이 얼마나 남았는지. 잠금이 없는 서버(옛 규칙, 잠금 없는 시험 서버)에서는 null. */
+function grantLeft() {
+  const g = ui.grant;
+  if (!g || g.state === 'legacy') return null;
+  if (g.state === 'gone') return 0;
+  return g.until > Date.now() + 3650 * 86400000 ? null : Math.max(0, g.until - conn.serverNow());
 }
 
 /**
@@ -134,13 +183,17 @@ function html() {
   if (ui.stage === 'choose') return `<main class="center-page"><h1>바보 중에 젤 똑똑이</h1>
     <p>이 브라우저에서 열었던 방 <b class="code">${esc(ui.saved)}</b> 이(가) 있습니다.</p>
     <div class="row"><a class="btn primary" href="?room=${esc(ui.saved)}">이어서 열기</a><a class="btn" href="?new=1">새 방 만들기</a></div></main>`;
+  if (ui.stage === 'denied') return `<main class="center-page"><h1>들어갈 수 없습니다</h1><p>맞는 코드가 아니거나 이미 끝난 코드입니다.</p><a class="btn primary" href="index.html?code=1">코드 다시 넣기</a></main>`;
+  if (ui.stage === 'ended') return `<main class="center-page"><h1>공용 화면 허락이 끝났습니다</h1><p>관리자에게 새 코드를 받아 넣어 주세요.</p><a class="btn primary" href="index.html?code=1">코드 넣기</a></main>`;
   if (ui.stage === 'error') return `<main class="center-page"><h1>공용 화면을 열 수 없습니다</h1><p>${esc(ui.error)}</p><div class="row"><a class="btn primary" href="?new=1">새 방 만들기</a><a class="btn" href="index.html">처음으로</a></div></main>`;
   const pub = engine.pub;
   if (!pub) return `<main class="center-page"><p class="hint">방을 불러오는 중…</p></main>`;
   const x = { me: null, now: screenNow(), name: nameOf, local: {}, busy: false };
+  const left = grantLeft();
   const status = [
     `<span class="pill ${engine.connected ? 'ok' : 'bad'}">${engine.connected ? '연결됨' : '연결 끊김'}</span>`,
     engine.lastCommitError ? `<span class="pill bad">기록 실패</span>` : '',
+    left !== null && left > 0 && left <= CONFIG.lock.warnMs ? `<span class="pill hot" title="이 시간이 지나면 이 기기는 공용 화면으로 쓸 수 없습니다. 더 쓰려면 관리자에게 새 코드를 받아 첫 화면에서 넣습니다.">허락 ${leftText(left)} 남음</span>` : '',
     `<span class="pill quiet">${transportName(CONFIG)}</span>`,
     pub.eve ? `<span class="pill ok" title="게임이 끝날 때마다 탈락한 사람과 순위를 이 방에 남기는 중입니다">탈락 기록 중 · 생존 ${pub.roster.filter((r) => !r.out).length}명</span>` : '',
     speech.supported ? `<button class="pill ${speech.on ? 'ok' : 'quiet'} as-btn" data-act="voice" title="공용 화면의 음성 안내를 켜거나 끕니다">음성 안내 ${speech.on ? '켜짐' : '꺼짐'}</button>` : `<span class="pill quiet" title="이 브라우저는 읽어 주기 기능이 없습니다">음성 안내 불가</span>`,
@@ -151,8 +204,9 @@ function html() {
   const overlay = engine.yielded ? `<div class="overlay"><div class="panel center"><h2>이 창은 멈췄습니다</h2><p>같은 방의 공용 화면이 다른 창에서 열렸습니다.</p><a class="btn primary" href="?room=${esc(code)}">이 창에서 다시 맡기</a></div></div>` : '';
   const err = pub.err ? `<div class="banner bad">${esc(pub.err)} ${btn('닫기', 'error.clear', {}, 'small')}</div>` : '';
   const paused = pub.paused ? `<div class="banner hot">일시정지 중입니다. 시간이 멈춰 있습니다.</div>` : '';
+  const ended = left === 0 ? `<div class="banner bad">공용 화면 허락이 끝나 진행이 기록되지 않습니다. 관리자에게 새 코드를 받아 <a href="index.html?code=1" style="color:inherit">첫 화면</a>에서 넣으면 이 방을 이어서 엽니다.</div>` : '';
   const toastHtml = ui.toast ? `<div class="toast">${esc(ui.toast)}</div>` : '';
-  return `${bar}${err}${paused}<main class="stage phase-${pub.phase}">${phaseHtml(pub, x)}</main>${toastHtml}${overlay}`;
+  return `${bar}${ended}${err}${paused}<main class="stage phase-${pub.phase}">${phaseHtml(pub, x)}</main>${toastHtml}${overlay}`;
 }
 
 /** 탈락한 사람 옆에 붙이는 말: 몇 번째 게임에서 탈락했는지. 공용 화면에서 손으로 처리했으면 "직접 처리". */
