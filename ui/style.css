@@ -76,11 +76,11 @@ body.urgent.is-paused::after { display: none; }
 .join-box.has-qr { display: flex; align-items: center; justify-content: center; gap: 2.2em; }
 .join-qr .qr { display: block; width: clamp(9em, 28vh, 16em); height: auto; border-radius: .35em; }   /* 흰 바탕과 빈 테두리는 그림 안에 들어 있다 */
 .join-text { display: flex; flex-direction: column; gap: .2em; min-width: 0; }
-.roster { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5em, 1fr)); gap: .5em; }
-.roster li, .roster .pick { display: flex; align-items: center; gap: .45em; padding: .5em .7em; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); min-width: 0; }
+.roster { display: flex; flex-wrap: wrap; gap: .5em; } .roster > li { flex: 1 0 auto; max-width: 100%; } .roster::after { content: ''; flex: 1000 0 0; }   /* 칸 너비를 이름 길이에 맞춘다(전에는 9.5em 칸이라 "준비"가 붙으면 세 글자부터 잘렸다). 남는 자리는 줄마다 나눠 갖고, 마지막 줄은 늘리지 않는다 */
+.roster li, .roster .pick { display: flex; flex-wrap: wrap; align-items: center; gap: .3em .45em; padding: .5em .7em; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); min-width: 0; }
 .roster .pick { width: 100%; font: inherit; color: inherit; cursor: pointer; } .roster .pick.sel { border-color: var(--blue); background: color-mix(in srgb, var(--blue) 22%, var(--panel)); }
 .roster li:has(.pick) { padding: 0; border: 0; background: none; }
-.roster .who { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.roster .who { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .roster .x { font: inherit; background: none; border: 0; color: var(--dim); cursor: pointer; padding: 0 .3em; } .roster .x.danger { color: var(--red); font-weight: 700; }
 .dot { width: .6em; height: .6em; border-radius: 50%; background: #55607280; display: inline-block; flex: none; } .dot.on { background: var(--mint); }
 .codes, .taps, .ranks { display: flex; flex-direction: column; gap: .3em; }
@@ -920,7 +920,6 @@ main.admin { max-width: 34em; margin: 0 auto; padding: 1em .9em 3em; display: fl
 .admin-uid { align-items: center; max-width: 100%; } .admin-uid .code { font-size: .95em; letter-spacing: .02em; word-break: break-all; user-select: all; }
 
 /* ----- 탈락 기록(저녁 한 판의 기억): 대기실 명단의 생존·탈락, 지난 게임, 게임 고르기 묶음 ----- */
-.roster.eve { grid-template-columns: repeat(auto-fill, minmax(15em, 1fr)); } .roster.eve.outs { grid-template-columns: repeat(auto-fill, minmax(21em, 1fr)); }
 .roster.eve .who { min-width: 3em; }
 /* 탈락 기록 중에는 참가 안내 칸을 작게 줄여 명단과 지난 게임이 한 화면에 들어오게 한다(QR과 방 코드는 그대로 쓸 수 있다) */
 .join-box.compact { padding: .5em 1em; } .join-box.compact.has-qr { gap: 1.4em; } .join-box.compact .join-qr .qr { width: clamp(5.5em, 15vh, 8em); }
