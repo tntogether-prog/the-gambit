@@ -4,7 +4,7 @@
 
 import { CONFIG } from '../config.js';
 import { connect, transportName } from '../core/transport.js';
-import { L, isDenied } from '../core/room.js';
+import { L, isDenied, ADMIN_HINT } from '../core/room.js';
 import { SERVER_TS, randomCode } from '../core/util.js';
 import { morph, esc, leftText, inAppBrowser, BUILD } from './dom.js';
 
@@ -13,6 +13,7 @@ const ui = { stage: 'boot', me: null, error: null, codes: null, hosts: null, bus
 let conn = null;
 const onRelay = transportName(CONFIG) !== 'Firebase';
 const now = () => (conn ? conn.serverNow() : Date.now());
+const hint = (on) => { try { if (on) localStorage.setItem(ADMIN_HINT, '1'); else localStorage.removeItem(ADMIN_HINT); } catch { /* 저장이 막힌 브라우저 */ } };
 
 async function boot() {
   try {
@@ -48,7 +49,8 @@ async function enter(me) {
     ui.stage = 'norules';                                   // 자기 등록 여부를 읽는 것조차 거절되면 서버에 옛 규칙이 게시되어 있는 것이다
     return render();
   }
-  if (!ok) { ui.stage = 'notadmin'; return render(); }
+  if (!ok) { hint(false); ui.stage = 'notadmin'; return render(); }
+  hint(true);                                               // 이 기기의 첫 화면에 "관리자 화면" 버튼이 보이게 한다
   ui.stage = 'run';
   conn.onValue(L.codes, (v) => { noteUsed(v || {}); ui.codes = v || {}; tidy(); render(); }, (err) => { fail(err); render(); });
   conn.onValue(L.hosts, (v) => { ui.hosts = v || {}; tidy(); render(); }, (err) => { fail(err); render(); });
@@ -102,16 +104,14 @@ async function act(name, arg) {
   ui.busy = true; ui.error = null; render();
   try {
     if (name === 'login') await enter(await conn.adminSignIn());
-    else if (name === 'logout') { await conn.adminSignOut(); location.replace(location.pathname); return; }   // 주소에 붙은 것(시험 서버의 열쇠)을 떼고 다시 연다
+    else if (name === 'logout') { hint(false); await conn.adminSignOut(); location.replace(location.pathname); return; }   // 주소에 붙은 것(시험 서버의 열쇠)을 떼고 다시 연다
     else if (name === 'recheck') await enter(ui.me);
     else if (name === 'copy') { await navigator.clipboard.writeText(ui.me.uid); toast('복사했습니다'); }
-    else if (name === 'make') {
-      const map = {};
-      for (const [code, rec] of Object.entries(ui.codes || {})) if (rec && !rec.used) map[L.code(code)] = null;   // 안 쓴 예전 코드는 없앤다. 살아 있는 코드는 한 번에 하나뿐이다
-      const code = randomCode(CONFIG.lock.codeLen);
-      map[L.code(code)] = { exp: now() + CONFIG.lock.codeMs, by: ui.me.uid, at: SERVER_TS };
-      await conn.update(map);
-      ui.shown = code;
+    else if (name === 'make') ui.shown = await makeCode();
+    else if (name === 'self') {                             // 이 기기를 공용 화면으로: 코드를 만들어 이 브라우저의 공용 화면 쪽(익명 접속자)이 바로 쓴다
+      const code = await makeCode();
+      location.href = `host.html?key=${code}&go=1`;
+      return;
     } else if (name === 'drop') {
       const cur = activeCode();
       if (cur) await conn.set(L.code(cur.code), null);
@@ -129,6 +129,16 @@ async function act(name, arg) {
   } catch (err) { fail(err); }
   ui.busy = false;
   render();
+}
+
+/** 일회용 코드를 하나 만든다. 안 쓴 예전 코드는 없앤다(살아 있는 코드는 한 번에 하나뿐이다). */
+async function makeCode() {
+  const map = {};
+  for (const [code, rec] of Object.entries(ui.codes || {})) if (rec && !rec.used) map[L.code(code)] = null;
+  const code = randomCode(CONFIG.lock.codeLen);
+  map[L.code(code)] = { exp: now() + CONFIG.lock.codeMs, by: ui.me.uid, at: SERVER_TS };
+  await conn.update(map);
+  return code;
 }
 
 function toast(text) { ui.toast = text; render(); setTimeout(() => { if (ui.toast === text) { ui.toast = null; render(); } }, 3500); }
@@ -169,7 +179,9 @@ function html() {
         <div class="row"><button class="btn small" data-act="make" ${ui.busy ? 'disabled' : ''}>새 코드 만들기</button><button class="btn small" data-act="drop" ${ui.busy ? 'disabled' : ''}>이 코드 없애기</button></div></div>`
     : `<div class="panel"><h3>공용 화면 열어 주기</h3>
         <button class="btn primary wide" data-act="make" ${ui.busy || !ui.codes ? 'disabled' : ''}>일회용 코드 만들기</button>
-        <p class="hint">공용 화면으로 쓸 기기에서 사이트 주소를 열고, 여기서 만든 코드를 넣으면 그 기기가 공용 화면이 됩니다.</p></div>`;
+        <p class="hint keep">공용 화면으로 쓸 기기에서 사이트 주소를 열고, 여기서 만든 코드를 넣으면 그 기기가 공용 화면이 됩니다.</p></div>`;
+  const selfBox = `<div class="panel"><button class="btn wide" data-act="self" ${ui.busy || !ui.codes ? 'disabled' : ''}>이 기기를 공용 화면으로</button>
+      <p class="hint keep">지금 이 화면을 연 기기를 그대로 공용 화면으로 씁니다. 코드를 옮겨 적지 않아도 됩니다.</p></div>`;
   const hosts = liveHosts();
   const list = hosts.length ? hosts.map((g) => {
     const asking = ui.confirm === g.uid;
@@ -180,7 +192,7 @@ function html() {
         : `<div class="row left"><button class="btn small danger" data-act="ask" data-arg="${esc(g.uid)}">지금 끊기</button></div>`}</div>`;
   }).join('') : `<p class="hint">${ui.hosts ? '지금 허락된 기기가 없습니다.' : '불러오는 중…'}</p>`;
   return `<main class="admin"><div class="admin-head"><h2>관리자</h2><span class="hint">${esc(ui.me.name || '로그인됨')}</span><button class="btn small ghost" data-act="logout">로그아웃</button></div>
-    ${codeBox}<div class="panel"><h3>허락한 기기</h3>${list}</div>${err}
+    ${codeBox}${selfBox}<div class="panel"><h3>허락한 기기</h3>${list}</div>${err}
     <p class="hint center">${esc(transportName(CONFIG))} · 버전 ${BUILD}</p>${toastHtml}</main>`;
 }
 

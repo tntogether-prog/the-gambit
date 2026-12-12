@@ -37,8 +37,8 @@ async function boot() {
       const got = await claimHost(conn, key, { grantMs: CONFIG.lock.grantMs, label: deviceLabel() });
       if (!got) { ui.stage = 'denied'; return render(); }
       store.set(GRANT_HINT, String(got.until));
-      location.replace('index.html');                           // 첫 화면이 "허락되었습니다" 안내를 보여 준다
-      return undefined;
+      if (!params.has('go')) { location.replace('index.html'); return undefined; }   // 첫 화면이 "허락되었습니다" 안내를 보여 준다
+      history.replaceState(null, '', location.pathname);       // 관리자 화면의 "이 기기를 공용 화면으로"에서 왔으면 그대로 공용 화면을 연다
     }
     const grant = await readGrant(conn);
     if (grant.state === 'none') {
