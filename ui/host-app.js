@@ -5,7 +5,7 @@ import { connect, transportName } from '../core/transport.js';
 import { HostEngine, problemWith, majorityOf } from '../core/engine.js';
 import { GAMES, GAME_LIST } from '../core/registry.js';
 import { createRoom, P, L, GRANT_HINT, readGrant, claimHost } from '../core/room.js';
-import { normalizeCode } from '../core/util.js';
+import { normalizeCode, SERVER_TS } from '../core/util.js';
 import { morph, esc, attr, timer, startTicker, keepAwake, browserSched, resultHtml, deviceLabel, leftText, BUILD } from './dom.js';
 import { speech, primeSpeech, toggleSpeech, say, sayAll, stopReading, isReading } from './speech.js';
 import { VIEWS } from './views.js';
@@ -63,6 +63,7 @@ async function boot() {
       render();
     });
     setInterval(watchAway, 1000);
+    setInterval(() => beat(true), CONFIG.room.beatMs || 300000);
     watchGrant();
     ui.stage = 'run';
     window.__engine = engine;                           // 점검용
@@ -96,6 +97,23 @@ function watchGrant() {
   });
   setInterval(() => { const left = grantLeft(); if (left !== null && left <= CONFIG.lock.warnMs) render(); }, 15000);   // 남은 시간 표시와 "끝났습니다" 안내가 제때 바뀌게
 }
+/**
+ * "아직 쓰는 중" 표시. 공용 화면이 켜져 있는 동안 방에 지금 시각과 진행 단계, 게임 이름을 적는다(rooms/{코드}/host/beat).
+ * 관리자 화면은 이 시각부터 오래된 방을 가린다(질문 47). 그래서 게임이 몇 시간 걸려도, 공용 화면이 켜져 있는 한 방은 지워지지 않는다.
+ * 몇 분마다(beatMs) 적고, 그 사이에 단계나 게임이 바뀌면 바로 적는다(관리자 화면의 "대기실 / 게임 중: 네모 세기" 표시가 맞게).
+ * 다른 창에 방을 넘겨준 창(yielded)은 적지 않는다. 쓰기가 거절돼도(허락이 끝남, 관리자가 방을 지움) 화면은 그대로 둔다.
+ */
+let beatKey = null;
+function beat(force = false) {
+  const pub = engine && engine.pub;
+  if (!pub || engine.yielded || ui.stage !== 'run') return;
+  const game = pub.game && GAMES.get(pub.game.id) ? GAMES.get(pub.game.id).meta.name : '';
+  const key = `${pub.phase}|${game}`;
+  if (!force && key === beatKey) return;
+  beatKey = key;
+  conn.set(P.hostBeat(code), { at: SERVER_TS, phase: pub.phase, game }).catch(() => {});
+}
+
 /** 허락이 얼마나 남았는지. 잠금이 없는 서버(옛 규칙, 잠금 없는 시험 서버)에서는 null. */
 function grantLeft() {
   const g = ui.grant;
@@ -145,7 +163,7 @@ function toast(text) { ui.toast = text; render(); setTimeout(() => { if (ui.toas
 const cmd = (type, payload) => `data-cmd='${attr({ type, payload })}'`;
 const btn = (label, type, payload, cls = '', off = false) => `<button class="btn ${cls}" ${off ? 'disabled' : ''} ${cmd(type, payload)}>${label}</button>`;
 
-function render() { morph(app, html()); announce(); readRules(); }
+function render() { morph(app, html()); announce(); readRules(); beat(); }
 
 /**
  * 규칙 안내에 들어오면 게임 설명을 소리 내어 읽는다. 다 읽으면(또는 음성 안내가 꺼져 있거나 이 브라우저가 읽을 수 없으면 바로) 엔진에 알린다.

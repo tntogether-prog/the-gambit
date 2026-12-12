@@ -918,6 +918,14 @@ main.admin { max-width: 34em; margin: 0 auto; padding: 1em .9em 3em; display: fl
 .admin-addr { font-size: 1.15em; letter-spacing: .01em; user-select: all; color: var(--ink); display: flex; flex-wrap: wrap; justify-content: center; } .admin-addr span { white-space: nowrap; }
 .foot-link { color: var(--dim); font-size: .8em; opacity: .7; text-decoration: none; padding: .4em .8em; } .foot-link:hover { opacity: 1; text-decoration: underline; }
 .admin-uid { align-items: center; max-width: 100%; } .admin-uid .code { font-size: .95em; letter-spacing: .02em; word-break: break-all; user-select: all; }
+/* 관리자 화면의 "서버에 있는 방" 목록(질문 47). 허락한 기기 칸과 같은 모양으로, 방 코드를 크게 */
+.admin-rooms > .top { display: flex; align-items: center; gap: .5em; } .admin-rooms > .top h3 { margin: 0; flex: 1; }
+.admin-room { display: flex; flex-direction: column; gap: .3em; padding: .6em .7em; background: var(--panel2); border-radius: .5em; word-break: keep-all; }
+.admin-room .top { display: flex; align-items: center; gap: .5em; } .admin-room .top .code { font-size: 1.15em; flex: 1; }
+.admin-room .top .pill { max-width: 70%; overflow: hidden; text-overflow: ellipsis; }
+.admin-ask { display: flex; flex-direction: column; gap: .4em; padding: .5em .6em; border: 1px dashed var(--line); border-radius: .4em; }
+.admin-ask.hot { border-color: var(--red); }
+main.admin .toast { word-break: keep-all; }
 
 /* ----- 탈락 기록(저녁 한 판의 기억): 대기실 명단의 생존·탈락, 지난 게임, 게임 고르기 묶음 ----- */
 .roster.eve .who { min-width: 3em; }

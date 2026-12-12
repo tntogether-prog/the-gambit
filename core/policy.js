@@ -9,6 +9,7 @@ const hostOf = (root, code) => getIn(root, ['rooms', code, 'meta', 'hostUid']);
 //   admins/{uid}: true            관리자. Firebase 콘솔에서만 적는다
 //   hostCodes/{코드}: { exp, used: { by, at } }   관리자가 만들고, 허락받을 기기가 한 번 차지한다
 //   hosts/{uid}: { code, until, at, label, room, on }   허락 기록. until이 지나면 끝난다
+// 방 목록(2026-12-12, 질문 47): 관리자는 rooms 전체를 읽고(관리자 화면의 방 목록), 방을 통째로 지울 수만 있다(방 안을 고치거나 새로 만들 수는 없다).
 export const GRANT_MS = 86400000;                   // 허락 기간. 규칙 파일(database.rules.json)의 86400000과 같아야 한다
 export const CODE_MAX_MS = 900000;                  // 일회용 코드의 유효 시간 상한. 규칙 파일의 900000과 같아야 한다
 const isAdmin = (root, uid) => !!uid && getIn(root, ['admins', uid]) === true;
@@ -24,6 +25,7 @@ export function canRead(uid, parts, root, now = Date.now()) {
   if (parts[0] === 'admins') return parts.length >= 2 && parts[1] === uid;
   if (parts[0] === 'hostCodes') return isAdmin(root, uid) || (parts.length >= 2 && getIn(root, ['hostCodes', parts[1], 'used', 'by']) === uid);
   if (parts[0] === 'hosts') return isAdmin(root, uid) || (parts.length >= 2 && parts[1] === uid);
+  if (parts[0] === 'rooms' && isAdmin(root, uid)) return true;   // 관리자는 방 목록과 방 안을 모두 읽는다(규칙 파일의 rooms/.read. 위에서 열어 준 읽기는 아래에서 닫을 수 없다)
   if (parts[0] !== 'rooms' || parts.length < 2) return false;
   const code = parts[1];
   if (hostOf(root, code) === uid) return true;            // 공용 화면은 자기 방 전체를 읽는다
@@ -56,6 +58,7 @@ export function canWrite(uid, parts, root, newRoot, now) {
       granted = before === null && after !== null && typeof after === 'object' && after.uid === uid; // 새로 추가만
     }
   }
+  if (!granted && newRoom === null && isAdmin(root, uid)) return true;   // 관리자는 방을 통째로 지울 수만 있다(관리자 화면의 "지우기"와 오래된 방 정리). 규칙 파일처럼, 쓰고 난 뒤 방이 남지 않을 때만
   if (!granted) return false;
   return validate(parts, newRoom, now);
 }

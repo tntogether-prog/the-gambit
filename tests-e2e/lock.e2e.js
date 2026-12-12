@@ -8,6 +8,8 @@
 //  - 첫 화면 맨 아래 작은 "관리자" 글자를 누르면 관리자 화면(로그인)으로 간다.
 //  - 관리자 화면에 코드와 함께 뜨는 QR의 주소를 새 기기에서 열면(카메라로 찍은 것과 같다) 코드를 넣지 않아도 바로 공용 화면이 열린다.
 //  - 관리자 화면의 "이 기기를 공용 화면으로"를 누르면 코드를 옮겨 적지 않고 그 기기에서 바로 공용 화면이 열린다.
+//  - 관리자 화면 맨 아래 "서버에 있는 방": 공용 화면이 꺼진 뒤 24시간이 지난 방은 저절로 지워지고, 켜져 있는 방은 남는다.
+//    손으로 지울 수 있고, 켜져 있는 방을 지우려 하면 확인 줄이 경고한다. 공용 화면은 방에 "아직 쓰는 중"(host/beat)을 적는다(질문 47).
 // 실제 서버의 구글 로그인 자리는 시험 서버의 관리자 열쇠가 대신한다. 구글 로그인과 실제 Firebase 규칙은 올린 주소에서 직접 봐야 한다.
 //   node tests-e2e/lock.e2e.js        SHOTS=폴더 CHROME=크롬경로 로 바꿀 수 있다
 
@@ -84,6 +86,7 @@ try {
   await admin.goto(`${base}/admin.html?key=${KEY}`);
   await admin.waitForSelector('button:has-text("일회용 코드 만들기")');
   assert.match(await admin.textContent('main'), /지금 허락된 기기가 없습니다/);
+  await admin.waitForSelector('.admin-rooms:has-text("서버에 남은 방이 없습니다")');
   await shot(admin, '관리자-처음');
   await admin.click('button:has-text("일회용 코드 만들기")');
   await admin.waitForSelector('[data-code]');
@@ -133,6 +136,43 @@ try {
   assert.match(devText, new RegExp(`오늘 \\d\\d:\\d\\d에 허락 · 방 ${room} · (23시간 \\d+분|24시간 \\d+분) 남음`));
   await shot(admin, '관리자-허락한-기기');
   log(`공용 화면이 열림: 방 ${room}`);
+
+  // ----- 3-1. 서버에 있는 방: 오래된 방은 저절로 지워지고, 켜져 있는 방은 남는다(질문 47) -----
+  const beat = () => (((relay.hub.root.rooms || {})[room] || {}).host || {}).beat;
+  for (let i = 0; i < 50 && !beat(); i++) await laptop.waitForTimeout(100);
+  assert.equal(beat().phase, 'lobby', '공용 화면이 방에 진행 단계를 적는다');
+  assert.ok(Math.abs(beat().at - Date.now()) < 60000, '공용 화면이 방에 지금 시각을 적는다');
+  const hourMs = 3600e3;
+  const doc = (pub) => ({ v: 1, j: JSON.stringify(pub) });
+  relay.hub.seed('rooms/OLDRM', { meta: { hostUid: 'OLDHOST', createdAt: Date.now() - 30 * hourMs }, host: { lock: { sid: 'x', at: Date.now() - 29 * hourMs } }, public: doc({ phase: 'lobby', eve: null }) });
+  relay.hub.seed('rooms/RECNT', { meta: { hostUid: 'U9', createdAt: Date.now() - 3 * hourMs }, host: { beat: { at: Date.now() - 2 * hourMs, phase: 'result', game: '네모 세기' } },
+    players: { a: { name: '가' }, b: { name: '나' } }, public: doc({ phase: 'result', eve: { n: 3, out: {} } }) });
+  await admin.click('.admin-rooms button:has-text("새로 고침")');
+  await admin.waitForSelector('.toast:has-text("오래된 방 1개를 지웠습니다")');
+  assert.deepEqual(rooms().sort(), [room, 'RECNT'].sort(), '공용 화면이 꺼진 뒤 24시간이 지난 방(29시간 전)만 지워진다');
+  assert.deepEqual(await admin.locator('.admin-room').evaluateAll((els) => els.map((e) => e.getAttribute('data-room'))), [room, 'RECNT'], '켜져 있는 방이 맨 위');
+  const liveText = (await admin.textContent(`.admin-room[data-room=${room}]`)).replace(/\s+/g, ' ');
+  assert.match(liveText, /공용 화면 켜짐 · 크롬 · 리눅스/);
+  assert.match(liveText, /대기실 · 참가자 0명/);
+  assert.match(liveText, /공용 화면이 켜져 있어 지우지 않음/);
+  const offText = (await admin.textContent('.admin-room[data-room=RECNT]')).replace(/\s+/g, ' ');
+  assert.match(offText, /꺼져 있음/);
+  assert.match(offText, /결과 화면 · 네모 세기 · 참가자 2명 · 탈락 기록 게임 3개/);
+  assert.match(offText, /마지막으로 켜져 있던 때 (오늘|어제) \d\d:\d\d · (오늘|내일) \d\d:\d\d에 저절로 지워짐/);
+  await shot(admin, '관리자-방-목록');
+  await admin.click(`.admin-room[data-room=${room}] button:has-text("지우기")`);
+  await admin.waitForSelector(`.admin-room[data-room=${room}] .admin-ask.hot:has-text("지금 공용 화면이 켜져 있는 방입니다")`);
+  await shot(admin, '관리자-켜진-방-지우기-확인');
+  await admin.click(`.admin-room[data-room=${room}] button:has-text("취소")`);
+  assert.equal(await admin.locator('.admin-ask').count(), 0);
+  await admin.click('.admin-room[data-room=RECNT] button:has-text("지우기")');
+  assert.match((await admin.textContent('.admin-room[data-room=RECNT] .admin-ask')).replace(/\s+/g, ' '), /RECNT 방을 지울까요\? 참가자 명단\(2명\)과 탈락 기록\(게임 3개\)도 함께 사라집니다\. 되돌릴 수 없습니다\./);
+  await shot(admin, '관리자-방-지우기-확인');
+  await admin.click('.admin-room[data-room=RECNT] .admin-ask button.danger');
+  await admin.waitForSelector('.toast:has-text("RECNT 방을 지웠습니다")');
+  assert.deepEqual(rooms(), [room], '손으로 지운 방이 서버에서 사라진다');
+  assert.equal(await admin.locator('.admin-room').count(), 1);
+  log('방 목록: 오래된 방은 저절로, 꺼진 방은 손으로 지움. 켜져 있는 방은 남음');
 
   // ----- 4. 참가자는 같은 칸에 방 코드를 넣는다 -----
   const phone = await (await browser.newContext(PHONE)).newPage();

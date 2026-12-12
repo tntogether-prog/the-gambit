@@ -12,6 +12,8 @@ export const P = {
   presence: (code) => `rooms/${code}/presence`,
   hostSnap: (code) => `rooms/${code}/host/snap`,
   hostLock: (code) => `rooms/${code}/host/lock`,
+  hostBeat: (code) => `rooms/${code}/host/beat`,   // 공용 화면이 켜져 있는 동안 몇 분마다 적는 "아직 쓰는 중" 표시(관리자 화면의 방 목록과 오래된 방 정리가 쓴다)
+  rooms: 'rooms',
 };
 
 // 잠금에 쓰는 경로. 관리자(admins), 일회용 코드(hostCodes), 공용 화면 허락 기록(hosts).
@@ -51,6 +53,55 @@ export async function claimHost(conn, code, { grantMs, label = '' }) {
   const until = rec.exp + grantMs;
   try { await conn.set(L.host(uid), { code, until, at: SERVER_TS, label: String(label).slice(0, 40) }); } catch (err) { if (isDenied(err)) return null; throw err; }
   return { until };
+}
+
+// ----- 관리자 화면의 방 목록과 오래된 방 정리 (2026-12-12, 질문 47) -----
+// 서버에는 공용 화면이 연 방이 쌓인다(새로 열 때마다 방이 하나씩 생긴다). Firebase 무료 요금제에는 서버가 혼자 도는 기능이 없어서,
+// 관리자 화면을 열 때(그리고 열어 둔 동안 몇 분마다) 오래된 방을 지운다. "오래됐다"는 방을 만든 때가 아니라
+// 공용 화면이 마지막으로 켜져 있던 때(host/beat)부터 잰다. 그래서 게임이 몇 시간 걸려도 공용 화면이 켜져 있는 한 지워지지 않는다.
+
+/**
+ * 방 하나의 서버 기록(rooms/{코드} 통째)과 허락 기록 목록(hosts)에서 관리자 화면에 보일 것만 뽑는다.
+ *   last: 공용 화면이 마지막으로 켜져 있던 때. beat가 없는 예전 방은 공용 화면이 그 방을 마지막으로 연 때(host/lock), 그것도 없으면 만든 때
+ *   on:   그 방의 공용 화면이 지금 켜져 있는지(허락 기록의 on과 room이 이 방을 가리킬 때만. 같은 기기가 새 방을 열면 옛 방은 꺼진 것으로 본다)
+ */
+export function roomInfo(code, room, hosts = {}) {
+  const r = room && typeof room === 'object' ? room : {};
+  const meta = r.meta && typeof r.meta === 'object' ? r.meta : {};
+  const host = r.host && typeof r.host === 'object' ? r.host : {};
+  const beat = host.beat && typeof host.beat === 'object' ? host.beat : null;
+  const lockAt = host.lock && typeof host.lock.at === 'number' ? host.lock.at : null;
+  const createdAt = typeof meta.createdAt === 'number' ? meta.createdAt : null;
+  const hostUid = typeof meta.hostUid === 'string' ? meta.hostUid : null;
+  const times = [beat && typeof beat.at === 'number' ? beat.at : null, lockAt, createdAt].filter((t) => typeof t === 'number');
+  const pub = unpack(r.public);
+  return {
+    code,
+    hostUid,
+    createdAt,
+    last: times.length ? Math.max(...times) : null,
+    ...hostState(code, hostUid, hosts),
+    phase: beat && typeof beat.phase === 'string' ? beat.phase : (pub && typeof pub.phase === 'string' ? pub.phase : null),
+    game: beat && typeof beat.game === 'string' ? beat.game : '',
+    players: r.players && typeof r.players === 'object' ? Object.keys(r.players).length : 0,
+    games: pub && pub.eve && typeof pub.eve.n === 'number' ? pub.eve.n : 0,   // 탈락 기록에 남은 게임 수. 방을 지우면 이 기록도 함께 사라진다
+  };
+}
+
+/** 그 방의 공용 화면이 지금 켜져 있는지와 기기 이름. 허락 기록(hosts)은 관리자 화면이 실시간으로 받으므로 목록을 다시 읽지 않고도 이것만 새로 구한다. */
+export function hostState(code, hostUid, hosts = {}) {
+  const g = hostUid && hosts && hosts[hostUid] && typeof hosts[hostUid] === 'object' ? hosts[hostUid] : null;
+  return { on: !!(g && g.on === true && g.room === code), label: g && typeof g.label === 'string' ? g.label : '' };
+}
+
+/**
+ * 저절로 지울 방을 고른다. 공용 화면이 마지막으로 켜져 있던 때부터 keepMs가 지난 방만 고르고,
+ * 지금 공용 화면이 켜져 있는 방은 시간과 상관없이 고르지 않는다(진행 중인 게임을 지우지 않으려는 것).
+ * 언제 켜져 있었는지 알 수 없는 방(기록이 깨진 방)은 고른다. 그런 방은 어차피 열 수 없다.
+ */
+export function staleRooms(infos, now, keepMs) {
+  if (!(keepMs > 0)) return [];                      // 0이나 빈 값이면 저절로 지우지 않는다(목록에서 손으로만)
+  return infos.filter((i) => !i.on && (typeof i.last !== 'number' || now - i.last >= keepMs)).map((i) => i.code);
 }
 
 /** 문서는 {v, j} 모양으로 저장한다. j는 JSON 글자라서 DB가 배열이나 빈 값을 바꿔 버리는 일을 피한다. */
