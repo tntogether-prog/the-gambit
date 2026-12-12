@@ -903,3 +903,31 @@ body.host .rules .demo .hx-stack { width: var(--demo-w); }
   body.host .rules .gh-row { grid-template-columns: 3.3em auto 1fr; gap: .35em; padding: .15em .4em; }
 }
 @media (max-width: 760px) { body.host .rules .demo.gh-wide { width: 100%; } }
+
+/* ----- 탈락 기록(저녁 한 판의 기억): 대기실 명단의 생존·탈락, 지난 게임, 게임 고르기 묶음 ----- */
+.roster.eve { grid-template-columns: repeat(auto-fill, minmax(15em, 1fr)); } .roster.eve.outs { grid-template-columns: repeat(auto-fill, minmax(21em, 1fr)); }
+.roster.eve .who { min-width: 3em; }
+/* 탈락 기록 중에는 참가 안내 칸을 작게 줄여 명단과 지난 게임이 한 화면에 들어오게 한다(QR과 방 코드는 그대로 쓸 수 있다) */
+.join-box.compact { padding: .5em 1em; } .join-box.compact.has-qr { gap: 1.4em; } .join-box.compact .join-qr .qr { width: clamp(5.5em, 15vh, 8em); }
+.join-box.compact .code.xl { font-size: 2.1em; } .join-box.compact .join-text .hint { display: none; }
+.roster li.out, .roster .pick.out { background: none; border-style: dashed; } .roster li.out .who, .roster .pick.out .who { color: var(--dim); text-decoration: line-through; }
+.roster .tag { flex: none; max-width: 10em; overflow: hidden; text-overflow: ellipsis; }
+.roster .x.mark { border: 1px solid var(--line); border-radius: 99em; padding: .05em .6em; font-size: .78em; white-space: nowrap; flex: none; }
+.roster .x.mark.danger { border-color: var(--red); }
+.roster-head { display: flex; align-items: center; gap: .5em; flex-wrap: wrap; } .roster-head .btn { margin-left: auto; font-size: .62em; padding: .35em .9em; }
+.roster-sub { color: var(--dim); font-weight: 600; } .roster-sub small { font-weight: 500; font-size: .85em; }
+.eve-log { display: flex; flex-direction: column; gap: .35em; }
+.eve-log > li { display: flex; flex-wrap: wrap; align-items: center; gap: .3em .6em; padding: .4em .7em; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); }
+.eve-log > li.edit { background: none; border-style: dashed; color: var(--dim); }
+.eve-log .no { width: 1.6em; height: 1.6em; border-radius: 50%; background: var(--panel2); color: var(--amber); display: grid; place-items: center; font-size: .9em; flex: none; }
+.eve-log small { color: var(--dim); } .eve-log .btn { margin-left: auto; } .eve-log .ranks { flex-basis: 100%; }
+body.host .eve-log .ranks { display: block; columns: 2; column-gap: .6em; } body.host .eve-log .ranks li { break-inside: avoid; margin-bottom: .3em; padding: .2em .6em; }
+.cards-head { color: var(--dim); font-weight: 600; margin-top: .2em; } .cards-head small { font-weight: 500; font-size: .85em; }
+.game-card .tags { display: flex; flex-wrap: wrap; gap: .3em; }
+.game-card.off { opacity: .45; cursor: default; border-style: dashed; }
+.controls .eve-note { align-self: center; text-align: left; }
+.eve-me { display: flex; flex-direction: column; align-items: center; gap: .15em; padding: .5em .8em; border-radius: var(--r); border: 1px solid var(--line); }
+.eve-me b { font-size: 1.25em; } .eve-me small { color: var(--dim); font-size: .85em; }
+.eve-me.ok { border-color: color-mix(in srgb, var(--mint) 50%, transparent); } .eve-me.ok b { color: var(--mint); }
+.eve-me.bad { border-color: color-mix(in srgb, var(--red) 50%, transparent); } .eve-me.bad b { color: var(--red); }
+@media (max-width: 760px) { body.host .eve-log .ranks { columns: 1; } .controls .eve-note { display: none; } }

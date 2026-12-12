@@ -12,7 +12,8 @@
     "relay": "node server/relay.js",
     "e2e:bots": "node tests-e2e/bots.e2e.js",
     "e2e:alerts": "node tests-e2e/alerts.e2e.js",
-    "e2e:try": "node tests-e2e/try.e2e.js"
+    "e2e:try": "node tests-e2e/try.e2e.js",
+    "e2e:record": "node tests-e2e/record.e2e.js"
   },
   "devDependencies": {
     "playwright-core": "^1.50.0",

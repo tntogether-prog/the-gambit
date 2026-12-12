@@ -46,6 +46,7 @@ export class HostEngine {
     if (this.cfg.takeoverMs > 0) await new Promise((r) => this.sched.after(this.cfg.takeoverMs, r));
     const saved = unpack(await this.conn.get(P.hostSnap(this.code)));
     this.s = saved || freshState(this.code, this.sid);
+    if (this.s.eve === undefined) this.s.eve = null;      // 탈락 기록이 생기기 전 판에서 저장한 방
     this.recovered = !!saved;
     if (this.journal) {                        // 이전 실행이 처리만 하고 기록하지 못한 일은 없던 일이다(테스트용 기록 정리)
       const kept = this.journal.filter((e) => e.n <= this.s.n);
@@ -110,6 +111,12 @@ export class HostEngine {
 
   activeIds() {
     return Object.entries(this.s.roster).filter(([, r]) => !r.gone).sort((a, b) => a[1].seat - b[1].seat).map(([id]) => id);
+  }
+
+  /** 다음 게임에 나갈 수 있는 사람들. 탈락 기록이 켜져 있으면 탈락하지 않은 사람만, 꺼져 있으면 명단 전원이다. */
+  aliveIds() {
+    const out = this.s.eve ? this.s.eve.out : null;
+    return out ? this.activeIds().filter((id) => !out[id]) : this.activeIds();
   }
 
   // ----- 입력 받기 -----
@@ -287,7 +294,30 @@ export class HostEngine {
       s.result = { gameId: s.game.id, name: logic.meta.name, gid: s.game.gid, res: logic.getResult(s.game.st), at: now };
       s.phase = 'result';
       s.paused = null;
+      this.recordResult(now);
     }
+  }
+
+  /**
+   * 탈락 기록(저녁 한 판의 기억). 대기실에서 켜 두면 끝난 게임마다 누가 했고 어떤 순위였고 누가 탈락했는지를 방에 남기고,
+   * 탈락한 사람을 명단에 표시한다. 꺼져 있으면(s.eve가 null) 아무것도 남기지 않는다. 중단한 게임과 오류로 끝난 게임은 남기지 않는다.
+   *   s.eve = { at, games: 지금까지 남긴 게임 수, out: { uid: { n: 몇 번째 게임(뒤)인지, at, by: 'game' | 'host' } }, log: [...] }
+   *   log의 한 줄은 게임({ k: 'game', n, id, name, at, players, ranks, out })이거나 공용 화면에서 손으로 고친 것({ k: 'out' | 'in', uid, n, at })이다.
+   */
+  recordResult(now) {
+    const s = this.s;
+    const eve = s.eve;
+    if (!eve || !s.result) return;
+    const res = s.result.res;
+    const n = ++eve.games;
+    const row = (r, rank) => ({ r: rank, ids: [...r.ids], ...(r.name ? { name: r.name } : {}), ...(r.label ? { l: r.label } : {}) });
+    const out = (res.eliminated || []).filter((id) => s.roster[id]);
+    eve.log.push({
+      k: 'game', n, id: s.result.gameId, name: s.result.name, at: now, players: [...s.game.players],
+      ranks: [...(res.rankings || []).map((r) => row(r, r.rank)), ...(res.unranked || []).map((r) => row(r, null))],
+      out,
+    });
+    for (const id of out) if (!eve.out[id]) eve.out[id] = { n, at: now, by: 'game' };
   }
 
   crash(err) {
@@ -340,28 +370,56 @@ export class HostEngine {
         s.roster[p.uid].gone = true; s.roster[p.uid].ready = false;
         return ok();
       }
+      case 'eve.start': {                                         // 탈락 기록을 켠다. 지금 명단의 모두가 생존자로 시작한다
+        if (s.phase !== 'lobby') return fail('대기실에서만 시작할 수 있습니다');
+        if (s.eve) return fail('이미 탈락을 기록하는 중입니다');
+        s.eve = { at: ctx.now, games: 0, out: {}, log: [] };
+        return ok();
+      }
+      case 'eve.end': {                                           // 탈락 기록을 끈다. 생존·탈락 표시와 지난 게임 기록이 지워진다
+        if (s.phase !== 'lobby') return fail('대기실에서만 끝낼 수 있습니다');
+        if (!s.eve) return fail('탈락을 기록하는 중이 아닙니다');
+        s.eve = null;
+        return ok();
+      }
+      case 'eve.out': case 'eve.in': {                            // 공용 화면에서 손으로 고치기: 탈락 처리 / 되살리기
+        if (s.phase !== 'lobby') return fail('대기실에서만 고칠 수 있습니다');
+        if (!s.eve) return fail('탈락을 기록하는 중이 아닙니다');
+        if (!s.roster[p.uid] || s.roster[p.uid].gone) return fail('명단에 없습니다');
+        const isOut = !!s.eve.out[p.uid];
+        if (type === 'eve.out') {
+          if (isOut) return fail('이미 탈락한 참가자입니다');
+          s.eve.out[p.uid] = { n: s.eve.games, at: ctx.now, by: 'host' };
+        } else {
+          if (!isOut) return fail('탈락한 참가자가 아닙니다');
+          delete s.eve.out[p.uid];
+        }
+        s.eve.log.push({ k: type === 'eve.out' ? 'out' : 'in', uid: p.uid, n: s.eve.games, at: ctx.now });
+        return ok();
+      }
       case 'setup.open': if (s.phase !== 'lobby') return fail('대기실에서만 열 수 있습니다'); s.phase = 'setup'; s.setup = { gameId: null, picked: [] }; return ok();
       case 'setup.close': if (s.phase !== 'setup') return fail('게임 선택 화면이 아닙니다'); s.phase = 'lobby'; s.setup = null; return ok();
       case 'setup.game': {
         if (s.phase !== 'setup') return fail('게임 선택 화면이 아닙니다');
         const logic = this.games.get(p.id);
         if (!logic) return fail('없는 게임입니다');
-        const ids = this.activeIds();
+        const ids = this.aliveIds();                               // 탈락 기록 중에는 생존자만 미리 고른다
         s.setup = { gameId: p.id, picked: !problemWith(logic.meta, ids.length) ? ids : [] };
         return ok();
       }
       case 'setup.toggle': {
         if (s.phase !== 'setup' || !s.setup.gameId) return fail('먼저 게임을 고르세요');
         if (!this.activeIds().includes(p.uid)) return fail('명단에 없습니다');
+        if (s.eve && s.eve.out[p.uid]) return fail('탈락한 참가자입니다. 대기실에서 되살린 뒤에 고를 수 있습니다');
         const i = s.setup.picked.indexOf(p.uid);
         if (i >= 0) s.setup.picked.splice(i, 1); else s.setup.picked.push(p.uid);
         return ok();
       }
-      case 'setup.all': if (s.phase !== 'setup' || !s.setup.gameId) return fail('먼저 게임을 고르세요'); s.setup.picked = this.activeIds(); return ok();
+      case 'setup.all': if (s.phase !== 'setup' || !s.setup.gameId) return fail('먼저 게임을 고르세요'); s.setup.picked = this.aliveIds(); return ok();
       case 'setup.none': if (s.phase !== 'setup' || !s.setup.gameId) return fail('먼저 게임을 고르세요'); s.setup.picked = []; return ok();
       case 'setup.rules': {
         if (s.phase !== 'setup' || !s.setup.gameId) return fail('먼저 게임을 고르세요');
-        const active = this.activeIds();
+        const active = this.aliveIds();
         s.setup.picked = active.filter((id) => s.setup.picked.includes(id));
         const problem = problemWith(this.games.get(s.setup.gameId).meta, s.setup.picked.length);
         if (problem) return fail(problem);
@@ -455,7 +513,8 @@ export class HostEngine {
     const order = s.check && s.check.order;
     return {
       phase: s.phase, code: s.code, paused: !!s.paused, pausedAt: s.paused ? s.paused.at : null, sensed: !!s.sensed,
-      roster: this.activeIds().map((id) => ({ id, name: s.roster[id].name, ready: !!s.roster[id].ready })),
+      roster: this.activeIds().map((id) => ({ id, name: s.roster[id].name, ready: !!s.roster[id].ready, ...(s.eve && s.eve.out[id] ? { out: 1 } : {}) })),
+      eve: s.eve ? { n: s.eve.games, out: eveOut(s.eve) } : null,   // 탈락 기록: 폰에는 몇 번째 게임까지 했는지와 누가 어느 게임에서 탈락했는지만 보낸다(순위가 담긴 전체 기록은 공용 화면만 가진다)
       check: s.check && {
         secret: s.check.secret && { shown: s.check.secret.shown, codes: s.check.secret.shown ? s.check.secret.codes : null },
         order: order && { open: order.open, n: order.n, taps: order.taps.map((t) => ({ id: t.uid, ms: t.at - order.taps[0].at })) },
@@ -503,6 +562,13 @@ export class HostEngine {
   }
 }
 
+/** 탈락한 사람마다 몇 번째 게임에서(g: 그 게임 이름. 공용 화면에서 손으로 처리했으면 없음) 탈락했는지. */
+function eveOut(eve) {
+  const games = {};
+  for (const e of eve.log) if (e.k === 'game') games[e.n] = e.name;
+  return Object.fromEntries(Object.entries(eve.out).map(([uid, o]) => [uid, o.by === 'game' ? { n: o.n, g: games[o.n] || '' } : { n: o.n }]));
+}
+
 const readyCount = (s) => s.setup.picked.filter((id) => s.rules.ok[id]).length;
 export { majorityOf };
 
@@ -519,6 +585,7 @@ function freshState(code, salt) {
     ver: 1, code, n: 0, phase: 'lobby',
     roster: {}, joinSeq: 0,
     check: null, setup: null, rules: null, game: null, result: null, paused: null,
+    eve: null,                                           // 탈락 기록(켜기 전에는 null)
     acks: {}, recent: [], lastAt: 0, lastError: null,
     rng: seedFrom(code + ':' + salt),
   };

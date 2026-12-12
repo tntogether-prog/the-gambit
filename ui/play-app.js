@@ -110,7 +110,7 @@ function runHtml() {
   const nameOf = (id) => { const r = pub.roster.find((p) => p.id === id); return r ? r.name : '?'; };
   const net = !session.online ? `<span class="pill bad">연결 끊김 · 다시 붙는 중</span>` : session.slow ? `<span class="pill hot">전송 지연</span>` : session.busy ? `<span class="pill quiet">전송 중</span>` : `<span class="pill ok">연결됨</span>`;
   const awake = ui.awake ? '' : `<span class="pill quiet" title="화면 꺼짐 방지가 걸리지 않았습니다. 화면이 꺼지면 다시 켜 주세요.">화면 꺼짐 주의</span>`;
-  const bar = `<header class="topbar"><span class="who">${esc(mine ? mine.name : session.name)}</span><span class="room">방 <b class="code">${esc(code)}</b></span><span class="grow"></span>${awake}${net}</header>`;
+  const bar = `<header class="topbar"><span class="who">${esc(mine ? mine.name : session.name)}</span>${mine && mine.out ? '<span class="tag bad">탈락</span>' : ''}<span class="room">방 <b class="code">${esc(code)}</b></span><span class="grow"></span>${awake}${net}</header>`;
   if (!mine) return `${bar}<main class="center-page"><h2>명단에 없습니다</h2><p>공용 화면에서 내보냈거나 아직 등록되지 않았습니다.</p><button class="btn primary" data-act="rejoin">다시 참가</button></main>`;
   const x = { me, now: screenNow(), name: nameOf, local: ui.local, busy: session.busy };
   const paused = pub.paused ? `<div class="banner hot">일시정지 중입니다</div>` : '';
@@ -148,7 +148,7 @@ function readyBar(pub, x, inGame) {
 
 function phaseHtml(pub, priv, x, mine) {
   if (pub.phase === 'lobby') {
-    return `<div class="panel center"><p class="big">대기실</p><p class="hint">참가자 ${pub.roster.length}명 · 공용 화면에서 시작하면 여기 화면이 바뀝니다</p>
+    return `<div class="panel center"><p class="big">대기실</p>${eveStatus(pub, x.me)}<p class="hint">참가자 ${pub.roster.length}명 · 공용 화면에서 시작하면 여기 화면이 바뀝니다</p>
       <button class="btn ${mine.ready ? 'ok' : 'primary'} wide" data-act="ready">${mine.ready ? '준비 완료 (누르면 취소)' : '준비됐어요'}</button></div>
       <p class="hint center">버전 ${BUILD}</p>`;
   }
@@ -186,6 +186,16 @@ function phaseHtml(pub, priv, x, mine) {
     return `<div class="g-${game.id}">${safe(() => view.phoneHtml(game.view, priv.view, x))}</div>`;
   }
   return '';
+}
+
+/** 대기실의 내 상태(공용 화면이 탈락을 기록하는 동안만): 생존 중인지, 탈락했다면 몇 번째 게임에서였는지. */
+function eveStatus(pub, me) {
+  if (!pub.eve) return '';
+  const alive = pub.roster.filter((r) => !r.out).length;
+  const count = `생존 ${alive}명 · 탈락 ${pub.roster.length - alive}명`;
+  const out = pub.eve.out[me];
+  if (!out) return `<p class="eve-me ok"><b>생존 중</b><small>${count}</small></p>`;
+  return `<p class="eve-me bad"><b>탈락</b><small>${out.g ? `${out.n}번째 게임 ${esc(out.g)}에서 탈락했습니다` : '공용 화면에서 탈락 처리했습니다'} · 이제부터 관전합니다</small><small>${count}</small></p>`;
 }
 
 /** 시작 전 점검의 소리·진동 칸. 경고를 직접 울려 보고, 들리는지와 진동이 오는지를 공용 화면에 알린다. */

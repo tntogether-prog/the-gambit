@@ -12,7 +12,7 @@ import { VIEWS } from './views.js';
 import { qrSvg } from './qr.js';
 
 const app = document.getElementById('app');
-const ui = { stage: 'boot', error: null, online: {}, confirm: null, toast: null, awake: false, saved: null };
+const ui = { stage: 'boot', error: null, online: {}, confirm: null, toast: null, awake: false, saved: null, openLog: null };
 let conn = null, engine = null, code = '';
 
 const store = {
@@ -142,6 +142,7 @@ function html() {
     `<span class="pill ${engine.connected ? 'ok' : 'bad'}">${engine.connected ? '연결됨' : '연결 끊김'}</span>`,
     engine.lastCommitError ? `<span class="pill bad">기록 실패</span>` : '',
     `<span class="pill quiet">${transportName(CONFIG)}</span>`,
+    pub.eve ? `<span class="pill ok" title="게임이 끝날 때마다 탈락한 사람과 순위를 이 방에 남기는 중입니다">탈락 기록 중 · 생존 ${pub.roster.filter((r) => !r.out).length}명</span>` : '',
     speech.supported ? `<button class="pill ${speech.on ? 'ok' : 'quiet'} as-btn" data-act="voice" title="공용 화면의 음성 안내를 켜거나 끕니다">음성 안내 ${speech.on ? '켜짐' : '꺼짐'}</button>` : `<span class="pill quiet" title="이 브라우저는 읽어 주기 기능이 없습니다">음성 안내 불가</span>`,
     `<span class="pill quiet" title="올린 판 표시">버전 ${BUILD}</span>`,
     ui.awake ? '' : `<span class="pill hot" title="화면 꺼짐 방지가 걸리지 않았습니다. 이 기기의 화면이 꺼지면 게임 진행이 멈추니, 기기 설정에서 화면 자동 꺼짐을 꺼 두세요.">화면 꺼짐 주의</span>`,
@@ -154,15 +155,47 @@ function html() {
   return `${bar}${err}${paused}<main class="stage phase-${pub.phase}">${phaseHtml(pub, x)}</main>${toastHtml}${overlay}`;
 }
 
+/** 탈락한 사람 옆에 붙이는 말: 몇 번째 게임에서 탈락했는지. 공용 화면에서 손으로 처리했으면 "직접 처리". */
+const outLabel = (o) => (o && o.g ? `${o.n}번째 · ${o.g}` : '직접 처리');
+/** 한 번 누르면 되묻는 글자로 바뀌고, 4초 안에 한 번 더 눌러야 실행되는 작은 버튼(명단의 내보내기, 탈락, 되살리기). */
+const twoTap = (key, type, uid, label, askLabel, title) => `<button class="x ${label.length > 1 ? 'mark' : ''} ${ui.confirm === key ? 'danger' : ''}" data-confirm="${esc(key)}" ${cmd(type, { uid })} title="${title}">${ui.confirm === key ? askLabel : label}</button>`;
+
+/**
+ * 참가자 명단. 대기실(kick)에서는 내보내기 버튼이, 게임 고르기(pickable)에서는 이름을 눌러 고르는 버튼이 붙는다.
+ * 탈락 기록 중에는 생존자를 위에, 탈락한 사람을 아래에 따로 보여 준다. 대기실에서는 이름 옆의 "탈락", "되살리기"로 손으로 고칠 수 있고,
+ * 게임 고르기에서는 탈락한 사람을 고를 수 없다.
+ */
 function rosterHtml(pub, { kick = false, pickable = null } = {}) {
   if (!pub.roster.length) return `<p class="hint big">아직 아무도 들어오지 않았습니다. 폰에서 위 주소를 열거나 방 코드를 입력하세요.</p>`;
-  return `<ul class="roster">${pub.roster.map((r) => {
+  const eve = pub.eve;
+  const item = (r) => {
     const on = ui.online[r.id];
     const picked = pickable && pickable.includes(r.id);
-    const inner = `<i class="dot ${on ? 'on' : ''}" title="${on ? '접속 중' : '끊김'}"></i><span class="who">${esc(r.name)}</span>${r.ready ? '<span class="tag ok">준비</span>' : ''}`;
-    if (pickable) return `<li><button class="pick ${picked ? 'sel' : ''}" ${cmd('setup.toggle', { uid: r.id })}>${inner}</button></li>`;
-    return `<li>${inner}${kick ? `<button class="x ${ui.confirm === 'kick:' + r.id ? 'danger' : ''}" data-confirm="kick:${esc(r.id)}" ${cmd('kick', { uid: r.id })} title="내보내기">${ui.confirm === 'kick:' + r.id ? '내보내기?' : '×'}</button>` : ''}</li>`;
-  }).join('')}</ul>`;
+    const inner = `<i class="dot ${on ? 'on' : ''}" title="${on ? '접속 중' : '끊김'}"></i><span class="who">${esc(r.name)}</span>${r.ready && !r.out ? '<span class="tag ok">준비</span>' : ''}${r.out ? `<span class="tag bad">${esc(outLabel(eve.out[r.id]))}</span>` : ''}`;
+    if (pickable) return `<li><button class="pick ${picked ? 'sel' : ''} ${r.out ? 'out' : ''}" ${r.out ? 'disabled' : ''} ${cmd('setup.toggle', { uid: r.id })}>${inner}</button></li>`;
+    const mark = !eve || !kick ? '' : r.out ? twoTap(`in:${r.id}`, 'eve.in', r.id, '되살리기', '되살릴까요?', '탈락을 되돌립니다') : twoTap(`out:${r.id}`, 'eve.out', r.id, '탈락', '탈락 처리?', '이 참가자를 탈락으로 표시합니다');
+    return `<li class="${r.out ? 'out' : ''}">${inner}${mark}${kick ? twoTap(`kick:${r.id}`, 'kick', r.id, '×', '내보내기?', '내보내기') : ''}</li>`;
+  };
+  const alive = pub.roster.filter((r) => !r.out), outs = pub.roster.filter((r) => r.out);
+  return `<ul class="roster ${eve ? 'eve' : ''}">${alive.map(item).join('')}</ul>${outs.length ? `<h3 class="roster-sub">탈락 ${outs.length}명${pickable ? ' <small>고를 수 없습니다</small>' : ''}</h3><ul class="roster eve outs">${outs.map(item).join('')}</ul>` : ''}`;
+}
+
+/**
+ * 지난 게임 기록(탈락 기록 중일 때 대기실에 보인다). 새 것이 위다. 게임마다 몇 명이 했고 누가 탈락했는지,
+ * "순위 보기"를 누르면 그 게임의 순위표가 펼쳐진다. 공용 화면에서 손으로 탈락시키거나 되살린 것도 한 줄씩 남는다.
+ */
+function eveLogHtml() {
+  const eve = engine.s.eve;
+  if (!eve) return '';
+  if (!eve.log.length) return `<h2>지난 게임 <small>아직 없습니다</small></h2>`;
+  const rows = [...eve.log].reverse().map((e) => {
+    if (e.k !== 'game') return `<li class="edit"><span class="tag quiet">직접</span><span>${e.k === 'out' ? '탈락 처리' : '되살림'}: <b>${esc(nameOf(e.uid))}</b></span><small>${e.n ? `${e.n}번째 게임 뒤` : '첫 게임 전'}</small></li>`;
+    const open = ui.openLog === e.n;
+    const outs = e.out.length ? `<span class="tag bad">탈락</span><span>${esc(e.out.map(nameOf).join(', '))}</span>` : '<span class="tag quiet">탈락 없음</span>';
+    const ranks = !open ? '' : `<ol class="ranks">${e.ranks.map((r) => `<li class="${r.ids.some((id) => e.out.includes(id)) ? 'out' : ''}"><span class="rank">${r.r === null ? '–' : r.r}</span><span class="who">${esc(r.name || r.ids.map(nameOf).join('·'))}</span><span class="note">${esc(r.l || '')}</span>${r.ids.some((id) => e.out.includes(id)) ? '<span class="tag bad">탈락</span>' : ''}</li>`).join('')}</ol>`;
+    return `<li data-k="g${e.n}"><b class="no">${e.n}</b><b class="gname">${esc(e.name)}</b><small>${e.players.length}명</small>${outs}<button class="btn small" data-act="log" data-n="${e.n}">${open ? '순위 접기' : '순위 보기'}</button>${ranks}</li>`;
+  }).join('');
+  return `<h2>지난 게임 <small>${eve.games}개</small></h2><ol class="eve-log">${rows}</ol>`;
 }
 
 /** 소리·진동 점검 칸. 폰이 보낸 결과를 사람별로 보여 준다. */
@@ -261,13 +294,34 @@ function voiceState(pub) {
 
 const SENSE_SPEECH = '소리와 진동을 점검합니다. 각자 폰에서 경고 울려 보기를 눌러 주세요. 경고음이 본인에게 들릴 만큼만 볼륨을 맞추고, 진동이 오는지 확인해 주세요. 아이폰은 진동이 되지 않아 소리와 화면 깜빡임으로만 알립니다. 확인했으면 폰에서 결과를 눌러 주세요.';
 
+/** 결과 화면 아래 줄의 안내(탈락 기록 중일 때): 이 게임이 몇 번째로 남았고 누가 탈락으로 들어갔는지. */
+function eveNoteHtml() {
+  const eve = engine.s.eve;
+  const last = eve ? eve.log.filter((e) => e.k === 'game').pop() : null;
+  if (!last) return '';
+  return `<p class="hint left eve-note"><b>${last.n}번째 게임으로 기록했습니다.</b> ${last.out.length ? `탈락 ${last.out.length}명: ${esc(last.out.map(nameOf).join(', '))}.` : '이 게임은 탈락이 없습니다.'} 더 떨어뜨리거나 되돌릴 사람은 대기실 명단에서 고칩니다.</p>`;
+}
+
 function phaseHtml(pub, x) {
   const online = pub.roster.filter((r) => ui.online[r.id]).length;
   if (pub.phase === 'lobby') {
     const qr = joinQr();
-    return `<section class="lobby"><div class="join-box ${qr ? 'has-qr' : ''}">${qr ? `<div class="join-qr" data-url="${esc(joinUrl())}">${qr}</div>` : ''}<div class="join-text"><p>폰으로 들어오세요</p>${qr ? '<p class="hint">폰 카메라로 QR 코드를 찍거나, 방 코드를 넣으세요</p>' : ''}<p class="code xl">${esc(code)}</p><p class="url">${esc(joinUrl())}</p></div></div>
-      <h2>참가자 ${pub.roster.length}명 <small>(접속 ${online}명)</small></h2>${rosterHtml(pub, { kick: true })}
-      ${pub.roster.length && !pub.sensed ? '<p class="hint lobby-tip">게임을 시작하기 전에 <b>시작 전 점검</b>에서 각자 폰의 경고음 볼륨과 진동을 맞춰 주세요.</p>' : ''}</section>
+    const eve = pub.eve;
+    const alive = pub.roster.filter((r) => !r.out).length;
+    // 탈락 기록을 켜고 끄는 버튼은 명단 제목 옆에 둔다(아래 버튼 줄은 폰 너비에서 세 개가 한계다)
+    const eveBtn = eve ? `<button class="btn small ghost" data-ask='${attr({ key: 'eveEnd' })}'>탈락 기록 끝내기</button>`
+      : `<button class="btn small" ${pub.roster.length ? '' : 'disabled'} ${cmd('eve.start', {})} title="켜 두면 게임이 끝날 때마다 탈락한 사람과 순위가 이 방에 남고, 탈락한 사람은 다음 게임의 참가자에서 빠집니다">탈락 기록 시작</button>`;
+    const head = eve ? `<h2 class="roster-head">생존 ${alive}명 <small>(탈락 ${pub.roster.length - alive}명 · 접속 ${online}명)</small> ${eveBtn}</h2>` : `<h2 class="roster-head">참가자 ${pub.roster.length}명 <small>(접속 ${online}명)</small> ${eveBtn}</h2>`;
+    const eveTip = eve ? '<p class="hint lobby-tip">게임이 끝나면 탈락한 사람이 아래 칸으로 내려가고 다음 게임의 참가자에서 빠집니다. 더 떨어뜨리거나 되돌릴 때는 이름 옆의 <b>탈락</b>, <b>되살리기</b>를 두 번 누르세요.</p>' : '';
+    const body = `<section class="lobby"><div class="join-box ${qr ? 'has-qr' : ''} ${eve ? 'compact' : ''}">${qr ? `<div class="join-qr" data-url="${esc(joinUrl())}">${qr}</div>` : ''}<div class="join-text"><p>폰으로 들어오세요</p>${qr ? '<p class="hint">폰 카메라로 QR 코드를 찍거나, 방 코드를 넣으세요</p>' : ''}<p class="code xl">${esc(code)}</p><p class="url">${esc(joinUrl())}</p></div></div>
+      ${head}${rosterHtml(pub, { kick: true })}${eveTip}
+      ${pub.roster.length && !pub.sensed ? '<p class="hint lobby-tip">게임을 시작하기 전에 <b>시작 전 점검</b>에서 각자 폰의 경고음 볼륨과 진동을 맞춰 주세요.</p>' : ''}${eveLogHtml()}</section>`;
+    if (ui.confirm && ui.confirm.key === 'eveEnd' && !eve) ui.confirm = null;
+    if (ui.confirm && ui.confirm.key === 'eveEnd') {
+      return `${body}
+      <footer class="controls ask"><p class="ask-text"><b>탈락 기록을 끝낼까요?</b> 생존·탈락 표시와 지난 게임 기록이 지워집니다. 참가자 명단은 그대로입니다.</p>${btn('취소', 'ui.cancel', {})}${btn('기록 끝내기', 'eve.end', {}, 'danger')}</footer>`;
+    }
+    return `${body}
       <footer class="controls"><a class="btn ghost left" href="bots.html?room=${esc(code)}" target="_blank" rel="noopener" title="혼자 시험할 때 쓰는 연습 상대를 새 창에서 들여보냅니다">연습 상대<span class="wide"> (혼자 시험용)</span></a>${btn('시작 전 점검', 'check.open', {}, '', !pub.roster.length)}${btn('게임 고르기', 'setup.open', {}, 'primary', !pub.roster.length)}</footer>`;
   }
   if (pub.phase === 'check') {
@@ -286,10 +340,22 @@ function phaseHtml(pub, x) {
     const picked = pub.setup.picked;
     const meta = pub.setup.gameId ? GAMES.get(pub.setup.gameId).meta : null;
     const problem = meta ? problemWith(meta, picked.length) : '게임을 고르세요';
-    const cards = GAME_LIST.map((g) => `<button class="game-card ${meta && meta.id === g.meta.id ? 'sel' : ''}" ${cmd('setup.game', { id: g.meta.id })}>
-      <h3>${esc(g.meta.name)}</h3><p>${esc(g.meta.summary)}</p><span class="tag">${g.meta.minPlayers === g.meta.maxPlayers ? `${g.meta.minPlayers}명` : `${g.meta.minPlayers}~${g.meta.maxPlayers}명`}</span><span class="tag quiet">${esc(g.meta.source)}</span></button>`).join('');
-    return `<section class="setup"><h2>게임 고르기</h2><div class="game-cards">${cards}</div>
-      ${meta ? `<h2>참가자 고르기 <small>${picked.length}명 선택</small> ${btn('전원', 'setup.all', {}, 'small')}${btn('비우기', 'setup.none', {}, 'small')}</h2>${rosterHtml(pub, { pickable: picked })}` : ''}
+    // 지금 나갈 수 있는 인원(탈락 기록 중에는 생존자)에 맞춰 게임을 세 묶음으로 나눈다: 모두 함께 / 몇 명만 골라서 / 인원이 모자라 못 함(누를 수 없다)
+    const eve = pub.eve;
+    const n = pub.roster.filter((r) => !r.out).length;
+    const who = eve ? '생존자' : '참가자';
+    const played = {};
+    if (eve) for (const e of engine.s.eve.log) if (e.k === 'game') played[e.id] = (played[e.id] || 0) + 1;
+    const fitOf = (m) => (!problemWith(m, n) ? 'all' : n >= m.minPlayers ? 'some' : 'none');
+    const card = (g, fit) => `<button class="game-card ${meta && meta.id === g.meta.id ? 'sel' : ''} ${fit === 'none' ? 'off' : ''}" ${fit === 'none' ? 'disabled' : ''} ${cmd('setup.game', { id: g.meta.id })}>
+      <h3>${esc(g.meta.name)}</h3><p>${esc(g.meta.summary)}</p><span class="tags"><span class="tag">${g.meta.minPlayers === g.meta.maxPlayers ? `${g.meta.minPlayers}명` : `${g.meta.minPlayers}~${g.meta.maxPlayers}명`}</span><span class="tag quiet">${esc(g.meta.source)}</span>${fit === 'none' ? `<span class="tag bad">${g.meta.minPlayers - n}명 모자람</span>` : ''}${played[g.meta.id] ? `<span class="tag ok">오늘 ${played[g.meta.id]}번 함</span>` : ''}</span></button>`;
+    const group = (fit, title) => {
+      const list = GAME_LIST.filter((g) => fitOf(g.meta) === fit);
+      return list.length ? `<h3 class="cards-head">${title} <small>${list.length}개</small></h3><div class="game-cards">${list.map((g) => card(g, fit)).join('')}</div>` : '';
+    };
+    const cards = group('all', `${who} ${n}명이 모두 함께 하는 게임`) + group('some', `${n}명 가운데 몇 명만 골라서 하는 게임`) + group('none', '지금 인원으로는 할 수 없는 게임');
+    return `<section class="setup"><h2>게임 고르기</h2>${cards}
+      ${meta ? `<h2>참가자 고르기 <small>${picked.length}명 선택</small> ${btn(eve ? '생존자 전원' : '전원', 'setup.all', {}, 'small')}${btn('비우기', 'setup.none', {}, 'small')}</h2>${rosterHtml(pub, { pickable: picked })}` : ''}
       ${problem ? `<p class="hint bad">${esc(problem)}</p>` : ''}</section>
       <footer class="controls">${btn('취소', 'setup.close', {})}${btn('규칙 안내로', 'setup.rules', {}, 'primary', !!problem)}</footer>`;
   }
@@ -310,7 +376,7 @@ function phaseHtml(pub, x) {
   if (pub.phase === 'result') {
     const view = VIEWS[pub.game.id];
     return `<section class="game g-cols even">${resultHtml(pub.result, nameOf)}<div class="final g-${pub.game.id}">${view.publicHtml(pub.game.view, x)}</div></section>
-      <footer class="controls">${btn('대기실로', 'result.close', {}, 'primary')}</footer>`;
+      <footer class="controls">${eveNoteHtml()}${btn('대기실로', 'result.close', {}, 'primary')}</footer>`;
   }
   return '';
 }
@@ -318,6 +384,8 @@ function phaseHtml(pub, x) {
 app.addEventListener('click', (ev) => {
   primeSpeech();                                                      // 브라우저는 화면을 누른 뒤에만 소리를 내게 한다
   if (ev.target.closest('[data-act="voice"]')) { if (toggleSpeech() && !isReading()) say('음성 안내를 켰습니다.'); render(); return; }
+  const logBtn = ev.target.closest('[data-act="log"]');
+  if (logBtn) { const n = Number(logBtn.getAttribute('data-n')); ui.openLog = ui.openLog === n ? null : n; render(); return; }   // 지난 게임의 순위 보기/접기
   const ask = ev.target.closest('[data-ask]');
   if (ask) {                                                          // 되돌릴 수 없는 버튼: 확인 줄을 연다. 8초 안에 고르지 않으면 닫힌다
     const c = JSON.parse(ask.getAttribute('data-ask'));
