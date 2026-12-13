@@ -1213,7 +1213,8 @@ body.host .tt-reveal .ln-bars:not(.small) .ln-barbox { height: 15em; }
 /* 작은 묶음이 넷 이상이면 카드를 작게(한 줄에 네 개). 두 명씩 열 묶음도 1366×768 첫 화면에 들어오게(GPT 재검수 G-1213-234454 L2b) */
 .ln-groups.many { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .35em; }
 .ln-groups.many .ln-group { padding: .45em .65em; min-width: 0; } .ln-groups.many .ln-group .hint { font-size: .8em; } .ln-groups.many .ln-group li { font-size: .92em; }
-.ln-groups.many .ln-group.mid, .ln-groups.many .ln-group.wide { grid-column: 1 / -1; }   /* 큰 묶음 카드는 한 줄을 다 쓴다 */
+/* 여섯~열 명 카드(mid, 두 열 명단)는 격자 두 칸, 열한 명 이상(wide)은 한 줄 전체. mid까지 한 줄을 다 쓰게 하면 2·6·2·6·4명처럼 섞일 때 작은 카드가 한 장씩 남아 다섯 줄이 된다(GPT 3차 검수 G-1214-003912 L2b 잔여) */
+.ln-groups.many .ln-group.mid { grid-column: span 2; } .ln-groups.many .ln-group.wide { grid-column: 1 / -1; }
 .ln-mine { margin: .2em 0 .4em; }
 /* 폰의 숫자판: 4열. 칸마다 숫자와 "혼자면 받을 점수" */
 .ln-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: .35em; width: 100%; }

@@ -483,3 +483,17 @@ test('협력과 배신: 재검수 G-1214-001441 A2·C2 — 마지막 판 쉼 문
     assert.match(view.publicHtml(clone(tp.publicView(st)), x(null)), /모두 내면 바로 공개합니다/);
   }
 });
+
+test('협력과 배신: 3차 검수 G-1214-010435 — 최소 대기가 있으면 낸 사람의 폰에도 같은 조건을 적는다', () => {
+  const x = (me) => ({ now: T0, me, local: {}, busy: false });
+  const { st, act, open } = game(9, { minPickMs: 60000 });
+  const t = open();
+  const p = st.pids[st.pairs[0][0]];
+  act(p, { t: 'pick', r: 1, c: 'C' }, t - 85000);
+  assert.match(view.phoneHtml(clone(tp.publicView(st)), clone(tp.playerView(st, p)), x(p)), /모두 내도 60초가 지나야 공개합니다/);
+  const g = game(9);
+  const t2 = g.open();
+  const q = g.st.pids[g.st.pairs[0][0]];
+  g.act(q, { t: 'pick', r: 1, c: 'C' }, t2 - 85000);
+  assert.match(view.phoneHtml(clone(tp.publicView(g.st)), clone(tp.playerView(g.st, q)), x(q)), /모두 내거나 시간이 끝나면 공개합니다/);
+});
