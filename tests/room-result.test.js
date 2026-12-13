@@ -1,7 +1,8 @@
 // 지난 방의 결과 읽기(core/room-result.js, 질문 47-아) 시험.
 // 관리자 화면의 "결과 보기"는 엔진을 띄우지 않고 방의 복구 기록(host/snap)만 읽어 스코어카드를 만든다.
 // - 그렇게 만든 재료가 공용 화면 엔진이 만든 것(cardOf(s.eve, s.roster, aliveIds()))과 같은지
-// - 탈락 기록이 없는 방은 스코어카드 없이 참가자 이름만, 기록이 없거나 깨진 방은 null
+// - 탈락 기록이 없는 방은 스코어카드 없이 참가자 이름만, 기록이 없거나 명단이 깨진 방은 null
+// - 탈락 기록의 줄이 깨진 방은 예외 없이 broken: true와 명단(검수 R2)
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -65,4 +66,35 @@ test('결과 보기: 탈락 기록이 없는 방은 이름만, 기록이 없거�
   assert.equal(resultOf(null), null);
   assert.equal(resultOf({ v: 1, j: '{깨짐' }), null);
   assert.equal(resultOf({ v: 1, j: '{"phase":"lobby"}' }), null, '명단이 없는 기록');
+});
+
+test('결과 보기(검수 R2): 탈락 기록이 깨진 방은 예외 없이 "기록 불완전"과 명단을 돌려준다', () => {
+  const roster = { a: { name: '가', seat: 0 }, b: { name: '나', seat: 1 } };
+  const snap = (eve) => ({ v: 1, j: JSON.stringify({ phase: 'lobby', n: 3, roster, eve }) });
+  const good = { k: 'game', n: 1, id: 'black-white', name: '흑과 백', at: 10, players: ['a', 'b'], ranks: [{ r: 1, ids: ['a'] }, { r: 2, ids: ['b'] }], out: ['b'], alive: 2 };
+  const ok = resultOf(snap({ at: 1, games: 1, out: { b: { at: 10, n: 1, by: 'game' } }, log: [good] }));
+  assert.equal(ok.broken, false);
+  assert.ok(ok.card, '멀쩡한 기록은 재료가 나온다');
+  assert.doesNotThrow(() => computeScorecard(ok.card));
+  // ChatGPT가 만든 두 모양: log에 빈 줄이 있다 / 게임 줄에 순위표가 없다. 고치기 전에는 cardOf가 예외를 던졌다
+  const cases = [
+    ['log에 빈 줄', { at: 1, games: 1, out: {}, log: [null] }],
+    ['순위표가 빠진 게임', { at: 1, games: 1, out: {}, log: [{ ...good, ranks: undefined }] }],
+    ['참가자가 배열이 아님', { at: 1, games: 1, out: {}, log: [{ ...good, players: 'a,b' }] }],
+    ['탈락이 배열이 아님', { at: 1, games: 1, out: {}, log: [{ ...good, out: null }] }],
+    ['손으로 고친 줄에 사람이 없음', { at: 1, games: 1, out: {}, log: [good, { k: 'out', at: 20 }] }],
+    ['모르는 줄', { at: 1, games: 1, out: {}, log: [good, { k: '???' }] }],
+    ['탈락한 사람 기록이 값이 아님', { at: 1, games: 1, out: { b: 3 }, log: [good] }],
+  ];
+  for (const [title, eve] of cases) {
+    let got;
+    assert.doesNotThrow(() => { got = resultOf(snap(eve)); }, title);
+    assert.equal(got.card, null, title);
+    assert.equal(got.broken, true, title);
+    assert.deepEqual(got.names, ['가', '나'], `${title}: 명단은 보인다`);
+  }
+  // 탈락 기록을 켜지 않았거나 끝난 게임이 없으면 깨진 것이 아니다
+  const none = resultOf(snap({ at: 1, games: 0, out: {}, log: [] }));
+  assert.equal(none.card, null);
+  assert.equal(none.broken, false);
 });
