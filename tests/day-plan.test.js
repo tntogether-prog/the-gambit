@@ -4,7 +4,7 @@
 // 감옥동과 데스매치를 섞어 쓴다(기본 번갈아, 라운드마다 바꿀 수 있음).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultPlan, drops, check, adjustEntry, canAdjust, setRounds, setRevive, setKind, canToggleKind, roundRange, split, roundOk, recommendedRounds, PRISON_MIN, PRISON_MAX } from '../core/day-plan.js';
+import { defaultPlan, drops, check, adjustEntry, canAdjust, setRounds, canSetRounds, setRevive, canSetRevive, setKind, canToggleKind, roundRange, reviveSpots, bestDrops, shapeError, split, roundOk, recommendedRounds, PRISON_MIN, PRISON_MAX, REVIVE_MAX } from '../core/day-plan.js';
 
 test('오늘 게임 틀: 17명 기본은 8라운드, 라운드마다 많아야 2명(17 → 15 → 13 → 11 → 9 → 7 → 5 → 3 → 결승 2)', () => {
   const p = defaultPlan(17);
@@ -88,7 +88,11 @@ test('오늘 게임 틀: 라운드 수를 바꾸면 기본 틀로 다시 나누�
   const ten = setRounds(p, 10);
   assert.equal(ten.ok, true);
   assert.deepEqual(drops(ten), [2, 2, 2, 2, 2, 1, 1, 1, 1, 1]);
-  assert.equal(setRounds(p, least - 1).ok, false);
+  // 범위 밖은 바꾸지 않고 앞의 틀 그대로 + 까닭(실패한 틀을 돌려주지 않는다)
+  const no = setRounds(p, least - 1);
+  assert.ok(no.blocked);
+  assert.equal(no.ok, true);
+  assert.equal(no.R, 8);
   // 부활전 자리가 새 라운드 수 밖이면 마지막 사이로 옮긴다
   const r = setRounds(setRevive(p, { after: 7, count: 1 }), 6);
   assert.equal(r.revive.after, 5);
@@ -125,4 +129,117 @@ test('오늘 게임 틀: 한 라운드가 말이 되는 조건(생존 확정 1�
   assert.deepEqual(split(20, 2, 'prison'), { kind: 'prison', d: 0, m: 6, e: 2 }); // 20명이어도 기본은 6명까지
   assert.equal(defaultPlan(4).ok, false);
   assert.equal(defaultPlan(21).ok, false);
+});
+
+// ----- GPT 검수 G-1214-044102의 연속 조작(1~4번) -----
+
+test('오늘 게임 틀(GPT 1번): 부활전을 빼서 라운드가 너무 많아지면 라운드를 줄이고 알린다. 실패한 틀은 돌려주지 않는다', () => {
+  // 5명: 3라운드 → 2·3 사이 1명 부활 → 4라운드 → 부활전 없음. 부활전이 없으면 많아야 3라운드
+  let p = setRounds(defaultPlan(5), 3);
+  p = setRevive(p, { after: 2, count: 1 });
+  p = setRounds(p, 4);
+  assert.equal(p.ok, true);
+  assert.equal(p.R, 4);
+  const q = setRevive(p, null);
+  assert.equal(q.ok, true);
+  assert.equal(q.R, 3);
+  assert.deepEqual(q.entries, [5, 4, 3]);
+  assert.match(q.notice, /3라운드로 줄였습니다/);
+  // 부활 인원을 줄일 때도 같다: 17명 3명 부활로 18라운드 → 1명이면 많아야 16라운드
+  let r = setRevive(defaultPlan(17), { after: 4, count: 3 });
+  for (let i = 0; i < 10; i++) r = setRounds(r, r.R + 1);
+  assert.equal(r.R, 18);
+  const s = setRevive(r, { ...r.revive, count: 1 });
+  assert.equal(s.ok, true);
+  assert.equal(s.R, 16);
+  // 어떤 바꾸기도 entries 없는 틀을 돌려주지 않는다(5~20명, 라운드 수 전부, 부활전 넣고 빼기)
+  for (let n = 5; n <= 20; n++) {
+    let t = defaultPlan(n);
+    for (let R = 1; R <= n + 1; R++) {
+      for (const next of [setRounds(t, R), setRevive(setRounds(t, R), null), setRevive(setRounds(t, R), { after: Math.max(1, Math.floor(R / 2)), count: 3 })]) {
+        assert.equal(next.ok, true, `${n}명 ${R}라운드`);
+        assert.ok(Array.isArray(next.entries) && next.entries.length === next.R, `${n}명 ${R}라운드`);
+      }
+    }
+  }
+});
+
+test('오늘 게임 틀(GPT 2번): 부활전 자리는 화면과 계산이 같은 범위(가운데 라운드 뒤 ~ 마지막 앞)를 쓰고, 벗어나면 옮기고 알린다', () => {
+  assert.deepEqual(reviveSpots(8), [4, 7]);
+  assert.deepEqual(reviveSpots(10), [5, 9]);
+  assert.equal(reviveSpots(1), null);
+  // 17명 8라운드 4·5 사이 1명 → 10라운드: 4·5 사이는 범위 밖이라 5·6 사이로
+  const p = setRounds(setRevive(defaultPlan(17), { after: 4, count: 1 }), 10);
+  assert.equal(p.ok, true);
+  assert.equal(p.revive.after, 5);
+  assert.match(p.notice, /5·6 사이로 옮겼습니다/);
+  // 범위 밖 자리는 계산에서도 막는다
+  assert.equal(check({ ...p, revive: { after: 4, count: 1 } }).ok, false);
+  const no = setRevive(defaultPlan(17), { after: 2, count: 1 });
+  assert.ok(no.blocked);
+  assert.equal(no.revive, null);
+});
+
+test('오늘 게임 틀(GPT 3번): 고르게 나눈 안이 안 되면 다른 안을 찾고, 정말 길이 없을 때만 막는다', () => {
+  // 17명 9라운드, 8·9 사이 2명 부활: 고르게 나누면 끝이 5·3·3이 되어 8라운드에서 3명 중 2명 → 2·2·2·2·2·2·2·1·2로
+  const p = setRevive(setRounds(defaultPlan(17), 9), { after: 8, count: 2 });
+  assert.equal(p.ok, true);
+  assert.ok(!p.blocked);
+  assert.deepEqual(drops(p), [2, 2, 2, 2, 2, 2, 2, 1, 2]);
+  assert.deepEqual(p.entries, [17, 15, 13, 11, 9, 7, 5, 3, 4]);
+  // 고르게 나눈 안이 되면 그대로(17명 8라운드)
+  assert.deepEqual(bestDrops(17, 8), [2, 2, 2, 2, 2, 2, 2, 1]);
+  // 5명 2라운드에서 1라운드 뒤 3명 부활은 길이 없다(1라운드에 4명이 떨어져야 하는데 5명 중 4명이면 1명만 남음) → 막고 까닭
+  const q = setRevive(defaultPlan(5), { after: 1, count: 3 });
+  assert.ok(q.blocked);
+  assert.equal(q.revive, null);
+  assert.equal(canSetRevive(defaultPlan(5), { after: 1, count: 3 }), false);
+  assert.equal(canSetRevive(defaultPlan(5), { after: 1, count: 1 }), true);
+  // 라운드 ±는 실제 다음 틀이 되는지로 판단
+  assert.equal(canSetRounds(defaultPlan(17), 16), false);
+  assert.equal(canSetRounds(defaultPlan(17), 15), true);
+});
+
+test('오늘 게임 틀(GPT 4번): 모양이 틀린 값은 check와 defaultPlan에서 막는다', () => {
+  assert.equal(check({ n: 4, R: 1, entries: [4] }).ok, false);
+  assert.equal(check({ n: 21, R: 4, entries: [21, 15, 10, 6] }).ok, false);
+  assert.equal(check({ n: 17, R: 2, entries: [17, 2] }).ok, false, '입장 3명 아래');
+  assert.equal(check({ n: 17, R: 2, entries: [17, 9.5] }).ok, false);
+  assert.equal(check({ n: 17, R: 2, entries: [17] }).ok, false, '길이');
+  assert.equal(defaultPlan(17, 8, { after: 1.5, count: 1 }).ok, false);
+  assert.equal(defaultPlan(17, 8, { after: 5, count: 4 }).ok, false);
+  assert.equal(defaultPlan(17, 8, { after: 5, count: REVIVE_MAX }).ok, true);
+  assert.equal(defaultPlan(17, 0).ok, false);
+  assert.equal(defaultPlan(17, 2.5).ok, false);
+  assert.ok(shapeError({ n: 17, R: 8, picked: ['side'] }));
+  assert.equal(shapeError({ n: 17, R: 8, picked: [null, 'prison'] }), null);
+});
+
+test('오늘 게임 틀: 아무렇게나 눌러도(라운드 ±, 인원 ±, 종류, 부활전 자리·인원) 늘 말이 되는 틀만 남는다', () => {
+  // 시드가 정해진 난수로 사람마다 400번씩 누른다. 화면의 버튼이 내는 값만 쓴다.
+  let seed = 12345;
+  const rand = (m) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % m; };
+  for (let n = 5; n <= 20; n++) {
+    let p = defaultPlan(n);
+    for (let step = 0; step < 400; step++) {
+      const op = rand(6);
+      let next;
+      if (op === 0) next = setRounds(p, p.R + (rand(2) ? 1 : -1));
+      else if (op === 1) next = adjustEntry(p, 2 + rand(Math.max(1, p.R - 1)), rand(2) ? 1 : -1);
+      else if (op === 2) next = setKind(p, 1 + rand(p.R), rand(2) ? 'prison' : 'death');
+      else if (op === 3) next = setRevive(p, null);
+      else {
+        const sp = reviveSpots(p.R);
+        next = sp ? setRevive(p, { after: sp[0] + rand(sp[1] - sp[0] + 1), count: 1 + rand(3) }) : setRevive(p, null);
+      }
+      assert.equal(next.ok, true, `${n}명 ${step}번째`);
+      assert.ok(Array.isArray(next.entries) && next.entries.length === next.R);
+      assert.equal(check(next).ok, true);
+      if (next.revive) {
+        const sp = reviveSpots(next.R);
+        assert.ok(sp && next.revive.after >= sp[0] && next.revive.after <= sp[1]);
+      }
+      p = next;
+    }
+  }
 });
