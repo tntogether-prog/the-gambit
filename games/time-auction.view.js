@@ -121,7 +121,7 @@ function demoPlay() {
   const act = (pid, a, now) => { const r = applyAction(st, pid, { ...a, r: st.round }, { now }); if (!r.ok) throw new Error(`시간 경매 예시: ${r.error}`); };
   /** 경매 하나: 예고 중 모두 누르고, early 사람은 예고가 끝나기 전에 뗀다. ups: 신호부터 손을 뗀 때(ms). */
   const auction = (t0, early, ups) => {
-    act(null, { t: 'force' }, t0);                                    // 예고 시작(5초)
+    act('@host', { t: 'force' }, t0);                                    // 예고 시작(5초)
     for (const p of DEMO_PLAYERS) act(p.id, { t: 'down' }, t0 + 1000);
     for (const id of early) act(id, { t: 'up' }, t0 + 3000);
     const go = st.startAt;

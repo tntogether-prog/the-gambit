@@ -215,6 +215,7 @@ function afterShow(st, now) {
 export function applyAction(st, pid, a, ctx) {
   const now = ctx.now;
   if (a.t === 'force') {                                               // 공용 화면의 "대신 진행": 시간 초과와 같게 처리한다
+    if (pid !== '@host') return fail('공용 화면에서만 할 수 있습니다');   // 참가자 폰이 직접 보낸 'force'는 거절한다(남의 차례를 시간 초과로 넘기는 길을 막음. 2026-12-13 ChatGPT 검수 H2, tests/host-only.test.js)
     if (st.phase === 'bid') { endProblem(st, 'none', now); return ok(); }
     if (st.phase === 'under') { startDemo(st, now); return ok(); }
     if (st.phase === 'demo') { endProblem(st, 'time', now); return ok('시간 초과로 처리했습니다'); }

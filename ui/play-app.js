@@ -114,7 +114,7 @@ function html() {
  */
 function closedHtml(reason) {
   if (reason === 'gone') return `<main class="center-page"><h1>방이 지워졌습니다</h1><p>이 방은 더 이상 없습니다. 새 방의 코드를 받아 넣어 주세요.</p><a class="btn primary" href="index.html?code=1">코드 다시 넣기</a></main>`;
-  return `<main class="center-page"><h1>방이 닫혔습니다</h1><p class="keep">공용 화면의 허락이 끝나 이 방이 잠시 닫혔습니다. 공용 화면이 다시 열리면 아래 "다시 들어가기"를 눌러 주세요. 하던 게임은 멈춘 곳에서 이어집니다.</p>
+  return `<main class="center-page"><h1>방이 닫혔습니다</h1><p class="keep">공용 화면의 사용 기간이 끝났거나 관리자가 끊어서 이 방이 잠시 닫혔습니다. 공용 화면이 다시 열리면 아래 "다시 들어가기"를 눌러 주세요. 하던 게임은 멈춘 곳에서 이어집니다.</p>
     <div class="row"><a class="btn primary" href="play.html?room=${esc(code)}">다시 들어가기</a><a class="btn" href="index.html?code=1">코드 다시 넣기</a></div></main>`;
 }
 

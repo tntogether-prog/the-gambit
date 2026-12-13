@@ -1445,10 +1445,13 @@ test('십이장기: 승격, 90초 초과, 같은 모양 세 번이면 새 판, �
   const moveTop = (from, to) => tjMove(box, { t: 'move', from: C(from), to: C(to) });
   // 둘째 판: 위쪽이 선. 위쪽 자가 아래 자를 잡은 뒤 같은 모양을 세 번 만든다 → 말 수가 많은 위쪽 승
   moveTop('B3', 'B2');
-  const loop = () => { moveTop('C1', 'C2'); moveTop('A4', 'A3'); moveTop('C2', 'C1'); moveTop('A3', 'A4'); };
-  loop(); loop();
+  const loop = () => { moveTop('C1', 'C2'); moveTop('A4', 'A3'); moveTop('C2', 'C1'); return moveTop('A3', 'A4'); };
+  loop();
+  const last = loop();
   assert.ok(tj.isOver(box.st));
   assert.deepEqual([box.st.winner, box.st.why], [1, 'draws']);
+  // 두 번째 무승부로 승패가 정해졌으면 "무승부"라고만 알리지 않는다(2026-12-13 ChatGPT 검수 G-1213-203904)
+  assert.match(last.note || '', /남은 말 수로 승패를 가렸습니다/);
 });
 
 test('십이장기: 무작위 자동 플레이(전체 5,000판), 말 여덟 개가 늘 보존된다', () => {

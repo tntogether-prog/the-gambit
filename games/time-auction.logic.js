@@ -138,6 +138,7 @@ function closeAuction(st, now) {
 
 export function applyAction(st, pid, a, ctx) {
   if (a.t === 'force') {
+    if (pid !== '@host') return fail('공용 화면에서만 할 수 있습니다');   // 참가자 폰이 직접 보낸 'force'는 거절한다(남의 차례를 시간 초과로 넘기는 길을 막음. 2026-12-13 ChatGPT 검수 H2, tests/host-only.test.js)
     // 공용 화면의 "대신 진행". 경매 사이에는 바로 예고로 넘어가고, 경매 도중에는 지금 누르고 있는 사람이 모두 지금 뗀 것으로 하고 닫는다.
     if (st.phase === 'gap') { openReady(st, ctx.now); return ok(); }
     if (st.phase === 'run') { closeAuction(st, ctx.now); return ok('경매를 마감했습니다'); }

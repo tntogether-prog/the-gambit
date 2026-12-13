@@ -87,7 +87,7 @@ try {
   assert.equal(await admin.locator('[data-act=make]').count(), 0, '열쇠가 틀리면 관리자 화면이 열리지 않는다');
   await admin.goto(`${base}/admin.html?key=${KEY}`);
   await admin.waitForSelector('button:has-text("일회용 코드 만들기")');
-  assert.match(await admin.textContent('main'), /지금 허락된 기기가 없습니다/);
+  assert.match(await admin.textContent('main'), /지금 공용 화면으로 쓰는 기기가 없습니다/);
   await admin.waitForSelector('.admin-rooms:has-text("서버에 남은 방이 없습니다")');
   await shot(admin, '관리자-처음');
   await admin.click('button:has-text("일회용 코드 만들기")');
@@ -107,7 +107,7 @@ try {
   await laptop.fill('#enter input', code1.toLowerCase());          // 소문자로 넣어도 된다
   await shot(laptop, '노트북-코드-넣기');
   await laptop.click('#enter button');
-  await laptop.waitForSelector('.pill.ok:has-text("이 기기는 공용 화면으로 허락되었습니다")');
+  await laptop.waitForSelector('.pill.ok:has-text("이 기기를 공용 화면으로 쓸 수 있습니다")');
   assert.match(await laptop.textContent('main'), /내일 \d\d:\d\d까지 · 그 전에 관리자가 끊을 수 있습니다/);
   await shot(laptop, '노트북-허락됨');
   await admin.waitForSelector('.admin-dev');
@@ -130,12 +130,12 @@ try {
   await laptop.waitForSelector('.code.xl');
   const room = (await laptop.textContent('.code.xl')).trim();
   assert.deepEqual(rooms(), [room]);
-  assert.equal(await laptop.locator('.topbar .pill.hot, .pill.hot:has-text("허락")').count(), 0, '허락이 넉넉히 남았을 때는 남은 시간을 띄우지 않는다');
+  assert.equal(await laptop.locator('.topbar .pill.hot, .pill.hot:has-text("사용 기간")').count(), 0, '허락이 넉넉히 남았을 때는 남은 시간을 띄우지 않는다');
   await shot(laptop, '공용-화면-대기실');
   await admin.waitForSelector('.admin-dev .pill.ok:has-text("공용 화면 켜짐")');
   const devText = (await admin.textContent('.admin-dev')).replace(/\s+/g, ' ');
   assert.match(devText, /크롬 · 리눅스/);
-  assert.match(devText, new RegExp(`오늘 \\d\\d:\\d\\d에 허락 · 방 ${room} · (23시간 \\d+분|24시간 \\d+분) 남음`));
+  assert.match(devText, new RegExp(`오늘 \\d\\d:\\d\\d에 코드 넣음 · 방 ${room} · (23시간 \\d+분|24시간 \\d+분) 남음`));
   await shot(admin, '관리자-허락한-기기');
   log(`공용 화면이 열림: 방 ${room}`);
 
@@ -215,8 +215,8 @@ try {
   const result = await check.evaluate(() => window.__check);
   for (const s of result.steps) console.log(`        ${s.state === 'ok' ? '통과' : s.state.padEnd(4)}  ${s.label}${s.note ? `  — ${s.note}` : ''}`);
   assert.equal(result.ok, true, '허락받은 기기에서는 연결 점검이 끝까지 통과한다');
-  assert.match(result.steps.find((s) => s.label.includes('허락되어 있는지')).note, /허락 2[34]시간 \d+분 남음/);
-  assert.equal(result.steps.find((s) => s.label === '허락받지 않은 기기는 방을 만들 수 없음').note, '', '잠근 서버에서는 실제로 거절되는지 확인한다');
+  assert.match(result.steps.find((s) => s.label.includes('공용 화면으로 쓸 수 있는지')).note, /사용 기간 2[34]시간 \d+분 남음/);
+  assert.equal(result.steps.find((s) => s.label === '코드를 넣지 않은 기기는 방을 만들 수 없음').note, '', '잠근 서버에서는 실제로 거절되는지 확인한다');
   if (SHOTS) await check.screenshot({ path: `${SHOTS}/${String(++shotNo).padStart(2, '0')}-연결-점검-허락받은-기기.png`, fullPage: true });
   await check.close();
   assert.deepEqual(rooms(), [room], '점검용 방은 지워지고 공용 화면의 방만 남는다');
@@ -227,7 +227,7 @@ try {
   await other.waitForFunction(() => window.__check, null, { timeout: 90000 });
   const refused = await other.evaluate(() => window.__check);
   assert.equal(refused.ok, false);
-  assert.match(refused.steps.find((s) => s.state === 'fail').note, /이 기기는 공용 화면으로 허락되어 있지 않습니다/);
+  assert.match(refused.steps.find((s) => s.state === 'fail').note, /이 기기는 공용 화면으로 쓸 수 없습니다/);
   assert.ok(refused.steps.slice(-1)[0].state === 'skip', '허락이 없으면 뒤 단계는 건너뛴다');
   if (SHOTS) await other.screenshot({ path: `${SHOTS}/${String(++shotNo).padStart(2, '0')}-연결-점검-허락-없는-기기.png`, fullPage: true });
   assert.deepEqual(rooms(), [room]);
@@ -237,8 +237,8 @@ try {
   const hostUid = relay.hub.root.rooms[room].meta.hostUid;
   const full = relay.hub.root.hosts[hostUid].until;
   relay.hub.seed(`hosts/${hostUid}/until`, Date.now() + 25 * 60000);
-  await laptop.waitForSelector('.pill.hot:has-text("허락 2")');
-  assert.match(await laptop.textContent('.pill.hot'), /허락 2[45]분 \d+초 남음/);
+  await laptop.waitForSelector('.pill.hot:has-text("사용 기간 2")');
+  assert.match(await laptop.textContent('.pill.hot'), /사용 기간 2[45]분 \d+초 남음/);
   await shot(laptop, '공용-화면-허락-곧-끝남');
   relay.hub.seed(`hosts/${hostUid}/until`, full);
   await laptop.waitForSelector('.pill.hot', { state: 'detached' });
@@ -253,12 +253,12 @@ try {
   assert.equal(await admin.locator('.admin-dev').count(), 1);
   await admin.click('button:has-text("지금 끊기")');
   await admin.click('.admin-dev button.danger:has-text("끊기"):not(:has-text("지금"))');
-  await admin.waitForSelector('text=지금 허락된 기기가 없습니다');
-  await laptop.waitForSelector('.banner.bad:has-text("공용 화면 허락이 끝나 진행을 멈췄습니다")');
+  await admin.waitForSelector('text=지금 공용 화면으로 쓰는 기기가 없습니다');
+  await laptop.waitForSelector('.banner.bad:has-text("공용 화면 사용 기간이 끝나 진행을 멈췄습니다")');
   await laptop.waitForSelector('main.stage.halted');               // 멈춘 화면은 흐리게 남고 버튼이 눌리지 않는다(GPT 검수 A1)
   assert.ok(await laptop.evaluate(() => window.__engine.halted && window.__engine.halted.reason === 'grant'), '엔진이 멈췄다');
-  const haltNote = await laptop.evaluate(() => JSON.parse(localStorage.getItem('gambit.host.halt')));
-  assert.equal(haltNote.room, room, '멈춘 방과 때를 브라우저에 적어 둔다(다시 열 때 이어 가려고)');
+  const haltNote = await laptop.evaluate((r) => JSON.parse(localStorage.getItem(`gambit.host.run.${r}`)), room);
+  assert.equal(haltNote && haltNote.halt, 'grant', '이 방의 멈춘 때와 까닭을 브라우저에 적어 둔다(다시 열 때 이어 가려고, 방마다 따로)');
   await shot(laptop, '공용-화면-끊김');
   assert.equal(relay.hub.root.hostCodes, undefined, '끊으면 그 기기가 쓴 코드도 지워진다');
   await phone.waitForSelector('h1:has-text("방이 닫혔습니다")');    // 이미 들어와 있던 폰도 닫힌다(GPT 검수 A2)
@@ -293,7 +293,7 @@ try {
   await laptop.waitForSelector('text=가온');
   assert.equal(await laptop.locator('.banner.bad').count(), 0);
   assert.equal(await laptop.locator('main.stage.halted').count(), 0, '새 허락으로 다시 열면 멈춤이 풀린다');
-  assert.equal(await laptop.evaluate(() => localStorage.getItem('gambit.host.halt')), null, '적어 둔 멈춘 때는 쓰고 지운다');
+  await laptop.waitForFunction((r) => JSON.parse(localStorage.getItem(`gambit.host.run.${r}`)).halt === null, room, { timeout: 5000 });   // 다시 열어 엔진이 시작한 뒤에는 1초 안에 "돌고 있다"는 기록으로 덮인다
   await phone.click('a:has-text("다시 들어가기")');                // 닫혔던 폰은 같은 방으로 그대로 돌아온다(이름은 남아 있다)
   await phone.waitForSelector('.topbar .who:has-text("가온")');
   await late.goto(`${base}/`);
@@ -318,7 +318,7 @@ try {
   const hostUid2 = relay.hub.root.rooms[room].meta.hostUid;
   const fullUntil = relay.hub.root.hosts[hostUid2].until;
   relay.hub.seed(`hosts/${hostUid2}/until`, Date.now() + 18000);   // 허락이 18초 뒤에 끝나게 당긴다
-  await laptop.waitForSelector('.banner.hot:has-text("허락이 끝나기 직전이라 게임을 멈춰 두었습니다")', { timeout: 10000 });
+  await laptop.waitForSelector('.banner.hot:has-text("사용 기간이 끝나기 직전이라 게임을 멈춰 두었습니다")', { timeout: 10000 });
   await phone.waitForSelector('.banner.hot:has-text("일시정지 중입니다")');
   const atPause = await eng(() => { const e = window.__engine; return { left: e.logic().timers(e.s.game.st).reduce((m, t) => Math.min(m, t.at), Infinity) - e.s.paused.at, by: e.s.paused.by }; });
   assert.equal(atPause.by, 'grant');
@@ -329,7 +329,7 @@ try {
   await late.waitForSelector('h1:has-text("방이 닫혔습니다")', { timeout: 10000 });
   relay.hub.seed(`hosts/${hostUid2}/until`, fullUntil);            // 새 허락을 받은 셈(코드를 넣는 길은 위 8에서 눌러 봤다)
   await laptop.goto(`${base}/host.html?room=${room}`);
-  await laptop.waitForSelector('.banner.hot:has-text("허락이 끝나기 직전이라 게임을 멈춰 두었습니다")');
+  await laptop.waitForSelector('.banner.hot:has-text("사용 기간이 끝나기 직전이라 게임을 멈춰 두었습니다")');
   assert.equal(await laptop.locator('main.stage.halted').count(), 0);
   await phone.click('a:has-text("다시 들어가기")');
   await late.click('a:has-text("다시 들어가기")');
@@ -340,9 +340,29 @@ try {
   await laptop.waitForFunction(() => window.__engine.pub && !window.__engine.pub.paused);
   const leftNow = await eng(() => { const e = window.__engine; return e.nextTimer().at - e.conn.serverNow(); });
   assert.ok(Math.abs(leftNow - atPause.left) < 2500, `재개하면 멈출 때 남았던 시간(${atPause.left}ms)부터 흐른다: ${leftNow}ms`);
+  log(`게임 도중 허락이 끝남: 15초 전 스스로 멈춤, 끝나면 공용 화면 멈춤·폰 닫힘, 다시 열어 재개하면 남은 시간 ${Math.round(atPause.left / 1000)}초부터`);
+
+  // ----- 8-3. 공용 화면이 15초 전 일시정지 없이 꺼졌는데 그사이 사용 기간이 끝나면(GPT 재검수 R2) -----
+  // 공용 화면은 방마다 마지막으로 살아 있던 때를 브라우저에 적어 둔다. 다시 열 때 그 사이 사용 기간이 끝났으면 그때에 일시정지로 연다.
+  relay.hub.seed(`hosts/${hostUid2}/until`, Date.now() + 25000);
+  await laptop.waitForFunction(() => window.__engine.grantUntil && window.__engine.grantUntil - Date.now() < 26000);
+  await laptop.waitForTimeout(1500);                               // 1초마다 적는 기록에 새 끝 시각이 들어가게
+  const beforeClose = await eng(() => { const e = window.__engine; return { left: e.nextTimer().at - e.conn.serverNow(), paused: !!e.s.paused }; });
+  assert.equal(beforeClose.paused, false, '아직 15초 전이 아니라 멈추지 않았다');
+  await laptop.goto('about:blank');                                // 공용 화면을 닫음(멈춘 기록 없이)
+  await phone.waitForSelector('h1:has-text("방이 닫혔습니다")', { timeout: 40000 });   // 끝 시각이 지나 폰이 확인하고 닫힌다
+  relay.hub.seed(`hosts/${hostUid2}/until`, fullUntil);            // 새 코드를 받은 셈
+  await laptop.goto(`${base}/host.html?room=${room}`);
+  await laptop.waitForSelector('.banner.hot:has-text("꺼진 채로 사용 기간이 끝났던 게임")');
+  const lost = await eng(() => { const e = window.__engine; return { by: e.s.paused && e.s.paused.by, left: e.logic().timers(e.s.game.st).reduce((m, t) => Math.min(m, t.at), Infinity) - e.s.paused.at }; });
+  assert.equal(lost.by, 'lost');
+  assert.ok(Math.abs(lost.left - beforeClose.left) < 2500, `닫을 때 남았던 시간(${beforeClose.left}ms)이 그대로다: ${lost.left}ms`);
+  await shot(laptop, '공용-화면-꺼진-채-끝나-이어짐');
+  await laptop.click('footer.controls button:has-text("재개")');
+  await laptop.waitForFunction(() => window.__engine.pub && !window.__engine.pub.paused);
   await eng(() => window.__engine.command('game.abort'));
   await laptop.waitForSelector('.code.xl');
-  log(`게임 도중 허락이 끝남: 15초 전 스스로 멈춤, 끝나면 공용 화면 멈춤·폰 닫힘, 다시 열어 재개하면 남은 시간 ${Math.round(atPause.left / 1000)}초부터`);
+  log(`멈춘 기록 없이 꺼진 채 사용 기간이 끝남: 다시 열면 닫을 때(남은 ${Math.round(lost.left / 1000)}초)에서 일시정지`);
 
   // ----- 9. 코드 없애기, 관리자 화면 나가기 -----
   await admin.click('button:has-text("일회용 코드 만들기")');

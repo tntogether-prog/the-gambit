@@ -217,6 +217,7 @@ function closePhase(st, now) {
 
 export function applyAction(st, pid, a, ctx) {
   if (a.t === 'force') {
+    if (pid !== '@host') return fail('공용 화면에서만 할 수 있습니다');   // 참가자 폰이 직접 보낸 'force'는 거절한다(남의 차례를 시간 초과로 넘기는 길을 막음. 2026-12-13 ChatGPT 검수 H2, tests/host-only.test.js)
     // 공용 화면의 "대신 진행": 5분을 다 기다리지 않고 지금 단계를 닫는다. 아직 내지 않은 사람은 시간 초과와 똑같이 처리된다.
     if (st.phase !== 'secret' && st.phase !== 'guess') return fail('지금은 대신 진행할 일이 없습니다');
     closePhase(st, ctx.now);

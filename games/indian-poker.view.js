@@ -144,11 +144,11 @@ function demoPlay() {
   out.h1 = snap(); act('a', { t: 'raise', n: 3 });
   out.h1b = snap(); act('b', { t: 'fold' });
   out.h1r = snap();
-  act(null, { t: 'force' }); st.card = { a: 10, b: 9 };        // 2판: B가 선
+  act('@host', { t: 'force' }); st.card = { a: 10, b: 9 };        // 2판: B가 선
   act('b', { t: 'raise', n: 2 });
   out.h2 = snap(); act('a', { t: 'fold' });
   out.h2r = snap();
-  act(null, { t: 'force' }); st.card = { a: 3, b: 2 };         // 3판: A가 선
+  act('@host', { t: 'force' }); st.card = { a: 3, b: 2 };         // 3판: A가 선
   act('a', { t: 'raise', n: 5 });
   out.h3 = snap(); act('b', { t: 'call' });
   out.h3r = snap();
