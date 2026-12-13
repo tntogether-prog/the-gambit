@@ -3,30 +3,37 @@
 # GPT 답 알림 (.github/workflows/gpt-answer-ping.yml 이 부른다)
 #
 # 무엇을 하나
-#   ChatGPT가 답 PR(gpt/… 가지)을 열면, 그 답이 가리키는 요청(C-…)을 처음
-#   docs/ai/TO-GPT.md 에 적어 올린 Claude PR을 찾아 그 PR에 댓글을 단다.
+#   ChatGPT가 답 PR(gpt/… 가지)을 열면, 늘 열어 두는 "GPT 답 받은 편지함" PR 하나에
+#   댓글을 단다. 댓글에는 그 답이 가리키는 요청(C-…)과, 그 요청을 처음
+#   docs/ai/TO-GPT.md 에 적어 올린 Claude PR(번호·작업 가지)을 적는다.
+#   받은 편지함 PR을 지켜보는 Claude 스레드("GPT 답이 오면 작업이 저절로 이어지게")가
+#   댓글로 깨어, 그 작업 가지의 스레드를 깨워 답을 넘긴다.
 #
 # 왜 이렇게 하나
-#   Claude 스레드는 "자기가 연 PR"의 댓글·리뷰 같은 활동으로만 깰 수 있다
-#   (subscribe_pr_activity). 새로 열린 PR(=GPT의 답 PR)에는 아무 스레드도
-#   구독하고 있지 않아서, 답이 와도 몇 시간씩 아무도 처리하지 않는 일이 생겼다
-#   (2026-12-13: #33·#45 답이 합쳐진 뒤 4~5시간 멈춤). 그래서 답 PR이 열리는
-#   순간 "요청을 올린 Claude PR"에 댓글을 남겨, 그 PR을 지켜보는 스레드를 깨운다.
+#   Claude 스레드는 자기가 지켜보는(subscribe_pr_activity) PR의 댓글·리뷰로만 깰 수
+#   있다. 그런데 GPT의 답은 늘 새 PR로 오고, Claude PR은 열자마자 합치는데 합치면
+#   지켜보기가 저절로 끊긴다(2026-12-14 #72에서 확인). 그래서 답이 와도 몇 시간씩
+#   아무도 처리하지 않는 일이 생겼다(2026-12-13: #33·#45). 합치지 않고 늘 열어 두는
+#   PR 하나만 지켜보면 끊기지 않으므로, 알림을 거기로 모은다.
+#   (#72의 첫 판은 요청을 올린 Claude PR에 직접 댓글을 달았는데, 위 까닭으로 바꿨다.)
 #
 # 어떻게 찾나
 #   1) 요청 번호 모으기: 답 PR의 제목·본문(README GPT 규칙 2: 본문에 모든 C/G
 #      번호를 적는다)과, FROM-GPT.md 에 새로 더한 답 머리줄
-#      "### G-… · C-…의 답" 에서 C-YYMM-HHMMSS(-n) 모양을 모은다.
+#      "### G-… · C-…의 답" 에서 C-MMDD-HHMMSS(-n) 모양을 모은다.
 #   2) 요청마다: main 기록에서 TO-GPT.md 에 "### C-… ·" 머리줄을 처음 넣은 커밋을
 #      찾고(git log -S), 그 커밋을 합친 claude/… 가지의 PR을 GitHub에 묻는다.
-#   3) 하나도 못 찾으면(YS가 GPT에게 직접 맡긴 일처럼 C 번호가 없는 답) 이 자동
-#      작업 파일을 처음 넣은 PR을 "받은 편지함"으로 삼아 거기에 단다. 그 PR을
-#      지켜보는 스레드가 맡을 스레드를 찾아 넘긴다.
+#      작업 가지(claude/project-thread-…)는 스레드마다 하나라서, 받은 스레드가
+#      가지 이름으로 어느 스레드인지 안다.
+#   3) 하나도 못 찾으면(YS가 GPT에게 직접 맡긴 일처럼 C 번호가 없는 답) 그렇다고 적는다.
+#      받은 스레드가 내용을 보고 맡을 스레드를 고른다.
+#   4) 받은 편지함 = 열린 PR 가운데 제목이 "GPT 답 받은 편지함"으로 시작하는 것.
+#      없으면(누가 닫았으면) 알림을 못 단다고 기록만 남기고 끝낸다.
 #
 # 막으려는 것
 #   - 답 PR의 코드를 실행하지 않는다: 워크플로는 main 을 받아 이 파일(main 판)만
 #     돌린다. 제목·본문은 환경 변수로만 받아 셸 명령으로 해석되지 않게 한다.
-#   - 같은 Claude PR에 요청이 여럿 걸리면 댓글은 한 번만(번호를 모아서) 단다.
+#   - 답 PR 하나에 댓글은 한 번(요청 번호를 모아서).
 #   - 실패해도 GPT 답 PR 자체에는 아무 영향이 없다(댓글만 못 달 뿐).
 #
 # 손으로 시험할 때: DRY_RUN=1 이면 댓글을 달지 않고 무엇을 달지 출력만 한다.
@@ -52,10 +59,11 @@ heads=$(gh api "repos/$REPO/pulls/$ANSWER_PR/files?per_page=100" \
 
 ids=$(printf '%s\n%s\n%s\n' "$ANSWER_TITLE" "$ANSWER_BODY" "$heads" \
   | grep -oE "$ID_RE" | sort -u || true)
-echo "답 PR #$ANSWER_PR 이 가리키는 요청: $(echo ${ids:-(없음)})"
+echo "답 PR #$ANSWER_PR 이 가리키는 요청: $(echo ${ids:-'(없음)'})"
 
-# Claude PR 번호 → 그 PR이 올린 요청 번호들
-declare -A targets=()
+declare -A reqs=()    # Claude PR 번호 → 그 PR이 올린 요청 번호들
+declare -A refs=()    # Claude PR 번호 → 작업 가지(스레드마다 하나)
+missing=""            # 올린 PR을 못 찾은 요청 번호들
 
 # 2) 요청마다 그 요청을 올린 Claude PR 찾기
 for id in $ids; do
@@ -64,44 +72,52 @@ for id in $ids; do
   # --diff-merges=first-parent: 요청을 "main과 합침" 커밋 안에서 적은 경우(예: C-1214-014225,
   # 커밋 2fc2b91)도 찾으려고. 기본값이면 git log -S 는 합침 커밋의 변경을 보지 않는다.
   sha=$(git log HEAD --format=%H --reverse --diff-merges=first-parent -S "### $id ·" -- docs/ai/TO-GPT.md | head -n1 || true)
-  if [ -z "$sha" ]; then echo "  $id: TO-GPT.md 에서 요청을 찾지 못함"; continue; fi
+  if [ -z "$sha" ]; then echo "  $id: TO-GPT.md 에서 요청을 찾지 못함"; missing="$missing $id"; continue; fi
   # 그 커밋을 합친 PR 가운데 Claude 작업 가지(claude/…)에서 온, 합쳐진 PR. 여럿이면 가장 먼저 연 것.
-  pr=$(gh api "repos/$REPO/commits/$sha/pulls" \
-    --jq '[.[] | select(.merged_at != null and (.head.ref | startswith("claude/")))] | sort_by(.number) | (.[0].number // empty)' || true)
-  if [ -z "$pr" ]; then echo "  $id: 커밋 ${sha:0:7} 을 합친 Claude PR을 찾지 못함"; continue; fi
-  echo "  $id → #$pr"
-  targets[$pr]="${targets[$pr]:-}${targets[$pr]:+, }$id"
+  hit=$(gh api "repos/$REPO/commits/$sha/pulls" \
+    --jq '[.[] | select(.merged_at != null and (.head.ref | startswith("claude/")))] | sort_by(.number) | (.[0] // empty) | "\(.number) \(.head.ref)"' || true)
+  if [ -z "$hit" ]; then echo "  $id: 커밋 ${sha:0:7} 을 합친 Claude PR을 찾지 못함"; missing="$missing $id"; continue; fi
+  pr=${hit%% *}
+  ref=${hit#* }
+  echo "  $id → #$pr ($ref)"
+  reqs[$pr]="${reqs[$pr]:-}${reqs[$pr]:+, }$id"
+  refs[$pr]="$ref"
 done
 
-# 3) 하나도 못 찾으면 받은 편지함: 이 자동 작업 파일을 처음 넣은 PR
-if [ ${#targets[@]} -eq 0 ]; then
-  wsha=$(git log HEAD --format=%H --reverse --diff-filter=A -- .github/workflows/gpt-answer-ping.yml | head -n1 || true)
-  inbox=""
-  if [ -n "$wsha" ]; then
-    inbox=$(gh api "repos/$REPO/commits/$wsha/pulls" \
-      --jq '[.[] | select(.merged_at != null)] | sort_by(.number) | (.[0].number // empty)' || true)
-  fi
-  if [ -z "$inbox" ]; then echo "받은 편지함 PR도 찾지 못해 알림을 건너뜀"; exit 0; fi
-  echo "  요청을 올린 Claude PR이 없음 → 받은 편지함 #$inbox"
-  targets[$inbox]="(요청 번호 없음, 맡을 스레드를 찾아 넘겨 주세요)"
+# 3) 댓글에 넣을 줄: "- #43 (`claude/project-thread-…`) ← C-…, C-…"
+lines=""
+for pr in "${!reqs[@]}"; do
+  lines+=$'\n'"- #$pr (\`${refs[$pr]}\`) ← ${reqs[$pr]}"
+done
+if [ -n "$missing" ]; then
+  lines+=$'\n'"- 올린 Claude PR을 못 찾은 요청:$missing"
+fi
+if [ -z "$ids" ]; then
+  lines+=$'\n'"- 요청 번호 없음(YS가 ChatGPT에게 직접 맡긴 일일 수 있음). 내용을 보고 맡을 스레드를 골라 주세요."
 fi
 
-# 4) 댓글 달기
-for pr in "${!targets[@]}"; do
-  body=$(cat <<EOF
-🔔 ChatGPT 답이 열렸습니다: #$ANSWER_PR
+body="🔔 ChatGPT 답이 열렸습니다: #$ANSWER_PR
 - 제목: $ANSWER_TITLE
-- 이 PR이 올린 요청: ${targets[$pr]}
 
-이 PR을 지켜보는 Claude 스레드는 답을 읽고 처리해 주세요. docs/ai 안만 바꾼 답이면 합칩니다(docs/ai/README.md "Claude를 위한 규칙" 5·8).
+요청을 올린 Claude PR(작업 가지) ← 요청 번호:$lines
 
-_자동 알림 · .github/workflows/gpt-answer-ping.yml_
-EOF
-)
-  if [ -n "$DRY_RUN" ]; then
-    echo "--- #$pr 에 달 댓글(DRY_RUN) ---"; echo "$body"
-  else
-    gh api "repos/$REPO/issues/$pr/comments" -f body="$body" > /dev/null
-    echo "#$pr 에 알림을 달았습니다"
-  fi
-done
+이 PR을 지켜보는 Claude 스레드는 위 작업 가지의 스레드를 깨워 답을 넘겨 주세요(docs/ai/README.md \"Claude를 위한 규칙\" 8).
+
+_자동 알림 · .github/workflows/gpt-answer-ping.yml_"
+
+# 4) 받은 편지함 PR 찾기: 열린 PR 가운데 제목이 "GPT 답 받은 편지함"으로 시작하는 것
+inbox=$(gh api "repos/$REPO/pulls?state=open&per_page=100" \
+  --jq '[.[] | select(.title | startswith("GPT 답 받은 편지함"))] | sort_by(.number) | (.[0].number // empty)' || true)
+
+if [ -z "$inbox" ]; then
+  echo "열린 받은 편지함 PR(제목이 'GPT 답 받은 편지함'으로 시작)이 없어 알림을 달지 못함"
+  echo "$body"
+  exit 0
+fi
+if [ -n "$DRY_RUN" ]; then
+  echo "--- 받은 편지함 #$inbox 에 달 댓글(DRY_RUN) ---"
+  echo "$body"
+else
+  gh api "repos/$REPO/issues/$inbox/comments" -f body="$body" > /dev/null
+  echo "받은 편지함 #$inbox 에 알림을 달았습니다"
+fi
