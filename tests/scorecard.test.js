@@ -6,7 +6,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cardOf, computeScorecard } from '../core/scorecard.js';
+import { cardOf, computeScorecard, cardKey, soleWinner } from '../core/scorecard.js';
 import { World } from './helpers/world.js';
 import { BOTS } from '../core/bots.js';
 
@@ -199,7 +199,7 @@ test('스코어카드: 폰에 보낼 재료에는 꼬리표(점수 글)와 순�
   assert.deepEqual(Object.keys(g).sort(), ['alive', 'at', 'id', 'k', 'n', 'name', 'out', 'players', 'ranks']);
   assert.deepEqual(Object.keys(g.ranks[0]).sort(), ['ids', 'r']);
   assert.deepEqual(card.alive, [b.ID['서연']]);
-  assert.deepEqual(Object.keys(card.out[b.ID['하늘']]), ['at']);
+  assert.deepEqual(Object.keys(card.out[b.ID['하늘']]).sort(), ['at', 'by', 'n'], '같은 순위로 묶을지 가르려고 몇 번째 게임 뒤인지와 누가 탈락시켰는지를 함께 보낸다(C3)');
   assert.ok(JSON.stringify(card).length < 4000, '10명 12게임이 4KB 안쪽');
 });
 
@@ -210,6 +210,84 @@ test('스코어카드: 메인 매치 없이 일부만 한 게임으로 시작해
   assert.equal(sc.rounds.length, 1);
   assert.equal(sc.rounds[0].main, null);
   assert.equal(sc.rounds[0].side[0].role, 'death');
+});
+
+// ----- 2026-12-13 ChatGPT 검수(C1~C5)로 고친 것 -----
+
+test('스코어카드(C1): 열쇠는 저녁 시작 시각과 기록 줄 수라, 되살렸다가 게임 없이 다시 탈락시키거나 새 저녁이면 바뀐다', () => {
+  const b = builder(['가', '나']);
+  b.game('black-white', '흑과 백', [['가', 1], ['나', 2]], ['나']);
+  const k1 = cardKey(b.card());
+  b.in('나');
+  b.out('나');                   // 게임을 더 하지 않고 다시 한 명만 남김: 게임 수는 같다
+  const k2 = cardKey(b.card());
+  assert.notEqual(k2, k1, '게임 수가 같아도 열쇠가 바뀌어 다시 저절로 뜬다');
+  const other = builder(['가', '나']);
+  other.game('black-white', '흑과 백', [['가', 1], ['나', 2]], ['나']);
+  const card = other.card();
+  assert.notEqual(cardKey({ ...card, at: card.at + 1 }), cardKey(card), '새 저녁(시작 시각이 다름)은 같은 게임 수라도 다른 열쇠');
+  assert.equal(cardKey(null), null);
+});
+
+test('스코어카드(C2): 게임 사이나 마지막 게임 뒤에 명단에서 내보낸 사람은 라운드의 남은 사람 수에 반영된다', () => {
+  const b = builder(['가', '나', '다', '라']);
+  b.game('heavy13', '무거운 13', [['가', 1], ['나', 2], ['다', 3], ['라', 4]]);   // 4명 모두, 탈락 없음
+  b.kick('라');                   // 게임 사이에 내보냄
+  b.game('heavy13', '무거운 13', [['가', 1], ['나', 2], ['다', 3]]);
+  b.kick('다');                   // 마지막 게임 뒤에 내보냄
+  const sc = b.sc();
+  assert.deepEqual(sc.rounds.map((r) => [r.alive, r.left]), [[4, 3], [3, 2]], '앞 라운드는 다음 게임의 인원으로, 마지막 라운드는 지금 살아 있는 수로');
+});
+
+test('스코어카드(C3): 시각이 같아도 게임 탈락과 손 탈락은 같은 순위로 묶지 않는다(같은 게임에서 함께 떨어진 사람만 묶음)', () => {
+  const b = builder(['가', '나', '다']);
+  b.game('heavy13', '무거운 13', [['가', 1], ['나', 2], ['다', 3]], ['다']);
+  const card = b.card();
+  // 같은 밀리초에 나를 손으로 탈락시킨 기록을 만든다(드물지만 검수에서 짚은 경우)
+  const at = card.out[b.ID['다']].at;
+  card.out[b.ID['나']] = { at, n: 1, by: 'host' };
+  card.alive = [b.ID['가']];
+  card.log.push({ k: 'out', uid: b.ID['나'], at });
+  const sc = computeScorecard(card);
+  assert.deepEqual(sc.people.map((p) => `${p.place}${p.name}`), ['1가', '2나', '3다'], '손 탈락이 더 늦은 것으로 본다');
+  // 예전 재료(by 없음)는 전처럼 시각으로 묶는다
+  const old = JSON.parse(JSON.stringify(card));
+  for (const o of Object.values(old.out)) { delete o.by; delete o.n; }
+  assert.deepEqual(computeScorecard(old).people.map((p) => `${p.place}${p.name}`), ['1가', '2나', '2다']);
+  // 같은 게임에서 함께 떨어진 사람은 지금도 같은 순위
+  const r = builder(['가', '나', '다', '라', '마', '바']);
+  r.game('russian-roulette', '러시안 룰렛', [['가', 1], ['나', 1], ['다', 1], ['라', 1], ['마', 5], ['바', 5]], ['마', '바']);
+  assert.deepEqual(r.sc().people.slice(4).map((p) => `${p.place}${p.name}`), ['5마', '5바']);
+});
+
+test('스코어카드(C4): 1:1에서 공동 1위(무승부)는 결투왕 승리로 세지 않고, 단독 1위만 이긴 사람이다', () => {
+  const b = builder(['가', '나', '다']);
+  b.game('heavy13', '무거운 13', [['가', 1], ['나', 2], ['다', 3]], ['다']);
+  const card = b.card();
+  card.log.push({ k: 'game', n: 2, id: 'point-omok', name: '포인트 오목', at: card.log[0].at + 60000, players: [b.ID['가'], b.ID['나']], ranks: [{ r: 1, ids: [b.ID['가'], b.ID['나']] }], out: [], alive: 2 });
+  const sc = computeScorecard(card);
+  const fin = sc.rounds[sc.rounds.length - 1];
+  assert.equal(fin.final, true);
+  assert.equal(soleWinner(fin.main), null, '공동 1위는 단독 승자가 없다');
+  assert.equal(sc.people.find((p) => p.name === '가').duelWins, 0);
+  assert.equal(sc.people.find((p) => p.name === '나').duelWins, 0);
+  assert.equal(sc.champ, null, '둘 다 살아 있으면 우승자도 없다');
+  assert.equal(soleWinner({ ranks: [{ r: 1, ids: ['a'] }, { r: 2, ids: ['b'] }] }), 'a');
+  assert.equal(soleWinner({ ranks: [{ r: null, ids: ['a'] }] }), null, '1위 줄이 없으면 없음');
+});
+
+test('스코어카드(C5): 라운드 안에서 손으로 탈락시킨 사람은 그 라운드의 manualOut에 들어가고 생활동 지킴이가 그 라운드를 세지 않는다', () => {
+  const b = builder(['가', '나', '다', '라']);
+  b.game('heavy13', '무거운 13', [['가', 1], ['나', 2], ['다', 3], ['라', 4]]);   // 탈락 없음
+  b.out('다');                   // 같은 라운드 끝에 손으로 탈락
+  b.out('라');
+  b.in('라');                    // 같은 라운드 안에서 되살림 → manualOut에 없음
+  b.game('heavy13', '무거운 13', [['가', 1], ['나', 2], ['라', 3]], ['라']);
+  const sc = b.sc();
+  assert.deepEqual(sc.rounds[0].manualOut, [b.ID['다']]);
+  assert.deepEqual(sc.rounds[1].manualOut, []);
+  assert.equal(sc.people.find((p) => p.name === '다').clean, 0, '첫 라운드에서 떨어졌으니 버틴 라운드는 0');
+  assert.equal(sc.people.find((p) => p.name === '가').clean, 2);
 });
 
 // ----- 엔진과 함께: 우승자가 정해져 대기실로 돌아오면 폰에도 스코어카드 재료가 간다 -----
