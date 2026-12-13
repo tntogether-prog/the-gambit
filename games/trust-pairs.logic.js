@@ -266,8 +266,11 @@ export function applyAction(st, pid, a, ctx) {
       const k = st.pairs.findIndex((p) => p.includes(wi));
       if (k >= 0) {
         const other = st.pairs[k][0] === wi ? st.pairs[k][1] : st.pairs[k][0];
+        // 짝 번호가 없는 옛 상태(12.13-17 전에 열린 판을 새 코드가 이어받음)는 지우기 전에 지금 순서대로 1, 2, 3…을 한 번 매겨 둔다.
+        // 지운 뒤에 위치로 다시 매기면 뒤 짝들의 기호가 한 칸씩 바뀐다(GPT 재검수 G-1214-001441 B2).
+        if (!Array.isArray(st.pno) || st.pno.length !== st.pairs.length) st.pno = st.pairs.map((_, n) => n + 1);
         st.pairs.splice(k, 1);
-        if (st.pno) st.pno.splice(k, 1);                     // 그 짝의 번호만 비운다(남은 짝의 기호는 그대로)
+        st.pno.splice(k, 1);                                 // 그 짝의 번호만 비운다(남은 짝의 기호는 그대로)
         delete st.picks[who];
         delete st.picks[st.pids[other]];
         st.rest.push(other);
@@ -347,6 +350,7 @@ export function publicView(st) {
   const ranked = !(st.end === 'none' || (!anyPick(st) && st.end !== 'one'));   // getResult가 순위를 내는 경기인지(같은 조건)
   return {
     phase: st.phase, round: st.round, rounds: st.cfg.rounds, rest: st.cfg.rest,
+    minPickMs: st.cfg.minPickMs,   // 모두 내도 이 시간까지는 공개하지 않음(기본 0). 화면의 "모두 내면 바로 공개" 문구를 맞추려고(GPT 재검수 G-1214-001441 C2)
     deadline: st.phase === 'pick' ? st.until : null,
     until: st.phase === 'pick' ? null : st.until,
     countMs: st.cfg.countMs,

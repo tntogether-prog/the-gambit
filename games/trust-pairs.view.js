@@ -32,6 +32,17 @@ function restPts(v) {
   return `${v.rest}점, 아무도 안 내면 0점`;
 }
 
+/**
+ * 공용 화면 내는 중의 "낸 사람"과 공개 안내. 판 도중 짝이 모두 취소되면 낼 사람이 0명인데, 최소 대기(minPickMs)가 있으면
+ * 그때까지 기다리므로 "낸 사람 0 / 0 · 모두 내면 바로 공개"로 두면 멈춘 것처럼 보인다(GPT 재검수 G-1214-001441 C2). 기본(0)에서는 바로 닫혀 이 화면이 나오지 않는다.
+ */
+function pickStatus(v) {
+  const need = v.pairs.flat().filter((i) => !v.players[i].quit).length;
+  if (!need) return '<p class="big">모든 짝이 취소됐습니다</p><p class="hint">잠시 뒤 공개합니다</p>';
+  const early = v.minPickMs > 0 ? `모두 내도 ${Math.round(v.minPickMs / 1000)}초가 지나야 공개합니다` : '모두 내면 바로 공개합니다';
+  return `<p class="big">낸 사람 ${doneCount(v)}</p><p class="hint">${early}</p>`;
+}
+
 /** 점수표(둘 다 협력 3·3, 혼자 배신 5·0, 둘 다 배신 1·1, 안 냄·쉼 2). */
 function payHtml(v, small = false) {
   return `<table class="tp-pay ${small ? 'small' : ''}"><thead><tr><th></th><th>짝 협력</th><th>짝 배신</th></tr></thead><tbody>
@@ -87,7 +98,7 @@ export function publicHtml(v, x) {
   let stage, aside;
   if (v.phase === 'pick') {
     stage = `<div class="panel center tt-stage tp-stage"><p class="hint">같은 기호의 짝과 이야기한 뒤 폰에서 협력이나 배신을 몰래 확정하세요</p>
-      <p class="tt-clock">${timer(v.deadline, x.now, 'xl')}</p><p class="big">낸 사람 ${doneCount(v)}</p><p class="hint">모두 내면 바로 공개합니다</p></div>${pairsHtml(v, x)}`;
+      <p class="tt-clock">${timer(v.deadline, x.now, 'xl')}</p>${pickStatus(v)}</div>${pairsHtml(v, x)}`;
     aside = `${payHtml(v)}${v.last ? `<p class="hint">${v.last.round}판 · ${sumLine(v.last)}</p>` : ''}`;
   } else if (v.phase === 'show' && v.last) {
     stage = `<div class="panel center tt-stage tt-reveal tp-reveal"><p class="hint">${v.last.round}판 공개</p><p class="tp-big">${sumLine(v.last)}</p><p class="hint">내 짝과의 결과와 내 점수는 각자 폰에서 · 모두의 점수는 끝나고 공개합니다</p></div>${pairsHtml(v, x)}`;
@@ -156,7 +167,7 @@ export function phoneHtml(v, pv, x) {
   if (pv.quit) return `<div class="panel center"><p class="big">이 게임에서 빠졌습니다</p><p class="hint">남은 사람들이 끝날 때까지 기다려 주세요 · 다음 게임에는 그대로 참가할 수 있습니다</p></div>`;
   const status = `<p class="status">${roundPill(v)}${v.phase === 'pick' ? timer(v.deadline, x.now) : ''}</p>`;
   if (v.phase === 'pick') {
-    if (pv.resting) return `${status}<div class="panel center"><p class="big">이번 판은 쉽니다</p><p class="hint">${restPts(v)} · 다음 판에 새 짝을 만납니다</p></div>${myHistHtml(v, pv)}`;
+    if (pv.resting) return `${status}<div class="panel center"><p class="big">이번 판은 쉽니다</p><p class="hint">${restPts(v)} · ${v.round >= v.rounds ? '이번 판이 끝나면 최종 결과가 나옵니다' : '다음 판까지 기다려 주세요'}</p></div>${myHistHtml(v, pv)}`;
     if (!pv.pair) return `${status}<div class="panel center"><p class="big">잠시만 기다려 주세요</p></div>`;
     if (pv.mine) {
       return `${status}${mateCard(v, pv)}<div class="panel center tt-done"><p class="hint">${v.round}판에 낸 선택</p><p class="tt-big ${pv.mine === 'C' ? 'tp-c' : 'tp-d'}">${WORD[pv.mine]}</p>
