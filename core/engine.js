@@ -156,7 +156,7 @@ export class HostEngine {
     if (this.halted || this.stopped) return;
     const s = this.s;
     for (const [uid, p] of Object.entries(players)) {
-      if (!p || typeof p.name !== 'string') continue;
+      if (!p || typeof p.name !== 'string' || uid === HOST) continue;   // 공용 화면의 예약 ID는 참가자가 될 수 없다
       const raw = p.name.trim().slice(0, this.cfg.nameMax) || '이름없음';
       const cur = s.roster[uid];
       if (!cur) {
@@ -249,20 +249,26 @@ export class HostEngine {
         const timer = this.nextTimer();
         const first = this.firstPending();
         const pz = this.pendingPause();
-        const tAt = timer ? timer.at : Infinity, fAt = first ? first.at : Infinity, pAt = pz ? pz.at : Infinity;
-        // 가장 이른 일부터. 같은 시각이면 마감, 입력, 일시정지 순서다.
-        if (timer && tAt <= fAt && tAt <= pAt) {
+        const hq = this.nextHostAction();
+        const tAt = timer ? timer.at : Infinity, fAt = first ? first.at : Infinity, pAt = pz ? pz.at : Infinity, hAt = hq ? hq.at : Infinity;
+        // 가장 이른 일부터. 같은 시각이면 마감, 입력, 공용 화면 버튼, 일시정지 순서다.
+        if (timer && tAt <= fAt && tAt <= pAt && tAt <= hAt) {
           if (tAt + wait > now) break;
           this.fireTimer(timer);
           continue;
         }
-        if (first && fAt < tAt && fAt <= pAt) {
+        if (first && fAt < tAt && fAt <= pAt && fAt <= hAt) {
           if (this.needsOrder() && fAt + wait > now) break;   // 더 이른 시각의 입력이 올 수 있으니 조금 기다린다
           this.pending.delete(first.key);
           this.applyEntry(first);
           continue;
         }
-        if (pz && pAt < tAt && pAt < fAt) {
+        if (hq && hAt < tAt && hAt < fAt && hAt <= pAt) {
+          if (hAt + wait > now) break;                       // 누른 시각보다 이른 입력이 아직 오는 중일 수 있다
+          this.applyHostAction(hq);
+          continue;
+        }
+        if (pz && pAt < tAt && pAt < fAt && pAt < hAt) {
           if (pAt + wait > now) break;                       // 누른 시각보다 이른 입력이 아직 오는 중일 수 있다(R1)
           this.applyPause(pz);
           continue;
@@ -298,6 +304,8 @@ export class HostEngine {
     if (first) at = Math.min(at, first.at + wait);
     const pz = this.pendingPause();
     if (pz) at = Math.min(at, pz.at + wait);
+    const hq = this.nextHostAction();
+    if (hq) at = Math.min(at, hq.at + wait);
     if (this.grantUntil !== null) at = Math.min(at, this.grantUntil);   // 허락 끝 시각에 깨어 멈춘다
     if (at === Infinity) return;
     if (this.resumeAt > now) at = Math.max(at, this.resumeAt);
@@ -316,7 +324,7 @@ export class HostEngine {
     const cut = s.phase === 'play' && s.paused ? s.paused.at : Infinity;
     const now = Math.max(Math.min(e.at, cut), s.lastAt);
     s.lastAt = now;
-    if (!s.roster[e.uid]) return;                                   // 명단에 없는 사람의 입력은 버린다
+    if (!s.roster[e.uid] || e.uid === HOST) return;                // 명단에 없는 사람의 입력은 버린다. 공용 화면의 예약 ID로 온 입력도(참가자 식별, 게임팩 재검수)
     let payload = null;
     try { payload = e.j ? JSON.parse(e.j) : null; } catch { return this.ack(e.uid, e.key, fail('형식이 잘못된 입력입니다')); }
     let result;
@@ -367,8 +375,76 @@ export class HostEngine {
       sense.got[uid] = { s: !!p.s, v: typeof p.v === 'boolean' ? p.v : null, w: !!p.w };   // v가 null이면 진동 기능이 없는 폰(아이폰 등)
       return ok('점검 결과를 보냈습니다');
     }
-    if (type === 'g') return this.gameAction(uid, payload, ctx);
+    if (type === 'g') return this.gameInput(uid, payload, ctx);
     return fail('알 수 없는 입력입니다');
+  }
+
+  /**
+   * 참가자 폰에서 온 게임 입력. 공용 화면만 할 수 있는 동작(대신 진행 force, 자리 비움 away, 남을 빼는 quit)은 여기서 거절한다.
+   * 게임 파일도 막고 있지만, 새 게임이 막는 것을 빠뜨려도 폰에서 들어올 길이 없게 한 겹 더 둔다(ChatGPT 게임팩 재검수 "참가자 식별").
+   * 자기 자신이 그만두는 quit(pid가 없거나 자기)은 그대로 넘긴다.
+   */
+  gameInput(uid, payload, ctx) {
+    if (uid === HOST) return fail('공용 화면의 이름으로는 보낼 수 없습니다');
+    const a = (payload && payload.a) || {};
+    if (HOST_ONLY.has(a.t) || (a.t === 'quit' && a.pid !== undefined && a.pid !== uid)) return fail('공용 화면에서만 할 수 있습니다');
+    return this.gameAction(uid, payload, ctx);
+  }
+
+  /**
+   * 게임에 넘기는 공용 화면 버튼(대신 진행·자리 비움·참가자 빼기)을 누른 시각에 줄 세운다(s.hostQ, 기록에 저장). pump가 그보다 먼저
+   * 서버에 들어온 입력과 먼저 지난 마감을 처리한 뒤(0.3초 순서 확인) 적용한다. 누르는 순간 적용하면, 마감 직전에 들어와 순서 확인을
+   * 기다리던 입력이 빠지거나(평균의 3분의 2 검수 B), 이미 지난 마감보다 먼저 사람이 빠지기 때문이다(C).
+   * 누른 자리에서 지금 상태로 한 번 미리 해 보고(실제 상태는 바꾸지 않음) 안 되면 바로 알려 준다. 그사이 상태가 바뀌어 적용할 때 안 되면 기록만 남긴다.
+   */
+  queueHostAction(type, p, now) {
+    const s = this.s;
+    if (s.phase !== 'play' || !s.game) return fail('진행 중인 게임이 없습니다');
+    const logic = this.logic();
+    let a;
+    if (type === 'game.force') a = { t: 'force' };
+    else {
+      if (type === 'game.away' && !logic.meta.away) return fail('자리 비움을 받지 않는 게임입니다');
+      if (type === 'game.drop' && !logic.meta.drop) return fail('도중에 참가자를 뺄 수 없는 게임입니다');
+      if (!s.game.players.includes(p.uid)) return fail('이 게임의 참가자가 아닙니다');
+      a = type === 'game.away' ? { t: 'away', pid: p.uid, on: !!p.on } : { t: 'quit', pid: p.uid };
+    }
+    if (s.paused || this.pendingPause()) return fail('일시정지 중입니다');
+    const queued = (s.hostQ || []).filter((x) => x.gid === s.game.gid);
+    // 자리 비움은 공용 화면이 1초마다 스스로 보낸다(host-app의 watchAway). 같은 알림이 아직 줄 서 있으면 또 세우지 않는다
+    if (a.t === 'away' && queued.some((q) => q.a.t === 'away' && q.a.pid === a.pid && q.a.on === a.on)) return ok();
+    const ctx = { now: Math.max(now, s.lastAt), at: now, key: null };
+    const draft = clone(s.game.st);
+    for (const q of queued) logic.applyAction(draft, HOST, q.a, ctx);   // 먼저 누르고 아직 줄 서 있는 버튼까지 한 것으로 보고
+    const tryNow = logic.applyAction(draft, HOST, a, ctx);
+    if (!tryNow || !tryNow.ok) return tryNow || fail('처리하지 못했습니다');
+    // 대신 진행은 그사이 게임이 저절로 넘어갔으면(마감이 지나 다음 단계) 하지 않는다. 다음 단계를 또 넘겨 버리지 않게(평균의 3분의 2 검수 B)
+    const sig = a.t === 'force' ? timerSig(logic, s.game.st) : null;
+    s.hostQ = [...(s.hostQ || []), { at: now, gid: s.game.gid, a, ...(sig !== null ? { sig } : {}) }];
+    this.dirty = true;
+    return tryNow;
+  }
+
+  /** 줄 선 공용 화면 버튼 가운데 가장 먼저 누른 것. 게임이 바뀌었거나 끝났으면 버린다. */
+  nextHostAction() {
+    const s = this.s;
+    if (!s.hostQ || !s.hostQ.length) return null;
+    const gid = s.phase === 'play' && s.game ? s.game.gid : null;
+    if (s.hostQ.some((q) => q.gid !== gid)) { s.hostQ = s.hostQ.filter((q) => q.gid === gid); this.dirty = true; }
+    let best = null;
+    for (const q of s.hostQ) if (!best || q.at < best.at) best = q;
+    return best;
+  }
+
+  applyHostAction(q) {
+    const s = this.s;
+    s.hostQ = s.hostQ.filter((x) => x !== q);
+    this.dirty = true;
+    if (q.sig !== undefined && timerSig(this.logic(), s.game.st) !== q.sig) { this.log('대신 진행을 건너뜀(그사이 게임이 넘어감)'); return; }
+    const now = Math.max(q.at, s.lastAt);
+    s.lastAt = now;
+    const result = this.gameAction(HOST, { gid: q.gid, a: q.a }, { now, at: q.at, key: null });
+    if (!result || !result.ok) this.log('공용 화면 버튼을 적용하지 못함', q.a.t, result && result.error);
   }
 
   gameAction(uid, payload, ctx) {
@@ -456,9 +532,10 @@ export class HostEngine {
     if (this.halted) return fail('공용 화면 사용 기간이 끝나 진행을 멈췄습니다');
     const s = this.s;
     const now = Math.max(this.conn.serverNow(), s.lastAt);
-    // 일시정지를 누를 때와 멈춰 있는 동안에는 게임 시계(s.lastAt)를 지금으로 당기지 않는다. 누르기 전에 서버에 들어온 입력이
-    // 늦게 도착해도 들어온 시각 그대로 판정하기 위해서다(재검수 3차 ①). 재개는 시계를 지금으로 옮긴다.
-    const frozen = s.phase === 'play' && (type === 'game.pause' || (s.paused && type !== 'game.resume'));
+    // 일시정지를 누를 때, 게임에 넘기는 공용 화면 버튼(대신 진행·참가자 빼기·자리 비움)을 누를 때, 멈춰 있는 동안에는 게임 시계(s.lastAt)를
+    // 지금으로 당기지 않는다. 누르기 전에 서버에 들어온 입력이 늦게 도착해도 들어온 시각 그대로 판정하기 위해서다(재검수 3차 ①,
+    // 평균의 3분의 2 검수 A). 이 버튼들은 누른 시각에 줄을 세웠다가 pump가 시각 순서대로 처리한다. 재개는 시계를 지금으로 옮긴다.
+    const frozen = s.phase === 'play' && (type === 'game.pause' || HOST_QUEUED.has(type) || (s.paused && type !== 'game.resume'));
     if (!frozen) s.lastAt = now;
     let result;
     try { result = this.hostCommand(type, payload, { now }) || ok(); } catch (err) { result = this.crash(err); }
@@ -582,26 +659,18 @@ export class HostEngine {
         this.logic().shiftTime(draft, gap);
         this.note({ k: 'shift', ms: gap, now: ctx.now });
         // 멈춰 있던 구간을 게임에 남긴다(기록에 저장됨). 그 구간에 서버에 들어온 입력은 재개 뒤에 늦게 도착해도 거절한다(재검수 3차 ②).
-        s.game.pauses = [...(s.game.pauses || []), { a: s.paused.at, b: ctx.now }].slice(-PAUSE_KEEP);
+        const spans = [...(s.game.pauses || []), { a: s.paused.at, b: ctx.now }];
+        // 오래된 구간은 버리되, 버린 구간 가운데 마지막 재개 시각(pauseFloor)보다 이른 입력은 받지 않는다. 버린 구간 안에 들어온
+        // 입력이 아주 늦게 도착해도 정답이 되지 않게(ChatGPT 4차 ②a: 9번째 재개 뒤에 첫 일시정지 중의 정답이 도착한 경우)
+        if (spans.length > PAUSE_KEEP) s.game.pauseFloor = spans[spans.length - PAUSE_KEEP - 1].b;
+        s.game.pauses = spans.slice(-PAUSE_KEEP);
         s.game.st = draft; s.paused = null;
         return ok();
       }
-      case 'game.force': {
-        if (s.phase !== 'play') return fail('진행 중인 게임이 없습니다');
-        return this.gameAction(HOST, { gid: s.game.gid, a: { t: 'force' } }, ctx);
-      }
-      case 'game.away': {                                          // 공용 화면이 본 것: 이 참가자의 폰 연결이 끊긴 지 오래됐다(on) / 다시 붙었다. 받을 줄 아는 게임(meta.away)에만 넘긴다
-        if (s.phase !== 'play' || !s.game) return fail('진행 중인 게임이 없습니다');
-        if (!this.logic().meta.away) return fail('자리 비움을 받지 않는 게임입니다');
-        if (!s.game.players.includes(p.uid)) return fail('이 게임의 참가자가 아닙니다');
-        return this.gameAction(HOST, { gid: s.game.gid, a: { t: 'away', pid: p.uid, on: !!p.on } }, ctx);
-      }
-      case 'game.drop': {                                          // 공용 화면에서 이 참가자를 이 게임에서 뺀다. 받을 줄 아는 게임(meta.drop)에만 넘긴다. 방의 명단에서는 빠지지 않는다
-        if (s.phase !== 'play' || !s.game) return fail('진행 중인 게임이 없습니다');
-        if (!this.logic().meta.drop) return fail('도중에 참가자를 뺄 수 없는 게임입니다');
-        if (!s.game.players.includes(p.uid)) return fail('이 게임의 참가자가 아닙니다');
-        return this.gameAction(HOST, { gid: s.game.gid, a: { t: 'quit', pid: p.uid } }, ctx);
-      }
+      case 'game.force':                                           // 공용 화면의 "대신 진행"
+      case 'game.away':                                            // 공용 화면이 본 것: 이 참가자의 폰 연결이 끊긴 지 오래됐다(on) / 다시 붙었다. 받을 줄 아는 게임(meta.away)에만 넘긴다
+      case 'game.drop':                                            // 공용 화면에서 이 참가자를 이 게임에서 뺀다. 받을 줄 아는 게임(meta.drop)에만 넘긴다. 방의 명단에서는 빠지지 않는다
+        return this.queueHostAction(type, p, ctx.now);
       case 'game.abort': if (s.phase !== 'play') return fail('진행 중인 게임이 없습니다'); s.game = null; s.result = null; s.paused = null; s.phase = 'lobby'; return ok();
       case 'result.close': if (s.phase !== 'result') return fail('결과 화면이 아닙니다'); s.game = null; s.result = null; s.setup = null; s.phase = 'lobby'; return ok();
       case 'error.clear': s.lastError = null; return ok();
@@ -755,7 +824,20 @@ export function problemWith(meta, count) {
   return null;
 }
 
-/** 게임마다 남겨 두는 지난 일시정지 구간의 수. 이보다 오래된 구간에 들어온 입력이 이제 와서 도착할 일은 없다. */
+/** 참가자 폰에서는 받지 않는 게임 동작(공용 화면만 함). 남을 빼는 quit은 gameInput에서 따로 본다. */
+const HOST_ONLY = new Set(['force', 'away']);
+/** 누른 시각에 줄을 세웠다가 시각 순서대로 처리하는 공용 화면 버튼. */
+const HOST_QUEUED = new Set(['game.force', 'game.away', 'game.drop']);
+/**
+ * 게임이 기다리는 마감들의 이름(id). 게임마다 이름에 판·차례·수 번호를 넣으므로(예: 'p3', 't2.14') 이것이 바뀌었으면 다음 단계로 넘어간 것이다.
+ * 시각은 넣지 않는다: 모두 내서 마감이 당겨지거나 누가 손을 떼서 끝 시각이 바뀌어도 같은 단계이고, 그때 누른 대신 진행은 그대로 해야 하기 때문이다.
+ */
+const timerSig = (logic, st) => JSON.stringify((logic.timers(st) || []).map((t) => t.id));
+
+/**
+ * 게임마다 남겨 두는 지난 일시정지 구간의 수. 이보다 오래된 구간은 버리고, 버린 구간의 마지막 재개 시각(s.game.pauseFloor)보다
+ * 이른 입력은 모두 받지 않는다(그만큼 늦게 도착하는 입력은 사실상 없고, 있으면 받지 않는 쪽이 안전하다).
+ */
 const PAUSE_KEEP = 8;
 
 /**
@@ -767,6 +849,7 @@ const PAUSE_KEEP = 8;
 function pausedAt(s, at) {
   if (typeof at !== 'number') return !!s.paused;
   if (s.paused && at > s.paused.at) return true;
+  if (s.game && s.game.pauseFloor && at < s.game.pauseFloor) return true;   // 버린 오래된 구간 쪽 입력(위 PAUSE_KEEP 설명)
   return ((s.game && s.game.pauses) || []).some((z) => at > z.a && at < z.b);
 }
 
@@ -776,7 +859,7 @@ function freshState(code, salt) {
     roster: {}, joinSeq: 0,
     check: null, setup: null, rules: null, game: null, result: null, paused: null,
     eve: null,                                           // 탈락 기록(켜기 전에는 null)
-    acks: {}, recent: [], lastAt: 0, lastError: null, pauseReq: null,
+    acks: {}, recent: [], lastAt: 0, lastError: null, pauseReq: null, hostQ: [],
     rng: seedFrom(code + ':' + salt),
   };
 }
