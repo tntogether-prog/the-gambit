@@ -1452,6 +1452,18 @@ test('십이장기: 승격, 90초 초과, 같은 모양 세 번이면 새 판, �
   assert.deepEqual([box.st.winner, box.st.why], [1, 'draws']);
   // 두 번째 무승부로 승패가 정해졌으면 "무승부"라고만 알리지 않는다(2026-12-13 ChatGPT 검수 G-1213-203904)
   assert.match(last.note || '', /남은 말 수로 승패를 가렸습니다/);
+
+  // 말 수도 왕의 거리도 같으면 추첨이다. 그때 알림이 "말 수로"라고 하면 안 된다(2026-12-13 ChatGPT 재검수 G-1213-214326 ③의 재현 수순)
+  box = tjStart();
+  shuffle(); shuffle();                                                  // 첫 판: 아래쪽부터 왕복 두 번 → 무승부, 선 교대
+  assert.equal(box.st.draws, 1);
+  const loop2 = () => { moveTop('A4', 'A3'); moveTop('C1', 'C2'); moveTop('A3', 'A4'); return moveTop('C2', 'C1'); };
+  loop2();
+  const last2 = loop2();                                                 // 둘째 판: 위쪽부터 같은 왕복 두 번 → 두 번째 무승부, 말 수·왕 거리 같음
+  assert.ok(tj.isOver(box.st));
+  assert.equal(box.st.why, 'draws-lot');
+  assert.match(last2.note || '', /추첨으로 승패를 가렸습니다/);
+  assert.match(tj.getResult(box.st).rankings[0].label, /무승부 2회 뒤 추첨/);
 });
 
 test('십이장기: 무작위 자동 플레이(전체 5,000판), 말 여덟 개가 늘 보존된다', () => {

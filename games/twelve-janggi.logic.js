@@ -95,13 +95,21 @@ export function legalMoves(st, side) {
 
 function finish(st, side, why) { Object.assign(st, { winner: side, why, phase: 'over', deadline: null }); }
 
-/** 무승부 두 번 또는 200수: 판과 포로를 합친 왕 아닌 말 수, 왕의 전진 거리, 추첨 순으로 가린다. */
+/**
+ * 무승부 두 번 또는 200수: 판과 포로를 합친 왕 아닌 말 수, 왕의 전진 거리, 추첨 순으로 가린다.
+ * 무엇으로 가렸는지를 why 꼬리로 남긴다: why(말 수), why+'-adv'(왕의 전진 거리), why+'-lot'(추첨).
+ * 알림과 결과 화면이 같은 까닭을 말하게 하려는 것이다(2026-12-13 ChatGPT 재검수 G-1213-214326 ③: 추첨으로 정해졌는데 "말 수로 가렸다"고 알렸음).
+ * 돌려주는 값은 플레이어에게 알릴 말 한 토막이다.
+ */
 function decideByCount(st, why) {
   const count = (side) => st.cells.filter((p) => p && p.o === side && p.t !== 'K').length + st.hands[side].length;
   const advance = (side) => { const k = st.cells.findIndex((p) => p && p.o === side && p.t === 'K'); return side === 0 ? rowOf(k) : ROWS - 1 - rowOf(k); };
-  const diff = count(0) - count(1) || advance(0) - advance(1);
-  if (diff) return finish(st, diff > 0 ? 0 : 1, why);
+  const byCount = count(0) - count(1);
+  if (byCount) { finish(st, byCount > 0 ? 0 : 1, why); return '남은 말 수로'; }
+  const byAdvance = advance(0) - advance(1);
+  if (byAdvance) { finish(st, byAdvance > 0 ? 0 : 1, why + '-adv'); return '말 수가 같아 왕이 앞으로 나간 거리로'; }
   finish(st, rngOf(st).int(2), why + '-lot');
+  return '말 수와 왕의 거리가 모두 같아 추첨으로';
 }
 
 export function applyAction(st, pid, a, ctx) {
@@ -140,7 +148,7 @@ export function applyAction(st, pid, a, ctx) {
   if (st.reps[key] >= 3) {                                                          // 같은 판·같은 차례·같은 포로가 세 번
     st.draws++;
     // 두 번째 무승부면 여기서 승패가 정해진다. 그때는 "무승부"라고만 알리면 틀린 말이 되므로 알림을 나눈다(2026-12-13 ChatGPT 검수 G-1213-203904).
-    if (st.draws >= st.cfg.drawLimit) { decideByCount(st, 'draws'); return ok('같은 모양이 세 번 나와 무승부입니다. 무승부가 두 번이라 남은 말 수로 승패를 가렸습니다'); }
+    if (st.draws >= st.cfg.drawLimit) { const how = decideByCount(st, 'draws'); return ok(`같은 모양이 세 번 나와 무승부입니다. 무승부가 두 번이라 ${how} 승패를 가렸습니다`); }
     newGame(st, ctx.now, true);
     return ok('같은 모양이 세 번 나와 무승부입니다');
   }
@@ -170,7 +178,7 @@ export function playerView(st, pid) { return { side: st.pids.indexOf(pid) }; }
 
 export const isOver = (st) => st.phase === 'over';
 
-const WHY = { capture: '왕을 잡음', entry: '왕이 끝줄에서 한 수를 버팀', time: '상대 시간 초과', stuck: '상대가 둘 수 없음', draws: '무승부 2회 뒤 말 수 비교', moves: '200수 뒤 말 수 비교', 'draws-lot': '무승부 2회 뒤 추첨', 'moves-lot': '200수 뒤 추첨' };
+const WHY = { capture: '왕을 잡음', entry: '왕이 끝줄에서 한 수를 버팀', time: '상대 시간 초과', stuck: '상대가 둘 수 없음', draws: '무승부 2회 뒤 말 수 비교', moves: '200수 뒤 말 수 비교', 'draws-adv': '무승부 2회 뒤 왕의 전진 거리 비교', 'moves-adv': '200수 뒤 왕의 전진 거리 비교', 'draws-lot': '무승부 2회 뒤 추첨', 'moves-lot': '200수 뒤 추첨' };
 
 export function getResult(st) {
   const win = st.pids[st.winner], lose = st.pids[1 - st.winner];
