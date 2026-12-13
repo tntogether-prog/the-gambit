@@ -1738,6 +1738,58 @@ const SCENES = {
     await host.waitForSelector('.result');
     await snap(tag, '7-result', room, [0, 1]);
   },
+
+  // 협력과 배신: 17명(홀수라 판마다 한 명이 쉼). 첫 판 앞 → 내는 중(몇 명 확정, 한 명은 고르기만, 쉬는 사람) → 공개 → 다음 판(지난 짝의 선택이 보이는 폰) → 결과(전체 공개 표)
+  async 'trust-pairs'() {
+    const n = 17;
+    const room = await open('협력과 배신', n);
+    const { host, phones } = room;
+    const tag = 'trust-pairs';
+    await snap(tag, '0-rules', room, [0]);
+    await host.click('button:has-text("지금 시작")');
+    await until(host, () => window.__engine.s.phase === 'play');
+    await snap(tag, '1-before-first', room, [0]);
+    const pickPhase = (r) => until(host, (k) => { const g = window.__engine.s.game; return g && g.st.phase === 'pick' && g.st.round === k; }, r);
+    /** 폰의 협력/배신 버튼을 누르고 확정한다(사람이 누르는 것과 같은 버튼). */
+    const tap = async (i, word, confirm = true) => {
+      await phones[i].click(`.tp-choice:text-is("${word}")`);
+      if (confirm) await phones[i].click('.tp-confirm');
+    };
+    await pickPhase(1);
+    const g1 = await st(host);
+    const restIdx = g1.rest.length ? g1.rest[0] : -1;                               // 이번 판에 쉬는 사람(players 자리 번호, 없으면 -1)
+    const playing = Array.from({ length: n }, (_, i) => i).filter((i) => i !== restIdx);
+    const shown = [playing[0], playing[1]];                                         // 찍을 폰 둘: 하나는 고르기만, 하나는 확정
+    for (const i of playing.slice(2, 10)) await tap(i, i % 3 ? '협력' : '배신');
+    await tap(shown[1], '배신');
+    await tap(shown[0], '협력', false);
+    await until(host, () => Object.keys(window.__engine.s.game.st.picks).length === 9);
+    await snap(tag, '2-pick', room, restIdx >= 0 ? [shown[0], shown[1], restIdx] : shown);
+    await phones[shown[0]].click('.tp-confirm');
+    for (const i of playing.slice(10)) await tap(i, i % 4 ? '협력' : '배신');
+    await until(host, () => window.__engine.s.game.st.phase === 'show');
+    await snap(tag, '3-show', room, shown);
+    // 남은 판은 기다리는 시간만 줄여 빨리 돌린다. 판마다 사람 역할 폰이 아닌 쪽이 규칙 함수로 바로 낸다
+    await host.evaluate(() => { window.__engine.s.game.st.cfg.showMs = 900; window.__engine.s.game.st.cfg.countMs = 300; });
+    await hurry(host, 30000);
+    await pickPhase(2);
+    await snap(tag, '4-pick2', room, shown);
+    const rng = makeRng(11);
+    for (let r = 2; r <= 12; r++) {
+      await pickPhase(r);
+      const g = await st(host);
+      let sent = 0;
+      for (let i = 0; i < n; i++) {
+        if (g.rest.includes(i) || i === r) continue;                               // 쉬는 사람, 그리고 판마다 한 명은 안 낸다
+        await phones[i].evaluate((a) => window.__session.sendGame(a), { t: 'pick', r, c: rng.next() < 0.6 ? 'C' : 'D' });
+        sent++;
+      }
+      await until(host, (k) => Object.keys(window.__engine.s.game.st.picks).length === k, sent);   // 낸 것이 다 들어온 뒤에 마감을 당긴다
+      await hurry(host, 100000);
+    }
+    await host.waitForSelector('.result');
+    await snap(tag, '5-result', room, [0, 1]);
+  },
 };
 
 for (const [id, scene] of Object.entries(SCENES)) {

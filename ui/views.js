@@ -27,6 +27,7 @@ import * as cardJanggi from '../games/card-janggi.view.js';
 import * as colorLink from '../games/color-link.view.js';
 import * as twoThirds from '../games/two-thirds.view.js';
 import * as loneNumber from '../games/lone-number.view.js';
+import * as trustPairs from '../games/trust-pairs.view.js';
 
 export const VIEWS = {
   'square-count': squareCount,
@@ -56,4 +57,5 @@ export const VIEWS = {
   'color-link': colorLink,
   'two-thirds': twoThirds,
   'lone-number': loneNumber,
+  'trust-pairs': trustPairs,
 };
