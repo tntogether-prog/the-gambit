@@ -181,6 +181,7 @@ const isOut = (st, unit) => st.cfg.attempts > 0 && ((st.used || {})[unit] || 0) 
 
 export function applyAction(st, pid, a, ctx) {
   if (a.t === 'force') {
+    if (pid !== '@host') return fail('공용 화면에서만 할 수 있습니다');   // 참가자 폰이 직접 보낸 'force'는 거절한다(남의 차례를 시간 초과로 넘기는 길을 막음. 2026-12-13 ChatGPT 검수 H2, tests/host-only.test.js)
     // 공용 화면의 "대신 진행". 문제 사이에는 바로 다음 문제를 열고, 문제 도중에는 그 문제를 득점 없이 닫는다
     // (모두 틀렸는데 자리를 비운 사람 하나 때문에 5분을 기다리는 일을 막으려는 것이다).
     if (st.phase === 'gap') { openNext(st, ctx.now); return ok(); }

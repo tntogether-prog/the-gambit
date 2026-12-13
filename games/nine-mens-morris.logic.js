@@ -143,6 +143,7 @@ function advance(st, now) {
 export function applyAction(st, pid, a, ctx) {
   const now = ctx.now;
   if (a.t === 'force') {                                              // 공용 화면의 "대신 진행"
+    if (pid !== '@host') return fail('공용 화면에서만 할 수 있습니다');   // 참가자 폰이 직접 보낸 'force'는 거절한다(남의 차례를 시간 초과로 넘기는 길을 막음. 2026-12-13 ChatGPT 검수 H2, tests/host-only.test.js)
     if (st.phase === 'play') { endGame(st, 1 - st.cur, 'time', now, true); return ok('시간 초과로 처리했습니다'); }
     if (st.phase === 'show') { advance(st, now); return ok(); }
     return fail('지금은 대신 진행할 일이 없습니다');
