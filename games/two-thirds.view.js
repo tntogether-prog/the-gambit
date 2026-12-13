@@ -23,10 +23,20 @@ export function lineHtml(r, opts = {}) {
   const counts = new Map();
   for (const x of r.dots) counts.set(x, (counts.get(x) || 0) + 1);
   const STACK = 5;
-  const cols = [...counts.entries()].map(([x, c]) => {
+  // 개수 표시(다섯 명이 넘는 숫자)가 서로 가까우면 겹친다(예: 0과 1에 열 명씩. GPT 검수 G-1213-215619 F: 360px 폰에서 두 열 사이 약 2.8px).
+  // 그래서 작은 숫자부터 보며, 바로 앞의 '아래' 표시와 NEAR 안이면 이 열의 표시를 점 위('위' 자리)로 올린다. 위 자리도 가까우면 그냥 아래에 둔다(세 숫자가 붙어 몰리는 드문 경우).
+  const NEAR = 6;
+  let lastLow = -Infinity, lastHigh = -Infinity;
+  const cols = [...counts.entries()].sort((a, b) => a[0] - b[0]).map(([x, c]) => {
     // 내 숫자(opts.mark)는 그 숫자의 점 가운데 맨 아래 하나만 칠한다(같은 숫자를 낸 사람이 여럿이어도 나는 한 명이다)
     const dots = Array.from({ length: Math.min(c, STACK) }, (_, k) => `<i class="tt-dot ${opts.mark === x && k === 0 ? 'me' : ''} ${opts.dotCls || ''}"></i>`).join('');
-    return `<span class="tt-col" style="left:${x}%">${c > STACK ? `<b class="tt-many">${c}</b>` : ''}${dots}</span>`;
+    let many = '';
+    if (c > STACK) {
+      const up = x - lastLow < NEAR && x - lastHigh >= NEAR;
+      if (up) lastHigh = x; else lastLow = x;
+      many = `<b class="tt-many${up ? ' up' : ''}">${c}</b>`;
+    }
+    return `<span class="tt-col" style="left:${x}%">${many}${dots}</span>`;
   }).join('');
   const ticks = [0, 20, 40, 60, 80, 100].map((x) => `<span class="tt-tick" style="left:${x}%">${x}</span>`).join('');
   // 이름표가 화면 밖으로 나가지 않게: 평균이 오른쪽 끝 가까이면 이름표를 선 왼쪽에, 목표가 왼쪽 끝 가까이면 이름표를 선 오른쪽으로 붙인다.
@@ -74,17 +84,14 @@ function finalHtml(v, x) {
   const f = v.final;
   const head = f.rounds.map((h) => `<th>${h.round}</th>`).join('');
   const tRow = f.rounds.map((h) => `<td class="quiet">${h.n ? fix2(targetOf(h)) : '–'}</td>`).join('');
-  // 판마다 목표에 가장 가까운 거리(같으면 여럿을 칠한다)
-  const best = f.rounds.map((h, i) => {
-    const t = targetOf(h);
-    const xs = f.table.map((r) => r.xs[i]).filter((x) => x !== null);
-    return t === null || !xs.length ? null : Math.min(...xs.map((x) => Math.abs(x - t)));
-  });
-  const rows = f.table.map((r) => `<tr class="${r.id === x.me ? 'me' : ''}"><th>${r.rank}. ${esc(nameOf(v, r.id))}</th>${r.xs.map((p, i) => {
+  // 판마다 목표에 가장 가까운 숫자(near)는 규칙 쪽이 판을 닫을 때의 모두로 구해 보낸다. 화면이 남은 사람만 보고 다시 구하면
+  // 가장 가까웠던 사람이 뒤에 빠졌을 때 다른 칸이 칠해지기 때문이다(GPT 검수 G-1213-215619 E). 같은 거리면 여럿을 칠한다.
+  // 순위(rank)가 없으면(아무도 한 번도 안 낸 경기) 순위 자리에 '–'를 적는다(같은 검수 D: 결과 목록에는 순위가 없는데 표에만 순위가 나오던 것).
+  const rows = f.table.map((r) => `<tr class="${r.id === x.me ? 'me' : ''}"><th>${r.rank ? `${r.rank}.` : '–'} ${esc(nameOf(v, r.id))}</th>${r.xs.map((p, i) => {
     if (p === null) return '<td class="quiet">–</td>';
-    const near = best[i] !== null && Math.abs(Math.abs(p - targetOf(f.rounds[i])) - best[i]) < 1e-9;
+    const near = (f.rounds[i].near || []).includes(p);
     return `<td class="${near ? 'win' : ''}">${p}</td>`;
-  }).join('')}<td><b>${shown(r.dist)}</b></td></tr>`).join('');
+  }).join('')}<td><b>${r.rank ? shown(r.dist) : '–'}</b></td></tr>`).join('');
   const lastH = v.last;
   return `<header class="g-head"><h2>평균의 3분의 2</h2><span class="pill">전체 공개</span></header>
     ${lastH && lastH.n ? `<div class="tt-final-last"><p class="hint">${lastH.round}판 · ${sumLine(lastH)}</p>${lineHtml(lastH, { small: true })}</div>` : ''}

@@ -248,8 +248,18 @@ function revealOf(h) {
   return { round: h.round, n: h.n, sum: h.sum, miss: h.miss, dots: h.xs.filter((x) => x !== null && x !== OUT).sort((a, b) => a - b) };
 }
 
+/** 닫힌 판 h에서 목표에 가장 가까운 숫자들(작은 순). 거리는 채점과 같은 정수(scaledDist)로 비교해 소수 오차가 없다. 아무도 안 냈으면 빈 목록. */
+function nearOf(h) {
+  const xs = [...new Set(h.xs.filter((x) => x !== null && x !== OUT))];
+  if (!xs.length) return [];
+  const d = xs.map((x) => scaledDist(x, h.n, h.sum));
+  const min = Math.min(...d);
+  return xs.filter((x, i) => d[i] === min).sort((a, b) => a - b);
+}
+
 export function publicView(st) {
   const over = st.phase === 'over';
+  const valid = st.hist.some((h) => h.n > 0);             // 한 번이라도 누가 냈는지(getResult의 anyPick과 같은 기준)
   const last = st.hist.length ? st.hist[st.hist.length - 1] : null;
   return {
     phase: st.phase, round: st.round, rounds: st.cfg.rounds,
@@ -262,9 +272,12 @@ export function publicView(st) {
     end: st.end,
     // 끝난 뒤에만: 판마다 낸 사람 수와 합(목표는 화면이 계산), 순위 순서로 사람마다 판별 숫자(xs, 안 냈으면 null)와 차이 합. 이때는 숨길 것이 없다.
     // 사람 id(실제로는 28자)를 판마다 되풀이하지 않도록 숫자는 순서만 맞춘 목록으로 보낸다(폰마다 한 번씩 내려받는다).
+    // near: 그 판에서 목표에 가장 가까운 숫자(들). 판을 닫을 때 채점한 모두(뒤에 빠진 사람 포함)로 구한다(GPT 검수 G-1213-215619 E:
+    //   예전에는 화면이 남은 사람 숫자만 보고 다시 구해서, 가장 가까웠던 사람이 뒤에 빠지면 다른 칸이 칠해졌다). 그 사람들이 모두 빠졌으면 칠할 칸이 없다.
+    // rank: 아무도 한 번도 내지 않은 경기(첫 판 전 둘 이하로 끝난 경우 포함)는 getResult처럼 순위를 내지 않으므로 null(같은 검수 D. 화면은 '–').
     final: over ? {
-      rounds: st.hist.map((h) => ({ round: h.round, n: h.n, sum: h.sum })),
-      table: standings(st).map((r) => ({ id: r.id, rank: r.rank, dist: r.dist, lot: r.lot, xs: st.hist.map((h) => pickOf(st, h, r.id) ?? null) })),
+      rounds: st.hist.map((h) => ({ round: h.round, n: h.n, sum: h.sum, near: nearOf(h) })),
+      table: standings(st).map((r) => ({ id: r.id, rank: valid ? r.rank : null, dist: r.dist, lot: valid && r.lot, xs: st.hist.map((h) => pickOf(st, h, r.id) ?? null) })),
     } : null,
   };
 }
