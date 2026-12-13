@@ -50,6 +50,9 @@
 #      닫힌 PR에만 댓글이 남고 아무도 못 본다. 그래서 단 뒤 열린 받은 편지함을 다시
 #      찾아, 아직 안 단 받은 편지함이 생겼으면 거기에도 단다(그쪽의 숨은 표시로 다시
 #      거르므로 이미 단 곳에 두 번 달지 않는다). 최대 네 바퀴.
+#      한 받은 편지함에서 지난 표시를 못 읽거나 댓글을 못 달아도 다른 받은 편지함과
+#      다음 바퀴는 계속 본다. 그곳만 보류(댓글을 달지 않음)하고, 끝에 실패한 곳을 모아
+#      실패로 끝낸다(3차 검수 P5a: 첫 곳의 오류가 정상인 곳의 알림까지 막지 않게).
 #      남는 한계(검수 P3a·P3b, 낮음): 받은 편지함을 새로 열면 지난 표시가 없어 옛 답이
 #      다시 알려질 수 있고, 서로 다른 답 PR 두 개가 동시에 돌면 같은 답이 두 번 갈 수
 #      있다. 받는 스레드가 G 번호로 이미 넘긴 답인지 보고 거른다.
@@ -77,7 +80,9 @@ ANSWER_TITLE="${ANSWER_TITLE:-}"
 ANSWER_BODY="${ANSWER_BODY:-}"
 DRY_RUN="${DRY_RUN:-}"
 IGNORE_SEEN="${IGNORE_SEEN:-}"
-INBOX_TRIES="${INBOX_TRIES:-6}"      # 받은 편지함을 찾는 횟수(30초 간격)
+INBOX_TRIES="${INBOX_TRIES:-6}"      # 한 번 찾을 때 받은 편지함을 찾는 횟수(30초 간격)
+WAIT_BUDGET="${WAIT_BUDGET:-300}"    # 한 실행에서 받은 편지함을 기다리는 시간의 합 상한(초).
+                                     # 워크플로 제한 8분 안에 조회·댓글 시간이 남게(3차 검수 "대기 상한").
 MARK='gpt-answer-ping keys:'          # 봇 댓글 끝에 숨기는 표시의 머리
 
 # 번호 모양: 요청 C-1213-201930(-2), 답 G-1214-022516(-2)
@@ -102,17 +107,27 @@ find_inboxes() {
     --jq '[.[] | select(.title | startswith("GPT 답 받은 편지함")) | .number] | sort | map(tostring) | join(" ")'
 }
 # 받은 편지함이 나올 때까지 30초 간격으로 INBOX_TRIES 번 찾는다(새로 여는 사이를 견디려고).
-# 결과는 표준 출력, 진행 기록은 표준 오류로(결과를 $( ) 로 받으므로).
+# 결과는 전역 INBOXES 에 둔다. $( ) 로 부르지 않는 까닭: 기다린 시간의 합(WAITED)을
+# 실행 전체에서 세어 WAIT_BUDGET 을 넘지 않게 하려고(하위 셸에서는 값이 사라진다).
+INBOXES=""
+WAITED=0
 wait_inboxes() {
-  local try found=""
+  local try
+  INBOXES=""
   for try in $(seq 1 "$INBOX_TRIES"); do
-    found=$(find_inboxes || true)
-    [ -n "$found" ] && break
-    [ -n "$DRY_RUN" ] && break
-    echo "받은 편지함 PR이 아직 없음($try/$INBOX_TRIES)" >&2
-    if [ "$try" -lt "$INBOX_TRIES" ]; then sleep 30; fi
+    INBOXES=$(find_inboxes || true)
+    [ -n "$INBOXES" ] && return 0
+    [ -n "$DRY_RUN" ] && return 0
+    echo "받은 편지함 PR이 아직 없음($try/$INBOX_TRIES, 지금까지 ${WAITED}초 기다림)"
+    if [ "$try" -ge "$INBOX_TRIES" ]; then break; fi
+    if [ $((WAITED + 30)) -gt "$WAIT_BUDGET" ]; then
+      echo "기다리는 시간 상한(${WAIT_BUDGET}초)에 닿아 더 기다리지 않습니다"
+      break
+    fi
+    sleep 30
+    WAITED=$((WAITED + 30))
   done
-  echo "$found"
+  return 0
 }
 # 받은 편지함 하나의 지난 봇 댓글에서 숨은 표시의 답 이름을 모두 모은다(" G-a G-b " 꼴).
 # 사람이 적은 같은 모양의 표시는 보지 않는다(봇 댓글만). 100개씩 쪽을 넘긴다.
@@ -185,12 +200,16 @@ find_pr() {
 
 # ── 2)·4) 받은 편지함 하나에 새 답만 알리기 ─────────────────────────────────────
 # 이 함수는 $( ) 안에서 부르지 않는다(find_pr 가 결과를 where 에 모아 두므로).
+# 그곳의 표시를 못 읽거나 댓글을 못 달면 1을 돌려준다(부른 쪽이 모아서 끝에 실패 처리).
 deliver() {
   local inbox="$1" seen=" " k cs id parts lines="" body
   local -a new=()
   if [ -n "$inbox" ] && [ -z "$IGNORE_SEEN" ]; then
-    seen=$(read_seen "$inbox") \
-      || fail "받은 편지함 #$inbox 의 지난 댓글을 읽지 못했습니다(같은 답을 두 번 알리지 않으려고 멈춤)"
+    if ! seen=$(read_seen "$inbox"); then
+      # 중복 검사를 건너뛰고 달지 않는다. 이 곳만 보류하고 다른 곳은 계속 본다(P5a).
+      echo "::warning::받은 편지함 #$inbox 의 지난 댓글을 읽지 못해 이곳은 보류합니다(같은 답을 두 번 알리지 않으려고)"
+      return 1
+    fi
   fi
   for k in "${keys[@]}"; do
     if [[ "$seen" == *" $k "* ]]; then echo "#$inbox: 이미 알린 답 $k"; else new+=("$k"); fi
@@ -230,27 +249,39 @@ _자동 알림 · .github/workflows/gpt-answer-ping.yml_
     echo "$body"
     return 0
   fi
-  gh api "repos/$REPO/issues/$inbox/comments" -f body="$body" > /dev/null \
-    || fail "받은 편지함 #$inbox 에 댓글을 달지 못했습니다"
+  if ! gh api "repos/$REPO/issues/$inbox/comments" -f body="$body" > /dev/null; then
+    echo "::warning::받은 편지함 #$inbox 에 댓글을 달지 못했습니다"
+    return 1
+  fi
   echo "받은 편지함 #$inbox 에 알림을 달았습니다: ${new[*]}"
 }
 
 # ── 5) 달고 나서 받은 편지함이 바뀌지 않았는지 다시 확인(검수 P5) ──────────────────
 done_set=" "                 # 이번 실행에서 이미 다룬 받은 편지함 번호들
+failed=""                    # 보류(표시 못 읽음)하거나 댓글을 못 단 받은 편지함들(P5a)
+settled=""                   # 받은 편지함이 더 바뀌지 않음을 확인했으면 1
 for round in 1 2 3 4; do
-  inboxes=$(wait_inboxes)
-  if [ -z "$inboxes" ]; then
-    if [ -n "$DRY_RUN" ]; then deliver ""; exit 0; fi
-    fail "열린 받은 편지함 PR(제목이 'GPT 답 받은 편지함'으로 시작)이 없어 알림을 달지 못했습니다"
+  wait_inboxes
+  if [ -z "$INBOXES" ]; then
+    if [ -n "$DRY_RUN" ]; then deliver "" || true; exit 0; fi
+    fail "열린 받은 편지함 PR(제목이 'GPT 답 받은 편지함'으로 시작)이 없어 알림을 달지 못했습니다${failed:+ (실패한 곳:$failed)}"
   fi
   pending=""
-  for i in $inboxes; do [[ "$done_set" == *" $i "* ]] || pending+=" $i"; done
+  for i in $INBOXES; do [[ "$done_set" == *" $i "* ]] || pending+=" $i"; done
   if [ -z "$pending" ]; then
-    echo "받은 편지함이 그대로입니다($inboxes). 끝"
-    exit 0
+    echo "받은 편지함이 그대로입니다($INBOXES)"
+    settled=1
+    break
   fi
   [ "$round" -gt 1 ] && echo "받은 편지함이 바뀌었습니다: 새로 생긴 곳($pending)에도 답니다"
-  for i in $pending; do deliver "$i"; done_set+="$i "; done
+  for i in $pending; do
+    deliver "$i" || failed+=" #$i"
+    done_set+="$i "
+  done
   [ -n "$DRY_RUN" ] && exit 0
 done
-echo "::warning::받은 편지함이 계속 바뀌어 네 바퀴 만에 멈췄습니다(다룬 곳:$done_set)"
+[ -z "$settled" ] && echo "::warning::받은 편지함이 계속 바뀌어 네 바퀴 만에 멈췄습니다(다룬 곳:$done_set)"
+if [ -n "$failed" ]; then
+  fail "알림을 달지 못한 받은 편지함이 있습니다:$failed"
+fi
+echo "끝"
