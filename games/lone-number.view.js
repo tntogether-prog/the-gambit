@@ -86,10 +86,16 @@ function nextCount(v, x) {
   return '';
 }
 
-/** 다시 고르기 묶음 카드. 닫힌 뒤(xs가 있을 때)는 각자 낸 숫자와 점수를 함께 보여 준다. */
-function groupsHtml(v, x) {
+/**
+ * 다시 고르기 묶음 카드. 닫힌 뒤(xs가 있을 때)는 각자 낸 숫자와 점수를 함께 보여 준다.
+ * phone: 폰에서 그릴 때. 폰은 너비가 좁아 여러 열로 나누면 한 칸이 약 56px(360px 폰, 네 열)이 되어 이름과 판정이 읽히지 않는다.
+ *        그래서 폰은 언제나 한 열로 그린다(GPT 재검수 G-1213-234454 L2a). 내 결과는 phoneHtml이 맨 위에 따로 보여 준다.
+ * 공용 화면은 묶음이 넷 이상이면(예: 두 명씩 열 묶음) 카드를 작게 해 한 줄에 네 개씩 놓는다(같은 검수 L2b: 큰 카드 세 개씩 네 줄이면 1366×768 아래로 밀림).
+ */
+function groupsHtml(v, x, phone = false) {
   const po = v.po;
-  return `<div class="ln-groups">${po.groups.map((g, gi) => {
+  const many = !phone && po.groups.length >= 4;
+  return `<div class="ln-groups${many ? ' many' : ''}">${po.groups.map((g, gi) => {
     const hi = po.his[gi];
     const ps = g.map((i) => v.players[i]).filter((p) => !p.quit);
     const rows = g.map((i, k) => {
@@ -100,16 +106,36 @@ function groupsHtml(v, x) {
         const xx = po.xs[gi][k], pts = po.pts[gi][k];
         right = ps.length < 2 ? '<span class="quiet">혼자 남아 그대로</span>'
           : xx === null ? '<span class="quiet">안 냄 · 맨 뒤</span>'
-          : pts > 0 ? `<b class="ln-x-big">${xx}</b> <span class="ln-plus">혼자 · ${pts}</span>` : `<b class="ln-x-big">${xx}</b> <span class="quiet">겹침</span>`;
+          // 작은 카드(many)에서는 점수를 빼고 "혼자"만 적어 이름 자리를 넓힌다. 다시 고르기 점수는 총점에 더하지 않고 묶음 안 순서만 정하며,
+          // 그 순서는 혼자 낸 숫자가 작은 순서와 같으므로 숫자만 보여도 정보가 줄지 않는다.
+          : pts > 0 ? `<b class="ln-x-big">${xx}</b> <span class="ln-plus">${many ? '혼자' : `혼자 · ${pts}`}</span>` : `<b class="ln-x-big">${xx}</b> <span class="quiet">겹침</span>`;
       } else if (v.phase === 'playoff' && ps.length >= 2) right = p.done ? '<span class="tag ok">냄</span>' : '<span class="tag quiet">생각 중</span>';
       return `<li class="${p.id === x.me ? 'me' : ''}"><span class="who">${esc(p.name)}</span>${right}</li>`;
     }).join('');
     // 묶음이 크면(예: 20명이 열 판 내내 같은 숫자를 내 한 묶음) 한 줄씩 늘어놓으면 공용 화면 아래 조작 줄 밑으로 사람이 가려진다(GPT 검수 G-1213-224736 L2).
     // 다섯 명마다 한 열씩(최대 네 열) 나누고, 세 열 이상이면 카드를 화면 너비로 펼친다.
-    const cols = Math.min(4, Math.ceil(g.length / 5));
+    const cols = phone ? 1 : Math.min(4, Math.ceil(g.length / 5));
     const size = cols >= 3 ? 'wide' : cols === 2 ? 'mid' : '';
     return `<div class="panel ln-group ${size}"><p class="hint">${po.groups.length > 1 ? `묶음 ${gi + 1} · ` : ''}1~${hi} 중 하나</p><ul${cols > 1 ? ` class="cols" style="--cols:${cols}"` : ''}>${rows}</ul></div>`;
   }).join('')}</div>`;
+}
+
+/**
+ * 폰의 다시 고르기 결과 맨 위에 보여 줄 "내 결과" 한 줄. 명단에서 내 이름을 찾지 않아도 되게(GPT 재검수 G-1213-234454 L2a).
+ * 다시 고르기에 없던 사람(동점이 아니었던 사람)은 빈 문자열.
+ */
+function myPlayoffLine(v, x) {
+  const po = v.po;
+  const me = v.players.findIndex((p) => p.id === x.me);
+  const gi = po.groups.findIndex((g) => g.includes(me));
+  if (me < 0 || gi < 0 || !po.xs) return '';
+  const k = po.groups[gi].indexOf(me);
+  const alive = po.groups[gi].filter((i) => !v.players[i].quit).length;
+  const xx = po.xs[gi][k], pts = po.pts[gi][k];
+  const body = alive < 2 ? '혼자 남아 순서 그대로'
+    : xx === null ? '안 냈습니다 · 묶음에서 맨 뒤'
+    : pts > 0 ? `내 숫자 <b>${xx}</b> · 혼자! 묶음에서 앞섭니다` : `내 숫자 <b>${xx}</b> · 겹침`;
+  return `<p class="big center ln-mine">${body}</p>`;
 }
 
 /** 끝난 뒤: 사람마다 판별로 낸 숫자. 혼자였던 칸은 민트색. 오른쪽에 총점·혼자 횟수(다시 고르기를 했으면 그 점수도). */
@@ -261,7 +287,9 @@ export function phoneHtml(v, pv, x) {
     const po = isFinalShow(v) ? (pv.po ? `<p class="ln-note center">점수와 혼자 횟수가 같은 사람이 있어 곧 그 사람들끼리 1~${pv.po.hi} 중 하나를 다시 고릅니다</p>` : '<p class="hint center">동점인 사람들이 다시 고른 뒤 최종 결과가 나옵니다</p>') : '';
     return `${status}<div class="panel tt-reveal"><p class="hint">${v.last.round}판 공개</p><p>${sumLine(v.last, v.N)}</p>${barsHtml(v.last.counts, v.N, { small: true, mark: mineNow ? me.x : null })}${mine ? `<p class="big center">${mine}</p>` : ''}${po}</div>${myHistHtml(v, pv)}${nextCount(v, x)}`;
   }
-  if (v.phase === 'pshow' && v.po) return `${status}<div class="panel tt-reveal"><p class="hint">다시 고르기 결과</p>${groupsHtml(v, x)}</div>${nextCount(v, x)}`;
+  if (v.phase === 'pshow' && v.po) {
+    return `${status}<div class="panel tt-reveal"><p class="hint">다시 고르기 결과</p>${myPlayoffLine(v, x)}${groupsHtml(v, x, true)}</div>${nextCount(v, x)}`;
+  }
   return `${status}<div class="panel center"><p class="big">곧 첫 판을 시작합니다</p><p class="hint">모두 ${v.rounds}판 · 판마다 1부터 ${v.N}까지 숫자 하나</p></div>${nextCount(v, x)}`;
 }
 
