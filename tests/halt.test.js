@@ -239,6 +239,153 @@ test('R1: 멈춘 뒤에 누른 입력은 그대로 거절된다', async () => {
   assert.equal(w.phone('U02').session.lastAck.msg, '일시정지 중입니다');
 });
 
+/** 네모 세기 문제가 열릴 때까지 돌린다. */
+async function untilQuestion(w) {
+  for (let i = 0; i < 200 && w.s.game.st.phase !== 'q'; i++) await w.idle(500);
+  assert.equal(w.s.game.st.phase, 'q');
+  return w.s.game.st;
+}
+// 시각 두 가지. 서버 시각(입력함의 at을 정하는 메모리 서버의 시계 = w.sim.now)과 공용 화면이 아는 서버 시각(hostConn.serverNow(),
+// 연결할 때 잰 통신 지연만큼 어긋날 수 있다. 일시정지의 시각과 게임의 마감은 이것으로 정해진다). 아래 시험은 둘을 따로 맞춘다.
+const PHONE_MS = 60;                                           // 폰 → 서버 편도(아래 시험은 모두 고정)
+/** 폰이 보낸 입력이 서버 시각 at에 들어가도록, 그보다 PHONE_MS 앞까지 돌린다. */
+async function untilSent(w, at) { const d = at - PHONE_MS - w.sim.now; if (d > 0) await w.idle(d); }
+/** 공용 화면이 아는 서버 시각이 at이 될 때까지 돌린다. */
+async function untilHost(w, at) { const d = at - w.hostConn.serverNow(); if (d > 0) await w.idle(d); }
+/** 이제부터 공용 화면과 서버 사이 통신을 ms만큼 느리게 한다(시계는 연결할 때 잰 대로 둔다). */
+function slowHost(w, ms) { w.hostConn.latency = () => ms; }
+/** 이 폰이 보낸 게임 입력 가운데 마지막 것의 처리 기록(서버에 들어온 시각 at, 판정한 시각 now, 받아들였는지 ok). */
+const lastAction = (w, uid) => [...w.journal].reverse().find((e) => e.k === 'a' && e.uid === uid);
+const fixed = (seed) => ({ seed, latency: [PHONE_MS, PHONE_MS], hostLatency: [10, 10], skewMs: 0 });
+
+test('재검수 3차 ①: 마감 0.09초 전에 서버에 들어온 정답은 마감 시각이나 그 뒤에 일시정지를 눌러도(손으로든 사용 기간 15초 전 자동으로든) 정답이고, 걸린 시간도 그대로다', async () => {
+  for (const [after, by] of [[0, null], [100, null], [0, 'grant'], [100, 'grant']]) {
+    const w = await open(59, 2, fixed(59));
+    startGame(w, 'square-count');
+    const st = await untilQuestion(w);
+    const D = st.q.deadline, openAt = st.q.openAt;
+    slowHost(w, 150);
+    await untilSent(w, D - 90);
+    w.phone('U01').session.sendGame({ t: 'answer', q: st.qi, n: st.q.answer });
+    await untilHost(w, D + after);
+    assert.equal(w.cmd('game.pause', by ? { by } : {}).ok, true);
+    await w.idle(2 * SEC);
+    const a = lastAction(w, 'U01');
+    assert.ok(a && a.at < D, `서버에 마감 전에 들어간 정답(${a && D - a.at}ms 전)`);
+    assert.equal(a.ok, true, `마감 ${after}ms 뒤에 누른 일시정지 때문에 거절되면 안 된다`);
+    assert.equal(a.now, a.at, '판정 시각은 서버에 들어온 시각 그대로');
+    assert.equal(w.s.game.st.tsum[w.s.game.st.who.U01], a.at - openAt, '걸린 시간이 늘지 않는다');
+  }
+});
+
+test('재검수 3차 ①: 흑과 백에서 마감 직전에 고른 첫 선은 마감 시각에 일시정지를 눌러도 받아들여진다(추첨으로 바뀌지 않음)', async () => {
+  const w = await open(62, 2, fixed(62));
+  startBlackWhite(w);
+  await w.idle(1 * SEC);
+  const st = w.s.game.st;
+  assert.equal(st.phase, 'choose');
+  const D = st.deadline, chooser = st.chooser;
+  slowHost(w, 150);
+  await untilSent(w, D - 90);
+  w.phone(chooser).session.sendGame({ t: 'first', who: 'me' });
+  await untilHost(w, D);
+  assert.equal(lastAction(w, chooser), undefined, '일시정지를 누를 때 아직 처리되지 않았다');
+  assert.equal(w.cmd('game.pause').ok, true);
+  await w.idle(2 * SEC);
+  const a = lastAction(w, chooser);
+  assert.ok(a && a.at < D);
+  assert.equal(a.ok, true, '첫 선 지정이 받아들여진다');
+  assert.equal(w.s.game.st.firstLead, chooser, '고른 대로 정해졌다');
+});
+
+test('재검수 3차 ①: 일시정지가 걸린 뒤에 늦게 도착한, 누르기 전의 정답은 서버에 들어온 시각으로 판정한다(걸린 시간이 늘지 않음)', async () => {
+  const w = await open(63, 2, fixed(63));
+  startGame(w, 'square-count');
+  const st = await untilQuestion(w);
+  const D = st.q.deadline, openAt = st.q.openAt;
+  slowHost(w, 450);
+  await untilSent(w, D - 90);
+  w.phone('U01').session.sendGame({ t: 'answer', q: st.qi, n: st.q.answer });
+  await untilHost(w, D - 50);
+  assert.equal(w.cmd('game.pause').ok, true);
+  await w.idle(320);
+  assert.ok(w.s.paused, '정답이 도착하기 전에 일시정지가 걸렸다');
+  assert.equal(lastAction(w, 'U01'), undefined);
+  await w.idle(2 * SEC);
+  const a = lastAction(w, 'U01');
+  assert.equal(a.ok, true);
+  assert.equal(a.now, a.at);
+  assert.equal(w.s.game.st.tsum[w.s.game.st.who.U01], a.at - openAt);
+});
+
+test('재검수 3차 ②: 일시정지 중에 서버에 들어온 정답은 재개한 뒤에 늦게 도착해도, 공용 화면을 새로 열어도 거절한다(손으로·자동 일시정지 모두)', async () => {
+  for (const [reboot, by] of [[false, null], [true, null], [false, 'grant'], [true, 'grant']]) {
+    const w = await open(64, 2, fixed(64));
+    startGame(w, 'square-count');
+    const st = await untilQuestion(w);
+    await w.idle(3 * SEC);
+    slowHost(w, 800);
+    const P = w.hostConn.serverNow();
+    assert.equal(w.cmd('game.pause', by ? { by } : {}).ok, true);
+    await untilSent(w, P + 60);
+    w.phone('U01').session.sendGame({ t: 'answer', q: st.qi, n: st.q.answer });
+    await untilHost(w, P + 500);
+    assert.ok(w.s.paused);
+    assert.equal(lastAction(w, 'U01'), undefined, '재개할 때 아직 도착하지 않았다');
+    assert.equal(w.cmd('game.resume').ok, true);
+    if (reboot) {                                              // 재개를 담은 기록만 서버로 보내 두고, 입력이 도착하기 전에 공용 화면을 닫았다가 새로 연다
+      w.engine.stop();
+      await w.idle(1000);
+      slowHost(w, 10);
+      await w.bootHost();
+      assert.equal(w.s.paused, null, '재개한 상태로 이어 열렸다');
+    }
+    await w.idle(3 * SEC);
+    const ack = w.phone('U01').session.lastAck;
+    assert.ok(ack, '입력은 처리되었다');
+    assert.equal(ack.msg, '일시정지 중입니다', reboot ? '새로 연 엔진도 지난 일시정지 구간을 안다' : '재개한 뒤에 도착해도 거절');
+    assert.equal(lastAction(w, 'U01'), undefined, '게임에는 넘기지 않았다');
+    assert.equal(w.s.game.st.score[w.s.game.st.who.U01], 0);
+  }
+});
+
+test('재검수 3차 ③: 일시정지와 같은 서버 시각에 들어온 정답은 공용 화면 쪽 통신이 빠르든 느리든 똑같이 받아들인다(손으로·자동 일시정지 모두)', async () => {
+  const seen = [];
+  for (const [host, by] of [[10, null], [450, null], [10, 'grant'], [450, 'grant']]) {
+    const w = await open(65, 2, fixed(65));
+    startGame(w, 'square-count');
+    const st = await untilQuestion(w);
+    const P = st.q.deadline - 1000;
+    slowHost(w, host);
+    await untilSent(w, P);                                       // 서버 시각 P에 들어간다(공용 화면이 P에 누르는 일시정지와 같은 시각)
+    w.phone('U01').session.sendGame({ t: 'answer', q: st.qi, n: st.q.answer });
+    await untilHost(w, P);
+    assert.equal(w.cmd('game.pause', by ? { by } : {}).ok, true);
+    await w.idle(3 * SEC);
+    const a = lastAction(w, 'U01');
+    assert.ok(a, '입력이 처리되었다');
+    assert.equal(a.at, w.s.paused.at, `정답과 일시정지의 서버 시각이 같다(공용 화면 ${host}ms)`);
+    seen.push(a.ok);
+  }
+  assert.deepEqual(seen, [true, true, true, true], '같은 시각이면 입력이 일시정지보다 먼저(QUESTIONS 45-버)');
+});
+
+test('재검수 3차 ④: 일시정지를 누르고 멈추기 전에 공용 화면을 새로 열어도 일시정지가 걸린다', async () => {
+  const w = await open(66, 2, fixed(66));
+  startBlackWhite(w);
+  await w.idle(2 * SEC);
+  const P = w.hostConn.serverNow();
+  assert.equal(w.cmd('game.pause').ok, true);
+  assert.equal(w.engine.pub.pausing, true, '공용 화면은 "멈추는 중"으로 보여 준다');
+  await w.idle(150);
+  assert.equal(w.s.paused, null, '아직 멈추지 않았다');
+  await w.bootHost({ freshConn: true });
+  await w.idle(3 * SEC);
+  assert.ok(w.s.paused, '새로 연 엔진이 저장된 일시정지 요청을 이어받아 멈췄다');
+  assert.ok(Math.abs(w.s.paused.at - P) < 50, '누른 시각에 멈춤');
+  assert.equal(w.engine.pub.pausing, false);
+});
+
 test('A1: 허락이 끝나기 직전에 스스로 일시정지해 저장해 두면, 다시 열었을 때 그 일시정지에서 이어진다', async () => {
   const w = await open(46);
   startBlackWhite(w);
@@ -368,6 +515,27 @@ test('R4: 끝 시각에 오프라인이었으면 다시 붙을 때 확인한다(
   bPhone.conn.setOffline(false);
   await w.idle(3 * SEC);
   assert.equal(b.closed, 'ended', '다시 붙자마자 확인해서 "허락이 끝남"으로 닫힌다(취소 알림 없이도)');
+});
+
+test('재검수 3차 R4 메모: 끝 시각 확인 중에 연결이 끊기고 기기에 남은 방 정보가 오면 믿지 않고, 다시 붙을 때 확인한다', async () => {
+  const w = await open(67, 1);
+  const { s, phone, until } = await phoneWithUntil(w, 'U01', 2 * MIN);
+  const meta = await drive(w.sim, phone.conn.get(`rooms/${w.code}/meta`));
+  const real = phone.conn.get.bind(phone.conn);
+  phone.conn.get = (path) => {                                // 실제 Firebase에서 서버에 닿지 못한 get()이 기기에 남은 값을 주는 경우를 흉내 낸다
+    if (!path.endsWith('/meta')) return real(path);
+    phone.conn.get = real;
+    phone.conn.setOffline(true);
+    return Promise.resolve(meta);
+  };
+  w.hub.seed('hosts/HOSTUID/until', w.sim.now - 1);           // 서버에서는 사용 기간이 끝났다
+  await w.idle(2 * MIN + 2 * SEC);                            // 폰이 아는 끝 시각 + 1초에 확인한다
+  assert.equal(s.closed, null, '확인하지 못했으니 아직 닫지 않는다');
+  assert.equal(s.endPending, true, '끝 시각이 지났다는 표시는 그대로 남는다');
+  phone.conn.setOffline(false);
+  await w.idle(3 * SEC);
+  assert.equal(s.closed, 'ended', '다시 붙어 확인하자 "사용 기간이 끝남"으로 닫힌다');
+  assert.ok(until);
 });
 
 test('R6: 끊긴 동안 방이 지워지고 같은 코드로 새 방이 생기면, 다시 붙을 때 지워진 방으로 닫힌다', async () => {
