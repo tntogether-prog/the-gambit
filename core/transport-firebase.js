@@ -4,7 +4,7 @@
 
 import { initializeApp } from '../vendor/firebase/firebase-app.js';
 import { getAuth, signInAnonymously, GoogleAuthProvider, signInWithPopup, signOut } from '../vendor/firebase/firebase-auth.js';
-import { getDatabase, ref, get, set, update, push, onValue, onChildAdded, onDisconnect, serverTimestamp, goOffline, goOnline } from '../vendor/firebase/firebase-database.js';
+import { getDatabase, ref, get, set, update, push, onValue, onChildAdded, onDisconnect, serverTimestamp, goOffline, goOnline, runTransaction } from '../vendor/firebase/firebase-database.js';
 import { isServerTs } from './util.js';
 
 /** 우리 쪽 "서버 시각" 표시를 Firebase의 serverTimestamp()로 바꾼다. */
@@ -71,6 +71,20 @@ export class FirebaseConn {
     const values = {};
     for (const [path, value] of Object.entries(map)) values[path] = fill(value);
     return update(ref(this.db), values);
+  }
+
+  /**
+   * 트랜잭션: 서버의 지금 값으로 fn을 부르고, 그사이 다른 쓰기가 끼어들면 새 값으로 fn을 다시 부른다(Firebase runTransaction).
+   * fn이 undefined를 돌려주면 쓰지 않고, null이면 지운다. 처음에는 이 기기에 받아 둔 값이 없어 fn이 null로 불릴 수 있다.
+   * 그때 null을 돌려주면 서버가 "지금 값이 null이 아니다"로 거절하고 진짜 값으로 다시 부르므로, fn은 null을 받으면 null을 돌려준다.
+   * runTransaction이 이 묶음 파일에서 내보내지는 것은 확인했지만, 실제 서버에서 불러 보지는 못했다.
+   */
+  async transaction(path, fn) {
+    const res = await runTransaction(ref(this.db, path), (cur) => {
+      const next = fn(cur === undefined ? null : cur);
+      return next === undefined ? undefined : fill(next);
+    }, { applyLocally: false });
+    return { committed: res.committed, value: res.snapshot.exists() ? res.snapshot.val() : null };
   }
 
   push(path, value) {

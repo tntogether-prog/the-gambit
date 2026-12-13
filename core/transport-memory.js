@@ -2,7 +2,7 @@
 // 지연, 끊김, 시계 차이, "보냈는데 확인을 못 받아 다시 보내는" 상황까지 일부러 넣을 수 있다.
 // Firebase 어댑터(transport-firebase.js)와 같은 기능 목록을 가진다.
 
-import { clone, pushId } from './util.js';
+import { clone, pushId, casTransaction } from './util.js';
 
 export class MemoryConn {
   constructor({ hub, sim, uid, latency = () => 0, skew = 0, rnd = Math.random, detectMs = 0 }) {
@@ -114,6 +114,24 @@ export class MemoryConn {
     write.done.catch(() => {});
     if (this.online) this.sendWrite(write); else this.outbox.push(write);
     return write.done;
+  }
+
+  /** 트랜잭션: 읽고, fn으로 정하고, 그사이 바뀌지 않았을 때만 쓴다(core/util.js의 casTransaction). 끊겨 있으면 실패한다. */
+  transaction(path, fn) {
+    return casTransaction({ get: (p) => this.get(p), cas: (p, expect, value) => this.casOnce(p, expect, value) }, path, fn);
+  }
+
+  casOnce(path, expect, value) {
+    return new Promise((resolve, reject) => {
+      const epoch = this.epoch;
+      if (!this.online) return reject(new Error('OFFLINE'));
+      this.up(() => {
+        if (epoch !== this.epoch) return reject(new Error('OFFLINE'));
+        let r, error;
+        try { r = this.hub.cas(this.cid, path, expect, clone(value)); } catch (e) { error = e; }
+        this.down(epoch, () => (error ? reject(error) : resolve(r)), () => reject(new Error('OFFLINE')));
+      });
+    });
   }
 
   push(path, value) {

@@ -1,7 +1,7 @@
 // 로컬 시험 서버(server/relay.js)용 전송 계층. 브라우저에서만 쓴다.
 // Firebase 어댑터와 같은 기능 목록을 가진다. 끊기면 스스로 다시 붙고, 확인받지 못한 쓰기는 다시 보낸다.
 
-import { clone, pushId } from './util.js';
+import { clone, pushId, casTransaction } from './util.js';
 
 /**
  * 이벤트 통로 하나를 접속자 여러 개가 함께 쓰게 해 준다(연습 상대 화면처럼 한 페이지가 접속자를 여러 개 만들 때).
@@ -162,6 +162,14 @@ export class RelayConn {
     this.outbox.push(write);
     this.pump();
     return write.done;
+  }
+
+  /** 트랜잭션: 읽고, fn으로 정하고, 그사이 바뀌지 않았을 때만 쓴다(core/util.js의 casTransaction). 끊겨 있으면 실패한다. */
+  transaction(path, fn) {
+    return casTransaction({
+      get: (p) => this.get(p),
+      cas: (p, expect, value) => { if (!this.online) throw new Error('OFFLINE'); return this.op({ op: 'cas', path: p, expect, value }); },
+    }, path, fn);
   }
 
   push(path, value) {
