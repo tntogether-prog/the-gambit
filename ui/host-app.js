@@ -11,6 +11,7 @@ import { speech, primeSpeech, toggleSpeech, say, sayAll, stopReading, isReading 
 import { RUN_PREFIX, parseRun, resumeFrom, nextRun, mayForget } from '../core/host-run.js';
 import { VIEWS } from './views.js';
 import { qrSvg } from './qr.js';
+import { noticeQueue } from './notice-queue.js';
 import { cardOf, computeScorecard, cardKey } from '../core/scorecard.js';
 import { scorecardHtml } from './scorecard-view.js';
 
@@ -257,8 +258,9 @@ const screenNow = () => {
   return conn ? conn.serverNow() : Date.now();
 };
 const nameOf = (id) => { const r = engine && engine.s && engine.s.roster[id]; return r ? r.name : '?'; };
-function toast(text) { ui.toast = text; render(); setTimeout(() => { if (ui.toast === text) { ui.toast = null; render(); } }, 3500); }
-const noteQ = [];                     // 아직 띄우지 않은 공용 화면 버튼 알림(render가 한 건씩 꺼낸다)
+// 위쪽 띠에 잠깐 띄우는 알림. 방금 누른 버튼의 안내(toast)와 적용 때 안 된 까닭(엔진 notices)을 한 차례로 다룬다(ui/notice-queue.js, G-1214-022516 3a).
+const notices = noticeQueue({ after: (ms, fn) => setTimeout(fn, ms), onChange: () => render() });
+function toast(text) { notices.toast(text); render(); }
 const cmd = (type, payload) => `data-cmd='${attr({ type, payload })}'`;
 const btn = (label, type, payload, cls = '', off = false) => `<button class="btn ${cls}" ${off ? 'disabled' : ''} ${cmd(type, payload)}>${label}</button>`;
 
@@ -266,9 +268,9 @@ function render() {
   if (engine && engine.halted) noteRun();
   // 누른 버튼이 0.3초 뒤 실제로 적용될 때 안 됐으면(그사이 그 사람이 먼저 통과했거나 게임이 넘어감) 그 까닭을 띄운다(ChatGPT G-1213-235249 H1)
   const notes = engine && engine.takeNotices ? engine.takeNotices() : [];
-  // 공용 화면 버튼이 적용 때 안 된 까닭(H1). 여러 건이면 한 건씩 5초 동안 차례로 띄운다(한 줄에 이어 붙이면 띠를 넘쳐 아래를 가렸다, G-1214-014811 3).
-  if (notes.length) noteQ.push(...notes);
-  if (!ui.toast && noteQ.length) { const text = noteQ.shift(); ui.toast = text; setTimeout(() => { if (ui.toast === text) { ui.toast = null; render(); } }, 5000); }
+  // 여러 건이면 한 건씩 5초 동안 차례로 띄운다(한 줄에 이어 붙이면 띠를 넘쳐 아래를 가렸다, G-1214-014811 3).
+  if (notes.length) notices.notes(notes);
+  ui.toast = notices.text;
   morph(app, html()); announce(); readRules(); beat();
 }
 
