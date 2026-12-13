@@ -53,6 +53,7 @@ input:focus { outline: 2px solid var(--blue); }
 .banner { padding: .5em 1em; text-align: center; font-weight: 700; background: var(--panel2); }
 .banner.hot { background: var(--amber); color: #1c1300; } .banner.bad { background: var(--red); color: #1d0304; }
 .toast { position: fixed; left: 50%; bottom: 1.2em; transform: translateX(-50%); padding: .7em 1.2em; border-radius: var(--r); background: var(--panel2); border: 1px solid var(--line); font-weight: 700; box-shadow: 0 .4em 1.5em #000a; z-index: 20; max-width: 92vw; text-align: center; pointer-events: none; }   /* 알림이 아래쪽 버튼 위에 떠도 그 버튼을 누를 수 있게 */
+body.host .toast { top: 2.6em; bottom: auto; }   /* 공용 화면: 위쪽 띠 바로 아래에 띄워 아래쪽 버튼과 게임판을 가리지 않게 */
 .toast.ok { border-color: var(--mint); } .toast.bad { border-color: var(--red); color: var(--red); }
 main.stage.halted { opacity: .45; pointer-events: none; filter: grayscale(.6); }   /* 멈춘 공용 화면: 마지막 모습을 흐리게 남기고 버튼은 막는다 */
 .overlay { position: fixed; inset: 0; background: #000c; display: flex; align-items: center; justify-content: center; z-index: 30; padding: 1.5em; }
