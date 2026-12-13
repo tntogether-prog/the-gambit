@@ -412,6 +412,33 @@ test('스코어카드 화면(C4a·C5a): 결승 뒤 되살려 다른 사람이 �
   assert.ok(row2('B').includes('준우승'));
 });
 
+// ----- ChatGPT 재검수 3차(G-1213-222929-2)의 C4b -----
+
+test('스코어카드 화면(C4b): 같은 사람이 결승을 두 번 이기면(되살린 뒤 다시 결승) 우승은 마지막 결승에만, 준우승은 최종 2위에게만', () => {
+  // A·B·C 메인에서 C 탈락 → 결승 A가 B를 이김(B 탈락) → C 되살림 → 다시 결승 A가 C를 이김(C 탈락). 최종 A 1위, C 2위, B 3위.
+  const b = builder(['A', 'B', 'C']);
+  b.game('hit-stay', '힛스테이', [['A', 1], ['B', 2], ['C', 3]], ['C']);
+  b.game('black-white', '흑과 백', [['A', 1], ['B', 2]], ['B']);
+  b.in('C');
+  b.game('black-white', '흑과 백', [['A', 1], ['C', 2]], ['C']);
+  const sc = b.sc();
+  assert.equal(sc.champ, b.ID.A);
+  assert.deepEqual([sc.place[b.ID.A], sc.place[b.ID.C], sc.place[b.ID.B]], [1, 2, 3], '순위 계산은 그대로');
+  assert.deepEqual(sc.rounds.map((r) => r.final), [false, true, true]);
+  assert.equal(sc.finalNo, 3, '우승을 정한 결승은 마지막 라운드');
+  const count = (str, sub) => str.split(sub).length - 1;
+  const host = scorecardHtml(sc, b.card(), { page: 0 });
+  assert.equal(count(host, 'class="trophy"'), 1, '공용 1쪽 트로피는 하나');
+  assert.ok(host.includes('A 승리'), '첫 결승은 경기 결과만');
+  const phone = scorecardHtml(sc, b.card(), { phone: true, page: 0, me: b.ID.A });
+  assert.equal(count(phone, '<span class="lb">우승</span>'), 1, '폰 1쪽 우승 줄은 하나');
+  const table = scorecardHtml(sc, b.card(), { page: 2 });
+  const row = (who) => (table.match(new RegExp(`<td class="who">${who}</td>(.*?)</tr>`)) || [])[1] || '';
+  assert.equal(count(row('A'), '>우승<'), 1, 'A의 우승 칸은 하나');
+  assert.ok(!row('B').includes('준우승'), '첫 결승에서 진 최종 3위는 준우승이 아니다');
+  assert.ok(row('C').includes('준우승'), '마지막 결승에서 진 최종 2위가 준우승');
+});
+
 test('스코어카드(엔진): 한 명이 남아 대기실로 돌아오면 공용 화면과 폰에 재료가 가고, 되살리면 사라진다', async () => {
   const w = new World({ seed: 48 });
   await w.openRoom();

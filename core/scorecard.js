@@ -89,7 +89,7 @@ const rankedOf = (g) => g.ranks.filter((x) => x.r != null);
  *           게임마다 role('main' | 'prison' | 'death' | 'final')이 붙는다.
  *   people: 사람마다 쌓은 숫자(최종 순위 순). place가 없으면(내보낸 사람) 맨 뒤.
  *   awards: 특별상 [{ key, title, what, text, ids }]
- *   champ: 우승자 uid(한 명이 남았을 때만), games: 게임 수, minutes: 탈락 기록을 켠 때부터 마지막 게임까지 분
+ *   champ: 우승자 uid(한 명이 남았을 때만), finalNo: 우승을 정한 결승의 라운드 번호(없으면 null), games: 게임 수, minutes: 탈락 기록을 켠 때부터 마지막 게임까지 분
  */
 export function computeScorecard(card) {
   const names = card.names || {};
@@ -157,6 +157,12 @@ export function computeScorecard(card) {
     p += j - i; i = j;
   }
   const champ = alive.length === 1 ? alive[0] : null;
+  // 저녁의 우승을 정한 결승(ChatGPT 재검수 3차 C4b): 마지막 라운드가 결승이고 그 결승의 단독 1위가 우승자일 때만 그 라운드 번호.
+  // 전에는 화면이 결승마다 "이 결승의 1위 = 우승자인가"만 봐서, 같은 사람이 결승을 두 번 이기면(결승 뒤 되살려 다시 결승)
+  // 두 결승 모두 트로피가 붙고, 첫 결승에서 진 사람(최종 3위)도 준우승으로 보였다. 공용 1쪽·폰 1쪽·사람별 표가 이 번호 하나를 함께 본다.
+  // 결승 뒤에 손으로 고쳐 우승자가 바뀌었거나, 결승이 아닌 게임으로 끝났으면 null(어느 결승에도 우승을 붙이지 않음).
+  const lastRound = rounds[rounds.length - 1];
+  const finalNo = champ && lastRound && lastRound.final && lastRound.main && soleWinner(lastRound.main) === champ ? lastRound.no : null;
 
   // ----- 사람마다 쌓는 숫자 -----
   const st = {};
@@ -242,5 +248,5 @@ export function computeScorecard(card) {
 
   const lastAt = games.length ? games[games.length - 1].at : card.at;
   const sorted = people.slice().sort((a, b) => (a.place || 1e9) - (b.place || 1e9) || b.played - a.played);
-  return { rounds, people: sorted, awards, champ, place, games: games.length, minutes: Math.max(0, Math.round((lastAt - card.at) / 60000)), nameOf };
+  return { rounds, people: sorted, awards, champ, finalNo, place, games: games.length, minutes: Math.max(0, Math.round((lastAt - card.at) / 60000)), nameOf };
 }
