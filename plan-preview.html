@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>오늘 게임 짜기 (시안) · 바보 중에 젤 똑똑이</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="ui/style.css">
+</head>
+<body class="host">
+  <!-- 시안 확인용 쪽. 서버 없이 화면만 돌린다(아무것도 저장하지 않음). 주소 끝에 ?n=17 처럼 참가 인원을 줄 수 있다.
+       공용 화면 대기실에 붙이면 이 쪽은 지운다. -->
+  <div id="app"></div>
+  <script type="module">
+    import { defaultPlan, setRounds, setRevive, adjustEntry, setKind } from './core/day-plan.js';
+    import { planHtml } from './ui/plan-view.js';
+    const q = new URLSearchParams(location.search);
+    const n = Number(q.get('n')) || 17;
+    let plan = defaultPlan(n);
+    let msg = '';
+    const app = document.getElementById('app');
+    const draw = () => { app.innerHTML = planHtml(plan, { msg }); };
+    app.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-act]');
+      if (!b || b.disabled) return;
+      const d = Number(b.dataset.d);
+      msg = '';
+      if (b.dataset.act === 'plan-rounds') plan = setRounds(plan, plan.R + d);
+      if (b.dataset.act === 'plan-revive') { const a = Number(b.dataset.after); plan = setRevive(plan, a ? { after: a, count: plan.revive ? plan.revive.count : 1 } : null); }
+      if (b.dataset.act === 'plan-revive-count') plan = setRevive(plan, { ...plan.revive, count: plan.revive.count + d });
+      if (b.dataset.act === 'plan-entry') { const next = adjustEntry(plan, Number(b.dataset.r), d); msg = next.blocked || ''; plan = next; }
+      if (b.dataset.act === 'plan-kind') { const r = Number(b.dataset.r); const next = setKind(plan, r, plan.kinds[r - 1] === 'prison' ? 'death' : 'prison'); msg = next.blocked || ''; plan = next; }
+      draw();
+    });
+    window.__plan = () => plan;
+    draw();
+  </script>
+</body>
+</html>
