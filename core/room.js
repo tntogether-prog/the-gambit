@@ -165,6 +165,7 @@ export async function sweepRooms(conn, codes, stillStale) {
  *   createdAt·hostUid: 방의 세대와 주인. 지워졌다가 같은 코드로 새로 생겼거나 다른 기기가 이어받았으면 바뀐다
  *   sid·lockAt: 공용 화면 창이 그 방을 연 표식(host/lock). 다른 창이 그 방을 새로 열면 바뀐다
  *   live: 그때 켜져 있다고 보았는지(roomLive). 꺼진 방으로 보고 경고 없이 연 확인 줄인데 그사이 켜졌으면 다르다고 본다
+ *   players·games: 확인 줄에 적은 참가자 수와 탈락 기록의 게임 수(roomInfo와 같은 값. 재검수 G-1214-034007의 B2-6)
  * "아직 쓰는 중" 시각(beat.at)은 켜져 있는 방에서 5분마다 바뀌므로 그대로 비교하지 않는다. 켜져 있던 방을 경고를 보고 지우는 결정은 그대로 둔다.
  */
 export function roomMark(code, room, hosts, now, liveMs) {
@@ -172,13 +173,19 @@ export function roomMark(code, room, hosts, now, liveMs) {
   const info = roomInfo(code, room);
   const lock = room.host && typeof room.host === 'object' && room.host.lock && typeof room.host.lock === 'object' ? room.host.lock : {};
   return { createdAt: info.createdAt, hostUid: info.hostUid, sid: typeof lock.sid === 'string' ? lock.sid : null,
-    lockAt: typeof lock.at === 'number' ? lock.at : null, live: roomLive(info, hosts, now, liveMs) };
+    lockAt: typeof lock.at === 'number' ? lock.at : null, live: roomLive(info, hosts, now, liveMs),
+    players: info.players, games: info.games };   // 확인 줄이 "함께 사라집니다"로 알린 참가자 수·게임 기록 수(재검수 G-1214-034007의 B2-6)
 }
 
-/** 확인 줄을 띄울 때 본 것(seen)과 지금(cur)이 같은 방, 같은 상태인지. seen.live가 true였으면(경고를 보았으면) 켜짐은 비교하지 않는다. */
+/**
+ * 확인 줄을 띄울 때 본 것(seen)과 지금(cur)이 같은 방, 같은 상태인지. seen.live가 true였으면(경고를 보았으면) 켜짐은 비교하지 않는다.
+ * 참가자 수와 탈락 기록의 게임 수도 비교한다(B2-6): 같은 방이어도 그사이 사람이 들어오거나 게임이 끝나면 지울 때 사라지는 것이
+ * 확인 줄에 적힌 것보다 많아지므로, 그때는 지우지 않고 지금 수로 다시 묻는다.
+ */
 export function sameMark(seen, cur) {
   if (!seen || !cur) return false;
   if (seen.createdAt !== cur.createdAt || seen.hostUid !== cur.hostUid || seen.sid !== cur.sid || seen.lockAt !== cur.lockAt) return false;
+  if (seen.players !== cur.players || seen.games !== cur.games) return false;
   return seen.live || !cur.live;
 }
 
