@@ -138,6 +138,6 @@ test('라운드 계획(ㄴ단계): 탈주로 3명이 남으면 준결승(꼴찌 
   for (const mode of ['P', 'D', 'G']) for (let n = 5; n <= 20; n++) for (const revive of [false, true]) {
     for (const o of planEvening({ n, mode, revive }).options) assert.ok(o.steps.every((s) => !s.semi), `${mode} ${n} ${revive}`);
   }
-  // 감옥동 저녁에서 4명이 남으면(탈주) 아직 길이 없다: QUESTIONS 53-마로 여쭘
+  // 감옥동 저녁에서 4명이 남으면(탈주) 아직 길이 없다: QUESTIONS 54-마로 여쭘
   assert.equal(planEvening({ n: 4, mode: 'P', p: 5 }).ok, false);
 });
