@@ -76,6 +76,9 @@ export const CONFIG = {
     // 혼자 숫자(8~20명): 10판, 판마다 숫자 내기 85초, 공개 20초(마지막 3초는 3, 2, 1). 동점이면 한 번만 다시 고르기(45초, 범위는 동점자 수 × spread, 결과 15초).
     // ChatGPT 지시서는 모두 확정해도 65초까지 기다리자고 했다. 그렇게 하려면 minPickMs: 65000 (QUESTIONS.md 51-가).
     'lone-number': { rounds: 10, pickMs: 85000, showMs: 20000, countMs: 3000, minPickMs: 0, playMs: 45000, playShowMs: 15000, spread: 5 },
+    // 협력과 배신(8~20명): 12판, 판마다 짝과 이야기하고 협력·배신 내기 90초, 공개 20초(마지막 3초는 3, 2, 1). 홀수면 판마다 한 명이 쉬고 rest점.
+    // ChatGPT 지시서는 모두 확정해도 60초까지 기다리자고 했다. 그렇게 하려면 minPickMs: 60000 (QUESTIONS.md 52-가).
+    'trust-pairs': { rounds: 12, pickMs: 90000, showMs: 20000, countMs: 3000, minPickMs: 0, rest: 2 },
     hexagon: { memoMs: 30000, nameMs: 10000, silenceMs: 90000, boardMs: 300000, gapMs: 6000 },   // 외우기 30초, 버저 뒤 10초, 버저 없이 90초면 닫음, 한 판 최장 5분
   },
 };

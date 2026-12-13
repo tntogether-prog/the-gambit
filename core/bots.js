@@ -559,6 +559,15 @@ export const BOTS = {
     return { t: 'pick', r: pub.round, x };
   },
 
+  'trust-pairs'(pub, priv, me, rng) {
+    // 협력과 배신: 처음엔 협력 쪽(65%), 새 짝이 바로 전에 배신했으면 70%로 배신, 마지막 두 판은 반반. 쉬는 판·이미 낸 판은 할 일 없음.
+    if (!priv || priv.quit || pub.phase !== 'pick' || priv.mine || !priv.pair || priv.resting) return null;
+    let pc = 0.65;
+    if (priv.pair.prev) pc = priv.pair.prev.c === 'D' ? 0.3 : 0.75;
+    if (pub.round > pub.rounds - 2) pc = 0.5;
+    return { t: 'pick', r: pub.round, c: rng.next() < pc ? 'C' : 'D' };
+  },
+
   hexagon(pub, priv, me, rng, now, memo = null) {
     let said = [];
     if (memo) {
