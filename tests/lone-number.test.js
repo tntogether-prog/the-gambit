@@ -319,6 +319,7 @@ test('혼자 숫자: 화면이 오류 없이 그려진다 (공용·폰, 판 앞�
   open();
   const ph = view.phoneHtml(clone(ln.publicView(st)), clone(ln.playerView(st, 'P1')), x('P1'));
   assert.match(ph, /5 확정 · 혼자면 \+4/);
+  assert.match(ph, /안 내면 0점/, '보통 판에서 안 내면 0점');
   assert.equal((ph.match(/ln-cell/g) || []).length, 8, '여덟 명이면 숫자판 1~8');
   act('P1', { t: 'pick', r: 1, x: 5 }, st.until - 1000);
   assert.match(view.phoneHtml(clone(ln.publicView(st)), clone(ln.playerView(st, 'P1')), x('P1')), /1판에 낸 숫자/);
@@ -336,6 +337,9 @@ test('혼자 숫자: 화면이 오류 없이 그려진다 (공용·폰, 판 앞�
   assert.equal(v3.phase, 'playoff');
   assert.match(view.phoneHtml(v3, clone(ln.playerView(st, 'P8')), x('P8', '')), /1~35 중 하나/);
   assert.equal((view.phoneHtml(v3, clone(ln.playerView(st, 'P8')), x('P8', '')).match(/ln-cell/g) || []).length, 0, '범위가 20을 넘으면 숫자 키');
+  // GPT 검수 G-1213-224736 L1: 다시 고르기에서 안 내면 −1(겹친 사람보다 뒤)이므로 "0점"이라 쓰지 않는다
+  assert.match(view.phoneHtml(v3, clone(ln.playerView(st, 'P8')), x('P8', '')), /안 내면 겹친 사람보다 뒤/);
+  assert.doesNotMatch(view.phoneHtml(v3, clone(ln.playerView(st, 'P8')), x('P8', '')), /안 내면 0점/);
   assert.match(view.phoneHtml(v3, clone(ln.playerView(st, 'P1')), x('P1')), /다시 고르는 중/);
   fire(st.until);
   draw();
@@ -346,4 +350,43 @@ test('혼자 숫자: 화면이 오류 없이 그려진다 (공용·폰, 판 앞�
   assert.equal(view.reduceLocal({ n: '3' }, { k: 'sel', x: 7 }).n, '7', '확정 전에는 몇 번이고 바꿀 수 있다');
   assert.equal(view.reduceLocal({ n: '10' }, { k: 'd', d: '0' }).n, '100');
   assert.ok(view.rulesHtml().includes('움직이는 예시'));
+});
+
+test('혼자 숫자: 다시 고르기 화면 문구와 큰 묶음 배치 (GPT 검수 G-1213-224736 L1·L2)', () => {
+  // L1: 다시 고르기에서 안 내면 −1(겹친 사람의 0보다 뒤)이다. 숫자판(범위 20 이하)에서도 "0점"이라 쓰지 않는다.
+  {
+    const { st, open, round } = game(3, { rounds: 1 });
+    round([1, 1, 1]);                                                        // 셋 다 겹침 → 0점 셋이 한 묶음, 범위 1~15
+    open();
+    assert.equal(st.phase, 'playoff');
+    const v = clone(ln.publicView(st));
+    const ph = view.phoneHtml(v, clone(ln.playerView(st, 'P2')), { now: T0, me: 'P2', local: { n: '' }, busy: false });
+    assert.ok((ph.match(/ln-cell/g) || []).length > 0, '범위가 20 이하면 숫자판');
+    assert.match(ph, /안 내면 겹친 사람보다 뒤 · 총점은 그대로/);
+    assert.doesNotMatch(ph, /안 내면 0점/);
+    // 세 명 묶음은 한 열 그대로(카드 크기 표시 없음)
+    const pub = view.publicHtml(v, { now: T0, me: null, local: {}, busy: false });
+    assert.doesNotMatch(pub, /ln-group (mid|wide)/);
+    assert.doesNotMatch(pub, /class="cols"/);
+  }
+  // L2: 스무 명이 모두 겹쳐 한 묶음이 되면, 공용 화면 카드는 다섯 명씩 네 열로 펼친다(한 줄씩 스무 줄이면 TV 아래로 넘친다).
+  {
+    const { st, open, round } = game(20, { rounds: 1 });
+    round(Array(20).fill(3));
+    open();
+    assert.equal(st.phase, 'playoff');
+    assert.equal(st.po.groups.length, 1);
+    const pub = view.publicHtml(clone(ln.publicView(st)), { now: T0, me: null, local: {}, busy: false });
+    assert.match(pub, /ln-group wide/);
+    assert.match(pub, /class="cols" style="--cols:4"/);
+  }
+  // 여섯~열 명 묶음은 두 열(mid)
+  {
+    const { st, open, round } = game(8, { rounds: 1 });
+    round(Array(8).fill(2));
+    open();
+    const pub = view.publicHtml(clone(ln.publicView(st)), { now: T0, me: null, local: {}, busy: false });
+    assert.match(pub, /ln-group mid/);
+    assert.match(pub, /--cols:2/);
+  }
 });
