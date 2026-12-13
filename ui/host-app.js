@@ -10,13 +10,14 @@ import { morph, esc, attr, timer, startTicker, keepAwake, browserSched, resultHt
 import { speech, primeSpeech, toggleSpeech, say, sayAll, stopReading, isReading } from './speech.js';
 import { VIEWS } from './views.js';
 import { qrSvg } from './qr.js';
-import { cardOf, computeScorecard } from '../core/scorecard.js';
+import { cardOf, computeScorecard, cardKey } from '../core/scorecard.js';
 import { scorecardHtml } from './scorecard-view.js';
 
 const app = document.getElementById('app');
 const ui = { stage: 'boot', error: null, online: {}, confirm: null, toast: null, awake: false, saved: null, grant: null, openLog: null, card: null, cardSeen: null };
 // card: 오늘의 스코어카드를 보고 있으면 쪽 번호(0 라운드별, 1 특별상, 2 사람별), 아니면 null.
-// cardSeen: 우승자가 정해져 스코어카드를 저절로 띄운 때의 게임 수. 닫은 뒤 다시 저절로 뜨지 않게 기억한다(되살려서 게임을 더 하면 수가 바뀌어 다시 뜬다).
+// cardSeen: 우승자가 정해져 스코어카드를 저절로 띄운 때의 재료 열쇠(cardKey: 저녁 시작 시각 + 기록 줄 수). 닫은 뒤 다시 저절로 뜨지 않게 기억한다.
+//   게임을 더 하거나, 되살렸다가 다시 한 명만 남기거나, 새 저녁이면 열쇠가 바뀌어 다시 뜬다(예전에는 게임 수라서 게임 없이 다시 끝나면 안 떴다. ChatGPT 검수 C1).
 let conn = null, engine = null, code = '';
 
 const store = {
@@ -307,7 +308,7 @@ let scMemo = { key: null, sc: null, card: null };
 function scorecardScreen(pub) {
   const eve = engine.s.eve;
   if (pub.phase !== 'lobby' || !eve || !eve.games) { ui.card = null; return ''; }
-  if (pub.eve && pub.eve.card && ui.cardSeen !== eve.games) { ui.cardSeen = eve.games; ui.card = 0; }   // 우승자가 정해지면 한 번 저절로 연다
+  if (pub.eve && pub.eve.card && ui.cardSeen !== cardKey(pub.eve.card)) { ui.cardSeen = cardKey(pub.eve.card); ui.card = 0; }   // 우승자가 정해지면 그 결과마다 한 번 저절로 연다
   if (ui.card === null) return '';
   // 계산은 기록이 바뀔 때만 다시 한다(화면은 시계 때문에 자주 다시 그린다)
   const alive = engine.aliveIds();
