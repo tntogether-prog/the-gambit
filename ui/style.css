@@ -1234,6 +1234,8 @@ body.host .tt-reveal .ln-bars:not(.small) .ln-barbox { height: 15em; }
 .tp-pairs li { display: flex; align-items: center; gap: .4em; padding: .3em .5em; background: var(--panel); border-radius: .5em; min-width: 0; }
 .tp-who { display: inline-flex; align-items: center; gap: .2em; flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .92em; }
 .tp-who.me { color: var(--blue); font-weight: 700; } .tp-who .tag { margin-left: auto; font-size: .8em; }
+/* 이름만 말줄임: 자리 번호와 '냄/생각 중'은 줄지 않는다(20명, 이름 8자에서 표시가 잘리던 것. GPT 검수 G-1213-231800 E) */
+.tp-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tp-who .tp-seat, .tp-who .tag { flex: none; }
 .tp-rest { margin-top: .4em; display: flex; flex-wrap: wrap; align-items: center; gap: .4em; color: var(--dim); } .tp-rest .tp-who { flex: none; color: var(--ink); }
 .tp-stage { min-height: 6em; }
 .tp-big { font-size: 1.5em; } .tp-big b { font-size: 1.3em; }

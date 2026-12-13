@@ -66,7 +66,8 @@ export function createState({ players, config = {}, seed = 1, now }) {
     phase: 'gap',                   // gap → pick → show → pick → … → over (마지막 판은 공개 화면 없이 곧바로 결과)
     until: now + Math.min(cfg.countMs, cfg.showMs),
     openAt: null,
-    pairs: [],                      // 이번 판 짝: [[a, b]] (pids 자리 번호). 짝 번호 = 배열 위치 + 1(공용 화면과 폰에 같은 기호로)
+    pairs: [],                      // 이번 판 짝: [[a, b]] (pids 자리 번호)
+    pno: [],                        // 짝마다의 번호(공용 화면과 폰에 같은 기호로). pairs와 같은 순서, 판이 열릴 때 1, 2, 3…으로 고정
     rest: [],                       // 이번 판에 쉬는 사람(pids 자리 번호). 짝이 마감 전에 빠진 사람도 여기로 옮긴다
     picks: {},                      // 이번 판에 확정한 선택 {pid: 'C'|'D'}. 공개 전에는 누구의 화면 정보에도 넣지 않는다
     score: Object.fromEntries(pids.map((id) => [id, 0])),
@@ -160,6 +161,9 @@ function openRound(st, now) {
   st.round++;
   const { pairs, rest } = st.dyn ? dynamicPairs(st) : circlePairs(st.order, st.round - 1);
   st.pairs = pairs;
+  // 짝 번호(화면의 색 기호)는 판이 열릴 때 1, 2, 3…으로 고정한다. 판 도중 누가 빠져 그 짝을 지워도 남은 짝의 번호는 그대로다
+  // (배열 위치로 번호를 매기면 앞 짝이 지워질 때 뒤 짝의 기호가 한 칸씩 바뀌어 엉뚱한 사람을 찾아간다. GPT 검수 G-1213-231800 B).
+  st.pno = pairs.map((_, k) => k + 1);
   st.rest = rest;
   st.phase = 'pick';
   st.picks = {};
@@ -209,11 +213,16 @@ function finish(st, why) {
   st.picks = {};
 }
 
-/** 낼 사람이 모두 확정했으면 공개한다(minPickMs가 있으면 그때까지). 자리 비움인 사람이 아직 안 냈으면 마감까지 기다린다. */
+/**
+ * 낼 사람이 모두 확정했으면 공개한다(minPickMs가 있으면 그때까지). 자리 비움인 사람이 아직 안 냈으면 마감까지 기다린다.
+ * 판 도중 사람이 빠져 짝이 모두 취소되면(예: 8명 첫 판에 짝마다 한 명씩 빠짐) 낼 사람이 0명이다. 이때도 "모두 냈다"로 보고 바로 닫는다.
+ * 아무도 안 낸 판이므로 남은 사람(쉼)은 모두 0점이다(closeRound의 규칙 그대로). 전에는 아무도 낼 수 없는데 90초 마감까지 기다렸다(GPT 검수 G-1213-231800 C).
+ * 한 명만 남는 경우는 이보다 먼저 checkFew가 게임을 끝낸다(quit에서 checkFew → checkEarly 순서).
+ */
 function checkEarly(st, now) {
   if (st.phase !== 'pick') return;
   const need = needIds(st);
-  if (!need.length || !need.every((id) => id in st.picks)) return;
+  if (!need.every((id) => id in st.picks)) return;
   const at = Math.max(now, st.openAt + st.cfg.minPickMs);
   if (at <= now) closeRound(st, now);
   else st.until = Math.min(st.until, at);
@@ -258,6 +267,7 @@ export function applyAction(st, pid, a, ctx) {
       if (k >= 0) {
         const other = st.pairs[k][0] === wi ? st.pairs[k][1] : st.pairs[k][0];
         st.pairs.splice(k, 1);
+        if (st.pno) st.pno.splice(k, 1);                     // 그 짝의 번호만 비운다(남은 짝의 기호는 그대로)
         delete st.picks[who];
         delete st.picks[st.pids[other]];
         st.rest.push(other);
@@ -345,8 +355,10 @@ export function publicView(st) {
       id, name: st.names[id], seat: seatOf(i), away: !!st.away[id] && !st.quit[id], quit: !!st.quit[id],
       done: st.phase === 'pick' && id in st.picks,
     })),
-    // 이번(또는 방금 닫힌) 판의 짝과 쉬는 사람. 짝 번호 = 배열 위치 + 1, 화면은 번호마다 같은 기호를 붙인다
+    // 이번(또는 방금 닫힌) 판의 짝과 쉬는 사람. 화면은 짝 번호(아래 pnos)마다 같은 기호를 붙인다
     pairs: st.phase === 'pick' || st.phase === 'show' ? st.pairs : [],
+    // 짝마다의 번호(기호). pairs와 같은 순서. 판 도중 누가 빠져도 남은 짝의 번호는 바뀌지 않는다(검수 B). 옛 상태(pno 없음)는 배열 위치 + 1
+    pnos: st.phase === 'pick' || st.phase === 'show' ? st.pairs.map((_, k) => (st.pno && st.pno[k]) || k + 1) : [],
     resting: st.phase === 'pick' || st.phase === 'show' ? st.rest.filter((i) => !st.quit[st.pids[i]]) : [],
     last: last && revealOf(st, last),
     end: st.end,
@@ -369,7 +381,7 @@ export function playerView(st, pid) {
     mine: st.phase === 'pick' && pid in st.picks ? st.picks[pid] : null,
     quit: !!st.quit[pid],
     // 이번 판 내 짝(짝 번호 no, 상대 자리 번호 mate)과 그 사람이 바로 전 대결에서 낸 선택. 쉬면 mate −1
-    pair: live && k >= 0 ? { no: k + 1, mate: mateI, prev: st.phase === 'pick' ? lastChoice(st, mateI) : null } : null,
+    pair: live && k >= 0 ? { no: (st.pno && st.pno[k]) || k + 1, mate: mateI, prev: st.phase === 'pick' ? lastChoice(st, mateI) : null } : null,
     resting: live && st.rest.includes(i),
     // 내 지난 판: 판마다 내 선택, 짝의 선택(닫힌 판이므로 내 짝 것은 보여 준다), 짝 자리 번호, 점수
     hist: st.hist.filter((h) => h.ch[i] !== CH.out).map((h) => ({ round: h.round, c: h.ch[i], m: h.mate[i] >= 0 ? h.ch[h.mate[i]] : null, mate: h.mate[i], pts: h.pts[i] })),

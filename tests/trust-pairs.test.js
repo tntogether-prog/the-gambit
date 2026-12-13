@@ -170,8 +170,8 @@ test('협력과 배신: 남은 사람이 2명이면 계속하고 1명이면 그 
   const t = open();
   const keep = st.pids.slice(0, 2);
   for (const id of st.pids.slice(2)) act(HOST, { t: 'quit', pid: id }, t - 5000);
-  assert.equal(st.phase, 'pick');
-  act(HOST, { t: 'force' }, t - 4000);                                    // 이번 판은 모두 쉼(짝이 다 취소됨)으로 닫는다
+  // 남은 둘은 이번 판 짝이 아니었으므로 짝이 모두 취소되어 낼 사람이 없다 → 마감을 기다리지 않고 바로 닫는다(검수 G-1213-231800 C)
+  assert.equal(st.phase, 'show');
   open();
   assert.deepEqual(st.pairs.flat().map((i) => st.pids[i]).sort(), keep.slice().sort(), '남은 둘이 짝');
   act(HOST, { t: 'quit', pid: keep[1] }, st.until - 1000);
@@ -291,17 +291,22 @@ test('협력과 배신: 화면 정보 크기 (17명·20명, 폰마다 내려받�
     let maxPub = 0, maxPriv = 0, maxSt = 0;
     while (st.phase !== 'over') {
       fire(now);
-      if (st.phase === 'pick') for (const id of st.pids) { const a = BOTS['trust-pairs'](tp.publicView(st), tp.playerView(st, id), id, rng); if (a) act(id, a, now); }
-      if (st.phase !== 'over') maxPub = Math.max(maxPub, JSON.stringify(tp.publicView(st)).length);
-      maxPriv = Math.max(maxPriv, ...st.pids.map((id) => JSON.stringify(tp.playerView(st, id)).length));
-      maxSt = Math.max(maxSt, JSON.stringify(st).length);
+      // 판 시작과 제출 하나하나 직후마다 잰다. 한꺼번에 다 낸 뒤에만 재면 마지막 제출로 picks가 비워진 뒤라 최대치가 낮게 나온다(GPT 검수 G-1213-231800 D).
+      // 아래 값은 이 한 경기(봇 시드 3)에서 관측한 최대이며, 실제 통신량(서버가 보내는 바이트)과는 다르다.
+      const measure = () => {
+        if (st.phase !== 'over') maxPub = Math.max(maxPub, JSON.stringify(tp.publicView(st)).length);
+        maxPriv = Math.max(maxPriv, ...st.pids.map((id) => JSON.stringify(tp.playerView(st, id)).length));
+        maxSt = Math.max(maxSt, JSON.stringify(st).length);
+      };
+      measure();
+      if (st.phase === 'pick') for (const id of st.pids) { const a = BOTS['trust-pairs'](tp.publicView(st), tp.playerView(st, id), id, rng); if (a) { act(id, a, now); measure(); } }
       now += 4000;
     }
     const over = JSON.stringify(tp.publicView(st)).length;
     assert.ok(maxPub < 3000, `${n}명 공개 정보 ${maxPub}자`);
     assert.ok(over < 5000, `${n}명 끝난 뒤 공개 정보 ${over}자`);
     assert.ok(maxPriv < 1200, `${n}명 개인 정보 ${maxPriv}자`);
-    console.log(`      ${n}명(id 28자): 진행 중 공개 정보 최대 ${maxPub}자, 끝난 뒤 ${over}자, 개인 정보 최대 ${maxPriv}자, 상태 최대 ${maxSt}자`);
+    console.log(`      ${n}명(id 28자, 이 경기 관측 최대): 진행 중 공개 정보 ${maxPub}자, 끝난 뒤 ${over}자, 개인 정보 ${maxPriv}자, 상태 ${maxSt}자`);
   }
 });
 
@@ -338,4 +343,93 @@ test('협력과 배신: 화면이 오류 없이 그려진다 (공용·폰, 판 �
   assert.equal(view.dropList(end).length, 0);
   assert.equal(view.reduceLocal({ c: 'C' }, { k: 'sel', c: 'D' }).c, 'D', '확정 전에는 바꿀 수 있다');
   assert.ok(view.rulesHtml().includes('움직이는 예시'));
+});
+
+test('협력과 배신: 검수 G-1213-231800 A — 아무도 안 낸 판은 공개 화면의 쉼도 +0점, 내는 중에는 "아무도 안 내면 0점"을 함께 적는다', () => {
+  const x = (me) => ({ now: T0, me, local: {}, busy: false });
+  // 9명 첫 판: 한 명 쉬고 여덟 명 모두 안 냄 → 시간 종료
+  {
+    const { st, open, fire } = game(9);
+    const t = open();
+    const r = st.pids[st.rest[0]];
+    const pick = clone(tp.publicView(st));
+    assert.match(view.publicHtml(pick, x(null)), /\(2점, 아무도 안 내면 0점\)/, '내는 중 공용 화면');
+    assert.match(view.phoneHtml(pick, clone(tp.playerView(st, r)), x(r)), /2점, 아무도 안 내면 0점/, '내는 중 쉬는 사람 폰');
+    fire(t);
+    assert.equal(st.phase, 'show');
+    assert.equal(st.score[r], 0);
+    const show = clone(tp.publicView(st));
+    const pub = view.publicHtml(show, x(null));
+    assert.match(pub, /모두 0점/);
+    assert.match(pub, /\(\+0점\)/, '쉼도 +0점');
+    assert.doesNotMatch(pub, /\+2점/);
+    assert.match(view.phoneHtml(show, clone(tp.playerView(st, r)), x(r)), /쉬었습니다 · <b>\+0<\/b>/);
+  }
+  // 9명 첫 판: 한 명만 냄 → 쉰 사람 2점, 공개 화면 +2점
+  {
+    const { st, act, open, fire } = game(9);
+    const t = open();
+    const r = st.pids[st.rest[0]];
+    const p = st.pids[st.pairs[0][0]];
+    assert.equal(act(p, { t: 'pick', r: 1, c: 'C' }, t - 1000).ok, true);
+    fire(t);
+    assert.equal(st.score[r], 2);
+    assert.equal(st.score[p], 2, '짝이 안 냈으니 낸 사람 2점');
+    const show = clone(tp.publicView(st));
+    assert.match(view.publicHtml(show, x(null)), /\(\+2점\)/);
+    assert.match(view.phoneHtml(show, clone(tp.playerView(st, r)), x(r)), /쉬었습니다 · <b>\+2<\/b>/);
+  }
+});
+
+test('협력과 배신: 검수 G-1213-231800 B — 판 도중 누가 빠져도 남은 짝의 기호(번호)와 상대는 그대로다', () => {
+  const { st, act, open } = game(9);
+  const t = open();
+  const before = st.pairs.map((p, k) => ({ p: p.slice(), no: k + 1 }));
+  const noOf = (i) => { const pv = tp.playerView(st, st.pids[i]); return pv.pair && pv.pair.no; };
+  const symOf = (v, i) => { const k = v.pairs.findIndex((p) => p.includes(i)); return v.pnos[k]; };
+  // 첫 짝(★)의 한 사람을 뺀 뒤, 가운데 짝(셋째)의 한 사람도 뺀다
+  assert.equal(act(HOST, { t: 'quit', pid: st.pids[before[0].p[0]] }, t - 5000).ok, true);
+  assert.equal(act(HOST, { t: 'quit', pid: st.pids[before[2].p[1]] }, t - 4000).ok, true);
+  const v = tp.publicView(st);
+  assert.equal(v.pairs.length, before.length - 2);
+  for (const b of [before[1], before[3]]) {
+    for (const i of b.p) {
+      assert.equal(noOf(i), b.no, `자리 ${i}의 폰 기호 번호`);
+      assert.equal(symOf(v, i), b.no, `자리 ${i}의 공용 기호 번호`);
+    }
+  }
+  // 화면에서도 둘째 짝은 ● (번호 2) 그대로
+  const html = view.publicHtml(clone(v), { now: T0, me: null, local: {}, busy: false });
+  assert.match(html, /tp-s2"[^>]*>●/);
+  assert.doesNotMatch(html, /tp-s1"/, '빠진 짝의 ★는 비운다');
+  // 다음 판은 새로 1번부터
+  for (const id of tp.publicView(st).pairs.flat().map((i) => st.pids[i])) act(id, { t: 'pick', r: 1, c: 'C' }, t - 3000);
+  assert.equal(st.phase, 'show');
+  tp.onTimer(st, 's1', { now: st.until });
+  assert.deepEqual(tp.publicView(st).pnos, st.pairs.map((_, k) => k + 1));
+});
+
+test('협력과 배신: 검수 G-1213-231800 C — 판 도중 빠짐으로 낼 사람이 0명이 되면 마감을 기다리지 않고 바로 닫는다(모두 0점)', () => {
+  const { st, act, open } = game(8);
+  const t = open();
+  const firsts = st.pairs.map((p) => st.pids[p[0]]);
+  const others = st.pairs.map((p) => st.pids[p[1]]);
+  for (const id of firsts.slice(0, -1)) assert.equal(act(HOST, { t: 'quit', pid: id }, t - 50000).ok, true);
+  assert.equal(st.phase, 'pick', '아직 한 짝이 남아 있다');
+  assert.equal(act(HOST, { t: 'quit', pid: firsts[firsts.length - 1] }, t - 50000).ok, true);
+  assert.equal(st.phase, 'show', '낼 사람이 없으니 바로 공개');
+  const h = st.hist[0];
+  assert.equal(h.round, 1);
+  for (const id of others) assert.equal(st.score[id], 0, '아무도 안 낸 판이라 쉰 사람도 0점');
+  // 원래 마감 타이머가 다시 채점하지 않는다
+  tp.onTimer(st, 'p1', { now: t });
+  assert.equal(st.hist.length, 1);
+  // 세 명 중 한 짝의 한 명이 빠져 둘이 남아도(둘 다 쉼) 바로 닫는다
+  {
+    const g = game(3);
+    const t3 = g.open();
+    assert.equal(g.st.pairs.length, 1);
+    assert.equal(g.act(HOST, { t: 'quit', pid: g.st.pids[g.st.pairs[0][0]] }, t3 - 50000).ok, true);
+    assert.equal(g.st.phase, 'show');
+  }
 });
