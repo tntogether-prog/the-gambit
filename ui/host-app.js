@@ -4,7 +4,7 @@ import { CONFIG } from '../config.js';
 import { connect, transportName } from '../core/transport.js';
 import { HostEngine, problemWith, majorityOf } from '../core/engine.js';
 import { GAMES, GAME_LIST } from '../core/registry.js';
-import { createRoom, P, L, GRANT_HINT, readGrant, claimHost } from '../core/room.js';
+import { createRoom, P, L, GRANT_HINT, readGrant, claimHost, takeRoom } from '../core/room.js';
 import { normalizeCode, SERVER_TS } from '../core/util.js';
 import { morph, esc, attr, timer, startTicker, keepAwake, browserSched, resultHtml, deviceLabel, leftText, BUILD } from './dom.js';
 import { speech, primeSpeech, toggleSpeech, say, sayAll, stopReading, isReading } from './speech.js';
@@ -69,9 +69,10 @@ async function boot() {
     if (code && params.has('take')) {
       taking = true;
       // 관리자 화면의 "이 기기에서 다시 열기"(질문 47-아): 남의 기기가 만든 방을 이 기기가 이어받는다. 방의 호스트를 이 접속자로 바꾼다.
-      // 서버 규칙은 관리자가 그 방을 적어 만든 코드로 사용 기간을 받은 기기에게만 이 쓰기를 허락한다(rooms/$code/.write 세 번째 절).
-      // 원래 기기는 이제 이 방에 쓸 수 없어 멈춘다. 이미 이 기기의 방이면 같은 값을 다시 쓸 뿐이다.
-      await conn.set(`${P.meta(code)}/hostUid`, conn.uid);
+      // 서버 규칙은 관리자가 그 방(과 그 방의 세대)을 적어 만든 코드로 사용 기간을 받은 기기에게만, 호스트 칸 하나를, 한 번만 바꾸게 한다
+      // (rooms/$code/meta/hostUid/.write, core/room.js의 takeRoom. ChatGPT 검수 R1). 원래 기기는 이제 이 방에 쓸 수 없어 멈춘다.
+      // 이미 이 기기의 방이면 아무것도 쓰지 않는다.
+      await takeRoom(conn, code);
       history.replaceState(null, '', `?room=${code}`);
     }
     if (!code && !params.has('new') && ui.saved) { ui.stage = 'choose'; return render(); }

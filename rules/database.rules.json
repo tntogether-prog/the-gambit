@@ -16,6 +16,13 @@
         "room": {
           ".validate": "newData.isString() && newData.val().length <= 8"
         },
+        "roomAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "took": {
+          ".write": "auth != null && !data.exists() && data.parent().child('used/by').val() === auth.uid",
+          ".validate": "newData.val() === now"
+        },
         "used": {
           ".write": "auth != null && data.parent().child('exp').val() > now && !data.exists() && newData.child('by').val() === auth.uid",
           ".validate": "newData.child('by').isString() && newData.child('at').val() === now"
@@ -55,10 +62,13 @@
       ".read": "auth != null && root.child('admins').child(auth.uid).val() === true",
       "$code": {
         ".read": "auth != null && data.child('meta/hostUid').val() === auth.uid",
-        ".write": "auth != null && ((root.child('admins').child(auth.uid).val() === true && !newData.exists()) || (root.child('hosts').child(auth.uid).child('until').val() > now && ((!data.exists() && newData.child('meta/hostUid').val() === auth.uid) || (data.child('meta/hostUid').exists() && data.child('meta/hostUid').val() === auth.uid) || (data.exists() && root.child('hostCodes').child(root.child('hosts').child(auth.uid).child('code').val()).child('room').val() === $code && newData.child('meta/hostUid').val() === auth.uid))))",
+        ".write": "auth != null && ((root.child('admins').child(auth.uid).val() === true && !newData.exists()) || (root.child('hosts').child(auth.uid).child('until').val() > now && ((!data.exists() && newData.child('meta/hostUid').val() === auth.uid) || (data.child('meta/hostUid').exists() && data.child('meta/hostUid').val() === auth.uid))))",
         "meta": {
           ".read": "auth != null && (!data.exists() || root.child('hosts').child(data.child('hostUid').val()).child('until').val() > now)",
-          ".validate": "newData.hasChildren(['hostUid', 'createdAt']) && newData.child('hostUid').isString() && newData.child('createdAt').isNumber()"
+          ".validate": "newData.hasChildren(['hostUid', 'createdAt']) && newData.child('hostUid').isString() && newData.child('createdAt').isNumber()",
+          "hostUid": {
+            ".write": "auth != null && data.exists() && newData.val() === auth.uid && root.child('hosts').child(auth.uid).child('until').val() > now && root.child('hostCodes').child(root.child('hosts').child(auth.uid).child('code').val()).child('room').val() === $code && root.child('hostCodes').child(root.child('hosts').child(auth.uid).child('code').val()).child('used/by').val() === auth.uid && root.child('hostCodes').child(root.child('hosts').child(auth.uid).child('code').val()).child('roomAt').val() === data.parent().child('createdAt').val() && !root.child('hostCodes').child(root.child('hosts').child(auth.uid).child('code').val()).child('took').exists() && newData.parent().parent().parent().parent().child('hostCodes').child(root.child('hosts').child(auth.uid).child('code').val()).child('took').exists()"
+          }
         },
         "public": {
           ".read": "auth != null && root.child('rooms').child($code).child('meta/hostUid').exists() && root.child('hosts').child(root.child('rooms').child($code).child('meta/hostUid').val()).child('until').val() > now"

@@ -11,6 +11,7 @@
 //  - 관리자 화면의 "이 기기를 공용 화면으로"를 누르면 코드를 옮겨 적지 않고 그 기기에서 바로 공용 화면이 열린다.
 //  - 관리자 화면 맨 아래 "서버에 있는 방": 공용 화면이 꺼진 뒤 7일이 지난 방은 저절로 지워지고, 켜져 있는 방은 남는다.
 //    지우기를 누르면 그 방의 켜짐을 서버에서 다시 보고 경고한다(목록을 읽은 뒤 다시 켜진 방도 경고. 재검수 B2-2).
+//    확인 줄을 연 뒤 다른 창이 그 방을 열면 마지막으로 눌러도 지우지 않고 새 경고를 띄운다(재검수 B2-3).
 //    손으로 지울 수 있고, 켜져 있는 방을 지우려 하면 확인 줄이 경고한다. 공용 화면은 방에 "아직 쓰는 중"(host/beat)을 적는다(질문 47).
 // 실제 서버의 구글 로그인 자리는 시험 서버의 관리자 열쇠가 대신한다. 구글 로그인과 실제 Firebase 규칙은 올린 주소에서 직접 봐야 한다.
 //   node tests-e2e/lock.e2e.js        SHOTS=폴더 CHROME=크롬경로 로 바꿀 수 있다
@@ -182,6 +183,21 @@ try {
   await admin.waitForSelector('.admin-room[data-room="RECNT"] .admin-ask button.danger');
   assert.match((await admin.textContent('.admin-room[data-room="RECNT"] .admin-ask')).replace(/\s+/g, ' '), /RECNT 방을 지울까요\? 참가자 명단\(2명\)과 탈락 기록\(게임 3개\)도 함께 사라집니다\. 되돌릴 수 없습니다\./);
   await shot(admin, '관리자-방-지우기-확인');
+  // 재검수 B2-3: 꺼진 방이라 경고 없이 확인 줄이 뜬 뒤, 누르기 전에 다른 창이 그 방을 열었다(새 표식과 "아직 쓰는 중").
+  // 마지막으로 누를 때 서버의 방을 다시 비교하므로 지우지 않고, 지금 모습으로 새 경고를 띄운다
+  relay.hub.seed('rooms/RECNT/host/beat', { at: Date.now(), phase: 'lobby', game: '' });
+  relay.hub.seed('rooms/RECNT/host/lock', { sid: 'other-window', at: Date.now() });
+  await admin.click('.admin-room[data-room="RECNT"] .admin-ask button.danger');
+  await admin.waitForSelector('.admin-room[data-room="RECNT"] .admin-ask.hot:has-text("방금 이 방의 상태가 바뀌어 지우지 않았습니다")');
+  assert.ok(relay.hub.root.rooms.RECNT, '확인 줄을 연 뒤 바뀐 방은 지우지 않는다');
+  assert.match((await admin.textContent('.admin-room[data-room="RECNT"]')).replace(/\s+/g, ' '), /공용 화면 켜짐.*지금 공용 화면이 켜져 있는 방입니다/, '그 줄과 확인 줄이 지금 모습으로 바뀐다');
+  await shot(admin, '관리자-누르기-직전에-바뀐-방');
+  await admin.click('.admin-room[data-room="RECNT"] button:has-text("취소")');
+  relay.hub.seed('rooms/RECNT/host/beat', oldBeat);   // 다시 꺼진 것으로 되돌린다
+  relay.hub.seed('rooms/RECNT/host/lock', null);
+  await admin.click('.admin-room[data-room="RECNT"] button:has-text("지우기")');
+  await admin.waitForSelector('.admin-room[data-room="RECNT"] .admin-ask button.danger');
+  assert.equal(await admin.locator('.admin-room[data-room="RECNT"] .admin-ask.hot').count(), 0, '꺼진 방은 다시 경고 없이 묻는다');
   await admin.click('.admin-room[data-room="RECNT"] .admin-ask button.danger');
   await admin.waitForSelector('.toast:has-text("RECNT 방을 지웠습니다")');
   assert.deepEqual(rooms().sort(), [room, 'WEEK6'].sort(), '손으로 지운 방이 서버에서 사라진다');
@@ -455,8 +471,14 @@ try {
   await admin.waitForFunction((c) => document.querySelector('.code.xl') && document.querySelector('.code.xl').textContent.trim() === c, room);
   const takenBy = relay.hub.root.rooms[room].meta.hostUid;
   assert.notEqual(takenBy, laptopHost, '방의 호스트가 관리자 기기로 바뀐다');
-  assert.equal(relay.hub.root.hostCodes[relay.hub.root.hosts[takenBy].code].room, room, '이어받을 방을 적은 코드로 사용 기간을 받았다');
+  const takeCode = relay.hub.root.hostCodes[relay.hub.root.hosts[takenBy].code];
+  assert.equal(takeCode.room, room, '이어받을 방을 적은 코드로 사용 기간을 받았다');
+  assert.equal(takeCode.roomAt, relay.hub.root.rooms[room].meta.createdAt, '코드에 그 방의 세대(만든 시각)를 적었다(검수 R1)');
+  assert.equal(typeof takeCode.took, 'number', '이어받은 때를 코드에 적었다: 같은 코드로 다시 이어받을 수 없다(검수 R1)');
   await laptop.waitForFunction(() => window.__engine && (window.__engine.yielded || window.__engine.halted), null, { timeout: 15000 });
+  // 노트북이 멈춘 까닭은 새 창이 방을 연 표식(yielded)이 먼저일 수도, 쓰기 거절(halted: denied)이 먼저일 수도 있다. 어느 쪽이든 서버가 막는지 직접 본다
+  const laptopWrite = await laptop.evaluate((c) => window.__engine.conn.set(`rooms/${c}/public`, { v: 0, j: '{}' }).then(() => 'ok', (e) => e.code || String(e)), room);
+  assert.equal(laptopWrite, 'PERMISSION_DENIED', '방을 넘겨준 노트북은 그 방에 더 쓸 수 없다');
   await shot(laptop, '노트북-방을-넘겨줌');
   await shot(admin, '관리자-기기가-이어받은-방');
   await admin.goto(`${base}/admin.html`);

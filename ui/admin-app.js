@@ -7,7 +7,7 @@
 
 import { CONFIG } from '../config.js';
 import { connect, transportName } from '../core/transport.js';
-import { L, P, isDenied, roomInfo, hostState, roomLive, roomStale, staleRooms, sweepRooms, dropEndedGrant, dropOldCode } from '../core/room.js';
+import { L, P, isDenied, roomInfo, hostState, roomLive, roomStale, staleRooms, sweepRooms, dropEndedGrant, dropOldCode, roomMark, dropRoomIfSame } from '../core/room.js';
 import { SERVER_TS, randomCode } from '../core/util.js';
 import { morph, esc, leftText, inAppBrowser, BUILD } from './dom.js';
 import { qrSvg } from './qr.js';
@@ -21,6 +21,8 @@ const ui = { stage: 'boot', me: null, error: null, codes: null, hosts: null, bus
   roomsAt: null,        // 방 목록을 마지막으로 읽은 때
   roomAsk: null,        // "이 방을 지울까요?"를 띄운 방 코드
   roomFresh: null,      // 그 방의 켜짐을 방금 서버에서 다시 확인했는지: null 확인하는 중, true 확인함, false 확인하지 못함(검수 B2-2)
+  roomSeen: null,       // 확인 줄을 띄울 때 서버에서 본 그 방(core/room.js의 roomMark). "지우기"를 누를 때 이것과 같아야 지운다(재검수 B2-3)
+  roomChanged: false,   // "지우기"를 눌렀는데 그사이 방이 바뀌어 지우지 않고 확인 줄을 다시 띄웠는지(B2-3)
   openAsk: null,        // "이 기기에서 다시 열기"를 눌렀는데 그 방의 공용 화면이 켜져 있어 한 번 더 묻는 방 코드
   view: null,           // "결과 보기"로 연 지난 방: { code, card, sc, names, page, zoom, wide }. 있으면 화면 전체가 그 방의 스코어카드가 된다
   swept: null,          // 이 화면이 마지막으로 저절로 지운 것 { n, at }. 알림은 몇 초 뒤 사라지므로 방 목록 칸에도 한 줄 남긴다
@@ -134,14 +136,16 @@ async function tidy() {
 }
 
 /**
- * 손으로 지우기 전에 그 방의 "아직 쓰는 중" 표시와 공용 화면이 연 때만 서버에서 다시 읽어 목록의 그 줄을 고친다(ChatGPT 재검수 B2-2).
+ * 손으로 지우기·다시 열기 전에 그 방의 "아직 쓰는 중" 표시, 공용 화면이 연 표식, 방 정보만 서버에서 다시 읽어 목록의 그 줄을 고친다(ChatGPT 재검수 B2-2).
  * 목록은 열 때와 10분마다 한 번씩만 읽으므로, 그사이 공용 화면이 표시를 새로 적었어도 목록에는 예전 시각이 남아 "꺼져 있음"으로 보일 수 있다.
- * 그러면 "지금 공용 화면이 켜져 있는 방입니다" 경고가 빠진다. 방 전체(게임 기록이 들어 있어 수십 KB)가 아니라 작은 두 칸만 읽는다.
- * 돌려주는 것: 다시 읽었으면 true, 읽지 못했으면 false(그때 확인 줄은 "켜져 있는지 확인하지 못했습니다"로 경고한다).
+ * 그러면 "지금 공용 화면이 켜져 있는 방입니다" 경고가 빠진다. 방 전체(게임 기록이 들어 있어 수십 KB)가 아니라 작은 세 칸만 읽는다.
+ * 돌려주는 것: 다시 읽었으면 그 방의 비교 기준(roomMark. 방이 이미 없으면 null)을 담은 { ok: true, mark },
+ *   읽지 못했으면 { ok: false }(그때 확인 줄은 "켜져 있는지 확인하지 못했습니다"로 경고한다).
+ * mark는 "지우기"를 누를 때 서버의 방과 다시 비교하는 데 쓴다(재검수 B2-3).
  */
 async function refreshRoom(code) {
   try {
-    const [beat, lock] = await Promise.all([conn.get(P.hostBeat(code)), conn.get(`${P.room(code)}/host/lock`)]);
+    const [beat, lock, meta] = await Promise.all([conn.get(P.hostBeat(code)), conn.get(P.hostLock(code)), conn.get(P.meta(code))]);
     if (Array.isArray(ui.rooms)) {
       ui.rooms = ui.rooms.map((r) => {
         if (r.code !== code) return r;
@@ -152,8 +156,10 @@ async function refreshRoom(code) {
           phase: beat && typeof beat.phase === 'string' ? beat.phase : r.phase, game: beat && typeof beat.game === 'string' ? beat.game : r.game };
       });
     }
-    return true;
-  } catch { return false; }
+    // 세 칸으로 방 모양을 만들어 비교 기준을 뽑는다(방 전체를 읽은 것과 같은 값이 나온다. 지울 때의 트랜잭션은 방 전체로 같은 함수를 쓴다)
+    const mark = meta ? roomMark(code, { meta, host: { beat, lock } }, ui.hosts, now(), CONFIG.room.liveMs) : null;
+    return { ok: true, mark };
+  } catch { return { ok: false }; }
 }
 
 /**
@@ -206,27 +212,38 @@ async function act(name, arg, el = null) {
       if (cur) await conn.set(L.code(cur.code), null);
       ui.shown = null;
     } else if (name === 'ask') ui.confirm = arg;
-    else if (name === 'cancel') { ui.confirm = null; ui.roomAsk = null; ui.roomFresh = null; ui.openAsk = null; }
+    else if (name === 'cancel') { ui.confirm = null; ui.roomAsk = null; ui.roomFresh = null; ui.roomSeen = null; ui.roomChanged = false; ui.openAsk = null; }
     else if (name === 'view') await openResult(arg);
     else if (name === 'askOpen') {                          // 이 기기에서 다시 열기: 그 방의 공용 화면이 지금 켜져 있으면 한 번 더 묻고, 아니면 바로 연다
-      ui.roomAsk = null; ui.openAsk = null;
-      const fresh = await refreshRoom(arg);
+      ui.roomAsk = null; ui.openAsk = null; ui.roomSeen = null; ui.roomChanged = false;
+      const fresh = (await refreshRoom(arg)).ok;
       ui.roomFresh = fresh;
       const r = Array.isArray(ui.rooms) ? ui.rooms.find((x) => x.code === arg) : null;
       if (!fresh || (r && roomLive(r, ui.hosts, now(), CONFIG.room.liveMs))) ui.openAsk = arg;
-      else return reopen(arg);
+      else if (await reopen(arg)) return;                   // 공용 화면으로 넘어간다. 방이 이미 없으면 알리고 이 화면에 남는다
     }
-    else if (name === 'open') return reopen(arg);
+    else if (name === 'open') { if (await reopen(arg)) return; }
     else if (name === 'rooms') { ui.busy = false; await loadRooms(); }   // 새로 고침(오래된 방 정리도 함께 한다)
     else if (name === 'askRoom') {                          // 지울지 묻기 전에 그 방이 지금 켜져 있는지 서버에서 다시 본다(목록은 최대 10분 전 것일 수 있다)
-      ui.roomAsk = arg; ui.roomFresh = null; ui.openAsk = null; render();
-      ui.roomFresh = await refreshRoom(arg);
+      ui.roomAsk = arg; ui.roomFresh = null; ui.roomSeen = null; ui.roomChanged = false; ui.openAsk = null; render();
+      const got = await refreshRoom(arg);
+      ui.roomFresh = got.ok;
+      ui.roomSeen = got.ok ? got.mark : null;
     }
     else if (name === 'delRoom') {                          // 손으로 지우기: 켜져 있는 방도 지울 수 있다(확인 줄에서 경고한다)
-      await conn.set(P.room(arg), null);
-      if (Array.isArray(ui.rooms)) ui.rooms = ui.rooms.filter((r) => r.code !== arg);
-      ui.roomAsk = null; ui.roomFresh = null;
-      toast(`${arg} 방을 지웠습니다`);
+      // 확인 줄을 띄운 뒤 그사이 다른 기기가 이 방을 열었거나 공용 화면이 다시 켜졌으면, 누른 순간 서버의 방이 확인 줄을 띄울 때와 달라진다.
+      // 그때는 지우지 않고 지금 모습으로 확인 줄을 다시 띄운다(재검수 B2-3). 비교와 지우기는 한 트랜잭션이라 그 사이에 끼어들 틈이 없다.
+      // 확인 줄을 띄울 때 서버를 읽지 못했으면("확인하지 못했습니다" 경고를 보았으면) 비교할 것이 없어 그대로 지운다.
+      const seen = ui.roomFresh === true ? ui.roomSeen : null;
+      const res = await dropRoomIfSame(conn, arg, seen, (room) => roomMark(arg, room, ui.hosts, now(), CONFIG.room.liveMs));
+      if (res.done) {
+        if (Array.isArray(ui.rooms)) ui.rooms = ui.rooms.filter((r) => r.code !== arg);
+        ui.roomAsk = null; ui.roomFresh = null; ui.roomSeen = null; ui.roomChanged = false;
+        toast(res.gone ? `${arg} 방은 이미 지워져 있었습니다` : `${arg} 방을 지웠습니다`);
+      } else {
+        if (res.info && Array.isArray(ui.rooms)) ui.rooms = ui.rooms.map((r) => (r.code === arg ? res.info : r));
+        ui.roomFresh = true; ui.roomSeen = res.mark; ui.roomChanged = true;   // 한 번 더 누르면 지금 모습 그대로일 때 지운다
+      }
     }
     else if (name === 'cut') {
       const g = (ui.hosts || {})[arg];
@@ -248,8 +265,18 @@ async function act(name, arg, el = null) {
  * 원래 노트북은 그 방에 더 쓸 수 없어 멈춘다. 코드를 만들 수 있는 것은 관리자뿐이므로 관리자만 이 길을 연다.
  */
 async function reopen(code) {
-  const key = await makeCode({ room: code });
+  // 그 방의 세대(만든 시각)를 코드에 함께 적는다. 서버 규칙은 이어받을 때 지금 그 방의 만든 시각이 이 값과 같아야 허락한다(R1).
+  // 그사이 방이 지워지고 같은 코드로 남의 새 방이 생겼으면 그 방을 이어받지 않게 하려는 것이다.
+  const createdAt = await conn.get(`${P.meta(code)}/createdAt`);
+  if (typeof createdAt !== 'number') {
+    if (Array.isArray(ui.rooms)) ui.rooms = ui.rooms.filter((r) => r.code !== code);
+    ui.openAsk = null;
+    toast(`${code} 방은 이미 지워졌습니다`);
+    return false;
+  }
+  const key = await makeCode({ room: code, roomAt: createdAt });
   location.href = `host.html?key=${key}&go=1&room=${encodeURIComponent(code)}&take=1`;
+  return true;
 }
 
 /**
@@ -259,7 +286,10 @@ async function reopen(code) {
 async function openResult(code) {
   const res = resultOf(await conn.get(P.hostSnap(code)));
   if (!res) { toast(`${code} 방에는 아직 남은 기록이 없습니다`); return; }
-  ui.view = { code, card: res.card, sc: res.card ? computeScorecard(res.card) : null, names: res.names, page: 0, zoom: ZOOM_DEFAULT, wide: false };
+  // 스코어카드 계산이 실패하면(기록이 깨진 경우) 화면이 멈추지 않게 "기록이 불완전합니다"로 연다(G-1213-205027-2의 R2)
+  let sc = null; let broken = res.broken;
+  if (res.card) { try { sc = computeScorecard(res.card); } catch { broken = true; } }
+  ui.view = { code, card: sc ? res.card : null, sc, broken, names: res.names, page: 0, zoom: ZOOM_DEFAULT, wide: false };
 }
 
 /** 결과 보기 화면의 버튼들. 폰 화면(play-app.js)의 스코어카드와 같은 이름(data-act="sc-…")을 쓴다. */
@@ -275,23 +305,23 @@ function scAct(name, el) {
   if (name === 'sc-page' || name === 'sc-close') window.scrollTo(0, 0);
 }
 
-/** 결과 보기 화면. 탈락 기록이 없는 방은 스코어카드 대신 누가 왔는지만 보인다. */
+/** 결과 보기 화면. 탈락 기록이 없거나 깨진 방은 스코어카드 대신 누가 왔는지만 보인다. */
 function viewHtml() {
   const v = ui.view;
   if (v.card && v.sc) return scorecardHtml(v.sc, v.card, { phone: true, page: v.page, close: '관리자 화면으로', zoom: v.zoom, wide: v.wide });
   return `<main class="admin"><div class="panel"><h3>${esc(v.code)} 방</h3>
-      <p class="keep">탈락 기록을 켜지 않았거나 끝난 게임이 없어서 스코어카드가 없습니다.</p>
+      <p class="keep">${v.broken ? '탈락 기록의 일부가 깨져 있어 스코어카드를 만들 수 없습니다(기록 불완전).' : '탈락 기록을 켜지 않았거나 끝난 게임이 없어서 스코어카드가 없습니다.'}</p>
       <p class="hint keep">${v.names.length ? `참가자 ${v.names.length}명: ${esc(v.names.join(', '))}` : '참가자가 없습니다.'}</p>
       <button class="btn wide" data-act="sc-close">관리자 화면으로</button></div></main>`;
 }
 
 /** 일회용 코드를 하나 만든다. 안 쓴 예전 코드는 없앤다(살아 있는 코드는 한 번에 하나뿐이다).
- *  room을 주면 그 방을 이어받을 코드가 된다(이 기기에서 다시 열기). */
-async function makeCode({ room = null } = {}) {
+ *  room을 주면 그 방을 이어받을 코드가 된다(이 기기에서 다시 열기). roomAt은 그 방을 만든 시각(방의 세대, R1). */
+async function makeCode({ room = null, roomAt = null } = {}) {
   const map = {};
   for (const [code, rec] of Object.entries(ui.codes || {})) if (rec && !rec.used) map[L.code(code)] = null;
   const code = randomCode(CONFIG.lock.codeLen);
-  map[L.code(code)] = { exp: now() + CONFIG.lock.codeMs, by: ui.me.uid, at: SERVER_TS, ...(room ? { room } : {}) };
+  map[L.code(code)] = { exp: now() + CONFIG.lock.codeMs, by: ui.me.uid, at: SERVER_TS, ...(room ? { room, roomAt } : {}) };
   await conn.update(map);
   return code;
 }
@@ -333,12 +363,14 @@ function roomsHtml() {
     const lost = [r.players ? `참가자 명단(${r.players}명)` : '', r.games ? `탈락 기록(게임 ${r.games}개)` : ''].filter(Boolean).join('과 ');
     // 확인 줄의 경고: 켜져 있으면 빨간 경고. 방금 서버에서 다시 확인하지 못했으면 켜져 있을 수도 있다고 경고한다(검수 B2-2).
     const unsure = ui.roomFresh === false && !r.on;
-    const warn = r.on ? '<b>지금 공용 화면이 켜져 있는 방입니다.</b> 지우면 진행 중인 게임이 멈추고 참가자 화면이 닫힙니다. '
-      : unsure ? '<b>공용 화면이 지금 켜져 있는지 확인하지 못했습니다.</b> 켜져 있다면 지울 때 진행 중인 게임이 멈추고 참가자 화면이 닫힙니다. ' : '';
+    // "지우기"를 눌렀는데 그사이 방이 바뀌어 멈췄으면 그것부터 알린다(재검수 B2-3)
+    const moved = ui.roomChanged ? '<b>방금 이 방의 상태가 바뀌어 지우지 않았습니다.</b> 다른 기기가 이 방을 열었거나 공용 화면이 다시 켜졌을 수 있습니다. 아래는 지금 모습입니다. ' : '';
+    const warn = moved + (r.on ? '<b>지금 공용 화면이 켜져 있는 방입니다.</b> 지우면 진행 중인 게임이 멈추고 참가자 화면이 닫힙니다. '
+      : unsure ? '<b>공용 화면이 지금 켜져 있는지 확인하지 못했습니다.</b> 켜져 있다면 지울 때 진행 중인 게임이 멈추고 참가자 화면이 닫힙니다. ' : '');
     const ask = ui.roomAsk === r.code
       ? (ui.roomFresh === null
         ? `<div class="admin-ask"><span>공용 화면이 켜져 있는지 확인하는 중…</span></div>`
-        : `<div class="admin-ask ${r.on || unsure ? 'hot' : ''}"><span>${warn}${esc(r.code)} 방을 지울까요?${lost ? ` ${esc(lost)}도 함께 사라집니다.` : ''} 되돌릴 수 없습니다.</span>
+        : `<div class="admin-ask ${r.on || unsure || ui.roomChanged ? 'hot' : ''}"><span>${warn}${esc(r.code)} 방을 지울까요?${lost ? ` ${esc(lost)}도 함께 사라집니다.` : ''} 되돌릴 수 없습니다.</span>
           <div class="row left"><button class="btn small" data-act="cancel">취소</button><button class="btn small danger" data-act="delRoom" data-arg="${esc(r.code)}" ${ui.busy ? 'disabled' : ''}>지우기</button></div></div>`)
       : ui.openAsk === r.code
         ? `<div class="admin-ask hot"><span><b>지금 공용 화면이 켜져 있는 방${ui.roomFresh === false ? '일 수 있습니다' : '입니다'}.</b> 이 기기에서 열면 그 화면은 이 방에서 멈추고, 참가자는 같은 방 코드로 이 기기의 방에 이어서 들어옵니다.</span>
