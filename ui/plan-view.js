@@ -92,12 +92,17 @@ export function planHtml(plan, { msg = '', note = '', actions = true } = {}) {
   const units = (b) => b.reduce((t, c) => t + (c.kind === 'revive' ? REVIVE_FR : 1), 0);
   const full = Math.max(...bands.map(units));                                  // 가장 넓은 줄을 100%로
   const card = `<main class="sc-body pl-card">${bands.map((b) => bandHtml(b, bands.length > 1, units(b) / full, R >= 16)).join('')}
-    <p class="sc-legend"><span><span class="pl-blank">　</span> 빈칸은 게임을 하며 채워집니다</span><span><b class="sc-cut">바로 탈락</b> 메인 매치 꼴찌</span><span><b class="pl-rv-dot"></b> 패자부활전</span></p></main>`;
+    <p class="sc-legend"><span><span class="pl-blank">　</span> 빈칸은 게임을 하며 채워집니다</span><span><b class="sc-cut">바로 탈락</b> 메인 매치 꼴찌</span><span>감옥동·데스매치는 바로 탈락한 사람 빼고 아래 순위부터</span><span><b class="pl-rv-dot"></b> 패자부활전</span></p></main>`;
 
   // 아래 안내 줄: 막힌 까닭(빨강)이 있으면 그것만. 없으면 이번에 함께 바뀐 것(note)과 YS가 고른 종류를 인원 때문에 바꿔 둔 라운드를
   // 둘 다 한 줄에 잇는다(GPT 2차 검수 G-1214-045810 1번: 한쪽 알림이 다른 쪽 변경을 가리던 것). 둘 다 없으면 평소 안내.
-  const swapped = (plan.swapped || []).map((r) => `${r}라운드`).join('·');
-  const notes = [note && esc(note), swapped && `${swapped}는 지금 인원으로 고르신 종류가 안 되어 다른 쪽으로 두었습니다.`].filter(Boolean);
+  // 종류를 바꿔 둔 라운드는 실제로 무엇이 되었는지까지 말한다(GPT 3차 검수 G-1214-051229 2번: 함께 뜨는 가장 긴 안내가
+  // 1366×768에서 오른쪽 글을 다음 줄로 밀어서 더 짧게). 예: "10·11라운드는 인원에 맞춰 데스매치로 바꿨습니다."
+  const swappedBy = { prison: [], death: [] };
+  for (const r of plan.swapped || []) if (swappedBy[kinds[r - 1]]) swappedBy[kinds[r - 1]].push(r);
+  const swappedText = Object.entries(swappedBy).filter(([, rs]) => rs.length)
+    .map(([k, rs]) => `${rs.join('·')}라운드는 인원에 맞춰 ${KINDS[k]}${k === 'prison' ? '으로' : '로'} 바꿨습니다.`).join(' ');
+  const notes = [note && esc(note), swappedText].filter(Boolean);
   const line = msg ? `<span class="bad">${esc(msg)}</span>`
     : notes.length ? `<span class="pl-note">${notes.join(' ')}</span>`
     : '바로 떨어질 사람, 감옥동·데스매치에 갈 사람, 게임은 딜러가 정합니다. 시간은 게임 길이를 어림한 값입니다.';
