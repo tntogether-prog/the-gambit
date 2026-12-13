@@ -152,12 +152,23 @@ test('라운드 계획: 범위 밖 입력은 까닭과 함께 거절한다(아�
     { n: 10, mode: 'D', elapsedMin: -5 },
     { n: 10, mode: 'D', R: 1.5 },
     { n: 10, mode: 'D', spread: -1 },
+    // G-1214-024409 R2·R3: 잘못된 목표 시간, 정수가 아닌 인원
+    { n: 17, mode: 'P', target: [] },
+    { n: 17, mode: 'P', target: [90, 60] },
+    { n: 17, mode: 'P', target: [-10, 60] },
+    { n: 17, mode: 'P', target: [60, Infinity] },
+    { n: 17, mode: 'P', target: 75 },
+    { n: 3.5, mode: 'P' },
   ]) {
     const r = planEvening(bad);
     assert.equal(r.ok, false, JSON.stringify(bad));
     assert.ok(r.reason && r.reason.length > 5, JSON.stringify(bad));
     assert.equal(r.pick, null);
   }
+  assert.equal(planEvening({ n: 3.5, mode: 'P' }).reason, '살아 있는 사람 수는 정수여야 합니다.');
+  // 목표 시간을 null로 주면 주지 않은 것과 같다(기본 60~90분 → 17명 P는 4라운드)
+  assert.equal(planEvening({ n: 17, mode: 'P', target: null }).pick.R, 4);
+  assert.equal(planEvening({ n: 17, mode: 'P', target: [60, 60] }).ok, true, '하한 = 상한은 된다');
   // 경계 안은 그대로 된다: 20명, 살아 있는 사람 + 떨어진 사람 = 20명
   assert.equal(planEvening({ n: 20, mode: 'P' }).ok, true);
   assert.equal(planEvening({ n: 14, mode: 'P', p: 6 }).ok, true);
