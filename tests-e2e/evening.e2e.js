@@ -805,6 +805,18 @@ async function quitFromPhone(p) {
   await shot(p.page, 'phone-네모 세기-그만둔 뒤');
 }
 /** 공용 화면의 "참가자 빼기" → 이름 → "빼기". 한 번 눌러서는 빠지지 않는다. */
+/**
+ * 공용 화면의 대신 진행(차례 넘기기·시간 초과로 처리 등)은 누른 시각에 줄을 세웠다가 0.3초 순서 확인 뒤 적용한다(12.13-11).
+ * 그사이 누르기 전에 서버에 들어온 폰 입력으로 차례가 먼저 넘어갔으면 엔진이 대신 진행을 건너뛴다(그 입력이 사라지지 않게).
+ * 줄이 빌 때까지 기다린 뒤 effect(공용 화면 쪽에서 평가)가 참인지 돌려준다. 거짓이면 부른 쪽이 다음 차례에 다시 해 본다.
+ * 공용 화면이 다시 그려지는 바로 그 순간에 누르면 누른 것이 빠질 수 있다(화면을 통째로 다시 그리기 때문. 사람이 누를 때도 같다). 그때도 거짓이다.
+ */
+async function forceLanded(effect, arg) {
+  await host.waitForFunction(() => !(window.__engine.s.hostQ || []).length);
+  return host.evaluate(effect, arg);
+}
+const SKIPPED = '  차례 넘기기를 누르기 전에 들어온 수로 차례가 먼저 넘어갔거나 누른 것이 화면이 바뀌는 순간이라 빠짐 → 다음 차례에서 다시';
+
 async function dropFromHost(p) {
   await host.click('button:has-text("참가자 빼기")');
   await host.waitForSelector('.drop-sheet');
@@ -883,9 +895,17 @@ const r1 = await playThrough('네모 세기', phones, { capSec: 300, chaos: asyn
     await host.click('button:has-text("이 문제 넘기기")');
     assert.equal(await host.evaluate(() => window.__engine.s.game.st.qi), qi, '한 번 눌러서는 넘어가지 않는다');
     await host.click('.controls.ask button.danger');
-    await host.waitForFunction(() => window.__engine.s.game.st.last && window.__engine.s.game.st.last.why === 'skip');
-    await host.waitForSelector('text=넘긴 문제');
-    log('  공용 화면에서 문제 넘기기 → 정답 공개 후 다음 문제');
+    // 공용 화면 버튼은 누른 시각에 줄을 세웠다가 0.3초 순서 확인 뒤 적용한다(12.13-11). 그 사이에 누르기 전에 서버에 들어온 정답이 있으면
+    // 그 정답으로 문제가 먼저 닫히고 넘기기는 건너뛴다(맞힌 사람의 점수가 사라지지 않게). 그때는 다음 문제에서 다시 해 본다.
+    await host.waitForFunction((qi) => { const g = window.__engine.s.game; const st = g && g.st; return !st || st.qi !== qi || (st.last && st.last.qi === qi); }, qi);
+    const why = await host.evaluate((qi) => { const g = window.__engine.s.game; const st = g && g.st; return st && st.last && st.last.qi === qi ? st.last.why : null; }, qi);
+    if (why === 'skip') {
+      await host.waitForSelector('text=넘긴 문제');
+      log('  공용 화면에서 문제 넘기기 → 정답 공개 후 다음 문제');
+    } else {
+      skipped = false;
+      log(`  문제 넘기기를 누르기 전에 들어온 입력으로 문제가 먼저 닫힘(${why}) → 넘기기는 건너뛰고 다음 문제에서 다시`);
+    }
   }
   if (k === 6) bg(sleepPhone(phones[3], 3000));
   if (k === 10) bg(reloadPhone(phones[5]));
@@ -971,10 +991,12 @@ if (N >= 6) {
       forced = true;
       await host.click('button:has-text("차례 넘기기")');
       await host.click('.controls.ask button.danger');
-      await host.waitForFunction(() => { const st = window.__engine.s.game.st; return st.recent.some((e) => e.auto); });
-      const auto = await host.evaluate(() => window.__engine.s.game.st.recent.find((e) => e.auto));
-      assert.deepEqual([auto.kind, auto.pair], ['pub', 0], '넘긴 차례는 칸 1·2 공개 조사가 되어야 한다');
-      log('  공용 화면에서 차례 넘기기 → 칸 1·2 공개 조사로 처리');
+      if (!(await forceLanded(() => { const g = window.__engine.s.game; return !!g && g.st.recent.some((e) => e.auto); }))) { forced = false; log(SKIPPED); }
+      else {
+        const auto = await host.evaluate(() => window.__engine.s.game.st.recent.find((e) => e.auto));
+        assert.deepEqual([auto.kind, auto.pair], ['pub', 0], '넘긴 차례는 칸 1·2 공개 조사가 되어야 한다');
+        log('  공용 화면에서 차례 넘기기 → 칸 1·2 공개 조사로 처리');
+      }
     }
     if (k >= 40 && !turnReload) {
       const cur = await host.evaluate(() => { const st = window.__engine.s.game && window.__engine.s.game.st; return st && st.phase === 'turn' ? st.cur : null; }).catch(() => null);
@@ -1026,8 +1048,8 @@ if (N >= 6) {
       forcedWb = true;
       await host.click('button:has-text("차례 넘기기")');
       await host.click('.controls.ask button.danger');
-      await host.waitForFunction(() => { const l = window.__engine.s.game.st.last; return l && l.auto; });
-      log('  공용 화면에서 차례 넘기기 → 정해진 순서의 첫 수를 대신 둠');
+      if (!(await forceLanded(() => { const g = window.__engine.s.game; const l = g && g.st.last; return !!(l && l.auto); }))) { forcedWb = false; log(SKIPPED); }
+      else log('  공용 화면에서 차례 넘기기 → 정해진 순서의 첫 수를 대신 둠');
     }
     if (k >= 60 && !moveReload && st && st.phase === 'move') {
       const p = three.find((x) => x.uid === st.cur);
@@ -1073,8 +1095,8 @@ if (N >= 6) {
       forcedW2 = true;
       await host.click('button:has-text("차례 넘기기")');
       await host.click('.controls.ask button.danger');
-      await host.waitForFunction(() => { const l = window.__engine.s.game.st.last; return l && l.auto; });
-      log('  공용 화면에서 차례 넘기기 → 정해진 순서의 첫 수를 대신 둠');
+      if (!(await forceLanded(() => { const g = window.__engine.s.game; const l = g && g.st.last; return !!(l && l.auto); }))) { forcedW2 = false; log(SKIPPED); }
+      else log('  공용 화면에서 차례 넘기기 → 정해진 순서의 첫 수를 대신 둠');
     }
     if (k >= 45 && !reloadW2 && st.phase === 'move') {
       const p = three.find((x) => x.uid === st.cur);
@@ -1117,8 +1139,8 @@ if (N >= 6) {
       await host.click('button:has-text("차례 넘기기")');
       assert.equal(await host.evaluate(() => { const s = window.__engine.s.game.st; return s.plays.length * 2 + (s.pend ? 1 : 0); }), before, '한 번 눌러서는 넘어가지 않는다');
       await host.click('.controls.ask button.danger');
-      await host.waitForFunction(() => { const s = window.__engine.s.game.st; return (s.pend && s.pend.auto) || s.plays.some((p) => p.la || p.fa) || s.history.length > 0; });
-      log('  공용 화면에서 차례 넘기기 → 가장 왼쪽 통이 나감');
+      if (!(await forceLanded(() => { const g = window.__engine.s.game; const s = g && g.st; return !!s && !!((s.pend && s.pend.auto) || s.plays.some((p) => p.la || p.fa) || s.history.length > 0); }))) { forcedGr = false; log(SKIPPED); }
+      else log('  공용 화면에서 차례 넘기기 → 가장 왼쪽 통이 나감');
     }
     if (k >= 50 && !pickReload && st && st.cur) {
       const p = three.find((x) => x.uid === st.cur);
@@ -1173,8 +1195,8 @@ if (N >= 6) {
       const seq = await host.evaluate(() => window.__engine.s.game.st.seq);
       await host.click('button:has-text("차례 넘기기")');
       await host.click('.controls.ask button.danger', { timeout: 3000 }).catch(() => {});   // 그 사이 폰이 눌러서 판이 넘어갔으면 버튼이 바뀌어 있다
-      await host.waitForFunction((n) => window.__engine.s.game.st.seq > n || window.__engine.s.phase !== 'play', seq);
-      log('  공용 화면에서 차례 넘기기 → 포기로 처리');
+      if (!(await forceLanded((n) => window.__engine.s.phase !== 'play' || window.__engine.s.game.st.seq > n, seq))) { forcedIp = false; log(SKIPPED); }
+      else log('  공용 화면에서 차례 넘기기 → 포기로 처리');
     }
   } });
   assert.equal(r14.rankings.length, 2);
@@ -1207,11 +1229,13 @@ if (N >= 6) {
       await host.click('button:has-text("시간 초과로 처리")');
       assert.equal(await host.evaluate(() => window.__engine.s.game.st.history.length), st.hist, '한 번 눌러서는 처리되지 않는다');
       await host.click('.controls.ask button.danger');
-      await host.waitForFunction((n) => window.__engine.s.game.st.history.length > n, st.hist);
-      const res = await host.evaluate(() => { const s = window.__engine.s.game.st; return { why: s.res.why, win: s.pids[s.res.win] }; });
-      assert.equal(res.why, 'time');
-      assert.notEqual(res.win, st.cur, '차례였던 사람이 그 판을 진다');
-      log('  공용 화면에서 시간 초과로 처리 → 차례였던 사람이 첫 판을 짐');
+      if (!(await forceLanded((n) => { const g = window.__engine.s.game; return !!g && g.st.history.length > n; }, st.hist))) { forcedNm = false; log(SKIPPED); }
+      else {
+        const res = await host.evaluate(() => { const s = window.__engine.s.game.st; return { why: s.res.why, win: s.pids[s.res.win] }; });
+        assert.equal(res.why, 'time');
+        assert.notEqual(res.win, st.cur, '차례였던 사람이 그 판을 진다');
+        log('  공용 화면에서 시간 초과로 처리 → 차례였던 사람이 첫 판을 짐');
+      }
     }
   } });
   assert.equal(r15.rankings.length, 2);
@@ -1270,8 +1294,8 @@ if (N >= 6) {
       forcedHs = true;
       await host.click('button:has-text("차례 넘기기")');
       await host.click('.controls.ask button.danger', { timeout: 3000 }).catch(() => {});   // 그 사이 폰이 눌러서 차례가 넘어갔으면 버튼이 바뀌어 있다
-      await host.waitForFunction((b) => { const g = window.__engine.s.game; return window.__engine.s.phase !== 'play' || !g || g.st.k !== b.k || g.st.hand !== b.hand || g.st.seq !== b.seq; }, { hand: st.hand, k: st.k, seq: st.seq });
-      log('  공용 화면에서 차례 넘기기 → 포기 또는 멈춤으로 처리');
+      if (!(await forceLanded((b) => { const g = window.__engine.s.game; return window.__engine.s.phase !== 'play' || !g || g.st.k !== b.k || g.st.hand !== b.hand || g.st.seq !== b.seq; }, { hand: st.hand, k: st.k, seq: st.seq }))) { forcedHs = false; log(SKIPPED); }
+      else log('  공용 화면에서 차례 넘기기 → 포기 또는 멈춤으로 처리');
     }
   } });
   assert.equal(r16.rankings.length, five.length);
@@ -1320,8 +1344,8 @@ if (N >= 3) {
       const key = await host.evaluate(() => { const s = window.__engine.s.game.st; return `${s.hand}:${s.k}:${s.seq}`; });
       await host.click('button:has-text("차례 넘기기")');
       await host.click('.controls.ask button.danger', { timeout: 3000 }).catch(() => {});   // 그 사이 폰이 눌러서 차례가 넘어갔으면 버튼이 바뀌어 있다
-      await host.waitForFunction((was) => { const e = window.__engine.s; if (e.phase !== 'play') return true; const s = e.game.st; return `${s.hand}:${s.k}:${s.seq}` !== was; }, key);
-      log('  공용 화면에서 차례 넘기기 → 포기(저격이면 지나감)로 처리');
+      if (!(await forceLanded((was) => { const e = window.__engine.s; if (e.phase !== 'play') return true; const s = e.game.st; return `${s.hand}:${s.k}:${s.seq}` !== was; }, key))) { forcedSh = false; log(SKIPPED); }
+      else log('  공용 화면에서 차례 넘기기 → 포기(저격이면 지나감)로 처리');
     }
   } });
   assert.equal(r16.rankings.length, five.length);
@@ -1360,8 +1384,8 @@ if (N >= 3) {
       forcedFt = true;
       await host.click('button:has-text("시간 초과로 처리")');
       await host.click('.controls.ask button.danger', { timeout: 3000 }).catch(() => {});   // 그 사이 다 옮겼으면 버튼이 바뀌어 있다
-      await host.waitForFunction((n) => { const e = window.__engine.s; return e.phase !== 'play' || e.game.st.phase !== 'demo' || e.game.st.no !== n; }, no);
-      log('  공용 화면에서 시간 초과로 처리 → 보여 주던 사람의 실패');
+      if (!(await forceLanded((n) => { const e = window.__engine.s; return e.phase !== 'play' || e.game.st.phase !== 'demo' || e.game.st.no !== n; }, no))) { forcedFt = false; log(SKIPPED); }
+      else log('  공용 화면에서 시간 초과로 처리 → 보여 주던 사람의 실패');
     }
   } });
   assert.equal(r17.rankings.length, 3);
@@ -1398,8 +1422,7 @@ if (N >= 3) {
       await host.click('button:has-text("시간 초과로 처리")');
       assert.equal(await host.evaluate(() => window.__engine.s.phase), 'play', '한 번 눌러서는 처리되지 않는다');
       await host.click('.controls.ask button.danger', { timeout: 3000 }).catch(() => {});   // 그 사이 폰이 두었으면 확인 줄이 사라져 버튼이 없다
-      await host.waitForFunction(([n, ph]) => { const e = window.__engine.s; return e.phase !== 'play' || !e.game || e.game.st.ply !== n || e.game.st.phase !== ph; }, [st.ply, st.phase]);
-      if (await host.evaluate(() => { const e = window.__engine.s; return e.phase === 'play' && !!e.game && e.game.st.phase !== 'over'; })) { forcedLj = false; log('  시간 초과로 처리하려던 사이 폰이 먼저 둠 → 다음에 다시'); return; }
+      if (!(await forceLanded(() => { const e = window.__engine.s; return e.phase !== 'play' || !e.game || e.game.st.phase === 'over'; }))) { forcedLj = false; log('  시간 초과로 처리하려던 사이 폰이 먼저 뒀거나 누른 것이 화면이 바뀌는 순간이라 빠짐 → 다음에 다시'); return; }
       log('  공용 화면에서 시간 초과로 처리 → 차례였던 사람이 짐');
     }
   } });
@@ -1451,8 +1474,8 @@ if (N >= 3) {
       const seq = await host.evaluate(() => window.__engine.s.game.st.seq);
       await host.click('button:has-text("차례 넘기기")');
       await host.click('.controls.ask button.danger', { timeout: 3000 }).catch(() => {});   // 그 사이 폰이 눌러서 판이 넘어갔으면 버튼이 바뀌어 있다
-      await host.waitForFunction((n) => window.__engine.s.game.st.seq > n || window.__engine.s.phase !== 'play', seq);
-      log('  공용 화면에서 차례 넘기기 → 포기(양면 선언에 답할 차례였으면 공개)로 처리');
+      if (!(await forceLanded((n) => window.__engine.s.phase !== 'play' || window.__engine.s.game.st.seq > n, seq))) { forcedDp = false; log(SKIPPED); }
+      else log('  공용 화면에서 차례 넘기기 → 포기(양면 선언에 답할 차례였으면 공개)로 처리');
     }
   } });
   assert.equal(r17.rankings.length, 2);
@@ -1488,8 +1511,7 @@ if (N >= 3) {
       await host.click('button:has-text("시간 초과로 처리")');
       assert.equal(await host.evaluate(() => window.__engine.s.phase), 'play', '한 번 눌러서는 처리되지 않는다');
       await host.click('.controls.ask button.danger', { timeout: 3000 }).catch(() => {});   // 그 사이 폰이 놓았으면 확인 줄이 사라져 버튼이 없다
-      await host.waitForFunction(([n, ph]) => { const e = window.__engine.s; return e.phase !== 'play' || !e.game || e.game.st.n !== n || e.game.st.phase !== ph; }, [st.n, st.phase]);
-      if (await host.evaluate(() => { const e = window.__engine.s; return e.phase === 'play' && !!e.game && e.game.st.phase !== 'over'; })) { forcedMr = false; log('  시간 초과로 처리하려던 사이 폰이 먼저 움직임 → 다음에 다시'); return; }
+      if (!(await forceLanded(() => { const e = window.__engine.s; return e.phase !== 'play' || !e.game || e.game.st.phase === 'over'; }))) { forcedMr = false; log('  시간 초과로 처리하려던 사이 폰이 먼저 움직였거나 누른 것이 화면이 바뀌는 순간이라 빠짐 → 다음에 다시'); return; }
       log('  공용 화면에서 시간 초과로 처리 → 차례인 사람이 짐(증명 중이면 선언한 사람이 이김)');
     }
   } });

@@ -225,7 +225,7 @@ function watchAway() {
   const pub = engine && engine.pub;
   const game = pub && pub.phase === 'play' && pub.game && !engine.yielded && !engine.halted && engine.connected ? pub.game : null;
   if (!game || !GAMES.get(game.id).meta.away) { for (const uid of Object.keys(offSince)) delete offSince[uid]; return; }
-  if (pub.paused) return;                                // 일시정지 중에는 엔진이 게임 입력을 받지 않는다. 풀린 뒤에 알린다
+  if (pub.paused || pub.pausing) return;                 // 일시정지 중과 멈추는 중(누른 뒤 0.3초 남짓)에는 엔진이 공용 화면 버튼을 받지 않는다. 풀린 뒤에 지금 연결 상태로 다시 알린다(ChatGPT 4차 ①a)
   const known = (engine.s.game && engine.s.game.st.away) || {};   // 게임이 지금 자리 비움으로 알고 있는 사람들(이런 게임은 상태의 away 칸에 적어 둔다). 공용 화면을 새로고침해도 여기서 이어진다
   const now = Date.now();
   for (const uid of game.players) {
