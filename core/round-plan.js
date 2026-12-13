@@ -41,6 +41,8 @@
  *  - 모든 게임에 투표 20초 + 설명·넘김 70초를 더한다(OVERHEAD).
  */
 export const OVERHEAD = 90;
+/** 앱이 받는 최대 인원(프로젝트 기준 5~20명). 처음 계획도 ㄴ단계도 살아 있는 사람 + 떨어진 사람이 이 수를 넘지 않는다. */
+export const MAX_PLAYERS = 20;
 export function gameSeconds(players) {
   if (players <= 2) { const t = [5, 10, 18]; return t.map((s) => 19 * s); }
   if (players <= 6) { const t = [8, 15, 30]; return t.map((s) => 19 * (5 + 6 + s) + 10); }
@@ -79,8 +81,16 @@ function roundTime(mode, x, m) {
   return add(main, side);
 }
 
-/** 같은 라운드 수의 두 길 가운데 고를 쪽이 a면 음수. 기준 시간 → 탈락 매치 인원 제곱의 합 → 첫 라운드의 e 큼 → 첫 라운드의 m 작음. */
-function better(a, b) {
+/**
+ * 같은 라운드 수의 두 길 가운데 고를 쪽이 a면 음수. 기준 시간 → 탈락 매치 인원 제곱의 합 → 첫 라운드의 e 큼 → 첫 라운드의 m 작음.
+ * spread(초, 기본 0): 0보다 크면 첫 비교를 "기준 초 + spread × Σm²"로 한다. 탈락 매치 인원을 고르게 나누는 쪽에 무게를 주는 것으로,
+ *   같은 라운드 수 안의 고르기에만 쓰고 실제 예상 시간(sec)과 라운드 수 고르기에는 더하지 않는다(아스트라 G-1214-023059 "54-다 분산 실험").
+ *   예: 17명 바로 탈락 + 감옥동에서 spread 7이면 감옥동 3·3·3·6명 대신 4·4·4·3명(기준 41초 더). YS 결정 전이라 기본은 0(QUESTIONS 54-다).
+ *   첫 e·m 비교만으로 충분한 까닭: 같은 첫 (d, m, e)면 다음 상태가 같아 뒤 길은 메모에서 이미 하나로 정해져 있다(같은 답에서 확인).
+ */
+function better(a, b, spread = 0) {
+  const ca = a.sec[1] + spread * a.sq, cb = b.sec[1] + spread * b.sq;
+  if (ca !== cb) return ca - cb;
   if (a.sec[1] !== b.sec[1]) return a.sec[1] - b.sec[1];
   if (a.sq !== b.sq) return a.sq - b.sq;
   const fa = a.steps[0], fb = b.steps[0];
@@ -96,11 +106,11 @@ function better(a, b) {
  * n: 살아 있는 사람, p: 승부로 떨어져 아직 자리에 있는 사람(부활전 대상), rv: 부활전을 아직 해야 하는가.
  * 반환: Map R → { sec: [빠름, 기준, 느림], sq, steps: [{ kind: 'round', x, d, m, e, y } | { kind: 'revive', p, x } | { kind: 'final' }] }
  */
-function solve(mode, n, p, rv, memo) {
+function solve(mode, n, p, rv, memo, spread = 0) {
   const key = `${n}|${p}|${rv}`;
   if (memo.has(key)) return memo.get(key);
   const best = new Map();
-  const offer = (R, cand) => { const cur = best.get(R); if (!cur || better(cand, cur) < 0) best.set(R, cand); };
+  const offer = (R, cand) => { const cur = best.get(R); if (!cur || better(cand, cur, spread) < 0) best.set(R, cand); };
   if (n === 2 && !rv) offer(0, { sec: oneGame(2), sq: 0, steps: [{ kind: 'final' }] });
   if (n >= 2) {
     // 일반 라운드: 부활전이 남아 있어도 할 수 있다(부활전은 마지막 일반 라운드 바로 앞에만 오므로 아직 뒤에 올 수 있음)
@@ -108,7 +118,7 @@ function solve(mode, n, p, rv, memo) {
       const y = n - c.d - c.e;
       if (y < 2) continue;
       const here = { kind: 'round', x: n, ...c, y };
-      for (const [R, rest] of solve(mode, y, p + c.d + c.e, rv, memo)) {
+      for (const [R, rest] of solve(mode, y, p + c.d + c.e, rv, memo, spread)) {
         offer(R + 1, { sec: add(roundTime(mode, n, c.m), rest.sec), sq: c.m * c.m + rest.sq, steps: [here, ...rest.steps] });
       }
     }
@@ -140,14 +150,24 @@ const minutes = (sec) => sec.map((s) => Math.round(s / 60));
  * @param {number} [o.elapsedMin] 이미 지난 분(ㄴ단계). 목표 시간에서 뺀다
  * @param {[number, number]} [o.target] 목표 분(기본 [60, 90], 12-13 20:29 YS)
  * @param {number} [o.R]        라운드 수를 정했으면(±로 고른 값) 그 수
+ * @param {number} [o.spread]   탈락 매치 인원을 고르게 나누는 무게(초, 기본 0 = 아스트라 원안). 위 better() 주석
  * @returns {{ ok: boolean, reason?: string, options: Array, pick: object|null }}
  *   options: 가능한 라운드 수마다 { R, min: [빠름, 기준, 느림], steps }, R 오름차순. pick: 고른 것(R을 줬으면 그 R).
  */
-export function planEvening({ n, mode, revive = false, reviveUsed = false, p = 0, elapsedMin = 0, target = [60, 90], R = null }) {
+export function planEvening({ n, mode, revive = false, reviveUsed = false, p = 0, elapsedMin = 0, target = [60, 90], R = null, spread = 0 }) {
   if (mode === 'GP') return { ok: false, reason: '지니어스식(꼴찌가 상대 지명)은 감옥동 매치와 함께 쓸 수 없습니다. 데스매치 저녁에서 고르세요.', options: [], pick: null };
   if (!MODES[mode]) return { ok: false, reason: `모르는 방식: ${mode}`, options: [], pick: null };
-  if (!Number.isInteger(n) || n < 2) return { ok: false, reason: '살아 있는 사람이 2명보다 적습니다.', options: [], pick: null };
-  const best = solve(mode, n, p, revive && !reviveUsed, new Map());
+  // 입력 범위(아스트라 G-1214-023059 R1): 사람 수는 정수만, 앱이 받는 최대 20명. 범위 밖이면 2.5명 부활전이나 21명 계획 같은
+  // 말이 안 되는 계획을 내지 않고 까닭과 함께 거절한다. 탈주한 사람을 p에서 빼는 일은 부르는 쪽(딜러 진행)의 몫이다.
+  const bad = (reason) => ({ ok: false, reason, options: [], pick: null });
+  if (!Number.isInteger(n) || n < 2) return bad('살아 있는 사람이 2명보다 적습니다.');
+  if (n > MAX_PLAYERS) return bad(`살아 있는 사람이 ${MAX_PLAYERS}명보다 많습니다.`);
+  if (!Number.isInteger(p) || p < 0) return bad('떨어진 사람 수(p)는 0 이상의 정수여야 합니다.');
+  if (n + p > MAX_PLAYERS) return bad(`살아 있는 사람과 떨어진 사람을 합해 ${MAX_PLAYERS}명보다 많습니다.`);
+  if (!Number.isFinite(elapsedMin) || elapsedMin < 0) return bad('지난 시간(분)은 0 이상이어야 합니다.');
+  if (R != null && (!Number.isInteger(R) || R < 0)) return bad('라운드 수는 0 이상의 정수여야 합니다.');
+  if (!Number.isFinite(spread) || spread < 0) return bad('고르게 나누는 무게(spread)는 0 이상이어야 합니다.');
+  const best = solve(mode, n, p, revive && !reviveUsed, new Map(), spread);
   const options = [...best.entries()].sort((a, b) => a[0] - b[0]).map(([r, v]) => ({ R: r, min: minutes(v.sec), sec: v.sec, steps: v.steps }));
   // 준결승: 지금 3명이 남았는데 이 방식으로는 라운드를 만들 수 없을 때(P는 감옥동 3명이 안 되고, D는 짝을 지으면 생존 확정이 없음).
   // 12-13 20:29 YS의 탈주 ㄱ-2 "생존자가 나올 수 없으면 게임을 멈추고 남은 인원에 맞는 라운드로(3명이면 준결승·결승)".
