@@ -259,6 +259,7 @@ const screenNow = () => {
 };
 const nameOf = (id) => { const r = engine && engine.s && engine.s.roster[id]; return r ? r.name : '?'; };
 function toast(text) { ui.toast = text; render(); setTimeout(() => { if (ui.toast === text) { ui.toast = null; render(); } }, 3500); }
+const noteQ = [];                     // 아직 띄우지 않은 공용 화면 버튼 알림(render가 한 건씩 꺼낸다)
 const cmd = (type, payload) => `data-cmd='${attr({ type, payload })}'`;
 const btn = (label, type, payload, cls = '', off = false) => `<button class="btn ${cls}" ${off ? 'disabled' : ''} ${cmd(type, payload)}>${label}</button>`;
 
@@ -266,7 +267,9 @@ function render() {
   if (engine && engine.halted) noteRun();
   // 누른 버튼이 0.3초 뒤 실제로 적용될 때 안 됐으면(그사이 그 사람이 먼저 통과했거나 게임이 넘어감) 그 까닭을 띄운다(ChatGPT G-1213-235249 H1)
   const notes = engine && engine.takeNotices ? engine.takeNotices() : [];
-  if (notes.length) { const text = notes.join(' · '); ui.toast = text; setTimeout(() => { if (ui.toast === text) { ui.toast = null; render(); } }, 5000); }
+  // 공용 화면 버튼이 적용 때 안 된 까닭(H1). 여러 건이면 한 건씩 5초 동안 차례로 띄운다(한 줄에 이어 붙이면 띠를 넘쳐 아래를 가렸다, G-1214-014811 3).
+  if (notes.length) noteQ.push(...notes);
+  if (!ui.toast && noteQ.length) { const text = noteQ.shift(); ui.toast = text; setTimeout(() => { if (ui.toast === text) { ui.toast = null; render(); } }, 5000); }
   morph(app, html()); announce(); readRules(); beat();
 }
 
@@ -323,7 +326,7 @@ function html() {
     `<span class="pill quiet" title="올린 판 표시">버전 ${BUILD}</span>`,
     ui.awake ? '' : `<span class="pill hot" title="화면 꺼짐 방지가 걸리지 않았습니다. 이 기기의 화면이 꺼지면 게임 진행이 멈추니, 기기 설정에서 화면 자동 꺼짐을 꺼 두세요.">화면 꺼짐 주의</span>`,
   ].join('');
-  const bar = `<header class="topbar"><span class="brand">바보 중에 젤 똑똑이</span><span class="room">방 코드 <b class="code">${esc(code)}</b></span><span class="url">${esc(joinUrl())}</span><span class="grow"></span>${status}</header>`;
+  const bar = `<header class="topbar"><span class="brand">바보 중에 젤 똑똑이</span><span class="room">방 코드 <b class="code">${esc(code)}</b></span>${ui.toast ? `<span class="bar-note" role="status">${esc(ui.toast)}</span>` : `<span class="url">${esc(joinUrl())}</span>`}<span class="grow"></span>${status}</header>`;
   const overlay = engine.yielded ? `<div class="overlay"><div class="panel center"><h2>이 창은 멈췄습니다</h2><p>같은 방의 공용 화면이 다른 창에서 열렸습니다.</p><a class="btn primary" href="?room=${esc(code)}">이 창에서 다시 맡기</a></div></div>` : '';
   const err = pub.err ? `<div class="banner bad">${esc(pub.err)} ${btn('닫기', 'error.clear', {}, 'small')}</div>` : '';
   const resumeHint = '폰들이 다시 들어온 것을 확인한 뒤 아래 "재개"를 누르면 남은 시간부터 이어집니다.';
@@ -333,10 +336,12 @@ function html() {
     : pub.pausedBy === 'lost' ? `<div class="banner hot">공용 화면이 꺼진 채로 사용 기간이 끝났던 게임이라, 마지막으로 켜져 있던 때에서 멈춰 두었습니다. ${resumeHint}</div>`
     : `<div class="banner hot">일시정지 중입니다. 시간이 멈춰 있습니다.</div>`;
   const ended = haltBanner(left);
+  // 알림은 위쪽 띠의 참가 주소 자리에 잠깐 바꿔 넣는다(연결·사용 기간 표시와 아래쪽 버튼, 게임판을 가리지 않게, G-1214-014811 3).
+  // 위쪽 띠가 없는 스코어카드 화면에서만 아래쪽에 띄운다.
   const toastHtml = ui.toast ? `<div class="toast">${esc(ui.toast)}</div>` : '';
   const card = scorecardScreen(pub);
   if (card) return `${ended}${err}${card}${toastHtml}${overlay}`;      // 스코어카드는 위쪽 띠 없이 화면 전체에(스크린샷 한 장에 들어가게)
-  return `${bar}${ended}${err}${paused}<main class="stage phase-${pub.phase} ${engine.halted ? 'halted' : ''}">${phaseHtml(pub, x)}</main>${toastHtml}${overlay}`;
+  return `${bar}${ended}${err}${paused}<main class="stage phase-${pub.phase} ${engine.halted ? 'halted' : ''}">${phaseHtml(pub, x)}</main>${overlay}`;
 }
 
 /**

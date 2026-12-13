@@ -53,7 +53,8 @@ input:focus { outline: 2px solid var(--blue); }
 .banner { padding: .5em 1em; text-align: center; font-weight: 700; background: var(--panel2); }
 .banner.hot { background: var(--amber); color: #1c1300; } .banner.bad { background: var(--red); color: #1d0304; }
 .toast { position: fixed; left: 50%; bottom: 1.2em; transform: translateX(-50%); padding: .7em 1.2em; border-radius: var(--r); background: var(--panel2); border: 1px solid var(--line); font-weight: 700; box-shadow: 0 .4em 1.5em #000a; z-index: 20; max-width: 92vw; text-align: center; pointer-events: none; }   /* 알림이 아래쪽 버튼 위에 떠도 그 버튼을 누를 수 있게 */
-body.host .toast { top: .15em; bottom: auto; padding: .3em 1em; }   /* 공용 화면: 위쪽 띠(방 코드·참가 주소) 위에 겹쳐 띄워 아래쪽 버튼, 게임 제목, 게임판을 가리지 않게(ChatGPT G-1214-010233) */
+/* 공용 화면의 알림: 위쪽 띠의 참가 주소 자리에 들어간다. 한 줄로 두고 넘치면 말줄임(띠 높이가 바뀌어 게임판이 밀리지 않게, G-1214-014811 3) */
+.topbar .bar-note { min-width: 0; flex: 0 1 auto; max-width: 62%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 700; font-size: .9em; padding: .1em .8em; border-radius: var(--r); background: var(--panel2); border: 1px solid var(--line); }
 .toast.ok { border-color: var(--mint); } .toast.bad { border-color: var(--red); color: var(--red); }
 main.stage.halted { opacity: .45; pointer-events: none; filter: grayscale(.6); }   /* 멈춘 공용 화면: 마지막 모습을 흐리게 남기고 버튼은 막는다 */
 .overlay { position: fixed; inset: 0; background: #000c; display: flex; align-items: center; justify-content: center; z-index: 30; padding: 1.5em; }
@@ -790,6 +791,7 @@ section.check > .panel:first-child { grid-column: 1 / -1; }
   body.host .rules-body.split { display: flex; }          /* 공용 화면을 폰으로 열었을 때: 규칙과 예시를 위아래로 */
   .rules-top { grid-template-columns: 1fr; }
   body.host .topbar .url { display: none; }               /* 좁은 화면에서는 주소를 감추고 방 코드만 보인다 */
+  body.host .topbar .bar-note { order: 9; flex-basis: 100%; max-width: 100%; }   /* 좁은 화면: 알림은 띠 아래 줄에 */
   .join-box.has-qr { flex-direction: column; gap: .8em; } /* 공용 화면을 폰으로 열었을 때: QR 아래에 방 코드 */
   .controls .btn { white-space: nowrap; padding-left: .8em; padding-right: .8em; } .controls .wide { display: none; }
   .bw-left .wide { display: none; } .b2-band .wide { display: none; } .b2-bar i { width: 1.1em; }
@@ -1080,7 +1082,11 @@ body.host .sc-ptab.many th, body.host .sc-ptab.many td { padding: .12em .4em; }
    --W·--H는 돌린 뒤의 너비·높이. 글자 크기는 칸 수(--cols)와 줄 수(--rows)로 정해서 표가 한 화면에 들어오게 한다. */
 .sc-wide { position: fixed; inset: 0; z-index: 60; background: var(--bg); overflow: hidden; }
 .sc-wide .in { --W: 100vw; --H: 100vh; position: absolute; top: 0; left: 0; width: var(--W); height: var(--H); padding: 2.5vmin 3vmin; display: flex; flex-direction: column; justify-content: center; gap: .4em;
-  font-size: min(calc(var(--W) / (var(--cols) * 4.4)), calc(var(--H) / ((var(--rows) + 3) * 1.9))); }
+  font-size: min(calc(var(--W) / (var(--cols) * 4.4)), calc((var(--H) - 5vmin) / (var(--rows) * 1.95 + 2.6))); }
+/* 높이 맞춤(ChatGPT 재검수 3차 S3 잔여): 전에는 한 줄을 1.9em, 머리를 3줄로 잡았는데 실제 한 줄은 글줄 1.5em + 위아래 여백 .5em + 테두리로
+   약 2.14em이라, 20명이면 표가 화면보다 커서 위의 제목과 맨 아래 줄이 잘렸다(320×568 실측: 내용 326px > 화면 320px, 390×844도 넘침).
+   그래서 가로 보기 표의 글줄을 1.3으로 줄이고(한 줄 약 1.95em), 위아래 여백(5vmin)을 뺀 높이를 "줄 수 × 1.95 + 머리 2.6em"으로 나눈다. */
+.sc-wide .sc-ptab { line-height: 1.3; }
 @media (orientation: portrait) {
   .sc-wide .in { --W: 100vh; --H: 100vw; transform-origin: top left; transform: translateX(100vw) rotate(90deg); }
 }
