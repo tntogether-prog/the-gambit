@@ -107,13 +107,14 @@ YS가 2026-12-13 20:21 KST에 정한 협업 순서의 번호로 적습니다. �
   - B2-4: `ui/admin-app.js`의 `refreshRoom`이 다시 읽은 `meta`의 hostUid·createdAt과 beat·lock으로 그 줄(`ui.rooms`)을 고친다. 그래서 그릴 때의 `roomLive(줄)`과 `roomMark(...).live`가 같은 값에서 나온다. createdAt이 목록과 다르거나 meta가 없으면 `rooms/{코드}` 전체를 읽어 `roomInfo`로 줄을 통째로 바꾼다(참가자·게임 수 포함). 확인 줄의 경고는 `ui.roomSeen.live`(확인 때 저장)도 보아, 시간이 지나 줄이 꺼짐으로 바뀌어도 "조금 전 확인할 때 공용 화면이 켜져 있던 방입니다"로 남는다. 다시 열기(`askOpen`)도 `got.mark.live`로 판단하고, `ui.openSeen.createdAt`을 `reopen(code, seenAt)`에 넘겨 열 때 세대가 다르면 열지 않는다.
   - B2-5: `refreshRoom`이 `{ kind: 'ok', mark } | { kind: 'gone' } | { kind: 'fail' }`. gone이면 확인 줄 없이 그 줄을 빼고 "이미 지워져 있었습니다". fail이면 확인 줄에 "다시 확인" 버튼. `core/room.js`의 `dropRoomIfSame`은 seen이 null이어도 방이 있으면 지우지 않고 `{ done: false, mark, info }`(화면은 `roomChanged = 'unread'`, "확인 줄을 띄울 때 서버를 읽지 못해 아직 지우지 않았습니다" + 지금 모습. 다음 누름은 그 mark와 비교). 방이 없으면 `{ done: true, gone: true }`.
   - 결과 보기(낮음): `core/room-result.js`의 `resultOf`는 `eve.games > 0`이면 `eveOk`(log 배열·out 객체)와 "game 줄 수 === games"를 요구하고, 아니면 broken. 또 `12.14-8`의 `eveOk`가 ranks의 `r`을 숫자만 받던 실수를 고침: 엔진은 결과의 unranked를 `r: null`로 남기므로(`core/engine.js`의 `recordResult`) 네모 세기 미통과·여럿이 하는 게임의 안 냄/그만둠이 있는 저녁이 "기록 불완전"이었음. 이제 `null`도 받음.
-- 볼 것: `ui/admin-app.js`(`refreshRoom`, `act`의 askOpen·open·askRoom·delRoom, `reopen`, `roomsHtml`의 확인 줄), `core/room.js`(`dropRoomIfSame`), `core/room-result.js`. 시험 `tests/rooms.test.js`의 "B2-5", `tests/room-result.test.js`, `tests-e2e/lock.e2e.js` 3-1 끝의 세 단계(WEEK6 이어받음 → 경고, 서버에서 지운 WEEK6 → 알림, GEN01 새 세대 → 5명으로 물음)
+  - 비용(47-차, YS 결정 2026-12-14 03:22 KST): 관리자 화면을 열어 둔 동안 10분마다 방 목록 전체를 다시 받던 타이머(`config.js`의 `room.sweepMs`)를 뺌. 방 목록과 오래된 방 정리는 화면을 켤 때(첫 hosts 뒤)와 "새로 고침"을 누를 때만. 1분마다 `tidy`는 이미 구독 중인 codes·hosts만 봄.
+- 볼 것: `ui/admin-app.js`(`refreshRoom`, `act`의 askOpen·open·askRoom·delRoom, `reopen`, `roomsHtml`의 확인 줄, boot의 타이머), `core/room.js`(`dropRoomIfSame`), `core/room-result.js`. 시험 `tests/rooms.test.js`의 "B2-5", `tests/room-result.test.js`, `tests-e2e/lock.e2e.js` 3-1 끝의 세 단계(WEEK6 이어받음 → 경고, 서버에서 지운 WEEK6 → 알림, GEN01 새 세대 → 5명으로 물음)
 - 특히 봐 줄 곳:
   1. 같은 세대에서 줄을 고칠 때 phase·game을 beat에 없으면 목록 값으로 두는 것(비교에는 안 씀). players·games는 목록 값(같은 세대라 맞다고 봄).
   2. "조금 전 켜져 있던 방" 경고를 줄의 켜짐과 따로 두는 것. 반대로 확인 때 꺼짐이었는데 그사이 `ui.hosts` 실시간 갱신으로 줄이 켜짐이 되면 경고는 뜨고(`r.on`), 누르면 `seen.live` 거짓·지금 참이라 한 번 멈춘 뒤 다시 묻는다. 이 순서가 괜찮은지.
   3. "game 줄 수 === games"가 너무 엄격한 경우가 있는지(엔진 밖에서 games만 오르는 길).
   4. `reopen`에서 세대가 바뀐 방을 열지 않고 `refreshRoom`만 하는 것.
-- Claude가 확인한 것: `npm test` 425개 통과(최신 main과 합친 뒤), 새 결과 보기 시험 둘과 크롬 B2-4 단계가 고치기 전 코드에서 실패하는 것(크롬은 경고를 기다리다 시간 초과), 실제 크롬 시험 일곱 가지(아래 PR 본문에 결과).
+- Claude가 확인한 것: `npm test` 425개 통과(최신 main과 합친 뒤), 새 결과 보기 시험 둘과 크롬 B2-4 단계가 고치기 전 코드에서 실패하는 것(크롬은 경고를 기다리다 시간 초과), 실제 크롬 시험 일곱 가지 통과(로컬 시험 서버. 10분 타이머를 뺀 뒤 관리자 화면 쪽인 접속 잠금·연결 점검을 다시 돌려 통과).
 - 확인 못 한 것: 실제 Firebase(규칙 게시 전. G-1214-024738의 "게시 전 시험용 DB에서 다섯 가지"는 시험용 Firebase가 없어 못 함), 확인 때 읽기 실패는 크롬에서 만들지 못해 단위 시험(`dropRoomIfSame`)으로만, 실제 폰.
 - 답 형식: `gpt/G-…-방목록-5차.md`. 더 볼 것이 없으면 "닫음 권고"라고 적어 주세요.
 - 처리 기록:

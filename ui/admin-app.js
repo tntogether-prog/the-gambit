@@ -82,8 +82,9 @@ async function enter(me) {
     render();
   }, (err) => { fail(err); render(); });
   setInterval(() => { if (ui.stage === 'run') render(); }, 1000);
-  setInterval(tidy, 60000);
-  setInterval(() => { if (ui.stage === 'run' && document.visibilityState !== 'hidden') loadRooms(); }, CONFIG.room.sweepMs || 600000);
+  setInterval(tidy, 60000);                                 // 끝난 사용 기간·지난 코드 정리. 이미 실시간으로 받아 둔 작은 두 목록(codes, hosts)만 보므로 새로 내려받는 것은 없다
+  // 방 목록은 화면을 켤 때 한 번(위의 첫 hosts 뒤)과 "새로 고침"을 누를 때만 읽는다. 열어 둔 동안 10분마다 다시 읽던 것은 뺐다
+  // (2026-12-14 03:22 KST YS: "관리자 화면 켤 때 보여 주고 새로 고침 누를 때만 받으면 된다", 질문 47-차).
   return render();
 }
 
@@ -138,7 +139,7 @@ async function tidy() {
 
 /**
  * 손으로 지우기·다시 열기 전에 그 방의 "아직 쓰는 중" 표시, 공용 화면이 연 표식, 방 정보(주인·만든 시각)를 서버에서 다시 읽어 목록의 그 줄을 고친다(ChatGPT 재검수 B2-2).
- * 목록은 열 때와 10분마다 한 번씩만 읽으므로, 그사이 공용 화면이 표시를 새로 적었어도 목록에는 예전 시각이 남아 "꺼져 있음"으로 보일 수 있다.
+ * 목록은 화면을 켤 때와 "새로 고침"을 누를 때만 읽으므로, 그사이 공용 화면이 표시를 새로 적었어도 목록에는 예전 시각이 남아 "꺼져 있음"으로 보일 수 있다.
  * 그러면 "지금 공용 화면이 켜져 있는 방입니다" 경고가 빠진다. 방 전체(게임 기록이 들어 있어 수십 KB)가 아니라 작은 세 칸만 읽는다.
  *
  * 2026-12-14 재검수 G-1214-024738의 B2-4: 예전에는 표시 시각만 고치고 주인(hostUid)은 목록의 옛 값을 그대로 두었다.
@@ -249,7 +250,7 @@ async function act(name, arg, el = null) {
     }
     else if (name === 'open') { if (await reopen(arg, ui.openSeen ? ui.openSeen.createdAt : null)) return; }
     else if (name === 'rooms') { ui.busy = false; await loadRooms(); }   // 새로 고침(오래된 방 정리도 함께 한다)
-    else if (name === 'askRoom') {                          // 지울지 묻기 전에 그 방이 지금 켜져 있는지 서버에서 다시 본다(목록은 최대 10분 전 것일 수 있다). "다시 확인"도 이것
+    else if (name === 'askRoom') {                          // 지울지 묻기 전에 그 방이 지금 켜져 있는지 서버에서 다시 본다(목록은 화면을 켜거나 새로 고친 때의 것이다). "다시 확인"도 이것
       ui.roomAsk = arg; ui.roomFresh = null; ui.roomSeen = null; ui.roomChanged = false; ui.openAsk = null; ui.openSeen = null; render();
       const got = await refreshRoom(arg);
       if (got.kind === 'gone') {                            // 서버에 이미 없다: 확인 줄을 닫는다(재검수 B2-5. 예전에는 기준 없이 확인 줄이 떠서, 누르기 전에 같은 코드로 생긴 새 방을 지울 수 있었다)
@@ -384,7 +385,7 @@ function span(ms) { const h = Math.round(ms / 3600000); return h % 24 === 0 && h
 function roomsHtml() {
   const keep = CONFIG.room.keepMs;
   const rule = keep > 0
-    ? `공용 화면이 꺼진 뒤 <b>${span(keep)}</b>이 지난 방은 이 화면을 열 때 저절로 지웁니다. 공용 화면이 켜져 있는 방은 지우지 않습니다.`
+    ? `공용 화면이 꺼진 뒤 <b>${span(keep)}</b>이 지난 방은 이 화면을 열 때와 "새로 고침"을 누를 때 저절로 지웁니다. 공용 화면이 켜져 있는 방은 지우지 않습니다.`
     : '저절로 지우지 않습니다. 필요 없는 방은 여기서 지워 주세요.';
   const head = `<div class="top"><h3>서버에 있는 방${Array.isArray(ui.rooms) ? ` <span class="hint">${ui.rooms.length}개</span>` : ''}</h3>
     <button class="btn small" data-act="rooms" ${ui.loadingRooms || ui.rooms === 'denied' ? 'disabled' : ''}>${ui.loadingRooms ? '읽는 중…' : '새로 고침'}</button></div>`;
