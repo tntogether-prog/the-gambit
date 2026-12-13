@@ -449,3 +449,51 @@ test('45-저-2: 다시 연결된 직후 밀려 들어오는 입력은 속도로 
   e.noteLag(w.hostConn.serverNow() - 900);
   assert.equal(e.lags.length, 1);
 });
+
+// ───── ChatGPT G-1214-010233 (45-저-2 첫 검수) ─────
+
+test('45-저-2 한계(G-1214-010233 1번): 처음 느려진 마감에는 아직 잰 값이 없어 0.3초만 기다리므로, 마감 0.09초 전 숫자가 빠진다', async () => {
+  // 앞 여섯 명의 숫자는 빠른 통신(0.01초)으로 받고, 마지막 숫자만 0.45초 걸려 닿는다. 엔진은 지난 입력만 보고 기다리는 시간을 정하므로
+  // 마감(D+0.3초)을 확정한 뒤에야 0.45초 표본을 얻는다. 확정한 점수는 되돌리지 않는다. 이어지는 입력부터는 0.6초를 기다린다.
+  const { w, D } = await twoThirdsOpen(97);
+  slowHost(w, 450);
+  await untilSent(w, D - 90);
+  w.phone('U01').session.sendGame({ t: 'pick', r: w.s.game.st.round, x: 20 });
+  await w.idle(4 * SEC);
+  const a = lastAction(w, 'U01');
+  assert.ok(a && a.at < D);
+  assert.equal(a.ok, false, '처음 느려진 마감: 마감을 먼저 확정했다(알려진 한계, QUESTIONS 45-저)');
+  assert.equal(roundOne(w).sum, 180);
+  assert.ok(w.engine.confirmWait() >= 590, `그 입력을 받은 뒤로는 더 기다린다: ${w.engine.confirmWait()}ms`);
+});
+
+test('시간 경매(G-1214-010233 2번): 예고가 끝난 뒤 공용 화면이 확정을 기다리는 동안 폰에 "지금 떼면 불참"이라고 하지 않는다', async () => {
+  const view = await import('../games/time-auction.view.js');
+  const w = await open(87, 2);
+  startGame(w, 'time-auction', EIGHT.slice(0, 2));
+  for (let i = 0; i < 40 && w.s.game.st.phase !== 'ready'; i++) await w.idle(250);
+  const st = w.s.game.st;
+  assert.equal(st.phase, 'ready');
+  w.phone('U01').session.sendGame({ t: 'down', r: st.round });
+  await w.idle(1 * SEC);
+  assert.equal(w.s.game.st.held.U01, true);
+  w.engine.lags = [{ at: w.hostConn.serverNow(), ms: 1350 }];                  // 공용 화면 인터넷이 느린 날: 1.5초를 기다린다
+  assert.equal(w.engine.confirmWait(), 1500);
+  const D = st.startAt;
+  const phone = w.phone('U01');
+  const html = (now) => view.phoneHtml(phone.session.pub.game.view, phone.session.priv.view, { me: 'U01', now, local: {} });
+  await untilSent(w, D - 1000);
+  assert.match(html(D - 1000), /지금 떼면 불참입니다/, '예고 중에는 그대로');
+  await untilSent(w, D + 600);
+  assert.equal(phone.session.pub.game.view.phase, 'ready', '폰은 아직 예고 화면을 받고 있다');
+  const shown = html(D + 540);
+  assert.doesNotMatch(shown, /불참/, '예고가 끝났으면 불참이라고 하지 않는다');
+  assert.match(shown, /참여 여부 확인 중/);
+  assert.match(shown, /누르는 중/);
+  phone.session.sendGame({ t: 'up', r: st.round });                         // 서버에 D+0.6초에 들어간다
+  for (let i = 0; i < 80 && !w.s.game.st.log.length; i++) await w.idle(250);
+  const e = w.s.game.st.log[0];
+  assert.ok(e, '첫 경매가 끝났다');
+  assert.equal(e.winner, 'U01', '시작 뒤 뗐으므로 참여였고 혼자 눌러 낙찰');
+  assert.equal(e.bids.U01, 6, '0.6초 차감(0.1초 단위)');
+});
