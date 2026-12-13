@@ -27,6 +27,9 @@
 //  - C4: 1:1 게임의 승리(결투왕)와 결승의 우승 표시는 1위가 한 사람뿐일 때만 센다(공동 1위 = 무승부로 본다).
 //  - C5: 라운드 안에서 손으로 탈락시킨 사람(그 라운드가 끝날 때까지 되살리지 않음)은 라운드의 manualOut에 넣어,
 //        사람별 표의 탈락 칸과 생활동 지킴이 계산에 반영한다.
+//  - C6(YS 12-13 20:19 "살아 있는 건 생존 확정일 뿐"): 저녁 도중(우승자가 없을 때) 공용 화면의 "오늘 결과 보기"로 연
+//        스코어카드에서는 살아 있는 사람을 "1위"가 아니라 "생존"으로 쓴다(people의 live). 최종 순위로 주는 상(역전의 명수)은
+//        우승자가 정해진 뒤에만 낸다. 줄 세우기용 place는 그대로 1(살아 있는 사람이 맨 위)이다.
 
 /**
  * 공용 화면이 폰에 보낼 스코어카드 재료. 탈락 기록에서 필요한 것만 추린다(이름은 지금 명단에서).
@@ -54,11 +57,14 @@ export function cardOf(eve, roster, alive) {
 }
 
 /**
- * 스코어카드 재료 하나를 가리키는 열쇠(C1). 저녁 시작 시각과 기록 줄 수로 만든다.
+ * 스코어카드 재료 하나를 가리키는 열쇠(C1). 저녁 시작 시각, 기록 줄 수, 지금 살아 있는 사람(uid)으로 만든다.
  *  - 공용 화면과 폰이 "이 결과를 이미 띄웠다(닫았다)"를 기억할 때 쓴다.
  *  - 게임을 더 하거나, 손으로 탈락·되살리기를 하면 기록 줄이 늘어 열쇠가 바뀐다. 새 저녁은 시작 시각이 달라 열쇠가 바뀐다.
+ *  - 명단에서 내보내기·새로 들어오기는 탈락 기록에 남지 않는다. 그래서 A가 혼자 남아 닫은 뒤 C가 들어오고 A를 내보내
+ *    C가 혼자 남으면, 시각과 줄 수가 같아 다시 뜨지 않았다(ChatGPT 재검수 C1a). 살아 있는 사람을 열쇠에 넣어 막는다.
+ *    같은 우승자의 화면을 다시 그릴 때는 열쇠가 그대로라 닫은 화면이 다시 뜨지 않는다.
  */
-export const cardKey = (card) => (card ? `${card.at}:${card.log.length}` : null);
+export const cardKey = (card) => (card ? `${card.at}:${card.log.length}:${(card.alive || []).join(',')}` : null);
 
 /** 게임의 단독 1위(uid). 1위 줄이 없거나 공동 1위면 null(무승부로 본다, C4). */
 export function soleWinner(g) {
@@ -154,7 +160,7 @@ export function computeScorecard(card) {
 
   // ----- 사람마다 쌓는 숫자 -----
   const st = {};
-  for (const id of everyone) st[id] = { id, name: nameOf(id), place: place[id] || null, played: 0, wins: 0, seconds: 0, podium: 0, sideGo: 0, sideLive: 0, duelWins: 0, close: 0, clean: 0, firstSide: null };
+  for (const id of everyone) st[id] = { id, name: nameOf(id), place: place[id] || null, live: !champ && alive.includes(id), played: 0, wins: 0, seconds: 0, podium: 0, sideGo: 0, sideLive: 0, duelWins: 0, close: 0, clean: 0, firstSide: null };
   const normal = rounds.filter((r) => !r.final);
   for (const r of rounds) {
     for (const g of [r.main, ...r.side].filter(Boolean)) {
@@ -226,7 +232,8 @@ export function computeScorecard(card) {
   add('close', '간당간당', '떨어지는 자리 바로 위로 살아남은 횟수가 가장 많은 사람', (v) => `${v}번 턱걸이`);
   add('played', '철인', '가장 많은 게임에 나간 사람', (v) => `${v}게임 출전`);
   // 역전의 명수: 감옥동·데스매치에 다녀온 사람 가운데 최종 순위가 가장 높은 사람(순위가 있는 사람만)
-  const back = people.filter((s) => s.sideGo > 0 && s.place).sort((a, b) => a.place - b.place);
+  //   저녁 도중(우승자 없음)에는 내지 않는다: 살아 있는 사람의 "최종 1위"는 아직 정해진 순위가 아니다(C6)
+  const back = champ ? people.filter((s) => s.sideGo > 0 && s.place).sort((a, b) => a.place - b.place) : [];
   if (back.length) {
     const top = back[0].place;
     const ids = back.filter((s) => s.place === top).map((s) => s.id);

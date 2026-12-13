@@ -156,13 +156,13 @@ function roundsHost(ctx) {
  *  - 결승에서 이겼지만 우승자가 아닌 경우(그 뒤 되살려 저녁이 이어짐): 이름에 "승리"만.
  *  - 공동 1위(무승부)거나 1위가 없으면: "무승부".
  */
-function finalCell(g, nm, span, champ) {
+function finalCell(g, nm, span, champ, manLine = '') {
   const w = winnersOf(g);
   const vs = g.players.map((id) => `<b class="${w.includes(id) ? 'won' : ''}">${nm(id)}</b>`).join('<i>vs</i>');
   const tail = !w.length ? '<span class="lbl">무승부</span>'
     : w[0] === champ ? `<span class="trophy" aria-hidden="true">🏆</span><span class="win">${nm(w[0])}</span><span class="lbl">우승</span>`
       : `<span class="lbl">${nm(w[0])} 승리</span>`;
-  return `<div class="sc-final" style="grid-row: span ${span}"><span class="lbl">${esc(g.name)}</span><span class="vs">${vs}</span>${tail}</div>`;
+  return `<div class="sc-final" style="grid-row: span ${span}"><span class="lbl">${esc(g.name)}</span><span class="vs">${vs}</span>${tail}${manLine}</div>`;
 }
 
 function bandHost({ sc, nm }, rs, cols, small) {
@@ -175,9 +175,10 @@ function bandHost({ sc, nm }, rs, cols, small) {
   for (const r of rs) c.push(r.final ? '<div class="ch fin">결승</div>' : `<div class="ch">${r.no}라운드<small>${r.alive}명</small></div>`);
   c.push('<div class="rh main">메인 매치</div>');
   for (const r of rs) {
-    if (r.final) { c.push(finalCell(r.main, nm, roles.length, sc.champ)); continue; }   // 결승은 아래 줄들을 합친 칸 하나에 크게
     const man = manualText(r, nm);                                            // 손으로 탈락·되살림한 것은 메인 칸 맨 아래에 작게
     const manLine = man ? `<span class="sc-sub">${man}</span>` : '';
+    // 결승은 아래 줄들을 합친 칸 하나에 크게. 결승 뒤에 손으로 고친 것도 그 칸 아래에 보인다(S2: 전에는 결승 칸에서만 빠졌다)
+    if (r.final) { c.push(finalCell(r.main, nm, roles.length, sc.champ, manLine)); continue; }
     if (!r.main) { c.push(`<div>${none}${manLine}</div>`); continue; }
     const t = mainParts(r.main, nm);
     c.push(`<div><span class="sc-g">${esc(r.main.name)}${t.pass ? ` <small>· ${t.pass}</small>` : ''}</span><div class="sc-top">${t.top}</div>${t.out ? `<span class="sc-out"><em>탈락</em>${t.out}</span>` : ''}${manLine}</div>`);
@@ -190,7 +191,10 @@ function bandHost({ sc, nm }, rs, cols, small) {
       c.push(`<div>${gs.length ? gs.map((g) => `<span class="sc-g">${esc(g.name)}</span>${liveDead(g, nm)}`).join('') : none}</div>`);
     }
   }
-  return `<div class="sc-grid ${small ? 'small' : ''}" style="--cols:${cols}">${c.join('')}</div>`;
+  // 열 수는 이 줄의 라운드 수다. 두 줄로 나눌 때 아래 줄의 라운드가 적으면(예: 11라운드 = 6 + 5) 전에는 위 줄과 같은 열 수(cols)를
+  // 써서 칸이 모자라 다음 행의 첫 칸(행 이름)이 윗줄 끝으로 밀려 올라갔다(ChatGPT 화면 검수 S1).
+  // 이제 이 줄의 라운드 수만큼 열을 만들고, 표 너비를 위 줄의 rs.length/cols 만큼으로 줄여 라운드 칸 너비를 위 줄과 맞춘다(--fill).
+  return `<div class="sc-grid ${small ? 'small' : ''}" style="--cols:${rs.length};--fill:${rs.length / cols}">${c.join('')}</div>`;
 }
 
 function legendRounds() {
@@ -256,11 +260,17 @@ function cellFor(id, r, tight, word = 'full', champ = null) {
   const handOut = (r.manualOut || []).includes(id);                        // 이 라운드에서 손으로 탈락시킨 채 끝남(C5)
   if (!gs.some((g) => g.players.includes(id))) return handOut ? { html: `<span class="c">${xOut}</span>`, cls: 'cut' } : { html: '<span class="d">·</span>', cls: '' };
   if (r.final) {
-    // 우승·준우승은 결승의 단독 1위가 저녁의 우승자일 때만(C4). 공동 1위(무승부)면 둘 다 "결승".
+    // 우승·준우승은 이 결승이 저녁의 우승을 정했을 때만 쓴다: 단독 1위가 저녁의 우승자(C4, C4a).
+    //  - 공동 1위(무승부)거나, 결승 뒤 되살려 다른 사람이 우승했으면 둘 다 "결승"(경기 결과만). 전에는 우승자가 있기만 하면
+    //    결승에서 진 사람을 "준우승"으로 써서, 되살아나 최종 우승한 사람의 결승 칸에 "준우승"이 나왔다(ChatGPT 재검수 C4a).
     const w = winnersOf(r.main);
-    const won = w.includes(id) && id === champ;
-    const lost = !!champ && w.length > 0 && r.main.out.includes(id);
-    return { html: won ? (tight ? medal(1) : '우승') : lost ? (tight ? medal(2) : '준우승') : '<span class="d">결승</span>', cls: won ? 'champ' : '' };
+    const decided = w.length === 1 && w[0] === champ;
+    const won = decided && id === champ;
+    const lost = decided && r.main.out.includes(id);
+    const base = won ? (tight ? medal(1) : '우승') : lost ? (tight ? medal(2) : '준우승') : '<span class="d">결승</span>';
+    // 결승 라운드에서 손으로 탈락시킨 채 끝난 사람은 탈락 표시를 붙인다(ChatGPT 재검수 C5a: 결승에서는 이 확인을 건너뛰었다)
+    if (handOut && !won) return { html: `<span class="c">${base}${xOut}</span>`, cls: 'cut' };
+    return { html: base, cls: won ? 'champ' : '' };
   }
   const parts = [];
   let cut = false;
@@ -295,7 +305,7 @@ function tableHtml({ sc, nm, phone, me }, { wide = false } = {}) {
   const head = `<tr><th>순위</th><th class="who">이름</th>${sc.rounds.map((r) => `<th>${r.final ? '결승' : `${r.no}R`}</th>`).join('')}<th>1위</th>${showPlayed ? '<th>출전</th>' : ''}</tr>`;
   const rows = sc.people.filter((s) => s.played > 0 || s.place).map((s) => {
     const cells = sc.rounds.map((r) => { const c = cellFor(s.id, r, tight, word, sc.champ); return `<td class="${c.cls}">${c.html}</td>`; }).join('');
-    return `<tr class="${me === s.id ? 'sc-mine' : ''}"><td class="pl">${s.place || '–'}</td><td class="who">${nm(s.id)}</td>${cells}<td class="num">${s.wins || '<span class="d">0</span>'}</td>${showPlayed ? `<td class="num">${s.played}</td>` : ''}</tr>`;
+    return `<tr class="${me === s.id ? 'sc-mine' : ''}"><td class="pl">${s.live ? '<span class="live">생존</span>' : (s.place || '–')}</td><td class="who">${nm(s.id)}</td>${cells}<td class="num">${s.wins || '<span class="d">0</span>'}</td>${showPlayed ? `<td class="num">${s.played}</td>` : ''}</tr>`;
   }).join('');
   const w = { full: ['감옥동', '데스매치'], short: ['감옥', '데스'], one: ['감', '데'] }[word];
   const legend = `<p class="sc-legend"><span>${medal(1)}${medal(2)}${medal(3)} 메인 매치 순위</span><span><span class="k ok">${w[0]}</span><span class="k ok">${w[1]}</span> 가서 살아옴</span><span><span class="k no">${w[0]}</span><span class="k no">${w[1]}</span> 거기서 탈락</span><span><span class="sc-cut">붉은 칸</span> 그 라운드에서 탈락</span>${tight ? '<span>○ 통과 · − 미통과 · 숫자 순위 · ✕ 탈락</span>' : ''}</p>`;
