@@ -24,25 +24,23 @@ export function lineHtml(r, opts = {}) {
   for (const x of r.dots) counts.set(x, (counts.get(x) || 0) + 1);
   const STACK = 5;
   // 개수 표시(다섯 명이 넘는 숫자)가 서로 가까우면 겹친다(예: 0과 1에 열 명씩. GPT 검수 G-1213-215619 F: 360px 폰에서 두 열 사이 약 2.8px).
-  // 그래서 작은 숫자부터 보며, 바로 앞의 '아래' 표시와 NEAR 안이면 이 열의 표시를 점 위('위' 자리)로 올린다. 위 자리도 가까우면 그냥 아래에 둔다(세 숫자가 붙어 몰리는 드문 경우).
+  // 처음에는 하나를 점 위로 올렸지만, 0·1·2처럼 셋이 붙으면 첫째와 셋째가 다시 같은 높이에 온다(재검수 G-1213-224736-2 F 잔여).
+  // 그래서 서로 NEAR 안에 있는 표시들은 막대 위에 적지 않고, 수직선 아래 한 줄("0에 6명 · 1에 6명 · 2에 8명")로 모아 적는다.
   const NEAR = 6;
-  let lastLow = -Infinity, lastHigh = -Infinity;
+  const many = [...counts.entries()].filter(([, c]) => c > STACK).map(([x]) => x).sort((a, b) => a - b);
+  const crowded = new Set(many.filter((x, i) => (i > 0 && x - many[i - 1] < NEAR) || (i < many.length - 1 && many[i + 1] - x < NEAR)));
   const cols = [...counts.entries()].sort((a, b) => a[0] - b[0]).map(([x, c]) => {
     // 내 숫자(opts.mark)는 그 숫자의 점 가운데 맨 아래 하나만 칠한다(같은 숫자를 낸 사람이 여럿이어도 나는 한 명이다)
     const dots = Array.from({ length: Math.min(c, STACK) }, (_, k) => `<i class="tt-dot ${opts.mark === x && k === 0 ? 'me' : ''} ${opts.dotCls || ''}"></i>`).join('');
-    let many = '';
-    if (c > STACK) {
-      const up = x - lastLow < NEAR && x - lastHigh >= NEAR;
-      if (up) lastHigh = x; else lastLow = x;
-      many = `<b class="tt-many${up ? ' up' : ''}">${c}</b>`;
-    }
-    return `<span class="tt-col" style="left:${x}%">${many}${dots}</span>`;
+    const label = c > STACK && !crowded.has(x) ? `<b class="tt-many">${c}</b>` : '';
+    return `<span class="tt-col" style="left:${x}%">${label}${dots}</span>`;
   }).join('');
+  const crowdLine = crowded.size ? `<p class="tt-crowd">${[...crowded].map((x) => `${x}에 ${counts.get(x)}명`).join(' · ')}</p>` : '';
   const ticks = [0, 20, 40, 60, 80, 100].map((x) => `<span class="tt-tick" style="left:${x}%">${x}</span>`).join('');
   // 이름표가 화면 밖으로 나가지 않게: 평균이 오른쪽 끝 가까이면 이름표를 선 왼쪽에, 목표가 왼쪽 끝 가까이면 이름표를 선 오른쪽으로 붙인다.
   const avgLine = avg === null ? '' : `<span class="tt-avg ${avg > 72 ? 'flip' : ''} ${opts.avgCls || ''}" style="left:${avg}%"><em>평균 ${fix2(avg)}</em></span>`;
   const tLine = t === null ? '' : `<span class="tt-target ${t < 8 ? 'lo' : ''} ${opts.targetCls || ''}" style="left:${t}%"><em>목표 ${fix2(t)}</em></span>`;
-  return `<div class="tt-line ${opts.small ? 'small' : ''}"><div class="tt-track">${cols}${avgLine}${tLine}</div><div class="tt-ticks">${ticks}</div></div>`;
+  return `<div class="tt-line ${opts.small ? 'small' : ''}"><div class="tt-track">${cols}${avgLine}${tLine}</div><div class="tt-ticks">${ticks}</div>${crowdLine}</div>`;
 }
 
 /** 목표에 가장 가까운 숫자(들)와 그 숫자를 낸 사람 수. 이름은 없다. 같은 거리에 두 숫자가 있으면 둘 다(예: 목표 20.5에 20과 21). */

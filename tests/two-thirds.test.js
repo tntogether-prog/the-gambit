@@ -134,13 +134,18 @@ test('평균의 3분의 2: 가장 가까운 숫자 표시는 판을 닫을 때�
   assert.deepEqual(tt.publicView(two.st).final.rounds[0].near, [19, 21]);
 });
 
-test('평균의 3분의 2: 가까운 두 숫자에 여럿이 몰려도 개수 표시가 같은 높이에 붙지 않는다 (GPT 검수 G-1213-215619 F)', () => {
-  const dots = [...Array(10).fill(0), ...Array(10).fill(1)];
-  const html = view.lineHtml({ round: 1, n: 20, sum: 10, miss: 0, dots });
-  const labels = [...html.matchAll(/<b class="tt-many( up)?">(\d+)<\/b>/g)].map((m) => [!!m[1], m[2]]);
-  assert.deepEqual(labels, [[false, '10'], [true, '10']], '0의 표시는 아래, 1의 표시는 점 위');
+test('평균의 3분의 2: 가까운 숫자에 여럿이 몰리면 개수를 막대 위가 아니라 수직선 아래 한 줄로 적는다 (GPT 검수 G-1213-215619 F, 재검수 G-1213-224736-2)', () => {
+  const html = view.lineHtml({ round: 1, n: 20, sum: 10, miss: 0, dots: [...Array(10).fill(0), ...Array(10).fill(1)] });
+  assert.equal((html.match(/class="tt-many"/g) || []).length, 0, '붙어 있는 두 숫자는 막대 위 표시 없음');
+  assert.match(html, /<p class="tt-crowd">0에 10명 · 1에 10명<\/p>/);
+  // 셋이 붙으면(0·1·2에 6·6·8명) 셋 다 아래 줄로
+  const three = view.lineHtml({ round: 1, n: 20, sum: 22, miss: 0, dots: [...Array(6).fill(0), ...Array(6).fill(1), ...Array(8).fill(2)] });
+  assert.equal((three.match(/class="tt-many"/g) || []).length, 0);
+  assert.match(three, /0에 6명 · 1에 6명 · 2에 8명/);
+  // 멀리 떨어진 숫자는 그대로 막대 위에, 아래 줄 없음
   const far = view.lineHtml({ round: 1, n: 12, sum: 300, miss: 0, dots: [...Array(6).fill(0), ...Array(6).fill(50)] });
-  assert.equal((far.match(/tt-many up/g) || []).length, 0, '멀리 떨어진 숫자는 둘 다 아래');
+  assert.equal((far.match(/class="tt-many"/g) || []).length, 2);
+  assert.ok(!far.includes('tt-crowd'));
 });
 
 test('평균의 3분의 2: 동점은 가장 크게 빗나간 판 → 낸 판 수 → 시작할 때 숨긴 추첨 순서로 가른다', () => {

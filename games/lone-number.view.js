@@ -104,7 +104,11 @@ function groupsHtml(v, x) {
       } else if (v.phase === 'playoff' && ps.length >= 2) right = p.done ? '<span class="tag ok">냄</span>' : '<span class="tag quiet">생각 중</span>';
       return `<li class="${p.id === x.me ? 'me' : ''}"><span class="who">${esc(p.name)}</span>${right}</li>`;
     }).join('');
-    return `<div class="panel ln-group"><p class="hint">${po.groups.length > 1 ? `묶음 ${gi + 1} · ` : ''}1~${hi} 중 하나</p><ul>${rows}</ul></div>`;
+    // 묶음이 크면(예: 20명이 열 판 내내 같은 숫자를 내 한 묶음) 한 줄씩 늘어놓으면 공용 화면 아래 조작 줄 밑으로 사람이 가려진다(GPT 검수 G-1213-224736 L2).
+    // 다섯 명마다 한 열씩(최대 네 열) 나누고, 세 열 이상이면 카드를 화면 너비로 펼친다.
+    const cols = Math.min(4, Math.ceil(g.length / 5));
+    const size = cols >= 3 ? 'wide' : cols === 2 ? 'mid' : '';
+    return `<div class="panel ln-group ${size}"><p class="hint">${po.groups.length > 1 ? `묶음 ${gi + 1} · ` : ''}1~${hi} 중 하나</p><ul${cols > 1 ? ` class="cols" style="--cols:${cols}"` : ''}>${rows}</ul></div>`;
   }).join('')}</div>`;
 }
 
@@ -206,7 +210,7 @@ function myHistHtml(v, pv) {
  * 고르는 화면. hi가 20 이하면 숫자판(4열, 칸마다 혼자면 받을 점수), 넘으면 숫자 키(다시 고르기에서 묶음이 다섯 명 넘을 때).
  * send: 확정할 때 보낼 입력(x는 채워 넣는다). pts: 칸에 적을 점수 함수(없으면 적지 않는다).
  */
-function chooser(v, pv, x, hi, send, pts) {
+function chooser(v, pv, x, hi, send, pts, missText = '안 내면 0점') {
   const n = x.local.n || '';
   const val = n === '' ? null : Number(n);
   const bad = val !== null && (val < 1 || val > hi);
@@ -220,7 +224,7 @@ function chooser(v, pv, x, hi, send, pts) {
   const label = val === null || bad ? '확정' : pts ? `${val} 확정 · 혼자면 +${pts(val)}` : `${val} 확정`;
   return `<div class="sq-entry tt-entry ln-entry"><output class="sq-n">${n === '' ? '<i>숫자</i>' : esc(n)}</output>
       <button class="btn primary" ${val === null || bad || x.busy ? 'disabled' : ''} data-send='${attr({ ...send, x: val })}' data-clear="1">${label}</button></div>
-    ${bad ? `<p class="hint bad center">1부터 ${hi}까지만 낼 수 있습니다</p>` : '<p class="hint center">확정하면 못 바꿉니다 · 안 내면 0점</p>'}
+    ${bad ? `<p class="hint bad center">1부터 ${hi}까지만 낼 수 있습니다</p>` : `<p class="hint center">확정하면 못 바꿉니다 · ${missText}</p>`}
     ${pad}`;
 }
 
@@ -246,7 +250,7 @@ export function phoneHtml(v, pv, x) {
       }
       return `${urgent(v.deadline)}${status}
         <p class="hint center">동점 다시 고르기 · 1~${po.hi} 중 하나 · 같은 묶음에서 혼자 낸 작은 숫자가 앞섭니다</p>
-        ${chooser(v, pv, x, po.hi, { t: 'pick', r: v.round, po: 1 }, null)}`;
+        ${chooser(v, pv, x, po.hi, { t: 'pick', r: v.round, po: 1 }, null, '안 내면 겹친 사람보다 뒤 · 총점은 그대로')}`;   // 다시 고르기에서 안 내면 −1(겹친 사람의 0보다 뒤). "0점"이라 쓰면 겹친 사람과 같다고 오해한다(GPT 검수 G-1213-224736 L1)
     }
     return `${status}<div class="panel center"><p class="big">동점인 사람들이 다시 고르는 중입니다</p><p class="hint">내 총점 ${pv.total} · 혼자 ${pv.solo}번 · 잠시만 기다려 주세요</p></div>`;
   }
