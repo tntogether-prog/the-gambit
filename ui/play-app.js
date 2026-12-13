@@ -9,13 +9,16 @@ import { normalizeCode } from '../core/util.js';
 import { morph, esc, attr, startTicker, keepAwake, browserSched, inAppBrowser, resultHtml, demoAlert, BUILD } from './dom.js';
 import { sound, primeSound } from './sound.js';
 import { VIEWS } from './views.js';
-import { computeScorecard } from '../core/scorecard.js';
-import { scorecardHtml } from './scorecard-view.js';
+import { computeScorecard, cardKey } from '../core/scorecard.js';
+import { scorecardHtml, ZOOMS, ZOOM_DEFAULT } from './scorecard-view.js';
 
 const app = document.getElementById('app');
-const ui = { stage: 'boot', error: null, local: {}, localKey: null, toast: null, toastKey: null, busyName: false, awake: false, sheet: false, more: false, scPage: 0, scHide: null };
+const ui = { stage: 'boot', error: null, local: {}, localKey: null, toast: null, toastKey: null, busyName: false, awake: false, sheet: false, more: false, scPage: 0, scHide: null, scZoom: loadZoom(), scWide: false };
 // scPage: 오늘의 스코어카드에서 보고 있는 쪽(0 라운드별, 1 특별상, 2 사람별). 폰마다 따로 넘긴다.
-// scHide: "대기실 화면으로"를 눌러 스코어카드를 닫은 때의 게임 수. 같은 저녁이 이어지는 동안 다시 저절로 뜨지 않게 한다.
+// scHide: "대기실 화면으로"를 눌러 닫은 스코어카드 재료의 열쇠(cardKey: 저녁 시작 시각 + 기록 줄 수). 같은 결과는 다시 저절로 뜨지 않게 한다.
+//   되살렸다가 게임 없이 다시 한 명만 남기거나 새 저녁이 같은 게임 수로 끝나도 열쇠가 바뀌어 다시 뜬다(ChatGPT 검수 C1).
+// scZoom: 스코어카드 글자 크기 단계(ui/scorecard-view.js의 ZOOMS 안의 번호). 폰에 기억해 두어 다음에 열어도 같은 크기로.
+// scWide: 사람별 표를 가로로 크게 보는 중이면 true(쪽을 넘기거나 닫으면 풀린다).
 let conn = null, session = null, code = '';
 
 async function boot() {
@@ -147,10 +150,17 @@ function runHtml() {
 let scMemo = { card: null, sc: null };
 function scorecardScreen(pub, me) {
   const card = pub.phase === 'lobby' && pub.eve && pub.eve.card;
-  if (!card || ui.scHide === pub.eve.n) return '';
+  if (!card || ui.scHide === cardKey(card)) return '';
   if (scMemo.card !== card) scMemo = { card, sc: computeScorecard(card) };   // 같은 재료면 다시 계산하지 않는다
-  return scorecardHtml(scMemo.sc, card, { phone: true, page: ui.scPage, me, close: '대기실 화면으로' });
+  return scorecardHtml(scMemo.sc, card, { phone: true, page: ui.scPage, me, close: '대기실 화면으로', zoom: ui.scZoom, wide: ui.scWide });
 }
+
+/** 스코어카드 글자 크기 단계를 폰에 기억한다(저장이 막힌 브라우저면 기본 크기). 방이나 저녁이 바뀌어도 그 폰의 크기는 같다. */
+const ZOOM_KEY = 'gambit.scZoom';
+function loadZoom() {
+  try { const z = Number(localStorage.getItem(ZOOM_KEY)); return Number.isInteger(z) && z >= 0 && z < ZOOMS.length && localStorage.getItem(ZOOM_KEY) !== null ? z : ZOOM_DEFAULT; } catch { return ZOOM_DEFAULT; }
+}
+function saveZoom(z) { try { localStorage.setItem(ZOOM_KEY, String(z)); } catch { /* 저장이 막힌 브라우저 */ } }
 
 /**
  * 게임 설명: 요약, 규칙 목록, 예시(있는 게임만). 규칙 안내 화면과 게임 중의 "게임 설명"이 같이 쓴다.
@@ -283,9 +293,12 @@ app.addEventListener('click', (ev) => {
   const kind = act.getAttribute('data-act');
   if (kind === 'ready') { const mine = session.pub.roster.find((r) => r.id === session.uid); session.send('ready', { on: !(mine && mine.ready) }); }
   if (kind === 'rulesOk' && session.pub.rules) session.send('rulesOk', { on: !session.pub.rules.ok.includes(session.uid) });
-  if (kind === 'sc-page') ui.scPage = Number(act.getAttribute('data-p')) || 0;
-  if (kind === 'sc-close') ui.scHide = session.pub && session.pub.eve ? session.pub.eve.n : null;
-  if (kind === 'sc-open') { ui.scHide = null; ui.scPage = 0; }
+  if (kind === 'sc-page') { ui.scPage = Number(act.getAttribute('data-p')) || 0; ui.scWide = false; }
+  if (kind === 'sc-close') { ui.scHide = session.pub && session.pub.eve ? cardKey(session.pub.eve.card) : null; ui.scWide = false; }
+  if (kind === 'sc-open') { ui.scHide = null; ui.scPage = 0; ui.scWide = false; }
+  if (kind === 'sc-zoom') { ui.scZoom = Math.min(Math.max(ui.scZoom + (Number(act.getAttribute('data-d')) || 0), 0), ZOOMS.length - 1); saveZoom(ui.scZoom); }
+  if (kind === 'sc-wide') ui.scWide = true;                           // 사람별 표를 가로로 크게(화면 전체를 덮음)
+  if (kind === 'sc-wide-close') ui.scWide = false;                    // 그 화면 아무 데나 누르면 닫힌다
   if (kind === 'sheet') ui.sheet = true;
   if (kind === 'sheet-close') ui.sheet = false;
   if (kind === 'more') ui.more = !ui.more;
