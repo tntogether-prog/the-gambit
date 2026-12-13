@@ -23,7 +23,7 @@ const base = `http://127.0.0.1:${relay.port}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
 const errors = [];
 const watch = (page, tag) => { page.on('pageerror', (e) => errors.push(`${tag}: ${e.message}`)); page.on('console', (m) => { if (m.type() === 'error') errors.push(`${tag} console: ${m.text()}`); }); };
-const NAMES = ['가온', '나래', '다온', '라온', '마루', '바다'];
+const NAMES = ['가온', '나래', '다온', '라온', '마루', '바다', '사랑', '아라', '자람', '차오름', '하늘', '한결', '솔빛', '은별', '여름', '봄비', '새벽', '노을', '이슬', '보라'];   // 앞의 여섯은 예전부터 쓰던 이름. 여럿이 하는 게임(평균의 3분의 2)을 위해 스무 명까지 늘림
 
 /** 방 하나를 열고 폰 n대를 넣은 뒤 게임을 시작한다. */
 async function open(title, n) {
@@ -1623,6 +1623,60 @@ const SCENES = {
     await confirm(1);
     await host.waitForSelector('.result');
     await snap(tag, '11-result', room, [phoneOf(1), phoneOf(0)]);
+  },
+
+  // 평균의 3분의 2: 17명. 첫 판 앞 → 내는 중(아홉 명이 확정) → 공개 → 둘째 판(지난 판 분포와 내 기록) → 결과(전체 공개 표)
+  async 'two-thirds'() {
+    const n = 17;
+    const room = await open('평균의 3분의 2', n);
+    const { host, phones } = room;
+    const tag = 'two-thirds';
+    await snap(tag, '0-rules', room, [0]);
+    await host.click('button:has-text("지금 시작")');
+    await until(host, () => window.__engine.s.phase === 'play');
+    await snap(tag, '1-before-first', room, [0]);
+    const pickPhase = (r) => until(host, (k) => { const g = window.__engine.s.game; return g && g.st.phase === 'pick' && g.st.round === k; }, r);
+    /** 폰의 숫자판으로 적고 확정한다(사람이 누르는 것과 같은 버튼). */
+    const type = async (i, x, confirm = true) => {
+      for (const d of String(x)) await phones[i].click(`.keypad .key:text-is("${d}")`);
+      if (confirm) await phones[i].click('button:has-text("이 숫자로 확정")');
+    };
+    const firstPicks = [33, 22, 50, 15, 40, 27, 33, 18, 60, 30, 25, 33, 45, 20, 10, 35, 28];
+    await pickPhase(1);
+    for (let i = 2; i < 11; i++) await type(i, firstPicks[i]);
+    await type(1, 42, false);                                                   // 나래는 적기만 하고 아직 확정하지 않음
+    await until(host, () => Object.keys(window.__engine.s.game.st.picks).length === 9);
+    await snap(tag, '2-pick', room, [0, 1, 2]);
+    await phones[1].click('button:has-text("이 숫자로 확정")');
+    for (const i of [0, ...Array.from({ length: n - 11 }, (_, k) => 11 + k)]) await type(i, firstPicks[i]);
+    await until(host, () => window.__engine.s.game.st.phase === 'show');
+    await snap(tag, '3-show', room, [0, 1]);
+    await pickPhase(2);
+    for (let i = 3; i < n; i++) await type(i, [14, 20, 22, 18, 25, 16, 21, 19, 12, 30, 17, 23, 20, 15][i - 3]);
+    await until(host, (k) => Object.keys(window.__engine.s.game.st.picks).length === k, n - 3);
+    await snap(tag, '4-pick2', room, [0, 3]);
+    // 남은 판은 기다리는 시간만 줄여 빨리 돌린다. 판마다 두 명은 안 낸다(안 낸 판은 차이 101)
+    await host.evaluate(() => { window.__engine.s.game.st.cfg.showMs = 900; window.__engine.s.game.st.cfg.countMs = 300; });
+    await host.click('button:has-text("이 판 지금 공개")');
+    await host.click('.controls.ask button.danger', { timeout: 3000 }).catch(() => {});
+    const rng = makeRng(5);
+    for (let r = 3; r <= 8; r++) {
+      await pickPhase(r);
+      const g = await st(host);
+      const last = g.hist[g.hist.length - 1];
+      const t = last.n ? (2 * last.sum) / (3 * last.n) : 20;
+      let sent = 0;
+      for (let i = 0; i < n; i++) {
+        if (i === r || i === r + 5) continue;
+        const x = Math.max(0, Math.min(100, Math.round(t * (0.55 + rng.next() * 0.5))));
+        await phones[i].evaluate((a) => window.__session.sendGame(a), { t: 'pick', r, x });
+        sent++;
+      }
+      await until(host, (k) => Object.keys(window.__engine.s.game.st.picks).length === k, sent);   // 낸 것이 다 들어온 뒤에 마감을 당긴다(먼저 당기면 늦은 입력이 된다)
+      await hurry(host, 100000);
+    }
+    await host.waitForSelector('.result');
+    await snap(tag, '5-result', room, [0, 1]);
   },
 };
 

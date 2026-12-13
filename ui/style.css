@@ -1112,3 +1112,58 @@ body.phone .sc-foot { padding: .5em .7em; }
 .roster-head .sc-open + .btn { margin-left: 0; }
 .panel .sc-open { margin-top: .2em; }
 @media (max-width: 760px) { body.host .sc-awards { grid-template-columns: repeat(2, minmax(0, 1fr)); } body.host .sc-foot .hint { display: none; } }
+
+/* ───── 평균의 3분의 2 (games/two-thirds.*) ───── */
+.tt-stage { min-height: 8em; justify-content: center; }
+.tt-clock { font-size: 2.4em; font-weight: 800; line-height: 1.1; }
+.tt-sum { font-size: 1.1em; } .tt-sum b { color: var(--amber); font-size: 1.25em; }
+.tt-prev { margin-top: .7em; } .tt-prev .hint b { color: var(--amber); }
+/* 0~100 수직선. 점은 같은 숫자끼리 위로 쌓고, 평균은 점선(이름표는 선 안쪽 위), 목표는 굵은 노란 선(이름표는 선 위 바깥). */
+.tt-line { position: relative; padding: 1.9em .7em 0; }
+.tt-track { position: relative; height: 7.5em; border-bottom: 2px solid var(--line); }
+.tt-line.small .tt-track { height: 4.4em; }
+.tt-col { position: absolute; bottom: 0; transform: translateX(-50%); display: flex; flex-direction: column-reverse; align-items: center; gap: .12em; padding-bottom: .15em; }
+.tt-dot { display: block; width: .8em; height: .8em; border-radius: 50%; background: var(--blue); }
+.tt-line.small .tt-dot { width: .62em; height: .62em; }
+.tt-dot.me { background: var(--mint); box-shadow: 0 0 0 2px #fff; }
+.tt-many { font-size: .7em; line-height: 1; }
+.tt-avg, .tt-target { position: absolute; top: 0; bottom: 0; width: 0; }
+.tt-avg { border-left: 2px dashed var(--dim); }
+.tt-target { border-left: 3px solid var(--amber); top: -.4em; }
+.tt-avg em, .tt-target em { position: absolute; white-space: nowrap; font-style: normal; border-radius: .3em; padding: 0 .35em; }
+.tt-avg em { top: 0; left: .25em; font-size: .72em; color: var(--dim); background: color-mix(in srgb, var(--panel) 85%, transparent); }
+.tt-avg.flip em { left: auto; right: .25em; }
+.tt-target em { bottom: 100%; transform: translateX(-50%); font-size: .82em; font-weight: 800; background: var(--amber); color: #1c1300; }
+.tt-target.lo em { transform: translateX(-.2em); }
+.tt-ticks { position: relative; height: 1.3em; }
+.tt-tick { position: absolute; top: .1em; transform: translateX(-50%); font-size: .7em; color: var(--dim); }
+.tt-hide { display: none; }
+/* 공용 화면의 공개 장면은 TV로 멀리서 보므로 수직선과 점을 크게 */
+body.host .tt-reveal .tt-line:not(.small) .tt-track { height: 13em; }
+body.host .tt-reveal .tt-line:not(.small) .tt-dot { width: 1.05em; height: 1.05em; }
+body.host .tt-reveal .tt-line:not(.small) .tt-tick { font-size: .85em; }
+.tt-near { color: var(--dim); } .tt-near b { color: var(--mint); font-size: 1.2em; }
+/* 이름과 상태: 두 줄로 */
+.tt-players { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25em .35em; }
+.tt-players li { display: flex; align-items: center; gap: .3em; padding: .25em .5em; background: var(--panel); border-radius: .5em; font-size: .9em; }
+.tt-players .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tt-players li.me { outline: 1px solid var(--blue); } .tt-players li.gone { opacity: .5; }
+/* 폰 */
+.tt-entry .btn { white-space: nowrap; }
+.tt-done { gap: .2em; } .tt-big { font-size: 3em; font-weight: 800; line-height: 1.1; color: var(--blue); }
+.tt-mine { gap: .3em; } .tt-total { font-size: 1.25em; color: var(--amber); }
+.tt-hist { display: flex; flex-direction: column; gap: .15em; font-size: .9em; }
+.tt-hist li { display: flex; gap: .7em; } .tt-hist li > span:nth-child(2) { flex: 1; } .tt-d { color: var(--dim); font-variant-numeric: tabular-nums; }
+.tt-reveal { gap: .4em; }
+/* 끝난 뒤의 표 */
+.final.g-two-thirds { font-size: .76em; }
+.tt-final-last .tt-line { padding-top: 1.7em; }
+.tt-scroll { overflow-x: auto; }
+.tt-final { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; line-height: 1.25; }
+.tt-final th, .tt-final td { padding: .1em .35em; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.tt-final thead th { color: var(--dim); font-weight: 600; } .tt-final tr > th:first-child { text-align: left; font-weight: 600; max-width: 8em; overflow: hidden; text-overflow: ellipsis; }
+.tt-final td.win { color: #04170f; background: var(--mint); font-weight: 700; } .tt-final tr.me th { color: var(--blue); }
+/* 규칙 안내의 움직이는 예시 */
+.tt-demo-head { font-weight: 700; } .tt-demo-head b { color: var(--amber); }
+.tt-demo-d { display: flex; justify-content: space-around; } .tt-demo-d .me { color: var(--mint); }
+.tt-demo-sum { font-size: 1.35em; text-align: center; } .tt-demo-sum b { color: var(--amber); }
