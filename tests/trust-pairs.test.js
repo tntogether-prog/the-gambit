@@ -433,3 +433,53 @@ test('협력과 배신: 검수 G-1213-231800 C — 판 도중 빠짐으로 낼 �
     assert.equal(g.st.phase, 'show');
   }
 });
+
+test('협력과 배신: 재검수 G-1214-001441 B2 — 짝 번호가 없는 옛 상태에서 판 도중 빼도 남은 짝의 기호가 그대로다(저장·복원 포함)', () => {
+  const { st, act, open } = game(9);
+  const t = open();
+  delete st.pno;                                                            // 12.13-17 전에 열린 판을 흉내 낸다
+  const old = JSON.parse(JSON.stringify(st));
+  const before = old.pairs.map((p) => p.slice());
+  const st2 = JSON.parse(JSON.stringify(old));
+  const act2 = (pid, a, now) => tp.applyAction(st2, pid, a, { now });
+  assert.equal(act2(HOST, { t: 'quit', pid: st2.pids[before[0][0]] }, t - 5000).ok, true);
+  const st3 = JSON.parse(JSON.stringify(st2));                              // 빼고 나서 다시 복원
+  for (const s of [st2, st3]) {
+    const v = tp.publicView(s);
+    assert.deepEqual(v.pnos, before.slice(1).map((_, k) => k + 2), '앞 짝을 빼도 남은 짝은 2, 3, 4…');
+    assert.equal(tp.playerView(s, s.pids[before[1][0]]).pair.no, 2);
+  }
+  void act; void st;
+});
+
+test('협력과 배신: 재검수 G-1214-001441 A2·C2 — 마지막 판 쉼 문구, 짝이 모두 취소되고 최소 대기가 있을 때 공용 화면', () => {
+  const x = (me) => ({ now: T0, me, local: {}, busy: false });
+  {
+    const { st, open, round } = game(9, { rounds: 2 });
+    open();
+    const r1 = st.pids[st.rest[0]];
+    assert.match(view.phoneHtml(clone(tp.publicView(st)), clone(tp.playerView(st, r1)), x(r1)), /다음 판까지 기다려 주세요/);
+    round(() => 'C');
+    open();
+    const r2 = st.pids[st.rest[0]];
+    const ph = view.phoneHtml(clone(tp.publicView(st)), clone(tp.playerView(st, r2)), x(r2));
+    assert.match(ph, /이번 판이 끝나면 최종 결과가 나옵니다/);
+    assert.doesNotMatch(ph, /새 짝을 만납니다/);
+  }
+  {
+    const { st, act, open } = game(8, { minPickMs: 60000 });
+    const t = open();
+    assert.match(view.publicHtml(clone(tp.publicView(st)), x(null)), /모두 내도 60초가 지나야 공개합니다/);
+    for (const p of st.pairs.slice()) assert.equal(act(HOST, { t: 'quit', pid: st.pids[p[0]] }, t - 85000).ok, true);
+    assert.equal(st.phase, 'pick', '최소 대기 60초까지는 기다린다');
+    const pub = view.publicHtml(clone(tp.publicView(st)), x(null));
+    assert.match(pub, /모든 짝이 취소됐습니다/);
+    assert.doesNotMatch(pub, /낸 사람 0 \/ 0/);
+    assert.doesNotMatch(pub, /바로 공개/);
+  }
+  {
+    const { st, open } = game(8);
+    open();
+    assert.match(view.publicHtml(clone(tp.publicView(st)), x(null)), /모두 내면 바로 공개합니다/);
+  }
+});
