@@ -12,24 +12,34 @@
        공용 화면 대기실에 붙이면 이 쪽은 지운다. -->
   <div id="app"></div>
   <script type="module">
-    import { defaultPlan, setRounds, setRevive, adjustEntry, setKind } from './core/day-plan.js';
+    // 시안 쪽: 계산(core/day-plan.js)이 돌려준 "말이 되는 틀"만 들고 있는다. 막히면 앞의 틀 그대로 + 까닭(blocked)을 아래 줄에,
+    // 함께 바뀐 것(notice)은 노랑으로 보인다(GPT 검수 G-1214-044102 1번: 실패한 틀을 들고 있다가 화면이 멈추던 것).
+    import { defaultPlan, setRounds, setRevive, adjustEntry, setKind, MIN_PLAYERS, MAX_PLAYERS } from './core/day-plan.js';
     import { planHtml } from './ui/plan-view.js';
     const q = new URLSearchParams(location.search);
-    const n = Number(q.get('n')) || 17;
+    let msg = '', note = '';
+    // 주소의 ?n=이 5~20 정수가 아니면 17명으로 보이고 알린다(GPT 검수 4번)
+    let n = Number(q.get('n') || 17);
+    if (!Number.isInteger(n) || n < MIN_PLAYERS || n > MAX_PLAYERS) { note = `참가 인원은 ${MIN_PLAYERS}~${MAX_PLAYERS}명입니다. 17명으로 보여 드립니다.`; n = 17; }
     let plan = defaultPlan(n);
-    let msg = '';
     const app = document.getElementById('app');
-    const draw = () => { app.innerHTML = planHtml(plan, { msg }); };
+    const draw = () => { app.innerHTML = planHtml(plan, { msg, note, actions: false }); };
+    const take = (next) => {
+      msg = next.blocked || '';
+      note = next.notice || '';
+      if (next.ok && Array.isArray(next.entries)) plan = next;               // 말이 되는 틀만 들고 있는다
+      else msg = next.reason || '바꿀 수 없습니다.';
+    };
     app.addEventListener('click', (ev) => {
       const b = ev.target.closest('[data-act]');
       if (!b || b.disabled) return;
-      const d = Number(b.dataset.d);
-      msg = '';
-      if (b.dataset.act === 'plan-rounds') plan = setRounds(plan, plan.R + d);
-      if (b.dataset.act === 'plan-revive') { const a = Number(b.dataset.after); plan = setRevive(plan, a ? { after: a, count: plan.revive ? plan.revive.count : 1 } : null); }
-      if (b.dataset.act === 'plan-revive-count') plan = setRevive(plan, { ...plan.revive, count: plan.revive.count + d });
-      if (b.dataset.act === 'plan-entry') { const next = adjustEntry(plan, Number(b.dataset.r), d); msg = next.blocked || ''; plan = next; }
-      if (b.dataset.act === 'plan-kind') { const r = Number(b.dataset.r); const next = setKind(plan, r, plan.kinds[r - 1] === 'prison' ? 'death' : 'prison'); msg = next.blocked || ''; plan = next; }
+      const d = Number(b.dataset.d), r = Number(b.dataset.r);
+      const act = b.dataset.act;
+      if (act === 'plan-rounds') take(setRounds(plan, plan.R + d));
+      if (act === 'plan-revive') { const a = Number(b.dataset.after); take(setRevive(plan, a ? { after: a, count: plan.revive ? plan.revive.count : 1 } : null)); }
+      if (act === 'plan-revive-count') take(setRevive(plan, { ...plan.revive, count: plan.revive.count + d }));
+      if (act === 'plan-entry') take(adjustEntry(plan, r, d));
+      if (act === 'plan-kind') take(setKind(plan, r, plan.kinds[r - 1] === 'prison' ? 'death' : 'prison'));
       draw();
     });
     window.__plan = () => plan;
