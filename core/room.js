@@ -55,6 +55,25 @@ export async function claimHost(conn, code, { grantMs, label = '' }) {
   return { until };
 }
 
+/**
+ * 방 이어받기(관리자 화면의 "이 기기에서 다시 열기", 질문 47-아). 이 접속자를 그 방의 호스트로 바꾼다.
+ * 서버 규칙(rules/database.rules.json의 rooms/$code/meta/hostUid/.write)은 관리자가 이 방과 이 방의 세대(만든 시각)를 적어 만든 코드로
+ * 사용 기간을 받은 기기에게, 호스트 칸 하나만, 한 번만 바꾸게 한다(ChatGPT 검수 G-1213-205027-2의 R1).
+ * "한 번"은 같은 쓰기에서 그 코드에 took(이어받은 때)을 처음 적는 것으로 센다. 그래서 두 곳을 한꺼번에 쓴다(둘 다 되거나 둘 다 안 된다).
+ * 이미 이 접속자가 호스트인 방이면 아무것도 쓰지 않는다(새로고침 등으로 다시 불려도 이미 쓴 took 때문에 거절되지 않게).
+ * 돌려주는 것: 'mine'(이미 내 방) | 'took'(이어받음). 규칙이 거절하면 PERMISSION_DENIED 오류가 그대로 올라간다.
+ */
+export async function takeRoom(conn, code) {
+  let host = null;
+  try { host = await conn.get(`${P.meta(code)}/hostUid`); } catch (err) { if (!isDenied(err)) throw err; }   // 남의 방은 그 기기의 사용 기간이 끝났으면 못 읽는다. 그때는 그냥 이어받기를 해 본다
+  if (host === conn.uid) return 'mine';
+  const grant = await conn.get(L.host(conn.uid));
+  const gcode = grant && typeof grant.code === 'string' ? grant.code : null;
+  if (!gcode) throw Object.assign(new Error('이어받을 코드가 없습니다'), { code: 'PERMISSION_DENIED' });
+  await conn.update({ [`${P.meta(code)}/hostUid`]: conn.uid, [`${L.code(gcode)}/took`]: SERVER_TS });
+  return 'took';
+}
+
 // ----- 관리자 화면의 방 목록과 오래된 방 정리 (2026-12-12, 질문 47) -----
 // 서버에는 공용 화면이 연 방이 쌓인다(새로 열 때마다 방이 하나씩 생긴다). Firebase 무료 요금제에는 서버가 혼자 도는 기능이 없어서,
 // 관리자 화면을 열 때(그리고 열어 둔 동안 몇 분마다) 오래된 방을 지운다. "오래됐다"는 방을 만든 때가 아니라
@@ -139,6 +158,52 @@ export async function sweepRooms(conn, codes, stillStale) {
     return r.committed && saw ? code : null;
   }));
   return done.filter((d) => d.status === 'fulfilled' && d.value).map((d) => d.value);
+}
+
+/**
+ * 손으로 지우기의 비교 기준(ChatGPT 재검수 G-1213-205027의 B2-3). 확인 줄을 띄울 때 본 방과 "지우기"를 누를 때의 방이 같은지 가른다.
+ *   createdAt·hostUid: 방의 세대와 주인. 지워졌다가 같은 코드로 새로 생겼거나 다른 기기가 이어받았으면 바뀐다
+ *   sid·lockAt: 공용 화면 창이 그 방을 연 표식(host/lock). 다른 창이 그 방을 새로 열면 바뀐다
+ *   live: 그때 켜져 있다고 보았는지(roomLive). 꺼진 방으로 보고 경고 없이 연 확인 줄인데 그사이 켜졌으면 다르다고 본다
+ * "아직 쓰는 중" 시각(beat.at)은 켜져 있는 방에서 5분마다 바뀌므로 그대로 비교하지 않는다. 켜져 있던 방을 경고를 보고 지우는 결정은 그대로 둔다.
+ */
+export function roomMark(code, room, hosts, now, liveMs) {
+  if (!room || typeof room !== 'object') return null;
+  const info = roomInfo(code, room);
+  const lock = room.host && typeof room.host === 'object' && room.host.lock && typeof room.host.lock === 'object' ? room.host.lock : {};
+  return { createdAt: info.createdAt, hostUid: info.hostUid, sid: typeof lock.sid === 'string' ? lock.sid : null,
+    lockAt: typeof lock.at === 'number' ? lock.at : null, live: roomLive(info, hosts, now, liveMs) };
+}
+
+/** 확인 줄을 띄울 때 본 것(seen)과 지금(cur)이 같은 방, 같은 상태인지. seen.live가 true였으면(경고를 보았으면) 켜짐은 비교하지 않는다. */
+export function sameMark(seen, cur) {
+  if (!seen || !cur) return false;
+  if (seen.createdAt !== cur.createdAt || seen.hostUid !== cur.hostUid || seen.sid !== cur.sid || seen.lockAt !== cur.lockAt) return false;
+  return seen.live || !cur.live;
+}
+
+/**
+ * 손으로 지우기(B2-3). 트랜잭션으로 서버의 지금 방을 다시 읽어, 확인 줄을 띄울 때 본 것(seen)과 같을 때만 지운다.
+ * 다르면 지우지 않고 지금 모습(mark)을 돌려준다. 관리자 화면은 그걸로 그 줄과 확인 줄을 다시 그린다(새 경고).
+ * seen이 null이면(확인 줄을 띄울 때 서버를 읽지 못해 "확인하지 못했습니다" 경고를 보았으면) 비교 없이 지운다.
+ * markOf(room): 지금 방의 비교 기준. 허락 기록과 시각은 관리자 화면이 그 순간의 것을 넣는다.
+ * 돌려주는 것: { done: true }(지웠거나 이미 없었음, gone: 이미 없었으면 true) | { done: false, mark, info }(바뀌어서 멈춤. info는 그 방의 지금 roomInfo)
+ */
+export async function dropRoomIfSame(conn, code, seen, markOf) {
+  let changed = null;                                  // 마지막으로 판단한 때 바뀌었다고 본 지금 모습(트랜잭션은 다시 불릴 수 있어 매번 새로 적는다)
+  let saw = false;
+  const r = await conn.transaction(P.room(code), (cur) => {
+    changed = null;
+    saw = cur !== null;
+    if (cur === null) return null;                     // 받아 둔 값이 없거나 이미 없다: null을 쓰면 서버가 진짜 값과 비교하고, 다르면 진짜 값으로 다시 부른다
+    if (seen === null) return null;
+    const mark = markOf(cur);
+    if (sameMark(seen, mark)) return null;
+    changed = { mark, info: roomInfo(code, cur) };
+    return undefined;                                  // 그만둔다(쓰지 않는다)
+  });
+  if (r.committed) return { done: true, gone: !saw };
+  return { done: false, mark: changed ? changed.mark : null, info: changed ? changed.info : null };
 }
 
 /**

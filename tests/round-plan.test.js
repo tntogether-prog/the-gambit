@@ -141,3 +141,53 @@ test('라운드 계획(ㄴ단계): 탈주로 3명이 남으면 준결승(꼴찌 
   // 감옥동 저녁에서 4명이 남으면(탈주) 아직 길이 없다: QUESTIONS 54-마로 여쭘
   assert.equal(planEvening({ n: 4, mode: 'P', p: 5 }).ok, false);
 });
+
+test('라운드 계획: 범위 밖 입력은 까닭과 함께 거절한다(아스트라 G-1214-023059 R1)', () => {
+  // 2.5명 부활전, 21명 계획, 살아 있는 사람 + 떨어진 사람이 20명을 넘는 경우 같은 말이 안 되는 계획을 내지 않는다
+  for (const bad of [
+    { n: 2, mode: 'G', revive: true, p: 2.5 },
+    { n: 21, mode: 'P' },
+    { n: 15, mode: 'P', p: 6 },
+    { n: 10, mode: 'D', p: -1 },
+    { n: 10, mode: 'D', elapsedMin: -5 },
+    { n: 10, mode: 'D', R: 1.5 },
+    { n: 10, mode: 'D', spread: -1 },
+  ]) {
+    const r = planEvening(bad);
+    assert.equal(r.ok, false, JSON.stringify(bad));
+    assert.ok(r.reason && r.reason.length > 5, JSON.stringify(bad));
+    assert.equal(r.pick, null);
+  }
+  // 경계 안은 그대로 된다: 20명, 살아 있는 사람 + 떨어진 사람 = 20명
+  assert.equal(planEvening({ n: 20, mode: 'P' }).ok, true);
+  assert.equal(planEvening({ n: 14, mode: 'P', p: 6 }).ok, true);
+});
+
+test('라운드 계획: spread를 주면 같은 라운드 수 안에서 탈락 매치 인원을 고르게 나눈다(QUESTIONS 54-다, 기본은 꺼짐)', () => {
+  // 아스트라 G-1214-023059 "54-다 분산 실험": 17명 P, spread 7초 → 4라운드 그대로, 감옥동 4·4·4·3명, 기준 81분 49초(41초 더)
+  const base = planEvening({ n: 17, mode: 'P' });
+  const even = planEvening({ n: 17, mode: 'P', spread: 7 });
+  const prisons = (o) => o.pick.steps.filter((s) => s.kind === 'round').map((s) => s.m);
+  assert.deepEqual(prisons(base), [3, 3, 3, 6]);
+  assert.deepEqual(prisons(even), [4, 4, 4, 3]);
+  assert.equal(even.pick.R, 4);
+  assert.equal(Math.round(base.pick.sec[1]), 81 * 60 + 8);
+  assert.equal(Math.round(even.pick.sec[1]), 81 * 60 + 49);
+  // 실제 예상 시간에는 무게를 더하지 않는다(보여 주는 분은 원래 시간)
+  assert.deepEqual(even.pick.min, [61, 82, 122]);
+  // 5~20명 P(부활 켬·끔): 목표 시간 안에 드는 계획 수는 같고(25), 마지막 감옥동이 5명 이상인 계획은 14 → 8
+  const count = (sp) => {
+    let inTarget = 0, bigLast = 0;
+    for (let n = 5; n <= 20; n++) for (const revive of [false, true]) {
+      const r = planEvening({ n, mode: 'P', revive, spread: sp });
+      if (!r.ok) continue;
+      const m = r.pick.sec[1] / 60;
+      if (m >= 60 && m <= 90) inTarget++;
+      const rounds = r.pick.steps.filter((s) => s.kind === 'round');
+      if (rounds[rounds.length - 1].m >= 5) bigLast++;
+    }
+    return [inTarget, bigLast];
+  };
+  assert.deepEqual(count(0), [25, 14]);
+  assert.deepEqual(count(7), [25, 8]);
+});
