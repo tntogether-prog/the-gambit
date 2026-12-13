@@ -631,3 +631,83 @@ test('잠금 없는 시험 서버에서는 허락 끝 시각을 보내지 않고
   assert.deepEqual(w.mismatches(), []);
 });
 
+
+// ───── ChatGPT 일시정지 경계 4차(G-1213-222929-3) ─────
+
+test('4차 ①a: 일시정지를 누르고 멈추기 전(0.1초 뒤)에 자리 비움이나 대신 진행이 와도, 마감 0.09초 전에 들어온 정답은 그대로 정답이다', async () => {
+  for (const [after, hostMs, cmd] of [[0, 10, 'away'], [100, 10, 'away'], [0, 150, 'away'], [100, 150, 'away'], [0, 150, 'force'], [100, 10, 'force']]) {
+    const w = await open(91, 2, fixed(91));
+    startGame(w, 'square-count');
+    const st = await untilQuestion(w);
+    const D = st.q.deadline;
+    slowHost(w, hostMs);
+    await untilSent(w, D - 90);
+    w.phone('U01').session.sendGame({ t: 'answer', q: st.qi, n: st.q.answer });
+    const P = D + after;
+    await untilHost(w, P);
+    assert.equal(w.cmd('game.pause').ok, true);
+    await untilHost(w, P + 100);
+    const r = cmd === 'away' ? w.cmd('game.away', { uid: 'U02', on: true }) : w.cmd('game.force');
+    assert.equal(r.error, '일시정지 중입니다', `멈추는 중에는 공용 화면 버튼(${cmd})을 받지 않는다`);
+    await w.idle(2200);
+    const a = lastAction(w, 'U01');
+    assert.ok(a, '정답이 처리됐다');
+    assert.equal(a.now, a.at, `판정 시각이 들어온 시각 그대로(P=D+${after}, 편도 ${hostMs}, ${cmd})`);
+    assert.equal(a.ok, true);
+    assert.equal(w.s.game.st.score[w.s.game.st.who.U01], 1, '1점');
+    // 멈춘 뒤에도 버튼은 받지 않고 게임 시계도 그대로다
+    assert.ok(w.s.paused);
+    const lastAt = w.s.lastAt;
+    for (const [t, p] of [['game.force', {}], ['game.away', { uid: 'U02', on: true }], ['game.drop', { uid: 'U02' }]]) assert.equal(w.cmd(t, p).ok, false, `${t}는 멈춘 동안 거절`);
+    assert.equal(w.s.lastAt, lastAt, '거절한 버튼이 게임 시계를 당기지 않는다');
+  }
+});
+
+test('4차 ②a: 일시정지를 아홉 번 한 뒤에 첫 일시정지 중에 들어온 정답이 도착해도 거절한다(버린 오래된 구간)', async () => {
+  const w = await open(94, 2, fixed(94));
+  startGame(w, 'square-count');
+  const st = await untilQuestion(w);
+  await w.idle(3 * SEC);
+  slowHost(w, 6500);                                          // 일부러 크게 늦춘 조건(GPT 재현과 같음)
+  const P = w.hostConn.serverNow();
+  for (let i = 0; i < 9; i++) {
+    await untilHost(w, P + i * 600);
+    assert.equal(w.cmd('game.pause').ok, true);
+    if (i === 0) { await untilSent(w, P + 70); w.phone('U01').session.sendGame({ t: 'answer', q: st.qi, n: st.q.answer }); }
+    await untilHost(w, P + i * 600 + 500);
+    assert.ok(w.s.paused, `${i + 1}번째 일시정지가 걸렸다`);
+    assert.equal(w.cmd('game.resume').ok, true);
+  }
+  assert.equal(lastAction(w, 'U01'), undefined, '아홉 번째 재개 때까지 정답이 도착하지 않았다');
+  assert.equal(w.s.game.pauses.length, 8, '구간은 여덟 개만 남긴다');
+  assert.ok(w.s.game.pauseFloor > P, '버린 구간의 마지막 재개 시각을 기억한다');
+  await w.idle(20 * SEC);
+  assert.equal(w.phone('U01').session.lastAck.msg, '일시정지 중입니다');
+  assert.equal(lastAction(w, 'U01'), undefined, '게임에는 넘기지 않았다');
+  assert.equal(w.s.game.st.score[w.s.game.st.who.U01], 0);
+});
+
+test('4차 R4a: 끊기기 전 연결의 확인이 늦게 거절로 끝나도, 다시 붙은 연결에서 방이 열려 있으면 폰을 닫지 않는다', async () => {
+  const w = await open(93, 1);
+  const { s, phone, until } = await phoneWithUntil(w, 'U01', 2 * MIN);
+  const real = phone.conn.get.bind(phone.conn);
+  let rejectOld = null;
+  phone.conn.get = (path) => {                                // 끝 시각 확인의 첫 get은 답을 붙잡아 둔다(이전 연결의 늦은 답)
+    if (!path.endsWith('/meta')) return real(path);
+    phone.conn.get = real;
+    return new Promise((_, reject) => { rejectOld = reject; });
+  };
+  await w.idle(2 * MIN + 2 * SEC);                            // 끝 시각 + 1초: 확인을 시작한다
+  assert.ok(rejectOld, '확인을 시작했다');
+  assert.equal(s.endPending, true);
+  phone.conn.setOffline(true);
+  await w.idle(1 * SEC);
+  w.hub.seed('hosts/HOSTUID/until', until + 60 * MIN);       // 그사이 사용 기간이 이어졌다
+  phone.conn.setOffline(false);
+  await w.idle(1500);                                         // 다시 붙은 연결에서 새로 확인 → 열려 있음
+  assert.equal(s.closed, null);
+  assert.equal(s.endPending, false, '새 연결의 확인으로 열려 있음을 알았다');
+  rejectOld(Object.assign(new Error('PERMISSION_DENIED: 시험'), { code: 'PERMISSION_DENIED' }));
+  await w.idle(1 * SEC);
+  assert.equal(s.closed, null, '이전 연결의 늦은 거절로 닫히지 않는다');
+});

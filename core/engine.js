@@ -659,7 +659,11 @@ export class HostEngine {
         this.logic().shiftTime(draft, gap);
         this.note({ k: 'shift', ms: gap, now: ctx.now });
         // 멈춰 있던 구간을 게임에 남긴다(기록에 저장됨). 그 구간에 서버에 들어온 입력은 재개 뒤에 늦게 도착해도 거절한다(재검수 3차 ②).
-        s.game.pauses = [...(s.game.pauses || []), { a: s.paused.at, b: ctx.now }].slice(-PAUSE_KEEP);
+        const spans = [...(s.game.pauses || []), { a: s.paused.at, b: ctx.now }];
+        // 오래된 구간은 버리되, 버린 구간 가운데 마지막 재개 시각(pauseFloor)보다 이른 입력은 받지 않는다. 버린 구간 안에 들어온
+        // 입력이 아주 늦게 도착해도 정답이 되지 않게(ChatGPT 4차 ②a: 9번째 재개 뒤에 첫 일시정지 중의 정답이 도착한 경우)
+        if (spans.length > PAUSE_KEEP) s.game.pauseFloor = spans[spans.length - PAUSE_KEEP - 1].b;
+        s.game.pauses = spans.slice(-PAUSE_KEEP);
         s.game.st = draft; s.paused = null;
         return ok();
       }
@@ -830,7 +834,10 @@ const HOST_QUEUED = new Set(['game.force', 'game.away', 'game.drop']);
  */
 const timerSig = (logic, st) => JSON.stringify((logic.timers(st) || []).map((t) => t.id));
 
-/** 게임마다 남겨 두는 지난 일시정지 구간의 수. 이보다 오래된 구간에 들어온 입력이 이제 와서 도착할 일은 없다. */
+/**
+ * 게임마다 남겨 두는 지난 일시정지 구간의 수. 이보다 오래된 구간은 버리고, 버린 구간의 마지막 재개 시각(s.game.pauseFloor)보다
+ * 이른 입력은 모두 받지 않는다(그만큼 늦게 도착하는 입력은 사실상 없고, 있으면 받지 않는 쪽이 안전하다).
+ */
 const PAUSE_KEEP = 8;
 
 /**
@@ -842,6 +849,7 @@ const PAUSE_KEEP = 8;
 function pausedAt(s, at) {
   if (typeof at !== 'number') return !!s.paused;
   if (s.paused && at > s.paused.at) return true;
+  if (s.game && s.game.pauseFloor && at < s.game.pauseFloor) return true;   // 버린 오래된 구간 쪽 입력(위 PAUSE_KEEP 설명)
   return ((s.game && s.game.pauses) || []).some((z) => at > z.a && at < z.b);
 }
 

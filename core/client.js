@@ -126,6 +126,9 @@ export class PlayerSession {
       return 'open';
     } catch (err) {
       if (this.closed) return 'closed';
+      // 거절도 이 연결에서 물은 것만 믿는다. 끊기기 전 연결의 늦은 거절이 다시 붙은 뒤에 오면, 새 연결에서 이미 방이 열려 있다고
+      // 확인했어도 폰을 닫아 버리기 때문이다(ChatGPT 4차 R4a). 정말 끝났으면 다시 붙을 때 하는 확인이 닫는다.
+      if (!this.online || this.connKey !== conn) return 'skip';
       if (isDenied(err)) { this.close(this.endPending ? 'ended' : 'denied'); return 'closed'; }
       return 'error';
     }
