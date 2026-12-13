@@ -80,3 +80,21 @@ export function esc(text) {
 
 /** 과반(절반 초과)이 되는 사람 수. 규칙 안내에서 이만큼 준비하면 자동으로 시작한다. */
 export const majorityOf = (n) => Math.floor(n / 2) + 1;
+
+/**
+ * 비교 후 쓰기로 하는 트랜잭션(로컬 시험 서버와 메모리 서버용. Firebase는 자체 runTransaction을 쓴다).
+ * ① 지금 값을 읽고 ② fn(지금 값)으로 새 값을 정한 뒤 ③ 서버의 값이 그사이 바뀌지 않았을 때만 쓴다. 바뀌었으면 ①부터 다시 한다.
+ * fn이 undefined를 돌려주면 쓰지 않고 끝낸다(committed: false). null을 돌려주면 지운다.
+ * 관리자 화면이 "오래된 방"이라고 판단한 뒤 지우기 전에 그 방이 다시 쓰이면, 지우지 않고 새 값으로 다시 판단하게 하려는 것이다(ChatGPT 검수 B1).
+ *   io: { get(path) → 값, cas(path, expect, value) → { ok } }   expect는 ①에서 읽은 값을 JSON 글자로 바꾼 것
+ */
+export async function casTransaction(io, path, fn, tries = 10) {
+  for (let i = 0; i < tries; i++) {
+    const cur = (await io.get(path)) ?? null;
+    const next = fn(clone(cur));
+    if (next === undefined) return { committed: false, value: cur };
+    const r = await io.cas(path, JSON.stringify(cur), clone(next));
+    if (r && r.ok) return { committed: true, value: next };
+  }
+  throw new Error('TRANSACTION_RETRIES');
+}

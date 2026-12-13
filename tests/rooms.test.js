@@ -1,65 +1,166 @@
 // 관리자 화면의 방 목록과 오래된 방 정리(질문 47) 시험.
 // - 방마다 "공용 화면이 마지막으로 켜져 있던 때"를 바르게 고르는지(새 방은 host/beat, 예전 방은 host/lock이나 만든 때)
+// - 켜져 있는지: 방마다 적는 "아직 쓰는 중"으로 본다. 같은 접속자가 연 다른 방이나 닫힌 다른 창이 서로 지우지 않는다(ChatGPT 검수 B2)
 // - 저절로 지울 방을 고를 때, 시간이 지난 방만 고르고 지금 공용 화면이 켜져 있는 방은 시간과 상관없이 남기는지
+// - 고른 뒤 지우기 전에 다시 쓰인 방은 지우지 않는지(트랜잭션으로 다시 판단. 검수 B1)
+// - 끝난 허락 기록을 지우기 전에 같은 기기가 새로 허락받으면 그 기록은 남는지, 끝나기 직전에 차지한 코드는 바로 지우지 않는지(검수 B4)
 // - 메모리 서버(규칙은 core/policy.js)에서 관리자만 방 목록을 읽고 방을 통째로 지울 수 있는지
 // 규칙 파일(rules/database.rules.json)과의 일치는 tests/rules.test.js가 본다.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { roomInfo, hostState, staleRooms, pack } from '../core/room.js';
+import { roomInfo, hostState, roomLive, roomStale, staleRooms, sweepRooms, dropEndedGrant, dropOldCode, pack, P, L } from '../core/room.js';
 import { MemoryHub } from '../core/hub-memory.js';
+import { MemoryConn } from '../core/transport-memory.js';
+import { Sim } from '../core/sim.js';
+import { drive } from './helpers/world.js';
 
 const H = 3600e3;
+const MIN = 60e3;
 const NOW = 1_800_000_000_000;
+const KEEP = 24 * H;
+const LIVE = 12 * MIN;
 
 test('방 정보: 새 방은 공용 화면이 적은 "아직 쓰는 중" 표시에서 시각·단계·게임 이름을 읽는다', () => {
   const room = {
     meta: { hostUid: 'H1', createdAt: NOW - 5 * H },
-    host: { lock: { sid: 's', at: NOW - 5 * H }, beat: { at: NOW - 10 * 60e3, phase: 'play', game: '네모 세기' }, snap: { v: 3, j: '{}' } },
+    host: { lock: { sid: 's', at: NOW - 5 * H }, beat: { at: NOW - 3 * MIN, phase: 'play', game: '네모 세기' }, snap: { v: 3, j: '{}' } },
     players: { a: { name: '가' }, b: { name: '나' }, c: { name: '다' } },
     public: pack({ phase: 'play', eve: { n: 2, out: {} } }, 3),
   };
-  const hosts = { H1: { code: 'X', until: NOW + H, on: true, room: 'ABCDE', label: '크롬 · 윈도우' } };
-  const i = roomInfo('ABCDE', room, hosts);
-  assert.equal(i.last, NOW - 10 * 60e3);
+  const i = roomInfo('ABCDE', room);
+  assert.equal(i.beatAt, NOW - 3 * MIN);
+  assert.equal(i.last, NOW - 3 * MIN);
   assert.equal(i.phase, 'play');
   assert.equal(i.game, '네모 세기');
   assert.equal(i.players, 3);
   assert.equal(i.games, 2, '탈락 기록에 남은 게임 수');
-  assert.equal(i.on, true);
-  assert.equal(i.label, '크롬 · 윈도우');
+  assert.equal(hostState('ABCDE', 'H1', { H1: { on: true, room: 'ABCDE', label: '크롬 · 윈도우' } }).label, '크롬 · 윈도우');
 });
 
 test('방 정보: 표시가 없는 예전 방은 공용 화면이 마지막으로 연 때, 그것도 없으면 만든 때를 쓴다', () => {
   const a = roomInfo('OLD01', { meta: { hostUid: 'H9', createdAt: NOW - 50 * H }, host: { lock: { at: NOW - 30 * H } }, public: pack({ phase: 'lobby' }, 1) });
   assert.equal(a.last, NOW - 30 * H);
+  assert.equal(a.beatAt, null);
   assert.equal(a.phase, 'lobby', '예전 방은 공개 상태에서 단계를 읽는다');
-  assert.equal(a.on, false, '허락 기록이 없으면 꺼진 것으로 본다');
   const b = roomInfo('OLD02', { meta: { hostUid: 'H9', createdAt: NOW - 50 * H } });
   assert.equal(b.last, NOW - 50 * H);
   assert.equal(b.phase, null);
-  const c = roomInfo('BROKE', { presence: { u: { k: { at: 1 } } } });
-  assert.equal(c.last, null, '언제 켜져 있었는지 알 수 없는 방');
+  assert.equal(roomInfo('BROKE', { presence: { u: { k: { at: 1 } } } }).last, null, '언제 켜져 있었는지 알 수 없는 방');
 });
 
-test('켜짐 표시: 같은 기기가 새 방을 열면 옛 방은 꺼진 것으로 본다', () => {
-  const hosts = { H1: { on: true, room: 'NEW01' } };
-  assert.equal(hostState('NEW01', 'H1', hosts).on, true);
-  assert.equal(hostState('OLD01', 'H1', hosts).on, false);
-  assert.equal(hostState('NEW01', 'H1', { H1: { room: 'NEW01' } }).on, false, '공용 화면이 꺼지면(on이 지워지면) 꺼진 것');
+test('켜짐(검수 B2): 방마다 적는 표시로 본다. 같은 접속자의 다른 창이 다른 방을 열거나 닫혀도 이 방은 켜져 있다', () => {
+  // 한 브라우저(접속자 H1)가 창 A에서 방 AAAAA를, 창 B에서 방 BBBBB를 열었다. 허락 기록에는 마지막에 연 BBBBB만 적혀 있고,
+  // 창 B를 닫아 "켜짐"도 지워졌다. 창 A는 여전히 AAAAA에 5분마다 표시를 적고 있다.
+  const hosts = { H1: { until: NOW + H, room: 'BBBBB' } };
+  const a = roomInfo('AAAAA', { meta: { hostUid: 'H1', createdAt: NOW - H }, host: { beat: { at: NOW - 4 * MIN, phase: 'play', game: '흑과 백' } } });
+  const b = roomInfo('BBBBB', { meta: { hostUid: 'H1', createdAt: NOW - H }, host: { beat: { at: NOW - 20 * MIN, phase: 'lobby', game: '' } } });
+  assert.equal(hostState('AAAAA', 'H1', hosts).on, false, '허락 기록만 보면 꺼진 것으로 보인다(고치기 전의 판단)');
+  assert.equal(roomLive(a, hosts, NOW, LIVE), true, '표시가 새것이면 켜져 있다');
+  assert.equal(roomLive(b, hosts, NOW, LIVE), false, '닫힌 창의 방은 표시가 끊긴 지 12분이 지나면 꺼진 것');
+  // 허락 기록에 켜짐과 이 방이 적혀 있으면(표시가 없는 예전 방이나 방금 연 방) 켜진 것으로 본다
+  assert.equal(roomLive(roomInfo('CCCCC', { meta: { hostUid: 'H2', createdAt: NOW - 30 * H } }), { H2: { on: true, room: 'CCCCC' } }, NOW, LIVE), true);
 });
 
 test('오래된 방 고르기: 시간이 지난 꺼진 방만 고르고, 켜져 있는 방은 며칠이 지나도 남긴다', () => {
-  const keep = 24 * H;
+  const hosts = { HL: { on: true, room: 'LIVE1' } };
   const infos = [
-    { code: 'LIVE1', on: true, last: NOW - 72 * H },        // 공용 화면이 켜져 있다(표시를 적지 못한 채 오래 켜져 있어도 남긴다)
-    { code: 'OLD01', on: false, last: NOW - 25 * H },
-    { code: 'EDGE1', on: false, last: NOW - 24 * H },        // 딱 24시간: 지운다
-    { code: 'FRESH', on: false, last: NOW - 23 * H },
-    { code: 'BROKE', on: false, last: null },
+    { code: 'LIVE1', hostUid: 'HL', beatAt: null, last: NOW - 72 * H },   // 허락 기록에 켜져 있다고 적혀 있다
+    { code: 'OLD01', hostUid: 'X', beatAt: NOW - 25 * H, last: NOW - 25 * H },
+    { code: 'EDGE1', hostUid: 'X', beatAt: null, last: NOW - 24 * H },    // 딱 24시간: 지운다
+    { code: 'FRESH', hostUid: 'X', beatAt: NOW - 23 * H, last: NOW - 23 * H },
+    { code: 'BROKE', hostUid: null, beatAt: null, last: null },
   ];
-  assert.deepEqual(staleRooms(infos, NOW, keep), ['OLD01', 'EDGE1', 'BROKE']);
-  assert.deepEqual(staleRooms(infos, NOW, 0), [], '0이면 저절로 지우지 않는다');
+  assert.deepEqual(staleRooms(infos, hosts, NOW, KEEP, LIVE), ['OLD01', 'EDGE1', 'BROKE']);
+  assert.deepEqual(staleRooms(infos, hosts, NOW, 0, LIVE), [], '0이면 저절로 지우지 않는다');
+});
+
+/** 메모리 서버 하나에 관리자와 공용 화면 접속자를 붙인다(잠금 규칙 그대로). */
+async function world() {
+  const sim = new Sim();
+  sim.now = NOW;
+  const hub = new MemoryHub({ now: () => sim.now });
+  hub.seed('admins', { ADMIN: true });
+  hub.seed('hostCodes', { CODE01: { exp: NOW - 2 * H, used: { by: 'H1', at: NOW - 2 * H - MIN } } });
+  hub.seed('hosts', { H1: { code: 'CODE01', until: NOW + 20 * H } });
+  const admin = new MemoryConn({ hub, sim, uid: 'ADMIN', latency: () => 30 });
+  const host = new MemoryConn({ hub, sim, uid: 'H1', latency: () => 30 });
+  await drive(sim, admin.signIn());
+  await drive(sim, host.signIn());
+  return { sim, hub, admin, host, run: (p) => drive(sim, p) };
+}
+const oldRoom = (hostUid) => ({ meta: { hostUid, createdAt: NOW - 40 * H }, host: { lock: { sid: 's', at: NOW - 30 * H }, beat: { at: NOW - 30 * H, phase: 'result', game: '네모 세기' } } });
+
+test('오래된 방 지우기(검수 B1): 목록을 읽은 뒤 공용 화면이 그 방을 다시 열면 지우지 않는다', async () => {
+  const w = await world();
+  w.hub.seed('rooms', { REVIV: oldRoom('H1'), GONE1: oldRoom('X9') });
+  const now = () => w.admin.serverNow();
+  const infos = Object.entries(await w.run(w.admin.get(P.rooms))).map(([c, r]) => roomInfo(c, r));
+  const picked = staleRooms(infos, {}, now(), KEEP, LIVE);
+  assert.deepEqual(picked.sort(), ['GONE1', 'REVIV'], '읽은 순간에는 둘 다 오래된 방이다');
+  // 고른 뒤 지우기 전에, 공용 화면이 REVIV를 다시 열어 표시를 새로 적는다
+  await w.run(w.host.set(P.hostBeat('REVIV'), { at: { '.sv': 'timestamp' }, phase: 'lobby', game: '' }));
+  const gone = await w.run(sweepRooms(w.admin, picked, (info) => roomStale(info, {}, now(), KEEP, LIVE)));
+  assert.deepEqual(gone, ['GONE1'], '다시 쓰인 방은 남고 나머지만 지운다');
+  assert.ok(w.hub.root.rooms.REVIV, '되살아난 방이 그대로 있다');
+  assert.equal(w.hub.root.rooms.GONE1, undefined);
+});
+
+test('오래된 방 지우기(검수 B1): 트랜잭션 안에서 읽은 뒤 쓰기 전에 끼어든 쓰기도 놓치지 않는다', async () => {
+  const w = await world();
+  w.hub.seed('rooms', { RACE1: oldRoom('H1') });
+  const now = () => w.admin.serverNow();
+  let calls = 0;
+  const gone = await w.run(sweepRooms(w.admin, ['RACE1'], (info) => {
+    calls++;
+    // 처음 판단하는 바로 그 순간, 서버에는 공용 화면의 새 표시가 먼저 들어간다(읽기와 쓰기 사이의 경쟁을 일부러 만든다)
+    if (calls === 1) w.hub.applyWrite('H1', [[P.hostBeat('RACE1'), { at: { '.sv': 'timestamp' }, phase: 'lobby', game: '' }]]);
+    return roomStale(info, {}, now(), KEEP, LIVE);
+  }));
+  assert.equal(calls, 2, '서버가 "값이 바뀌었다"로 거절해 새 값으로 한 번 더 판단했다');
+  assert.deepEqual(gone, []);
+  assert.ok(w.hub.root.rooms.RACE1, '지워지지 않았다');
+});
+
+test('오래된 방 지우기: 이미 없는 방은 지웠다고 세지 않고, 하나가 거절돼도 나머지는 지운다', async () => {
+  const w = await world();
+  w.hub.seed('rooms', { OLD01: oldRoom('X1'), OLD02: oldRoom('X2') });
+  const gone = await w.run(sweepRooms(w.admin, ['OLD01', 'NONE0', 'OLD02'], () => true));
+  assert.deepEqual(gone.sort(), ['OLD01', 'OLD02']);
+  w.hub.seed('rooms', { OLD03: oldRoom('X3') });
+  const fromHost = await w.run(sweepRooms(w.host, ['OLD03'], () => true));   // 관리자가 아니면 읽기부터 거절된다
+  assert.deepEqual(fromHost, []);
+  assert.ok(w.hub.root.rooms.OLD03);
+});
+
+test('허락 기록 정리(검수 B4): 끝난 기록을 지우기 전에 같은 기기가 새로 허락받으면 새 기록은 남는다', async () => {
+  const w = await world();
+  w.hub.seed('hosts/H2', { code: 'OLDCD2', until: NOW - MIN });                       // 1분 전에 끝난 허락
+  w.hub.seed('hostCodes/NEWCD2', { exp: NOW + 10 * MIN, used: { by: 'H2', at: NOW - 1000 } });
+  // 관리자 화면은 받아 둔 목록에서 H2를 "끝남"으로 골랐다. 지우기 전에 H2가 새 코드로 다시 허락받는다
+  w.hub.applyWrite('H2', [['hosts/H2', { code: 'NEWCD2', until: NOW + 23 * H, at: { '.sv': 'timestamp' } }]]);
+  const r = await w.run(dropEndedGrant(w.admin, 'H2', () => w.admin.serverNow()));
+  assert.equal(r.committed, false);
+  assert.equal(w.hub.root.hosts.H2.code, 'NEWCD2', '새 허락이 남았다');
+  // 정말 끝난 기록은 지운다
+  w.hub.seed('hosts/H3', { code: 'X', until: NOW - MIN });
+  assert.equal((await w.run(dropEndedGrant(w.admin, 'H3', () => w.admin.serverNow()))).committed, true);
+  assert.equal(w.hub.root.hosts.H3, undefined);
+});
+
+test('코드 정리(검수 B4): 끝난 지 2분이 지나지 않은 코드와 살아 있는 허락이 쓰는 코드는 지우지 않는다', async () => {
+  const w = await world();
+  const grace = 2 * MIN;
+  w.hub.seed('hostCodes/JUST00', { exp: NOW - 30e3, used: { by: 'H4', at: NOW - 31e3 } });   // 끝나기 직전에 차지됐고 허락 기록은 아직 안 왔다
+  w.hub.seed('hostCodes/STALE0', { exp: NOW - 10 * MIN });
+  const now = () => w.admin.serverNow();
+  const noUse = () => false;
+  assert.equal((await w.run(dropOldCode(w.admin, 'JUST00', now, noUse, grace))).committed, false, '2분을 기다려 준다');
+  assert.equal((await w.run(dropOldCode(w.admin, 'CODE01', now, (c) => c === 'CODE01', grace))).committed, false, '살아 있는 허락이 쓰는 코드');
+  assert.equal((await w.run(dropOldCode(w.admin, 'STALE0', now, noUse, grace))).committed, true);
+  assert.ok(w.hub.root.hostCodes.JUST00);
+  assert.ok(w.hub.root.hostCodes.CODE01);
+  assert.equal(w.hub.root.hostCodes.STALE0, undefined);
 });
 
 test('메모리 서버: 관리자만 방 목록을 읽고 방을 통째로 지운다', () => {
@@ -73,6 +174,7 @@ test('메모리 서버: 관리자만 방 목록을 읽고 방을 통째로 지�
   assert.throws(() => hub.get(host, 'rooms'), /PERMISSION_DENIED|denied/i, '공용 화면은 방 목록을 못 읽는다');
   assert.throws(() => hub.write(host, [['rooms/BBBBB', null]]), /PERMISSION_DENIED|denied/i, '공용 화면은 남의 방을 지울 수 없다');
   assert.throws(() => hub.write(admin, [['rooms/AAAAA/meta/createdAt', 1]]), /PERMISSION_DENIED|denied/i, '관리자도 방 안을 고칠 수는 없다');
+  assert.deepEqual(hub.cas(admin, 'rooms/BBBBB', 'null', null), { ok: false }, '비교 후 쓰기: 값이 다르면 쓰지 않는다');
   hub.write(admin, [['rooms/BBBBB', null], ['rooms/AAAAA', null]]);
   assert.equal(hub.root.rooms, undefined);
 });

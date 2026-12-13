@@ -61,6 +61,17 @@ export class MemoryHub {
     return getIn(this.root, parts);
   }
 
+  /**
+   * 비교 후 쓰기. 지금 값을 JSON 글자로 바꾼 것이 expect와 같을 때만 value를 쓴다(읽기와 쓰기 규칙은 그대로 적용).
+   * 같은 순간에 다른 쓰기가 끼어들 수 없으므로(한 줄로 처리) Firebase 트랜잭션과 같은 효과를 낸다. core/util.js의 casTransaction이 쓴다.
+   */
+  cas(cid, path, expect, value) {
+    const cur = this.get(cid, path);
+    if (JSON.stringify(cur ?? null) !== expect) return { ok: false };
+    this.write(cid, [[path, value]]);
+    return { ok: true };
+  }
+
   /** ops: [[경로, 값]] 목록을 전부 쓰거나 전부 거절한다. */
   write(cid, ops) { return this.applyWrite(this.client(cid).uid, ops); }
 
