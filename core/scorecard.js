@@ -16,6 +16,17 @@
 //    없으면 기록을 처음부터 따라가며 센다(도중에 내보낸 사람이 있으면 틀릴 수 있다).
 //  - 최종 순위: 지금 살아 있는 사람이 1위, 그 뒤로는 늦게 탈락한 사람이 위다. 같은 게임에서 함께 떨어지면 같은 순위다.
 //    손으로 탈락시킨 사람은 그 시각으로 줄 세운다. 되살렸다가 다시 떨어진 사람은 마지막 탈락만 센다.
+//
+// 2026-12-13 ChatGPT 검수(docs/ai/gpt/G-1213-164010-독립검수.md의 C1~C5)로 고친 것
+//  - C1: 스코어카드가 저절로 뜨는지 가르는 열쇠를 게임 수가 아니라 cardKey(저녁 시작 시각 + 기록 줄 수)로 한다.
+//        되살렸다가 게임 없이 다시 한 명만 남기거나, 새 저녁을 같은 게임 수로 끝내도 다시 뜬다.
+//  - C2: 게임 사이에 명단에서 내보낸(또는 새로 들어온) 사람은 탈락 기록에 없다. 다음 게임 기록의 alive로 앞 라운드의
+//        "남은 사람"을 맞추고, 마지막 라운드는 지금 살아 있는 사람 수로 맞춘다.
+//  - C3: 같은 순위로 묶는 것은 "같은 게임에서 함께 떨어진 사람"뿐이다. 시각이 우연히 같아도 손으로 탈락시킨 사람은 따로 센다
+//        (재료의 out에 n(몇 번째 게임 뒤)과 by(game | host)를 함께 보낸다. 예전 재료처럼 by가 없으면 시각으로만 묶는다).
+//  - C4: 1:1 게임의 승리(결투왕)와 결승의 우승 표시는 1위가 한 사람뿐일 때만 센다(공동 1위 = 무승부로 본다).
+//  - C5: 라운드 안에서 손으로 탈락시킨 사람(그 라운드가 끝날 때까지 되살리지 않음)은 라운드의 manualOut에 넣어,
+//        사람별 표의 탈락 칸과 생활동 지킴이 계산에 반영한다.
 
 /**
  * 공용 화면이 폰에 보낼 스코어카드 재료. 탈락 기록에서 필요한 것만 추린다(이름은 지금 명단에서).
@@ -34,11 +45,25 @@ export function cardOf(eve, roster, alive) {
     at: eve.at,
     names,
     alive: [...alive],
-    out: Object.fromEntries(Object.entries(eve.out).map(([id, o]) => [id, { at: o.at }])),
+    // n: 몇 번째 게임 뒤에 떨어졌나, by: 'game'(게임 결과) | 'host'(공용 화면에서 손으로). 같은 순위로 묶을지 가르는 데 쓴다(C3).
+    out: Object.fromEntries(Object.entries(eve.out).map(([id, o]) => [id, { at: o.at, ...(o.n != null ? { n: o.n } : {}), ...(o.by ? { by: o.by } : {}) }])),
     log: eve.log.map((e) => (e.k === 'game'
       ? { k: 'game', n: e.n, id: e.id, name: e.name, at: e.at, players: e.players, ranks: e.ranks.map((r) => ({ r: r.r, ids: r.ids })), out: e.out, ...(e.alive != null ? { alive: e.alive } : {}) }
       : { k: e.k, uid: e.uid, at: e.at })),
   };
+}
+
+/**
+ * 스코어카드 재료 하나를 가리키는 열쇠(C1). 저녁 시작 시각과 기록 줄 수로 만든다.
+ *  - 공용 화면과 폰이 "이 결과를 이미 띄웠다(닫았다)"를 기억할 때 쓴다.
+ *  - 게임을 더 하거나, 손으로 탈락·되살리기를 하면 기록 줄이 늘어 열쇠가 바뀐다. 새 저녁은 시작 시각이 달라 열쇠가 바뀐다.
+ */
+export const cardKey = (card) => (card ? `${card.at}:${card.log.length}` : null);
+
+/** 게임의 단독 1위(uid). 1위 줄이 없거나 공동 1위면 null(무승부로 본다, C4). */
+export function soleWinner(g) {
+  const w = g.ranks.filter((x) => x.r === 1);
+  return w.length === 1 && w[0].ids.length === 1 ? w[0].ids[0] : null;
 }
 
 /** 명단에서 빠진(내보낸) 사람의 이름은 그 사람이 나온 게임의 순위표에서 찾는다. */
@@ -53,7 +78,8 @@ const rankedOf = (g) => g.ranks.filter((x) => x.r != null);
 /**
  * 스코어카드 계산. card는 cardOf()가 만든 것.
  * 돌려주는 것
- *   rounds: [{ no, final, alive, left, main, side: [게임], manual: [{ k: 'out'|'in', uid }] }]
+ *   rounds: [{ no, final, alive, left, main, side: [게임], manual: [{ k: 'out'|'in', uid }], manualOut: [uid] }]
+ *           manualOut: 그 라운드에서 손으로 탈락시키고 라운드가 끝날 때까지 되살리지 않은 사람(C5).
  *           게임마다 role('main' | 'prison' | 'death' | 'final')이 붙는다.
  *   people: 사람마다 쌓은 숫자(최종 순위 순). place가 없으면(내보낸 사람) 맨 뒤.
  *   awards: 특별상 [{ key, title, what, text, ids }]
@@ -78,7 +104,9 @@ export function computeScorecard(card) {
   const openRound = (final) => { cur = { no: rounds.length + 1, final, alive: count, left: count, main: null, side: [], manual: [] }; rounds.push(cur); };
   for (const e of card.log) {
     if (e.k === 'game') {
-      if (e.alive != null) count = e.alive;
+      // 게임 기록의 alive가 센 값과 다르면 그 사이에 명단에서 내보내거나 새로 들어온 사람이 있었다(탈락 기록에는 없음).
+      // 앞 라운드의 "남은 사람"도 그 값으로 맞춘다(C2). 이 게임이 새 라운드를 열면 앞 라운드가, 아니면 지금 라운드가 맞춰진다.
+      if (e.alive != null) { count = e.alive; if (cur) cur.left = count; }
       const role = count === 2 && e.players.length === 2 ? 'final'
         : e.players.length >= count ? 'main'
           : e.players.length === 2 ? 'death' : 'prison';
@@ -97,16 +125,29 @@ export function computeScorecard(card) {
     if (cur) cur.left = count;
   }
   if (!rounds.length && before.length) { openRound(false); cur.manual.push(...before); cur.left = count; }   // 게임 없이 손으로 고친 것만 있을 때
+  // 마지막 라운드의 "남은 사람"은 지금 살아 있는 사람 수로 맞춘다(마지막 게임 뒤에 명단에서 내보낸 사람, C2)
+  if (cur && Array.isArray(card.alive)) cur.left = card.alive.length;
+  // 라운드마다 손으로 탈락시킨 채 끝난 사람(같은 라운드 안에서 되살렸으면 빠진다, C5)
+  for (const r of rounds) {
+    const last = {};
+    for (const m of r.manual) last[m.uid] = m.k;
+    r.manualOut = Object.keys(last).filter((uid) => last[uid] === 'out');
+  }
 
   // ----- 최종 순위 -----
   const place = {};
   const alive = card.alive || [];
   alive.forEach((id) => { place[id] = 1; });
-  const outs = Object.entries(card.out || {}).filter(([id]) => !alive.includes(id)).sort((a, b) => b[1].at - a[1].at);
+  // 늦게 떨어진 사람이 위. 시각이 같으면 손으로 탈락시킨 쪽이 위다(손 탈락은 게임이 끝난 뒤 대기실에서만 하므로 더 늦다).
+  const outs = Object.entries(card.out || {}).filter(([id]) => !alive.includes(id))
+    .sort((a, b) => b[1].at - a[1].at || (a[1].by === 'host' ? 0 : 1) - (b[1].by === 'host' ? 0 : 1));
+  // 같은 순위로 묶을 수 있나(C3): 같은 게임 결과로 함께 떨어진 사람만. 예전 재료(by 없음)는 시각이 같으면 묶는다.
+  const together = (x, y) => x.at === y.at && (x.by == null && y.by == null ? true : x.by === 'game' && y.by === 'game' && x.n === y.n);
   let p = alive.length + 1;
   for (let i = 0; i < outs.length;) {
-    let j = i;
-    while (j < outs.length && outs[j][1].at === outs[i][1].at) { place[outs[j][0]] = p; j++; }   // 같은 시각(같은 게임)에 떨어진 사람은 같은 순위
+    place[outs[i][0]] = p;
+    let j = i + 1;   // 자기 자신은 늘 들어간다(손 탈락은 누구와도 묶이지 않으므로 together(x, x)가 거짓일 수 있다)
+    while (j < outs.length && together(outs[j][1], outs[i][1])) { place[outs[j][0]] = p; j++; }
     p += j - i; i = j;
   }
   const champ = alive.length === 1 ? alive[0] : null;
@@ -125,7 +166,7 @@ export function computeScorecard(card) {
         if (x.r === 1) st[id].wins++;                                   // 1등 제조기: 모든 게임의 1위(공동 1위 포함)
         if (x.r === 2 && many) st[id].seconds++;                        // 은메달 수집가: 3명 이상 게임의 2위(1:1의 2위는 그냥 패배라 세지 않음)
         if (x.r <= 3 && many && g.role === 'main') st[id].podium++;     // 시상대 단골: 메인 매치의 1·2·3위
-        if (x.r === 1 && g.players.length === 2) st[id].duelWins++;     // 결투왕: 1:1 게임의 승리(결승 포함)
+        if (x.r === 1 && g.players.length === 2 && soleWinner(g) === id) st[id].duelWins++;   // 결투왕: 1:1 게임의 단독 승리(결승 포함. 공동 1위 = 무승부는 세지 않음, C4)
       }
       // 간당간당: 3명 이상 게임에서 떨어지는 쪽(탈락 또는 순위 없음 = 네모 세기 미통과) 바로 위로 살아남은 사람
       if (many) {
@@ -154,6 +195,7 @@ export function computeScorecard(card) {
       if (!r.main || !r.main.players.includes(s.id)) break;
       if (r.side.some((g) => g.players.includes(s.id))) break;
       if (r.main.out.includes(s.id)) break;
+      if (r.manualOut.includes(s.id)) break;   // 그 라운드에서 손으로 탈락시킨 사람은 그 라운드를 버틴 것이 아니다(C5)
       c++;
     }
     s.clean = c;
