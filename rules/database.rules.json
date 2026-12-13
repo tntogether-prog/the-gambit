@@ -13,6 +13,9 @@
         ".read": "auth != null && data.child('used/by').val() === auth.uid",
         ".write": "auth != null && root.child('admins').child(auth.uid).val() === true",
         ".validate": "newData.child('exp').isNumber() && newData.child('exp').val() <= now + 900000",
+        "room": {
+          ".validate": "newData.isString() && newData.val().length <= 8"
+        },
         "used": {
           ".write": "auth != null && data.parent().child('exp').val() > now && !data.exists() && newData.child('by').val() === auth.uid",
           ".validate": "newData.child('by').isString() && newData.child('at').val() === now"
@@ -52,7 +55,7 @@
       ".read": "auth != null && root.child('admins').child(auth.uid).val() === true",
       "$code": {
         ".read": "auth != null && data.child('meta/hostUid').val() === auth.uid",
-        ".write": "auth != null && ((root.child('admins').child(auth.uid).val() === true && !newData.exists()) || (root.child('hosts').child(auth.uid).child('until').val() > now && ((!data.exists() && newData.child('meta/hostUid').val() === auth.uid) || (data.child('meta/hostUid').exists() && data.child('meta/hostUid').val() === auth.uid))))",
+        ".write": "auth != null && ((root.child('admins').child(auth.uid).val() === true && !newData.exists()) || (root.child('hosts').child(auth.uid).child('until').val() > now && ((!data.exists() && newData.child('meta/hostUid').val() === auth.uid) || (data.child('meta/hostUid').exists() && data.child('meta/hostUid').val() === auth.uid) || (data.exists() && root.child('hostCodes').child(root.child('hosts').child(auth.uid).child('code').val()).child('room').val() === $code && newData.child('meta/hostUid').val() === auth.uid))))",
         "meta": {
           ".read": "auth != null && (!data.exists() || root.child('hosts').child(data.child('hostUid').val()).child('until').val() > now)",
           ".validate": "newData.hasChildren(['hostUid', 'createdAt']) && newData.child('hostUid').isString() && newData.child('createdAt').isNumber()"

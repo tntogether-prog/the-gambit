@@ -154,6 +154,24 @@ const CASES = [
   ['호스트가 방을 다시 만든다', 'H', 'write', 'rooms/FFFFF/meta', { hostUid: 'H', createdAt: SV }, true],
   ['관리자는 공용 화면이 쓰는 방도 지울 수 있다(관리자 화면이 확인 줄에서 경고한다)', 'ADMIN', 'write', 'rooms/FFFFF', null, true],
   ['지워진 방의 공용 화면은 그 방에 더 쓸 수 없다(방이 저절로 되살아나지 않는다)', 'H', 'write', 'rooms/FFFFF/public', doc, false],
+  // ----- 방 이어받기(질문 47-아): 관리자가 방을 적어 만든 코드로 사용 기간을 받은 기기는 남의 방을 이어받는다 -----
+  ['호스트가 방을 하나 연다(나중에 다른 기기가 이어받을 방)', 'H', 'write', 'rooms/GGGGG/meta', { hostUid: 'H', createdAt: SV }, true],
+  ['이어받을 방 코드가 너무 긴 코드는 만들 수 없다', 'ADMIN', 'write', 'hostCodes/TAKE09', { exp: at(10 * min), by: 'ADMIN', at: SV, room: 'TOOLONGCODE' }, false],
+  ['관리자가 GGGGG를 이어받을 코드를 만든다', 'ADMIN', 'write', 'hostCodes/TAKE01', { exp: at(10 * min), by: 'ADMIN', at: SV, room: 'GGGGG' }, true],
+  ['다른 방을 이어받을 코드도 만든다', 'ADMIN', 'write', 'hostCodes/TAKE02', { exp: at(10 * min), by: 'ADMIN', at: SV, room: 'ZZZZZ' }, true],
+  ['코드를 받기 전에는 이어받을 수 없다', 'U2', 'write', 'rooms/GGGGG/meta/hostUid', 'U2', false],
+  ['U2가 그 코드를 차지한다', 'U2', 'write', 'hostCodes/TAKE01/used', { by: 'U2', at: SV }, true],
+  ['U2가 사용 기간을 받는다', 'U2', 'write', 'hosts/U2', { code: 'TAKE01', until: at(10 * min + 23 * hour), at: SV }, true],
+  ['U3는 다른 방의 코드로 사용 기간을 받는다', 'U3', 'write', 'hostCodes/TAKE02/used', { by: 'U3', at: SV }, true],
+  ['U3의 사용 기간', 'U3', 'write', 'hosts/U3', { code: 'TAKE02', until: at(10 * min + 23 * hour), at: SV }, true],
+  ['다른 방의 코드로는 이 방을 이어받을 수 없다', 'U3', 'write', 'rooms/GGGGG/meta/hostUid', 'U3', false],
+  ['이어받으면서 호스트를 남으로 적을 수는 없다', 'U2', 'write', 'rooms/GGGGG/meta/hostUid', 'U3', false],
+  ['이어받기 전에는 방 안을 쓸 수 없다(먼저 호스트를 자기로 바꿔야 한다)', 'U2', 'write', 'rooms/GGGGG/public', doc, false],
+  ['U2가 GGGGG를 이어받는다', 'U2', 'write', 'rooms/GGGGG/meta/hostUid', 'U2', true],
+  ['이어받은 기기는 그 방을 그대로 진행한다', 'U2', 'write', 'rooms/GGGGG/public', doc, true],
+  ['원래 공용 화면은 그 방에 더 쓸 수 없다', 'H', 'write', 'rooms/GGGGG/public', doc, false],
+  ['보통 코드로 받은 기기는 남의 방을 되가져갈 수 없다(관리자 화면에서 다시 이어받아야 한다)', 'H', 'write', 'rooms/GGGGG/meta/hostUid', 'H', false],
+  ['참가자는 이어받은 방을 읽는다(새 호스트의 사용 기간으로)', 'U1', 'read', 'rooms/GGGGG/public', null, true],
 ];
 
 const resolve = (value) => {

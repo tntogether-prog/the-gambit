@@ -10,6 +10,8 @@ const hostOf = (root, code) => getIn(root, ['rooms', code, 'meta', 'hostUid']);
 //   hostCodes/{코드}: { exp, used: { by, at } }   관리자가 만들고, 허락받을 기기가 한 번 차지한다
 //   hosts/{uid}: { code, until, at, label, room, on }   허락 기록. until이 지나면 끝난다
 // 방 목록(2026-12-12, 질문 47): 관리자는 rooms 전체를 읽고(관리자 화면의 방 목록), 방을 통째로 지울 수만 있다(방 안을 고치거나 새로 만들 수는 없다).
+// 방 이어받기(2026-12-13, 질문 47-아): 관리자가 방 코드를 적어 만든 일회용 코드(hostCodes/{코드}.room)로 사용 기간을 받은 기기는,
+//   이미 있는 그 방의 호스트를 자기로 바꾸는 쓰기를 할 수 있다(관리자 화면의 "이 기기에서 다시 열기"). 그 뒤로는 자기 방이라 보통 규칙대로 쓴다.
 export const GRANT_MS = 86400000;                   // 허락 기간. 규칙 파일(database.rules.json)의 86400000과 같아야 한다
 export const CODE_MAX_MS = 900000;                  // 일회용 코드의 유효 시간 상한. 규칙 파일의 900000과 같아야 한다
 const isAdmin = (root, uid) => !!uid && getIn(root, ['admins', uid]) === true;
@@ -49,6 +51,12 @@ export function canWrite(uid, parts, root, newRoot, now) {
   // 허락받은 기기가, 방이 없을 때 자기를 호스트로 적어 만들거나 이미 호스트인 방 전체를 쓸 수 있다.
   let granted = grantLive(root, uid, now) && ((oldRoom === null && getIn(newRoom, ['meta', 'hostUid']) === uid) || (oldHost !== null && oldHost === uid));
 
+  // 방 이어받기: 받은 사용 기간의 코드가 이 방을 이어받으라고 만든 것이고, 쓰고 난 뒤 이 방의 호스트가 자기일 때(규칙 파일의 세 번째 절)
+  if (!granted && oldRoom !== null && grantLive(root, uid, now)) {
+    const gcode = getIn(root, ['hosts', uid, 'code']);
+    granted = typeof gcode === 'string' && getIn(root, ['hostCodes', gcode, 'room']) === code && getIn(newRoom, ['meta', 'hostUid']) === uid;
+  }
+
   if (!granted && parts.length >= 4 && oldHost !== null && roomLive(root, code, now)) {
     const [, , section, id] = parts;
     if (section === 'players' || section === 'presence') granted = id === uid;
@@ -77,6 +85,7 @@ function writeHostCode(uid, parts, root, newRoot, now) {
   if (!granted) return false;
   if (newNode === null) return true;
   if (typeof newNode !== 'object' || typeof newNode.exp !== 'number' || newNode.exp > now + CODE_MAX_MS) return false;
+  if (newNode.room !== undefined && newNode.room !== null && !(typeof newNode.room === 'string' && newNode.room.length <= 8)) return false;   // 이어받을 방 코드(질문 47-아)
   const used = newNode.used;
   if ((parts.length === 2 || parts[2] === 'used') && used !== undefined && used !== null) {
     if (typeof used !== 'object' || typeof used.by !== 'string' || used.at !== now) return false;
