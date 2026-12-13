@@ -488,12 +488,28 @@ test('시간 경매(G-1214-010233 2번): 예고가 끝난 뒤 공용 화면이 �
   assert.equal(phone.session.pub.game.view.phase, 'ready', '폰은 아직 예고 화면을 받고 있다');
   const shown = html(D + 540);
   assert.doesNotMatch(shown, /불참/, '예고가 끝났으면 불참이라고 하지 않는다');
-  assert.match(shown, /참여 여부 확인 중/);
-  assert.match(shown, /누르는 중/);
+  assert.match(shown, /참여 확인 중/);
+  assert.match(shown, /예고 끝/, '누르고 있는지와 상관없이(공용 화면이 마지막으로 알려 준 값이라 지금 손 상태와 다를 수 있다) "예고 끝"');
+  assert.doesNotMatch(shown, /누르는 중/);
   phone.session.sendGame({ t: 'up', r: st.round });                         // 서버에 D+0.6초에 들어간다
   for (let i = 0; i < 80 && !w.s.game.st.log.length; i++) await w.idle(250);
   const e = w.s.game.st.log[0];
   assert.ok(e, '첫 경매가 끝났다');
   assert.equal(e.winner, 'U01', '시작 뒤 뗐으므로 참여였고 혼자 눌러 낙찰');
   assert.equal(e.bids.U01, 6, '0.6초 차감(0.1초 단위)');
+});
+
+test('시간 경매(G-1214-014811 2a): 예고가 끝난 뒤에는 누르고 있다고 알려진 사람도, 아닌 사람도 같은 "예고 끝 · 참여 확인 중"', async () => {
+  const view = await import('../games/time-auction.view.js');
+  const v = { phase: 'ready', round: 1, rounds: 19, deadline: 10000, players: [{ id: 'A', name: '가', tokens: 0 }, { id: 'B', name: '나', tokens: 0 }], hist: [], playoff: null };
+  for (const holding of [true, false]) {
+    const before = view.phoneHtml(v, { holding, inPlayoff: true }, { me: 'A', now: 9999, local: {} });
+    const after = view.phoneHtml(v, { holding, inPlayoff: true }, { me: 'A', now: 10000, local: {} });
+    assert.doesNotMatch(before, /예고 끝/);
+    assert.match(after, /<b>예고 끝<\/b>/);
+    assert.match(after, /참여 확인 중 · 예고가 끝날 때 누르고 있었다면 손을 뗀 시각까지 계산합니다/);
+    assert.doesNotMatch(after, /불참|누르는 중/);
+  }
+  const out = view.phoneHtml({ ...v, playoff: { ids: ['B'], sec: 10 } }, { holding: false, inPlayoff: false }, { me: 'A', now: 10500, local: {} });
+  assert.match(out, /대상이 아닙니다/, '단판 대상이 아니면 그대로');
 });
