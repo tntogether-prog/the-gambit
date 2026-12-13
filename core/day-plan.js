@@ -37,6 +37,13 @@ export const REVIVE_MIN = 1, REVIVE_MAX = 3;
 /** 탈락 매치의 종류. 화면 글자도 여기서 가져간다. */
 export const KINDS = { prison: '감옥동', death: '데스매치' };
 /**
+ * 라운드 종류 값인가: 글자 'prison' 또는 'death'만. 배열·객체는 글자로 바꾸지 않고 바로 거짓.
+ * Object.hasOwn을 쓰지 않는 까닭(GPT 3차 검수 G-1214-051229): 옛 크롬(Chromium 83 등)에는 이 함수가 없어 첫 계산에서 멈췄다.
+ */
+export function isKind(k) {
+  return k === 'prison' || k === 'death';
+}
+/**
  * 감옥동 인원 범위. 감옥동 매치 게임(games/*.logic.js에서 kind 'prison')은 2~7명이 하는데, 2명이면 1:1이라 데스매치와 같으므로
  * 감옥동은 3명부터. 기본 인원은 6명까지만 쓴다(7명은 무거운 13 하나뿐이라 게임 고를 폭이 너무 좁음).
  */
@@ -68,7 +75,7 @@ export function split(x, k, kind = 'death') {
  */
 export function roundOk(x, k, kind = 'death') {
   if (!Number.isInteger(x) || !Number.isInteger(k) || k < 1 || x - k < 2) return false;
-  if (!(typeof kind === 'string' && Object.hasOwn(KINDS, kind))) return false;
+  if (!isKind(kind)) return false;
   const s = split(x, k, kind);
   if (kind === 'prison' && (s.m > PRISON_MAX || s.m - s.e < 1)) return false;
   return x - s.d - s.m >= 1;
@@ -82,7 +89,7 @@ export function roundOk(x, k, kind = 'death') {
  */
 export function defaultKinds(entries, ks, picked = null) {
   return entries.map((x, i) => {
-    const mine = picked && typeof picked[i] === 'string' && Object.hasOwn(KINDS, picked[i]) ? picked[i] : null;
+    const mine = picked && isKind(picked[i]) ? picked[i] : null;
     const want = mine || (i % 2 === 0 ? 'prison' : 'death');
     if (roundOk(x, ks[i], want)) return want;
     const other = want === 'prison' ? 'death' : 'prison';
@@ -128,14 +135,13 @@ export function shapeError(plan, { full = false } = {}) {
     // 한 라운드는 1명 이상 떨어지고 2명 이상 남으므로 들어가는 인원은 3명 이상. 부활로 늘어도 처음 인원을 넘을 수는 없다.
     if (!entries.every((x) => Number.isInteger(x) && x >= 3 && x <= n)) return `입장 인원은 3~${n}명의 정수입니다.`;
   }
-  // 고른 종류: 칸마다 비었거나(null·undefined) 'prison'·'death' 글자 하나. 글자가 아닌 것(배열 ['prison'], toString을 바꾼 객체 등)은
-  // Object.hasOwn에 넣기 전에 걸러야 한다. hasOwn은 키를 글자로 바꾸므로 ['prison']이 'prison'으로 통과하거나 변환 중에 예외가 났다
-  // (GPT 2차 검수 2번).
+  // 고른 종류: 칸마다 비었거나(null·undefined) 'prison'·'death' 글자 하나(isKind). 예전에는 Object.hasOwn으로 봐서 키를 글자로
+  // 바꾸는 바람에 ['prison']이 'prison'으로 통과하거나 toString을 바꾼 객체에서 예외가 났다(GPT 2차 검수 2번).
   if (picked != null) {
     if (!Array.isArray(picked)) return '라운드 종류는 감옥동 또는 데스매치입니다.';
     for (let i = 0; i < picked.length; i++) {
       const k = picked[i];
-      if (k != null && !(typeof k === 'string' && Object.hasOwn(KINDS, k))) return '라운드 종류는 감옥동 또는 데스매치입니다.';
+      if (k != null && !isKind(k)) return '라운드 종류는 감옥동 또는 데스매치입니다.';
     }
   }
   return null;
@@ -400,7 +406,7 @@ export function setKind(plan, r, kind) {
   const cur = check(plan);
   if (!cur.ok) return cur;
   if (!Number.isInteger(r) || r < 1 || r > cur.R) return keep(plan, '없는 라운드입니다.');
-  if (!(typeof kind === 'string' && Object.hasOwn(KINDS, kind))) return keep(plan, '감옥동 또는 데스매치만 고를 수 있습니다.');
+  if (!isKind(kind)) return keep(plan, '감옥동 또는 데스매치만 고를 수 있습니다.');
   const k = drops(cur)[r - 1], x = cur.entries[r - 1];
   if (!roundOk(x, k, kind)) return keep(plan, `${r}라운드: ${x}명에서 ${k}명이 떨어지는 ${KINDS[kind]}${kind === 'prison' ? '은' : '는'} 만들 수 없습니다.`);
   const picked = Array.from({ length: cur.R }, (_, i) => (cur.picked && cur.picked[i]) || null);
