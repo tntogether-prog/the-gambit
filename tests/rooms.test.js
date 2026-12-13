@@ -254,6 +254,25 @@ test('손으로 지우기(재검수 B2-5): 비교할 기준이 없으면(확인 
   assert.deepEqual(await w.run(dropRoomIfSame(w.admin, 'REUSE', null, markOf)), { done: true, gone: true });
 });
 
+test('손으로 지우기(재검수 B2-6): 확인 줄을 띄운 뒤 같은 방에 사람이 들어오거나 게임이 끝나면 지우지 않고 지금 수로 다시 묻는다', async () => {
+  const w = await world();
+  const doc = (pub) => ({ v: 1, j: JSON.stringify(pub) });
+  w.hub.seed('rooms', { GROW1: { ...oldRoom('H1'), players: { a: { name: '가' } }, public: doc({ phase: 'lobby', eve: { n: 1, out: {} } }) } });
+  const now = () => w.admin.serverNow();
+  const markOf = (room) => roomMark('GROW1', room, {}, now(), LIVE);
+  const seen = markOf(await w.run(w.admin.get(P.room('GROW1'))));
+  assert.equal(seen.players, 1);
+  assert.equal(seen.games, 1);
+  // 같은 주인·같은 세대·같은 창 표식인 채로 사람이 늘고 게임이 하나 더 끝났다
+  w.hub.seed('rooms/GROW1/players/b', { name: '나' });
+  w.hub.seed('rooms/GROW1/public', doc({ phase: 'lobby', eve: { n: 2, out: {} } }));
+  const r = await w.run(dropRoomIfSame(w.admin, 'GROW1', seen, markOf));
+  assert.equal(r.done, false, '확인 줄이 알린 것보다 많이 사라지므로 지우지 않는다');
+  assert.equal(r.info.players, 2);
+  assert.equal(r.info.games, 2);
+  assert.deepEqual(await w.run(dropRoomIfSame(w.admin, 'GROW1', r.mark, markOf)), { done: true, gone: false }, '지금 수를 보고 다시 누르면 지운다');
+});
+
 test('손으로 지우기(B2-3): 비교하는 바로 그 순간 끼어든 쓰기도 놓치지 않는다(트랜잭션)', async () => {
   const w = await world();
   w.hub.seed('rooms', { RACE2: oldRoom('H1') });
