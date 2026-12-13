@@ -34,7 +34,9 @@ export class HostEngine {
     this.code = code;
     this.games = games;                       // Map: id -> 규칙 모듈
     this.gameCfg = cfg.games || {};
-    this.cfg = { confirmMs: 300, reconnectGraceMs: 1000, takeoverMs: 0, ackKeep: 4, dedupeKeep: 600, nameMax: 8, ...(cfg.engine || {}) };
+    // confirmMs: 순서를 확정하기 전에 기다리는 기본 시간. confirmMaxMs·confirmMarginMs·lag*: 공용 화면의 인터넷이 느린 날 그만큼 더 기다리기(QUESTIONS 45-저-2, confirmWait)
+    this.cfg = { confirmMs: 300, confirmMaxMs: 1500, confirmMarginMs: 150, lagKeep: 20, lagIgnoreMs: 5000, lagForgetMs: 600000,
+      reconnectGraceMs: 1000, takeoverMs: 0, ackKeep: 4, dedupeKeep: 600, nameMax: 8, ...(cfg.engine || {}) };
     this.sched = sched;                       // { after(ms, fn) -> 취소 함수 }
     this.onChange = onChange;
     this.log = log;
@@ -52,6 +54,9 @@ export class HostEngine {
     this.cancelWake = null;
     this.unsubs = [];
     this.journal = null;                      // 배열을 넣어 두면 처리한 일을 순서대로 기록한다(테스트용)
+    this.lastHost = null;                     // 마지막으로 적용한 공용 화면 버튼의 결과 { n, t, pid, ok, skipped, error } (applyHostAction)
+    this.notices = [];                        // 공용 화면에 띄울 알림. host-app이 takeNotices로 꺼낸다
+    this.lags = [];                           // 최근 입력이 서버에 들어온 뒤 이 공용 화면에 닿기까지 걸린 시간 [{ at, ms }] (noteLag, 45-저-2). 기록에 남기지 않는다
     this.pub = null;
     this.lastCommitError = null;
     this.halted = null;                       // 멈춘 까닭과 때 { reason: 'grant' | 'denied' | 'gone', at, n }. 멈추면 다시 켜지 않는다(새로 열어 이어 간다)
@@ -201,8 +206,40 @@ export class HostEngine {
   onInbox(key, entry) {
     if (this.stopped || this.halted || !entry || typeof entry !== 'object') return;
     if (typeof entry.uid !== 'string' || typeof entry.type !== 'string' || typeof entry.at !== 'number') { this.done.push(key); this.dirty = true; return this.pump(); }
+    this.noteLag(entry.at);
     this.pending.set(key, { key, uid: entry.uid, type: entry.type, at: entry.at, j: entry.j });
     this.pump();
+  }
+
+  /**
+   * 입력이 서버에 들어온 시각(at)과 이 공용 화면에 닿은 시각의 차이를 잰다(QUESTIONS 45-저, YS 2026-12-14 00:06 "느리면 그만큼 더 기다리기").
+   * 공용 화면의 인터넷이 느린 날에는 마감 직전에 서버에 들어온 입력이 0.3초보다 늦게 닿는다. 그날 실제로 걸린 시간을 재어 두었다가
+   * 확정하기 전에 그만큼 더 기다린다(confirmWait). 다음 것은 속도와 상관없어서 재지 않는다.
+   *  - 연결이 끊겨 있거나, 다시 연결된 직후(reconnectGraceMs)에 밀려 들어오는 입력: 끊긴 동안 쌓인 것이다.
+   *  - 5초(lagIgnoreMs)보다 늦은 것: 밀린 입력이거나 시계가 튄 것이다. 어차피 최대 1.5초까지만 기다린다.
+   */
+  noteLag(at) {
+    if (!this.connected) return;
+    const now = this.conn.serverNow();
+    if (now < this.resumeAt) return;
+    const ms = Math.max(0, now - at);
+    if (ms > this.cfg.lagIgnoreMs) return;
+    this.lags.push({ at: now, ms });
+    if (this.lags.length > this.cfg.lagKeep) this.lags.shift();
+  }
+
+  /**
+   * 확정하기 전에 기다릴 시간. 최근 20개 입력(10분 안에 닿은 것) 가운데 가장 늦게 닿은 시간에 0.15초를 더한 값이다.
+   * 0.3초(confirmMs)보다 짧아지지 않고 1.5초(confirmMaxMs)보다 길어지지 않는다. 잰 것이 없으면(막 연 때) 0.3초다.
+   * 예: 입력이 0.45초 걸려 닿는 날은 0.6초를 기다려서, 마감 0.09초 전에 서버에 들어온 입력도 마감 전 입력으로 받는다(ChatGPT G-1213-235249 표).
+   * 1.7초씩 걸리는 날은 1.5초까지만 기다리므로 그보다 늦게 닿는 마감 직전 입력은 여전히 늦은 것으로 처리된다(알려진 한계).
+   */
+  confirmWait(now = this.conn.serverNow()) {
+    const { confirmMs, confirmMaxMs, confirmMarginMs, lagForgetMs } = this.cfg;
+    let worst = -1;
+    for (const l of this.lags) if (now - l.at <= lagForgetMs && l.ms > worst) worst = l.ms;
+    if (worst < 0) return confirmMs;
+    return Math.max(confirmMs, Math.min(confirmMaxMs, Math.round(worst + confirmMarginMs)));
   }
 
   firstPending() {
@@ -243,7 +280,7 @@ export class HostEngine {
     if (this.cancelWake) { this.cancelWake(); this.cancelWake = null; }
     const now = this.conn.serverNow();
     if (this.grantUntil !== null && now >= this.grantUntil) return this.halt('grant');   // 허락이 끝난 뒤의 처리는 서버에 남지 않는다(노트북이 잠들었다 깨는 경우 등)
-    const wait = this.cfg.confirmMs;
+    const wait = this.confirmWait(now);                  // 보통 0.3초. 공용 화면의 인터넷이 느린 날은 최대 1.5초(45-저-2)
     if (this.connected && now >= this.resumeAt) {
       for (let guard = 0; guard < 100000; guard++) {
         const timer = this.nextTimer();
@@ -296,7 +333,7 @@ export class HostEngine {
   scheduleWake() {
     if (this.stopped || this.halted || !this.connected) return;
     const now = this.conn.serverNow();
-    const wait = this.cfg.confirmMs;
+    const wait = this.confirmWait(now);
     let at = Infinity;
     const timer = this.nextTimer();
     if (timer) at = Math.min(at, timer.at + wait);
@@ -440,12 +477,28 @@ export class HostEngine {
     const s = this.s;
     s.hostQ = s.hostQ.filter((x) => x !== q);
     this.dirty = true;
-    if (q.sig !== undefined && timerSig(this.logic(), s.game.st) !== q.sig) { this.log('대신 진행을 건너뜀(그사이 게임이 넘어감)'); return; }
-    const now = Math.max(q.at, s.lastAt);
-    s.lastAt = now;
-    const result = this.gameAction(HOST, { gid: q.gid, a: q.a }, { now, at: q.at, key: null });
-    if (!result || !result.ok) this.log('공용 화면 버튼을 적용하지 못함', q.a.t, result && result.error);
+    let result;
+    if (q.sig !== undefined && timerSig(this.logic(), s.game.st) !== q.sig) {
+      this.log('대신 진행을 건너뜀(그사이 게임이 넘어감)');
+      result = { ok: false, skipped: true, error: '그사이 게임이 넘어가 대신 진행은 하지 않았습니다' };
+    } else {
+      const now = Math.max(q.at, s.lastAt);
+      s.lastAt = now;
+      result = this.gameAction(HOST, { gid: q.gid, a: q.a }, { now, at: q.at, key: null }) || fail('처리하지 못했습니다');
+      if (!result.ok) this.log('공용 화면 버튼을 적용하지 못함', q.a.t, result.error);
+    }
+    // 적용한 결과를 남긴다(기록에는 넣지 않음). 누른 자리에서는 미리 해 본 결과만 알려 주므로, 0.3초 뒤 실제로 안 된 손 버튼은
+    // 공용 화면에 이유를 띄운다(ChatGPT G-1213-235249 H1: 빼기를 누른 사이 그 사람이 먼저 통과한 경우 등). 자리 비움은 공용 화면이
+    // 스스로 보내는 알림이라 띄우지 않는다. 크롬 시험은 lastHost로 누른 버튼이 실제로 적용됐는지 본다.
+    this.lastHost = { n: ((this.lastHost && this.lastHost.n) || 0) + 1, t: q.a.t, pid: q.a.pid || null, ok: !!result.ok, skipped: !!result.skipped, error: result.ok ? null : result.error || null };
+    if (!result.ok && q.a.t !== 'away') {
+      const who = q.a.pid && s.roster[q.a.pid] ? `${s.roster[q.a.pid].name} 님을 빼지 못했습니다: ` : '';
+      this.notices.push(who + (result.error || '처리하지 못했습니다'));
+    }
   }
+
+  /** 공용 화면에 띄울 알림(손으로 누른 버튼이 적용 때 안 된 까닭)을 꺼낸다. 꺼내면 비운다. */
+  takeNotices() { const out = this.notices; this.notices = []; return out; }
 
   gameAction(uid, payload, ctx) {
     const s = this.s;
@@ -832,7 +885,18 @@ const HOST_QUEUED = new Set(['game.force', 'game.away', 'game.drop']);
  * 게임이 기다리는 마감들의 이름(id). 게임마다 이름에 판·차례·수 번호를 넣으므로(예: 'p3', 't2.14') 이것이 바뀌었으면 다음 단계로 넘어간 것이다.
  * 시각은 넣지 않는다: 모두 내서 마감이 당겨지거나 누가 손을 떼서 끝 시각이 바뀌어도 같은 단계이고, 그때 누른 대신 진행은 그대로 해야 하기 때문이다.
  */
-const timerSig = (logic, st) => JSON.stringify((logic.timers(st) || []).map((t) => t.id));
+const timerSig = (logic, st) => {
+  const ids = (logic.timers(st) || []).map((t) => t.id);
+  // 마감이 없는 단계(예: 무거운 13을 놓는 시간 무제한으로 둔 경우)는 이름으로 단계를 가를 수 없어 상태 전체로 본다. 그사이 무엇이든
+  // 바뀌었으면 대신 진행을 건너뛴다(다음 사람 차례까지 넘겨 버리지 않게. ChatGPT G-1213-235249 H3). 건너뛰면 다시 누르면 된다.
+  return ids.length ? JSON.stringify(ids) : 'st:' + hashText(JSON.stringify(st));
+};
+/** 짧은 해시(FNV-1a 32비트). 기록에 상태를 통째로 넣지 않으려고 쓴다. */
+function hashText(text) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(36);
+}
 
 /**
  * 게임마다 남겨 두는 지난 일시정지 구간의 수. 이보다 오래된 구간은 버리고, 버린 구간의 마지막 재개 시각(s.game.pauseFloor)보다

@@ -33,6 +33,7 @@ export const CONFIG = {
 
   engine: {
     confirmMs: 300,          // 순서가 승패를 가르는 입력과 마감을 확정하기 전에 기다리는 시간
+    confirmMaxMs: 1500,      // 공용 화면의 인터넷이 느린 날 위 시간을 늘릴 수 있는 한도. 입력이 닿는 데 걸린 시간 + 0.15초만큼 기다린다(QUESTIONS 45-저-2)
     reconnectGraceMs: 1000,  // 공용 화면이 다시 연결된 뒤 밀린 입력을 받기 위해 기다리는 시간
     takeoverMs: 600,         // 같은 방을 다른 창에서 열었을 때 이전 창이 물러나기를 기다리는 시간
     nameMax: 8,              // 닉네임 길이

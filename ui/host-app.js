@@ -261,7 +261,13 @@ function toast(text) { ui.toast = text; render(); setTimeout(() => { if (ui.toas
 const cmd = (type, payload) => `data-cmd='${attr({ type, payload })}'`;
 const btn = (label, type, payload, cls = '', off = false) => `<button class="btn ${cls}" ${off ? 'disabled' : ''} ${cmd(type, payload)}>${label}</button>`;
 
-function render() { if (engine && engine.halted) noteRun(); morph(app, html()); announce(); readRules(); beat(); }
+function render() {
+  if (engine && engine.halted) noteRun();
+  // 누른 버튼이 0.3초 뒤 실제로 적용될 때 안 됐으면(그사이 그 사람이 먼저 통과했거나 게임이 넘어감) 그 까닭을 띄운다(ChatGPT G-1213-235249 H1)
+  const notes = engine && engine.takeNotices ? engine.takeNotices() : [];
+  if (notes.length) { const text = notes.join(' · '); ui.toast = text; setTimeout(() => { if (ui.toast === text) { ui.toast = null; render(); } }, 5000); }
+  morph(app, html()); announce(); readRules(); beat();
+}
 
 /**
  * 규칙 안내에 들어오면 게임 설명을 소리 내어 읽는다. 다 읽으면(또는 음성 안내가 꺼져 있거나 이 브라우저가 읽을 수 없으면 바로) 엔진에 알린다.
