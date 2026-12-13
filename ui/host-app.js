@@ -24,6 +24,11 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* 저장이 막힌 브라우저 */ } },
   del(k) { try { localStorage.removeItem(k); } catch { /* 무시 */ } },
 };
+// 엔진이 멈췄을 때(허락이 끝남 등) 그 방과 멈춘 서버 시각, 서버에 남은 마지막 기록 번호를 적어 둔다 { room, at, n }.
+// 새 허락으로 같은 방을 다시 열 때 엔진에 넘겨, 게임 중이었으면 멈춘 때에 일시정지된 것으로 이어 간다(GPT 검수 A1).
+// 방의 공용 화면은 방을 만든 브라우저만 될 수 있으므로(서버 규칙), 다시 여는 것도 늘 이 브라우저다.
+const HALT_KEY = 'gambit.host.halt';
+const PAUSE_BEFORE_MS = 15000;                           // 허락이 끝나기 이만큼 전에 진행 중인 게임을 스스로 일시정지해 저장해 둔다
 
 async function boot() {
   const params = new URLSearchParams(location.search);
@@ -61,12 +66,17 @@ async function boot() {
     }
     store.set('gambit.host.room', code);
     engine = new HostEngine({ conn, code, games: GAMES, cfg: CONFIG, sched: browserSched, onChange: render, log: (...a) => console.warn(...a) });
-    await engine.start();
+    let resume = null;
+    try { const h = JSON.parse(store.get(HALT_KEY) || 'null'); if (h && h.room === code) resume = h; } catch { /* 깨진 값은 버린다 */ }
+    store.del(HALT_KEY);
+    await engine.start({ resume });
+    if (grantLeft() !== null) engine.setGrantUntil(ui.grant.until);
     conn.onValue(P.presence(code), (map) => {
       ui.online = Object.fromEntries(Object.entries(map || {}).map(([uid, v]) => [uid, !!v && Object.keys(v).length > 0]));
       render();
     });
     setInterval(watchAway, 1000);
+    setInterval(watchEnd, 1000);
     setInterval(() => beat(true), CONFIG.room.beatMs || 300000);
     watchGrant();
     ui.stage = 'run';
@@ -91,6 +101,7 @@ function watchGrant() {
   conn.onValue(path, (g) => {
     ui.grant = g && typeof g.until === 'number' ? { state: 'ok', until: g.until } : { state: 'gone' };
     if (ui.grant.state === 'ok') store.set(GRANT_HINT, String(g.until)); else store.del(GRANT_HINT);
+    if (engine) { if (ui.grant.state === 'gone') engine.halt('grant'); else if (grantLeft() !== null) engine.setGrantUntil(g.until); }   // 관리자가 끊었으면 그 자리에서 멈춘다
     render();
   }, () => {});
   conn.set(`${path}/room`, code).catch(() => {});
@@ -110,12 +121,38 @@ function watchGrant() {
 let beatKey = null;
 function beat(force = false) {
   const pub = engine && engine.pub;
-  if (!pub || engine.yielded || ui.stage !== 'run') return;
+  if (!pub || engine.yielded || engine.halted || ui.stage !== 'run') return;
   const game = pub.game && GAMES.get(pub.game.id) ? GAMES.get(pub.game.id).meta.name : '';
   const key = `${pub.phase}|${game}`;
   if (!force && key === beatKey) return;
   beatKey = key;
   conn.set(P.hostBeat(code), { at: SERVER_TS, phase: pub.phase, game }).catch(() => {});
+}
+
+/**
+ * 허락이 끝나는 때 챙기기(1초마다). 끝나기 15초 전에 게임 중이면 스스로 일시정지해서 그 상태를 저장해 두고(허락이 살아 있을 때라 저장된다),
+ * 끝나면 엔진을 멈춘다. 그래서 새 코드로 다시 열면 멈춘 곳에서, 남은 시간 그대로 이어진다(QUESTIONS 45-바).
+ */
+let grantPaused = false;
+function watchEnd() {
+  if (!engine || engine.halted || engine.yielded || ui.stage !== 'run') return;
+  const left = grantLeft();
+  if (left === null) return;
+  if (left <= 0) { engine.halt('grant'); return; }
+  const pub = engine.pub;
+  if (left <= PAUSE_BEFORE_MS && !grantPaused && pub && pub.phase === 'play' && !pub.paused) {
+    grantPaused = true;
+    engine.command('game.pause', { by: 'grant' });
+  }
+}
+
+/** 엔진이 멈췄으면 멈춘 때를 브라우저에 적어 두고, 말하던 것을 그친다. 방이 지워졌으면 이어 열 방도 지운다. */
+function noteHalt() {
+  const h = engine && engine.halted;
+  if (!h) return;
+  stopReading();
+  if (h.reason === 'gone') { store.del(HALT_KEY); if (store.get('gambit.host.room') === code) store.del('gambit.host.room'); return; }
+  store.set(HALT_KEY, JSON.stringify({ room: code, at: h.at, n: Math.max(h.n, engine.savedN) }));
 }
 
 /** 허락이 얼마나 남았는지. 잠금이 없는 서버(옛 규칙, 잠금 없는 시험 서버)에서는 null. */
@@ -134,7 +171,7 @@ function grantLeft() {
 const offSince = {};                                    // uid → 끊긴 것을 처음 본 시각
 function watchAway() {
   const pub = engine && engine.pub;
-  const game = pub && pub.phase === 'play' && pub.game && !engine.yielded && engine.connected ? pub.game : null;
+  const game = pub && pub.phase === 'play' && pub.game && !engine.yielded && !engine.halted && engine.connected ? pub.game : null;
   if (!game || !GAMES.get(game.id).meta.away) { for (const uid of Object.keys(offSince)) delete offSince[uid]; return; }
   if (pub.paused) return;                                // 일시정지 중에는 엔진이 게임 입력을 받지 않는다. 풀린 뒤에 알린다
   const known = (engine.s.game && engine.s.game.st.away) || {};   // 게임이 지금 자리 비움으로 알고 있는 사람들(이런 게임은 상태의 away 칸에 적어 둔다). 공용 화면을 새로고침해도 여기서 이어진다
@@ -167,7 +204,7 @@ function toast(text) { ui.toast = text; render(); setTimeout(() => { if (ui.toas
 const cmd = (type, payload) => `data-cmd='${attr({ type, payload })}'`;
 const btn = (label, type, payload, cls = '', off = false) => `<button class="btn ${cls}" ${off ? 'disabled' : ''} ${cmd(type, payload)}>${label}</button>`;
 
-function render() { morph(app, html()); announce(); readRules(); beat(); }
+function render() { noteHalt(); morph(app, html()); announce(); readRules(); beat(); }
 
 /**
  * 규칙 안내에 들어오면 게임 설명을 소리 내어 읽는다. 다 읽으면(또는 음성 안내가 꺼져 있거나 이 브라우저가 읽을 수 없으면 바로) 엔진에 알린다.
@@ -176,7 +213,7 @@ function render() { morph(app, html()); announce(); readRules(); beat(); }
 let rulesKey = null;
 function readRules() {
   const pub = engine && engine.pub;
-  const r = pub && pub.phase === 'rules' && !engine.yielded ? pub.rules : null;
+  const r = pub && pub.phase === 'rules' && !engine.yielded && !engine.halted ? pub.rules : null;
   if (!r) { if (rulesKey) { rulesKey = null; stopReading(); } return; }
   const key = `${pub.setup.gameId}:${r.n}`;
   if (key === rulesKey || r.read) { rulesKey = key; return; }
@@ -191,7 +228,7 @@ function readRules() {
 let spokenKey = null;
 function announce() {
   const pub = engine && engine.pub;
-  if (!pub || pub.phase !== 'play' || !pub.game || pub.paused || engine.yielded) return;
+  if (!pub || pub.phase !== 'play' || !pub.game || pub.paused || engine.yielded || engine.halted) return;
   const view = VIEWS[pub.game.id];
   const a = view && view.announce ? view.announce(pub.game.view) : null;
   const key = a ? `${pub.game.gid}:${a.key}` : null;
@@ -225,12 +262,28 @@ function html() {
   const bar = `<header class="topbar"><span class="brand">바보 중에 젤 똑똑이</span><span class="room">방 코드 <b class="code">${esc(code)}</b></span><span class="url">${esc(joinUrl())}</span><span class="grow"></span>${status}</header>`;
   const overlay = engine.yielded ? `<div class="overlay"><div class="panel center"><h2>이 창은 멈췄습니다</h2><p>같은 방의 공용 화면이 다른 창에서 열렸습니다.</p><a class="btn primary" href="?room=${esc(code)}">이 창에서 다시 맡기</a></div></div>` : '';
   const err = pub.err ? `<div class="banner bad">${esc(pub.err)} ${btn('닫기', 'error.clear', {}, 'small')}</div>` : '';
-  const paused = pub.paused ? `<div class="banner hot">일시정지 중입니다. 시간이 멈춰 있습니다.</div>` : '';
-  const ended = left === 0 ? `<div class="banner bad">공용 화면 허락이 끝나 진행이 기록되지 않습니다. 관리자에게 새 코드를 받아 <a href="index.html?code=1" style="color:inherit">첫 화면</a>에서 넣으면 이 방을 이어서 엽니다.</div>` : '';
+  const resumeHint = '폰들이 다시 들어온 것을 확인한 뒤 아래 "재개"를 누르면 남은 시간부터 이어집니다.';
+  const paused = !pub.paused ? ''
+    : pub.pausedBy === 'grant' ? `<div class="banner hot">공용 화면 허락이 끝나기 직전이라 게임을 멈춰 두었습니다. 시간이 멈춰 있습니다. 새 코드로 다시 열었다면 ${resumeHint}</div>`
+    : pub.pausedBy === 'halt' ? `<div class="banner hot">허락이 끝나 멈췄던 게임입니다. 시간이 멈춰 있습니다. ${resumeHint}</div>`
+    : `<div class="banner hot">일시정지 중입니다. 시간이 멈춰 있습니다.</div>`;
+  const ended = haltBanner(left);
   const toastHtml = ui.toast ? `<div class="toast">${esc(ui.toast)}</div>` : '';
   const card = scorecardScreen(pub);
   if (card) return `${ended}${err}${card}${toastHtml}${overlay}`;      // 스코어카드는 위쪽 띠 없이 화면 전체에(스크린샷 한 장에 들어가게)
-  return `${bar}${ended}${err}${paused}<main class="stage phase-${pub.phase}">${phaseHtml(pub, x)}</main>${toastHtml}${overlay}`;
+  return `${bar}${ended}${err}${paused}<main class="stage phase-${pub.phase} ${engine.halted ? 'halted' : ''}">${phaseHtml(pub, x)}</main>${toastHtml}${overlay}`;
+}
+
+/**
+ * 멈춘 공용 화면의 안내 띠. 엔진이 멈췄거나(허락이 끝남, 관리자가 끊음, 서버가 거절, 방이 지워짐) 허락 시각이 지났으면 보인다.
+ * 멈춘 동안에는 아래 화면이 흐리게 보이고 버튼이 눌리지 않는다(눌러도 엔진이 받지 않는다).
+ */
+function haltBanner(left) {
+  const h = engine.halted;
+  if (!h && left !== 0) return '';
+  if (h && h.reason === 'gone') return `<div class="banner bad">이 방은 관리자 화면에서 지워져 진행을 멈췄습니다. <a href="?new=1" style="color:inherit">새 방 만들기</a></div>`;
+  if (h && h.reason === 'denied' && ui.grant && ui.grant.state !== 'gone' && left !== 0) return `<div class="banner bad">서버가 이 공용 화면의 기록을 받아 주지 않아 진행을 멈췄습니다. 마지막으로 저장된 곳까지는 남아 있습니다. <a href="?room=${esc(code)}" style="color:inherit">다시 열기</a></div>`;
+  return `<div class="banner bad">공용 화면 허락이 끝나 진행을 멈췄습니다. 게임과 남은 시간은 멈춘 그대로 저장되어 있습니다. 관리자에게 새 코드를 받아 <a href="index.html?code=1" style="color:inherit">첫 화면</a>에서 넣으면 이 방을 멈춘 곳에서 이어서 엽니다.</div>`;
 }
 
 /**

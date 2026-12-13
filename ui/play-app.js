@@ -77,7 +77,7 @@ function holdUp(ev) {
 }
 /** 서버는 누르고 있다고 아는데 실제로는 누르고 있지 않으면(새로고침, 일시정지 중에 뗌, 전송 실패) 뗀 것으로 알린다. */
 function settleHold() {
-  if (hold || !session || session.busy || !session.online || (session.pub && session.pub.paused)) return;
+  if (hold || !session || session.closed || session.busy || !session.online || (session.pub && session.pub.paused)) return;
   const el = app.querySelector('[data-hold-lost]');
   if (el) session.sendGame(JSON.parse(el.getAttribute('data-hold-lost')));
 }
@@ -105,7 +105,18 @@ function html() {
   return shell(runHtml());
 }
 
+/**
+ * 방이 닫혔을 때(공용 화면의 허락이 끝남, 관리자가 끊음, 방이 지워짐) 보이는 화면. 구독은 이미 끊겨 있고 입력도 보내지 않는다.
+ * 공용 화면이 새 허락으로 같은 방을 다시 열면 "다시 들어가기"로 그대로 이어서 들어온다(이름은 서버에 남아 있다).
+ */
+function closedHtml(reason) {
+  if (reason === 'gone') return `<main class="center-page"><h1>방이 지워졌습니다</h1><p>이 방은 더 이상 없습니다. 새 방의 코드를 받아 넣어 주세요.</p><a class="btn primary" href="index.html?code=1">코드 다시 넣기</a></main>`;
+  return `<main class="center-page"><h1>방이 닫혔습니다</h1><p class="keep">공용 화면의 허락이 끝나 이 방이 잠시 닫혔습니다. 공용 화면이 다시 열리면 아래 "다시 들어가기"를 눌러 주세요. 하던 게임은 멈춘 곳에서 이어집니다.</p>
+    <div class="row"><a class="btn primary" href="play.html?room=${esc(code)}">다시 들어가기</a><a class="btn" href="index.html?code=1">코드 다시 넣기</a></div></main>`;
+}
+
 function runHtml() {
+  if (session.closed) return closedHtml(session.closed);
   const pub = session.pub, priv = session.priv, me = session.uid;
   if (!pub) return `<main class="center-page"><p class="hint">${session.online ? '방 정보를 받는 중…' : '연결을 기다리는 중…'}</p></main>`;
   const mine = pub.roster.find((r) => r.id === me);

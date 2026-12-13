@@ -184,6 +184,11 @@ export class MemoryConn {
   deliver(id, ev) {
     const sub = this.subs.get(id);
     if (!sub) return;
+    if (ev.kind === 'cancel') {                                // 서버가 구독을 취소했다(읽을 권한을 잃음). Firebase처럼 다시 붙지 않는다
+      this.subs.delete(id);
+      if (sub.onError) sub.onError(cancelled(sub.path));
+      return;
+    }
     this.stats.received++;
     if (sub.kind === 'value') {
       const text = JSON.stringify(ev.value);
@@ -200,4 +205,9 @@ export class MemoryConn {
   }
 
   close() { this.setOffline(true); this.subs.clear(); this.connListeners.clear(); }
+}
+
+/** 구독이 취소됐을 때 넘기는 오류. Firebase의 취소 오류처럼 code가 PERMISSION_DENIED다. */
+export function cancelled(path) {
+  return Object.assign(new Error(`PERMISSION_DENIED: 구독이 취소되었습니다 ${path}`), { code: 'PERMISSION_DENIED' });
 }

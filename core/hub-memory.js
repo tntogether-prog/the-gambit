@@ -1,6 +1,10 @@
 // 메모리 서버. Firebase 실시간 DB 가운데 이 앱이 쓰는 부분만 같은 방식으로 흉내 낸다.
 //  - 경로 나무, 여러 경로를 한 번에 쓰는 원자적 쓰기, 서버 시각 채우기
 //  - 읽기·쓰기 규칙(core/policy.js), 구독(value, child_added), 끊길 때 실행할 쓰기
+//  - 읽을 권한을 잃은 구독은 취소하고 알린다(revoke). Firebase 공식 설명서는 "읽을 권한이 없거나, 있다가 잃으면" 구독이
+//    취소된다고만 적고 있고, 규칙이 보는 다른 자리의 값이 바뀌거나 시간이 지나 권한을 잃을 때 언제 알리는지는 적혀 있지 않다.
+//    여기서는 서버에 무엇이든 쓰일 때마다 다시 따져 본다. 실제 서버가 늦게 알리거나 알리지 않아도 앱이 버티는지는
+//    revoke: false로 따로 시험한다(tests/lock.test.js).
 // 자동 테스트(가상 시계)와 로컬 시험 서버(실제 시계)가 함께 쓴다.
 
 import { getIn, setIn, splitPath, isServerTs } from './util.js';
@@ -12,9 +16,10 @@ export class DeniedError extends Error {
 
 export class MemoryHub {
   /** autoGrant: 접속하는 누구에게나 공용 화면 허락을 미리 준다(잠금 없이 도는 시험용. 실제 서버에는 없는 동작이다). */
-  constructor({ now = () => Date.now(), autoGrant = false } = {}) {
+  constructor({ now = () => Date.now(), autoGrant = false, revoke = true } = {}) {
     this.now = now;
     this.autoGrant = autoGrant;
+    this.revoke = revoke;
     this.root = null;
     this.clients = new Map();
     this.nextCid = 1;
@@ -91,8 +96,15 @@ export class MemoryHub {
   unsubscribe(cid, subId) { this.clients.get(cid)?.subs.delete(subId); }
 
   notify(changed) {
+    const now = this.now();
     for (const client of this.clients.values()) {
-      for (const sub of client.subs.values()) {
+      for (const [id, sub] of client.subs) {
+        if (this.revoke && !canRead(client.uid, sub.parts, this.root, now)) {   // 읽을 권한을 잃었다(허락이 끝남, 방이 지워짐): 구독을 취소하고 알린다
+          client.subs.delete(id);
+          this.stats.denied++;
+          sub.cb({ kind: 'cancel' });
+          continue;
+        }
         if (changed.some((parts) => related(parts, sub.parts))) this.emit(sub);
       }
     }
