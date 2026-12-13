@@ -1684,8 +1684,13 @@ if (N >= 8) {
       if (keys) { assert.equal(keys, 'away,done,id,name,quit', '내는 중 공용 화면 정보의 사람 칸'); seenTt.hidden++; }
     }
     if (st.phase === 'show') {                                              // 공개: 수직선의 점(겹친 것은 개수) = 낸 사람 수
-      const dots = await host.$$eval('.tt-stage .tt-col', (cols) => cols.reduce((acc, c) => acc + (c.querySelector('.tt-many') ? Number(c.querySelector('.tt-many').textContent) : c.querySelectorAll('.tt-dot').length), 0)).catch(() => -1);
-      if (dots >= 0) { assert.equal(dots, st.n, '점 개수가 낸 사람 수와 같아야 한다'); seenTt.dots++; }
+      // 공용 화면 새로고침(reloadHost) 바로 뒤에는 엔진 상태는 '공개'인데 화면이 아직 안 그려져 점이 0개로 셀 수 있다
+      // (12-14 다른 스레드의 실행에서 "0 대 17"로 한 번 실패, 다시 돌려 통과). 그래서 수직선이 그려질 때까지 잠깐 기다리고,
+      // 센 뒤에도 같은 판의 공개 중일 때만 비교한다(세는 사이 다음 판으로 넘어간 경우도 거름). 못 그려졌으면 이번 차례는 건너뛴다.
+      const drawn = await host.waitForSelector('.tt-stage .tt-col', { timeout: 3000 }).then(() => true).catch(() => false);
+      const dots = drawn ? await host.$$eval('.tt-stage .tt-col', (cols) => cols.reduce((acc, c) => acc + (c.querySelector('.tt-many') ? Number(c.querySelector('.tt-many').textContent) : c.querySelectorAll('.tt-dot').length), 0)).catch(() => -1) : -1;
+      const same = await host.evaluate((r) => { const g = window.__engine && window.__engine.s.game; return !!g && g.id === 'two-thirds' && g.st.phase === 'show' && g.st.round === r; }, st.round).catch(() => false);
+      if (dots >= 0 && same) { assert.equal(dots, st.n, '점 개수가 낸 사람 수와 같아야 한다'); seenTt.dots++; }
     }
     if (!seenTt.reload && st.phase === 'pick' && st.picked.length) {         // 낸 폰을 새로고침: 낸 숫자가 다시 보이고 숫자판은 없다
       const p = phones.find((x) => st.picked.includes(x.uid) && x.i !== 0 && x.i !== N - 1);
