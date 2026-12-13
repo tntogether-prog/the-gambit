@@ -1275,3 +1275,39 @@ body.host .tt-reveal .ln-bars:not(.small) .ln-barbox { height: 15em; }
 .tp-demo-pair { display: flex; justify-content: center; gap: 1.2em; }
 .tp-demo-card { display: inline-grid; place-items: center; width: 4.6em; height: 3em; border-radius: .5em; background: var(--panel2); border: 1px solid var(--line); font-weight: 800; font-size: 1.15em; }
 .tp-demo-pts { display: flex; justify-content: center; gap: 1.2em; } .tp-demo-pts b { width: 4.6em; text-align: center; color: var(--amber); font-size: 1.3em; }
+
+/* 오늘 게임 짜기(ui/plan-view.js): 위쪽 약 20%에 설정, 아래 약 80%에 빈 스코어카드(2026-12-14 YS 말씀) */
+.pl .pl-set { display: flex; flex-direction: column; gap: .45em; padding: .55em 1.1em .5em; background: var(--panel); border-bottom: 1px solid var(--line); }
+.pl-row { display: flex; flex-wrap: wrap; align-items: center; gap: .45em 1.6em; }
+.pl-ctl { display: flex; align-items: center; gap: .35em; flex-wrap: wrap; }
+.pl-lbl { color: var(--dim); font-size: .85em; font-weight: 700; margin-right: .25em; white-space: nowrap; }
+.pl .btn.step { min-width: 2.2em; min-height: 2.2em; padding: .1em .45em; font-size: 1em; }
+.pl-val { min-width: 2.4em; text-align: center; font-size: 1.25em; font-variant-numeric: tabular-nums; }
+/* 부활전 자리 고르기 버튼(.chip은 색 점에 이미 쓰는 이름이라 피함) */
+.pl .btn.pl-spot { min-height: 2.2em; padding: .15em .8em; font-size: .85em; white-space: nowrap; flex: none; }
+.pl .btn.pl-spot.on { background: var(--blue); border-color: var(--blue); color: #06101f; }
+.pl .btn.pl-spot.red.on { background: var(--red); border-color: var(--red); color: #1d0304; }
+.pl-ents { display: flex; flex-wrap: wrap; gap: .3em .35em; font-size: .86em; }
+.pl-ent { display: inline-flex; align-items: center; gap: .15em; background: var(--panel2); border: 1px solid var(--line); border-radius: var(--r); padding: .12em .3em; }
+.pl-ent small { color: var(--dim); font-size: .72em; font-weight: 700; margin: 0 .25em 0 .15em; }
+.pl-ent b { min-width: 1.5em; text-align: center; font-variant-numeric: tabular-nums; }
+.pl-ent.first, .pl-ent.fin { padding-right: .6em; } .pl-ent.fin b { color: var(--amber); }
+.pl .pl-ent .btn.step { min-width: 1.75em; min-height: 1.75em; padding: 0 .3em; font-size: .85em; }
+.pl .pl-set .hint .bad { color: var(--red); font-weight: 700; }
+/* 한 화면 안에 다 들어오게: 전체 높이를 화면에 맞추고, 아래 스코어카드(약 80%)가 남은 높이를 나눠 갖는다 */
+.sc.pl { height: 100dvh; min-height: 0; }
+.pl .sc-body.pl-card { flex: 1; min-height: 0; overflow: hidden; gap: .45em; padding-top: .55em; padding-bottom: .4em; }
+.pl-grid { flex: 1 1 0; min-height: 0; grid-template-rows: auto 1.15fr 1fr; }
+.pl-grid > div { overflow: hidden; }
+.pl-grid .rh.elim { color: var(--amber); }
+.pl-blank { display: inline-block; min-width: 3.5em; border-bottom: 1px dashed var(--line); color: transparent; line-height: 1.1; }
+.pl-blank.game { color: var(--dim); opacity: .55; border-bottom: none; font-weight: 700; }
+.pl-top { display: flex; flex-wrap: nowrap; gap: .25em .5em; color: var(--dim); margin: .15em 0; overflow: hidden; }
+.pl-top > span { display: flex; align-items: flex-end; gap: .25em; white-space: nowrap; }
+.pl-top i { min-width: 1.6em; flex: 0 1 2.6em; border-bottom: 1px dashed var(--line); font-style: normal; color: transparent; }
+.pl-rule { display: block; color: var(--dim); font-size: .82em; margin-top: .2em; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-grid > div.pl-rv { background: rgba(255, 90, 95, .13); color: var(--red); box-shadow: inset 2px 0 0 var(--red), inset -2px 0 0 var(--red); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .35em; text-align: center; font-size: .78em; }
+.pl-grid > div.ch.pl-rv { color: var(--red); font-weight: 800; }
+.pl-rv b { font-size: 1.05em; } .pl-rv .pl-blank { border-color: var(--red); min-width: 2.5em; }
+.pl-final { opacity: .9; } .pl-final .pl-q { font-size: 2em; filter: grayscale(.6); opacity: .6; } .pl-final .pl-blank.wide { min-width: 7em; }
+.pl-rv-dot { display: inline-block; width: .8em; height: .8em; background: var(--red); border-radius: 2px; }
