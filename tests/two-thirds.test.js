@@ -97,6 +97,52 @@ test('평균의 3분의 2: 아무도 한 번도 내지 않으면 순위를 내�
   assert.match(res.note, /순위를 정하지 않았습니다/);
 });
 
+test('평균의 3분의 2: 아무도 안 낸 경기는 끝난 뒤 표에도 순위가 없다 (GPT 검수 G-1213-215619 D)', () => {
+  // 결과 목록(getResult)에는 순위가 없는데 표(final.table)에는 추첨 순으로 1, 2, 3…이 나오던 것. 첫 판 전에 둘 이하로 끝난 경우도 같다.
+  const { st, fire } = game(8, { rounds: 2 });
+  fire(T0 + 10 * 3600e3);
+  const v = tt.publicView(st);
+  assert.ok(v.final.table.every((r) => r.rank === null && !r.lot));
+  const html = view.publicHtml(v, { me: null, now: T0 });
+  assert.ok(!/<th>1\. /.test(html), '표에 "1." 같은 순위가 없어야 한다');
+  const few = game(3, { rounds: 3 });
+  few.open();
+  few.act(HOST, { t: 'quit', pid: 'P1' }, few.st.until - 50000);
+  assert.equal(few.st.phase, 'over');
+  assert.ok(tt.publicView(few.st).final.table.every((r) => r.rank === null));
+});
+
+test('평균의 3분의 2: 가장 가까운 숫자 표시는 판을 닫을 때의 모두로 정해, 그 사람이 뒤에 빠져도 다른 칸이 칠해지지 않는다 (GPT 검수 G-1213-215619 E)', () => {
+  // 지시서 재현: 1판 20·30·30·30·30·30·30·40(평균 30, 목표 20). 공개 뒤 20을 낸 사람을 빼면, 예전에는 30 여섯 칸이 "가장 가까움"으로 칠해졌다.
+  const { st, act, open, fire } = game(8, { rounds: 2 });
+  let t = open();
+  [20, 30, 30, 30, 30, 30, 30, 40].forEach((x, i) => act('P' + (i + 1), { t: 'pick', r: 1, x }, t - 50000));
+  assert.equal(st.phase, 'show');
+  act(HOST, { t: 'quit', pid: 'P1' }, st.until - 1000);
+  fire(T0 + 10 * 3600e3);
+  assert.equal(st.phase, 'over');
+  const v = tt.publicView(st);
+  assert.deepEqual(v.final.rounds[0].near, [20], '1판에서 가장 가까운 숫자는 빠진 사람이 낸 20 그대로');
+  const html = view.publicHtml(v, { me: null, now: T0 });
+  assert.equal((html.match(/class="win"/g) || []).length, 0, '20을 낸 사람이 빠졌으니 칠할 칸이 없다');
+  // 같은 거리 둘(목표 20.5 근처)은 둘 다
+  const two = game(8, { rounds: 1 });
+  t = two.open();
+  // 합 = 20+21+29·6? → 평균·목표를 직접 맞추기보다 nearOf가 같은 정수 거리를 모두 고르는지만 본다: 목표 20(합 240, 8명)에 19와 21
+  [19, 21, 33, 33, 33, 33, 34, 34].forEach((x, i) => two.act('P' + (i + 1), { t: 'pick', r: 1, x }, t - 50000));
+  two.fire(T0 + 10 * 3600e3);
+  assert.deepEqual(tt.publicView(two.st).final.rounds[0].near, [19, 21]);
+});
+
+test('평균의 3분의 2: 가까운 두 숫자에 여럿이 몰려도 개수 표시가 같은 높이에 붙지 않는다 (GPT 검수 G-1213-215619 F)', () => {
+  const dots = [...Array(10).fill(0), ...Array(10).fill(1)];
+  const html = view.lineHtml({ round: 1, n: 20, sum: 10, miss: 0, dots });
+  const labels = [...html.matchAll(/<b class="tt-many( up)?">(\d+)<\/b>/g)].map((m) => [!!m[1], m[2]]);
+  assert.deepEqual(labels, [[false, '10'], [true, '10']], '0의 표시는 아래, 1의 표시는 점 위');
+  const far = view.lineHtml({ round: 1, n: 12, sum: 300, miss: 0, dots: [...Array(6).fill(0), ...Array(6).fill(50)] });
+  assert.equal((far.match(/tt-many up/g) || []).length, 0, '멀리 떨어진 숫자는 둘 다 아래');
+});
+
 test('평균의 3분의 2: 동점은 가장 크게 빗나간 판 → 낸 판 수 → 시작할 때 숨긴 추첨 순서로 가른다', () => {
   const { st } = game(8, { rounds: 2 });
   const U = tt.UNIT;

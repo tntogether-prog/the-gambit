@@ -542,6 +542,32 @@ export const BOTS = {
     return { t: 'pick', r: pub.round, x: Math.max(0, Math.min(100, x)) };
   },
 
+  'lone-number'(pub, priv, me, rng) {
+    // 혼자 숫자: 작은 숫자를 조금 더 좋아하는 사람처럼(1/x에 비례해 고름, 열에 하나는 아무 숫자). 다시 고르기에서는 범위 안 아무 숫자.
+    if (!priv || priv.quit || priv.mine !== null) return null;
+    if (pub.phase === 'playoff') {
+      if (!priv.po || !priv.po.need) return null;
+      return { t: 'pick', r: pub.round, po: 1, x: 1 + rng.int(priv.po.hi) };
+    }
+    if (pub.phase !== 'pick') return null;
+    const N = pub.N;
+    if (rng.next() < 0.1) return { t: 'pick', r: pub.round, x: 1 + rng.int(N) };
+    let tot = 0;
+    for (let k = 1; k <= N; k++) tot += 1 / k;
+    let u = rng.next() * tot, x = N;
+    for (let k = 1; k <= N; k++) { u -= 1 / k; if (u <= 0) { x = k; break; } }
+    return { t: 'pick', r: pub.round, x };
+  },
+
+  'trust-pairs'(pub, priv, me, rng) {
+    // 협력과 배신: 처음엔 협력 쪽(65%), 새 짝이 바로 전에 배신했으면 70%로 배신, 마지막 두 판은 반반. 쉬는 판·이미 낸 판은 할 일 없음.
+    if (!priv || priv.quit || pub.phase !== 'pick' || priv.mine || !priv.pair || priv.resting) return null;
+    let pc = 0.65;
+    if (priv.pair.prev) pc = priv.pair.prev.c === 'D' ? 0.3 : 0.75;
+    if (pub.round > pub.rounds - 2) pc = 0.5;
+    return { t: 'pick', r: pub.round, c: rng.next() < pc ? 'C' : 'D' };
+  },
+
   hexagon(pub, priv, me, rng, now, memo = null) {
     let said = [];
     if (memo) {
