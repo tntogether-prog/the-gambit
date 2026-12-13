@@ -3,6 +3,14 @@
 // 알아채는 길은 넷이다. 서버가 구독을 취소함, 공개 내용이 사라짐, 공개 내용에 적힌 허락 끝 시각(until)이 지남,
 // 그리고 checkMs(30초)마다 방 정보를 한 번 읽어 봄. 실제 Firebase가 허락이 끝난 구독을 언제 취소하는지는
 // 설명서에 없어서(시간이 지나 끝나는 경우는 특히) 앞의 하나에만 기대지 않는다.
+//
+// 재검수(G-1213-190330)에서 고친 것:
+//  - R4: 폰이 아는 허락 끝 시각(until)은 늦게 바뀔 수 있다(공용 화면이 새 허락을 받았는데 새 공개 내용이 아직 안 옴).
+//    그래서 시각이 지나도 바로 닫지 않고 방 정보를 한 번 읽어 확인한다. 서버 규칙상 방 정보(meta)는 공용 화면의 허락이
+//    살아 있을 때만 읽히므로, 읽히면 허락이 이어진 것이고 거절되면 정말 끝난 것이다. 오프라인이면 다시 붙을 때 확인한다.
+//  - R6: 방을 지우고 같은 코드로 새 방을 만들면 방 정보가 다시 생긴다. 처음 들어올 때 본 방을 만든 시각(meta.createdAt)을
+//    기억해 두고, 확인할 때마다 같은지 본다. 다르면 예전 방이 지워진 것이다. 연결이 끊겼다 다시 붙을 때도 바로 확인한다.
+//    구독이 거절됐을 때도 방 정보를 한 번 읽어, 방이 없으면 "지워졌습니다"로 안내한다.
 
 import { SERVER_TS, pushId } from './util.js';
 import { P, unpack, isDenied } from './room.js';
@@ -13,6 +21,10 @@ export class PlayerSession {
     this.closed = null;           // 방이 닫힌 까닭: 'ended'(허락 끝 시각이 지남) | 'gone'(방이 없음) | 'denied'(서버가 거절함)
     this.timers = { check: null, end: null };
     this.endAt = null;
+    this.endPending = false;      // 허락 끝 시각이 지났는데 아직 서버에 확인하지 못함(오프라인 등). 다시 붙으면 확인한다
+    this.createdAt = null;        // 처음 들어올 때 본 방을 만든 시각. 같은 코드로 새로 만든 방과 구별한다(R6)
+    this.wasOnline = false;
+    this.losing = false;
     this.uid = null;
     this.online = false;
     this.pub = null;
@@ -31,6 +43,7 @@ export class PlayerSession {
     let meta = null;
     try { meta = await this.conn.get(P.meta(this.code)); } catch (err) { if (!isDenied(err)) throw err; }   // 공용 화면의 허락이 끝난 방은 서버가 읽기를 거절한다. 없는 방과 똑같이 다룬다
     if (!meta) return { exists: false, registered: false };
+    this.createdAt = typeof meta.createdAt === 'number' ? meta.createdAt : null;
     const mine = await this.conn.get(`${P.players(this.code)}/${this.uid}`);
     this.registered = !!mine;
     this.name = mine ? mine.name : '';
@@ -55,6 +68,8 @@ export class PlayerSession {
           const path = `${P.presence(code)}/${uid}/${this.connKey}`;
           conn.onDisconnectSet(path, null);
           conn.set(path, { at: SERVER_TS }).catch(() => {});
+          if (this.wasOnline) this.verify();        // 끊긴 동안 방이 닫히거나 지워지고 새로 생겼을 수 있다(R4, R6)
+          this.wasOnline = true;
         }
         this.onChange();
       }),
@@ -64,8 +79,8 @@ export class PlayerSession {
         if (had && !this.pub) this.verify();          // 공개 내용이 사라졌다: 방이 지워졌는지 확인한다
         this.watchEnd();
         this.onChange();
-      }, () => this.close('denied')),
-      conn.onValue(P.priv(code, uid), (node) => { this.priv = unpack(node); this.readAcks(); this.onChange(); }, () => this.close('denied')),
+      }, () => this.lost()),
+      conn.onValue(P.priv(code, uid), (node) => { this.priv = unpack(node); this.readAcks(); this.onChange(); }, () => this.lost()),
     ];
     this.scheduleCheck();
   }
@@ -86,15 +101,39 @@ export class PlayerSession {
     this.onChange();
   }
 
-  /** 방이 아직 열려 있는지 방 정보를 한 번 읽어 확인한다. 없으면 'gone', 거절되면 'denied'로 닫는다. 통신 오류는 넘어간다. */
+  /** 처음 들어온 방과 다른 방이면(지워졌거나, 지워진 뒤 같은 코드로 새로 만들어짐) 참. */
+  isOtherRoom(meta) {
+    return !meta || (this.createdAt !== null && meta.createdAt !== this.createdAt);
+  }
+
+  /**
+   * 방이 아직 열려 있는지 방 정보를 한 번 읽어 확인한다. 없거나 다른 방이면 'gone', 거절되면 'denied'(허락 끝 시각이 지나
+   * 확인하던 중이면 'ended')로 닫는다. 결과: 'open' | 'closed' | 'skip'(오프라인이라 묻지 않음) | 'error'(통신 오류, 넘어감).
+   * 실제 Firebase의 get()은 서버에 닿지 못하면 기기에 남은 값을 줄 수 있어서 오프라인일 때는 묻지 않는다.
+   */
   async verify() {
-    if (this.closed || !this.online) return;
+    if (this.closed) return 'closed';
+    if (!this.online) return 'skip';
     try {
       const meta = await this.conn.get(P.meta(this.code));
-      if (!meta) this.close('gone');
+      if (this.closed) return 'closed';
+      if (this.isOtherRoom(meta)) { this.close('gone'); return 'closed'; }
+      this.endPending = false;                       // 방 정보는 공용 화면의 허락이 살아 있을 때만 읽힌다: 허락이 이어졌다
+      return 'open';
     } catch (err) {
-      if (isDenied(err)) this.close('denied');
+      if (this.closed) return 'closed';
+      if (isDenied(err)) { this.close(this.endPending ? 'ended' : 'denied'); return 'closed'; }
+      return 'error';
     }
+  }
+
+  /** 서버가 구독을 취소했다(읽을 권한을 잃음). 구독은 이미 죽었으니 닫되, 방이 지워진 것이면 그렇게 안내한다(R6). */
+  async lost() {
+    if (this.closed || this.losing) return;
+    this.losing = true;
+    let reason = this.endPending ? 'ended' : 'denied';
+    try { if (this.isOtherRoom(await this.conn.get(P.meta(this.code)))) reason = 'gone'; } catch { /* 거절이나 오류면 그대로 */ }
+    this.close(reason);
   }
 
   scheduleCheck() {
@@ -102,16 +141,25 @@ export class PlayerSession {
     this.timers.check = this.sched.after(this.checkMs, () => { this.timers.check = null; this.verify().finally(() => this.scheduleCheck()); });
   }
 
-  /** 공개 내용에 적힌 허락 끝 시각(until)에 맞춰 닫기를 걸어 둔다. 새 허락으로 시각이 바뀌면 다시 건다. */
+  /**
+   * 공개 내용에 적힌 허락 끝 시각(until)에 맞춰 확인을 걸어 둔다. 새 허락으로 시각이 바뀌면 다시 건다.
+   * 시각이 지나면 바로 닫지 않고 서버에 한 번 확인한다(R4). 오프라인이면 endPending으로 남겨 두고 다시 붙을 때 확인한다.
+   */
   watchEnd() {
     const until = this.pub && typeof this.pub.until === 'number' ? this.pub.until : null;
     if (until === this.endAt) return;
     this.endAt = until;
+    this.endPending = false;
     if (this.timers.end) { this.timers.end(); this.timers.end = null; }
     if (until === null) return;
     const wait = until - this.conn.serverNow();
     if (wait > 7 * 86400000) return;                  // 아주 먼 시각(잠금 없는 시험 서버)은 걸지 않는다
-    this.timers.end = this.sched.after(Math.max(0, wait) + 1000, () => { this.timers.end = null; if (this.endAt === until) this.close('ended'); });
+    this.timers.end = this.sched.after(Math.max(0, wait) + 1000, () => {
+      this.timers.end = null;
+      if (this.endAt !== until || this.closed) return;
+      this.endPending = true;
+      this.verify();                                  // 거절되면 'ended'로 닫힌다. 읽히면 허락이 이어진 것이라 그대로 둔다
+    });
   }
 
   /** 입력을 보낸다. 보낸 사람과 서버 시각은 전송 계층과 규칙이 강제한다. */

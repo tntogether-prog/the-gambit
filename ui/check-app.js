@@ -72,7 +72,7 @@ function render() {
   const done = steps.filter((s) => s.state === 'ok').length;
   const failed = steps.filter((s) => s.state === 'fail');
   let head;
-  if (!startedAt) head = '<p class="hint">서버에 실제로 붙어서 로그인과 읽기·쓰기 규칙, 잠금을 확인합니다. 20초쯤 걸립니다. 공용 화면으로 허락받은 기기에서 돌려 주세요.</p>';
+  if (!startedAt) head = '<p class="hint">서버에 실제로 붙어서 로그인과 읽기·쓰기 규칙, 잠금을 확인합니다. 20초쯤 걸립니다. 코드를 넣어 공용 화면으로 쓰고 있는 기기에서 돌려 주세요.</p>';
   else if (!finished) head = `<p class="hint">점검 중… (${done}/${steps.length})</p>`;
   else if (failed.length === 0 && done === steps.length) head = `<div class="panel hot"><b>전부 통과했습니다 (${done}/${steps.length})</b><span class="hint">이 화면을 캡처해 두면 됩니다.</span></div>`;
   else if (failed.length === 0) head = `<div class="panel bad"><b>확인하지 못한 단계가 있습니다</b><span>이 화면을 캡처해서 보내 주세요.</span></div>`;
@@ -116,14 +116,14 @@ async function run() {
     const diff = Math.round(ctx.a.serverNow() - Date.now());
     return `${diff >= 0 ? '+' : ''}${diff}ms (게임은 서버 시계를 기준으로 합니다)`;
   });
-  add('이 기기가 공용 화면으로 허락되어 있는지', async () => {
+  add('이 기기를 공용 화면으로 쓸 수 있는지', async () => {
     ctx.grant = await within(readGrant(ctx.a), 12000, '읽기');
     if (ctx.grant.state === 'legacy') throw soft(NO_LOCK);
-    if (ctx.grant.state === 'none') { ctx.stop = true; throw new Error('이 기기는 공용 화면으로 허락되어 있지 않습니다. 관리자 화면에서 일회용 코드를 만들어 첫 화면에 넣은 뒤 다시 점검해 주세요.'); }
+    if (ctx.grant.state === 'none') { ctx.stop = true; throw new Error('이 기기는 공용 화면으로 쓸 수 없습니다(코드를 넣지 않았거나 사용 기간이 끝남). 관리자 화면에서 일회용 코드를 만들어 첫 화면에 넣은 뒤 다시 점검해 주세요.'); }
     ctx.open = ctx.grant.until > Date.now() + 3650 * 86400000;
-    return ctx.open ? '잠금 없이 도는 시험 서버입니다(누구나 허락된 것으로 칩니다)' : `허락 ${leftText(ctx.grant.until - ctx.a.serverNow())} 남음`;
+    return ctx.open ? '잠금 없이 도는 시험 서버입니다(누구나 공용 화면으로 쓸 수 있습니다)' : `사용 기간 ${leftText(ctx.grant.until - ctx.a.serverNow())} 남음`;
   });
-  add('허락받지 않은 기기는 방을 만들 수 없음', async () => {
+  add('코드를 넣지 않은 기기는 방을 만들 수 없음', async () => {
     if (ctx.grant.state === 'legacy') throw skip('새 규칙이 게시되지 않아 확인하지 않았습니다');
     if (ctx.open) return '잠금 없이 도는 시험 서버라 확인하지 않음';
     const junk = randomCode(CONFIG.room.codeLen);
@@ -132,21 +132,21 @@ async function run() {
       throw soft(explain(err));
     }
     try { await within(ctx.b.set(P.room(junk), null), 8000, '지우기'); } catch { /* 무시 */ }
-    throw soft('허락받지 않은 기기가 방을 만들 수 있었습니다. 서버 규칙이 저장소의 rules/database.rules.json과 같은지 확인해 주세요.');
+    throw soft('코드를 넣지 않은 기기가 방을 만들 수 있었습니다. 서버 규칙이 저장소의 rules/database.rules.json과 같은지 확인해 주세요.');
   });
-  add('허락받지 않은 기기는 스스로 허락을 만들 수 없음', async () => {
+  add('코드를 넣지 않은 기기는 스스로 사용 기간을 만들 수 없음', async () => {
     if (ctx.grant.state === 'legacy') throw skip('새 규칙이 게시되지 않아 확인하지 않았습니다');
     const fake = '0'.repeat(CONFIG.lock.codeLen);                  // 코드에 쓰지 않는 글자라 실제 코드와 겹치지 않는다
     await mustDeny(ctx.b.set(`${L.code(fake)}/used`, { by: ctx.uidB, at: SERVER_TS }), '없는 코드 차지하기');
     await mustDeny(ctx.b.set(L.code(fake), { exp: ctx.b.serverNow() + 60000 }), '코드 만들기');
-    await mustDeny(ctx.b.set(L.host(ctx.uidB), { code: fake, until: ctx.b.serverNow() + 60000 }), '허락 기록 쓰기');
+    await mustDeny(ctx.b.set(L.host(ctx.uidB), { code: fake, until: ctx.b.serverNow() + 60000 }), '사용 기간 기록 쓰기');
     await mustDeny(ctx.b.set(L.admin(ctx.uidB), true), '관리자 등록');
     return '';
   }, { loose: true });
-  add('남의 허락 기록과 코드 목록은 읽을 수 없음', async () => {
+  add('남의 사용 기간 기록과 코드 목록은 읽을 수 없음', async () => {
     if (ctx.grant.state === 'legacy') throw skip('새 규칙이 게시되지 않아 확인하지 않았습니다');
-    await mustDeny(ctx.b.get(L.host(ctx.uidA)), '남의 허락 기록 읽기');
-    await mustDeny(ctx.b.get(L.hosts), '허락 목록 읽기');
+    await mustDeny(ctx.b.get(L.host(ctx.uidA)), '남의 사용 기간 기록 읽기');
+    await mustDeny(ctx.b.get(L.hosts), '사용 기간 목록 읽기');
     await mustDeny(ctx.b.get(L.codes), '코드 목록 읽기');
     await mustDeny(ctx.b.get(L.admin(ctx.uidA)), '남의 관리자 등록 읽기');
     return '';
@@ -163,14 +163,14 @@ async function run() {
     }
     throw last;
   });
-  add('허락 기록에 지금 연 방 적기 (관리자 화면에 보이는 표시)', async () => {
+  add('사용 기간 기록에 지금 연 방 적기 (관리자 화면에 보이는 표시)', async () => {
     if (ctx.grant.state === 'legacy') throw skip('새 규칙이 게시되지 않아 확인하지 않았습니다');
     const path = `${L.host(ctx.uidA)}/room`;
     const before = await within(ctx.a.get(path), 12000, '읽기');
     await within(ctx.a.set(path, ctx.code), 12000, '쓰기');
     if ((await within(ctx.a.get(path), 12000, '읽기')) !== ctx.code) throw new Error('적은 내용이 읽히지 않습니다');
     await within(ctx.a.set(path, before), 12000, '되돌리기');   // 이 기기에서 열어 둔 공용 화면이 있으면 그 방 표시로 되돌린다
-    await mustDeny(ctx.a.set(`${L.host(ctx.uidA)}/until`, ctx.a.serverNow() + 400 * 86400000), '허락 기간 늘리기');
+    await mustDeny(ctx.a.set(`${L.host(ctx.uidA)}/until`, ctx.a.serverNow() + 400 * 86400000), '사용 기간 마음대로 늘리기');
     return '';
   });
   add('방 정보 읽기 (참가자)', async () => {
