@@ -25,10 +25,16 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* 저장이 막힌 브라우저 */ } },
   del(k) { try { localStorage.removeItem(k); } catch { /* 무시 */ } },
 };
-// 엔진이 멈췄을 때(허락이 끝남 등) 그 방과 멈춘 서버 시각, 서버에 남은 마지막 기록 번호를 적어 둔다 { room, at, n }.
-// 새 허락으로 같은 방을 다시 열 때 엔진에 넘겨, 게임 중이었으면 멈춘 때에 일시정지된 것으로 이어 간다(GPT 검수 A1).
-// 방의 공용 화면은 방을 만든 브라우저만 될 수 있으므로(서버 규칙), 다시 여는 것도 늘 이 브라우저다.
-const HALT_KEY = 'gambit.host.halt';
+// 방마다 공용 화면이 마지막으로 살아 있던 때를 이 브라우저에 적어 둔다(GPT 재검수 R2). 'gambit.host.run.방코드' = { at, n, until, halt }
+//  - 돌고 있는 동안(서버에 붙어 있을 때만) 1초마다: at = 지금 서버 시각, n = 서버가 받아 준 마지막 기록 번호, until = 사용 기간 끝, halt = null
+//  - 엔진이 멈추면: at = 멈춘 때, halt = 까닭('grant' | 'denied'). 방이 지워졌으면('gone') 지운다.
+// 같은 방을 다시 열 때 이것을 보고 엔진에 멈춘 때를 넘긴다(resumeFrom). 멈춘 기록이 있으면 그때, 멈춘 기록 없이 꺼졌는데
+// 그사이 사용 기간이 끝났으면 마지막으로 살아 있던 때에 일시정지된 것으로 연다. 그래서 15초 전 일시정지를 놓쳤어도
+// 지나간 마감이 "재개" 전에 저절로 처리되지 않는다. 방마다 따로 적으므로 다른 방을 열어도 지워지지 않고,
+// 엔진이 시작에 성공한 뒤에야 새 기록으로 덮인다. 방의 공용 화면은 방을 만든 브라우저만 될 수 있으므로(서버 규칙) 늘 이 브라우저에 있다.
+const RUN_PREFIX = 'gambit.host.run.';
+const LEGACY_HALT_KEY = 'gambit.host.halt';               // 12.13-1에서 쓰던 한 칸짜리 기록(방 하나만 기억). 읽기만 하고 지운다
+const RUN_KEEP_MS = 30 * 86400000;                       // 이보다 오래된 방의 기록은 지운다
 const PAUSE_BEFORE_MS = 15000;                           // 허락이 끝나기 이만큼 전에 진행 중인 게임을 스스로 일시정지해 저장해 둔다
 
 let taking = false;                                       // 이 기기에서 다시 열기로 방을 이어받는 중(실패하면 그에 맞는 안내를 띄우려고)
@@ -76,10 +82,10 @@ async function boot() {
     }
     store.set('gambit.host.room', code);
     engine = new HostEngine({ conn, code, games: GAMES, cfg: CONFIG, sched: browserSched, onChange: render, log: (...a) => console.warn(...a) });
-    let resume = null;
-    try { const h = JSON.parse(store.get(HALT_KEY) || 'null'); if (h && h.room === code) resume = h; } catch { /* 깨진 값은 버린다 */ }
-    store.del(HALT_KEY);
+    pruneRuns();
+    const resume = resumeFrom(readRun(code), conn.serverNow());
     await engine.start({ resume });
+    store.del(LEGACY_HALT_KEY);                                  // 시작에 성공한 뒤에 지운다(실패하면 다음에 다시 쓸 수 있게)
     if (grantLeft() !== null) engine.setGrantUntil(ui.grant.until);
     conn.onValue(P.presence(code), (map) => {
       ui.online = Object.fromEntries(Object.entries(map || {}).map(([uid, v]) => [uid, !!v && Object.keys(v).length > 0]));
@@ -118,7 +124,7 @@ function watchGrant() {
   }, () => {});
   conn.set(`${path}/room`, code).catch(() => {});
   conn.onConnection((on) => {
-    if (!on) return;
+    if (!on || (engine && engine.halted)) return;            // 멈춘 공용 화면은 켜져 있다고 적지 않는다(R5)
     conn.onDisconnectSet(`${path}/on`, null);
     conn.set(`${path}/on`, true).catch(() => {});
   });
@@ -147,6 +153,7 @@ function beat(force = false) {
  */
 let grantPaused = false;
 function watchEnd() {
+  noteRun();
   if (!engine || engine.halted || engine.yielded || ui.stage !== 'run') return;
   const left = grantLeft();
   if (left === null) return;
@@ -158,13 +165,56 @@ function watchEnd() {
   }
 }
 
-/** 엔진이 멈췄으면 멈춘 때를 브라우저에 적어 두고, 말하던 것을 그친다. 방이 지워졌으면 이어 열 방도 지운다. */
-function noteHalt() {
-  const h = engine && engine.halted;
-  if (!h) return;
-  stopReading();
-  if (h.reason === 'gone') { store.del(HALT_KEY); if (store.get('gambit.host.room') === code) store.del('gambit.host.room'); return; }
-  store.set(HALT_KEY, JSON.stringify({ room: code, at: h.at, n: Math.max(h.n, engine.savedN) }));
+/** 이 방의 공용 화면 기록을 읽는다(없거나 깨졌으면 null). 12.13-1의 한 칸짜리 멈춘 기록이 이 방 것이면 그것을 쓴다. */
+function readRun(room) {
+  let rec = null;
+  try { rec = JSON.parse(store.get(RUN_PREFIX + room) || 'null'); } catch { rec = null; }
+  if (!rec) {
+    try { const h = JSON.parse(store.get(LEGACY_HALT_KEY) || 'null'); if (h && h.room === room) rec = { at: h.at, n: h.n, until: null, halt: 'grant' }; } catch { /* 깨진 값은 버린다 */ }
+  }
+  return rec && typeof rec.at === 'number' ? rec : null;
+}
+
+/**
+ * 다시 열 때 엔진에 넘길 멈춘 때. 멈춘 기록이 있으면 그때('halt'). 멈춘 기록은 없지만 그 뒤로 사용 기간이 끝났으면
+ * (공용 화면이 꺼진 채로 끝남) 마지막으로 살아 있던 때와 사용 기간 끝 가운데 이른 쪽('lost'). 둘 다 아니면 null(새로고침처럼 바로 이어 감).
+ */
+function resumeFrom(rec, now) {
+  if (!rec) return null;
+  if (rec.halt) return { at: rec.at, n: rec.n, by: 'halt' };
+  if (typeof rec.until === 'number' && rec.until <= now) return { at: Math.min(rec.at, rec.until), n: rec.n, by: 'lost' };
+  return null;
+}
+
+/** 오래된 방의 기록을 지운다(브라우저에 쌓이지 않게). */
+function pruneRuns() {
+  try {
+    const now = Date.now();
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith(RUN_PREFIX)) continue;
+      let rec = null;
+      try { rec = JSON.parse(localStorage.getItem(k)); } catch { rec = null; }
+      if (!rec || typeof rec.at !== 'number' || now - rec.at > RUN_KEEP_MS) localStorage.removeItem(k);
+    }
+  } catch { /* 저장이 막힌 브라우저 */ }
+}
+
+/**
+ * 이 방의 공용 화면 기록을 적는다. 돌고 있으면 1초마다(watchEnd), 멈추면 바로(render). 서버에 붙어 있지 않은 동안은
+ * 살아 있던 때를 늘리지 않는다(끊긴 동안 처리한 것이 없으므로 끊긴 때가 마지막으로 살아 있던 때다).
+ * 멈췄으면 말하던 것을 그친다. 방이 지워졌으면 이 방의 기록과 "이어서 열기"를 지운다.
+ */
+function noteRun() {
+  if (!engine || !engine.s || engine.yielded || ui.stage !== 'run') return;
+  const h = engine.halted;
+  if (h) stopReading();
+  if (h && h.reason === 'gone') { store.del(RUN_PREFIX + code); if (store.get('gambit.host.room') === code) store.del('gambit.host.room'); return; }
+  if (!h && !engine.connected) return;
+  const rec = h
+    ? { at: h.at, n: Math.max(h.n, engine.savedN), until: engine.grantUntil, halt: h.reason }
+    : { at: conn.serverNow(), n: engine.savedN, until: engine.grantUntil, halt: null };
+  store.set(RUN_PREFIX + code, JSON.stringify(rec));
 }
 
 /** 허락이 얼마나 남았는지. 잠금이 없는 서버(옛 규칙, 잠금 없는 시험 서버)에서는 null. */
@@ -209,14 +259,19 @@ function joinQr() {
   }
   return qrCache.svg;
 }
-/** 화면에 쓰는 현재 시각. 일시정지 중에는 멈춘 시각에 머문다(남은 시간 표시가 흐르지 않게). */
-const screenNow = () => { const pub = engine && engine.pub; return pub && pub.paused && pub.pausedAt ? pub.pausedAt : conn ? conn.serverNow() : Date.now(); };
+/** 화면에 쓰는 현재 시각. 일시정지 중에는 멈춘 시각에, 엔진이 멈췄으면 멈춘 때에 머문다(남은 시간 표시가 흐르지 않게, R5). */
+const screenNow = () => {
+  const pub = engine && engine.pub;
+  if (pub && pub.paused && pub.pausedAt) return pub.pausedAt;
+  if (engine && engine.halted) return engine.halted.at;
+  return conn ? conn.serverNow() : Date.now();
+};
 const nameOf = (id) => { const r = engine && engine.s && engine.s.roster[id]; return r ? r.name : '?'; };
 function toast(text) { ui.toast = text; render(); setTimeout(() => { if (ui.toast === text) { ui.toast = null; render(); } }, 3500); }
 const cmd = (type, payload) => `data-cmd='${attr({ type, payload })}'`;
 const btn = (label, type, payload, cls = '', off = false) => `<button class="btn ${cls}" ${off ? 'disabled' : ''} ${cmd(type, payload)}>${label}</button>`;
 
-function render() { noteHalt(); morph(app, html()); announce(); readRules(); beat(); }
+function render() { if (engine && engine.halted) noteRun(); morph(app, html()); announce(); readRules(); beat(); }
 
 /**
  * 규칙 안내에 들어오면 게임 설명을 소리 내어 읽는다. 다 읽으면(또는 음성 안내가 꺼져 있거나 이 브라우저가 읽을 수 없으면 바로) 엔진에 알린다.
@@ -255,7 +310,7 @@ function html() {
     <p>이 브라우저에서 열었던 방 <b class="code">${esc(ui.saved)}</b> 이(가) 있습니다.</p>
     <div class="row"><a class="btn primary" href="?room=${esc(ui.saved)}">이어서 열기</a><a class="btn" href="?new=1">새 방 만들기</a></div></main>`;
   if (ui.stage === 'denied') return `<main class="center-page"><h1>들어갈 수 없습니다</h1><p>맞는 코드가 아니거나 이미 끝난 코드입니다.</p><a class="btn primary" href="index.html?code=1">코드 다시 넣기</a></main>`;
-  if (ui.stage === 'ended') return `<main class="center-page"><h1>공용 화면 허락이 끝났습니다</h1><p>관리자에게 새 코드를 받아 넣어 주세요.</p><a class="btn primary" href="index.html?code=1">코드 넣기</a></main>`;
+  if (ui.stage === 'ended') return `<main class="center-page"><h1>이 기기의 공용 화면 사용 기간이 끝났습니다</h1><p>관리자에게 새 코드를 받아 넣어 주세요.</p><a class="btn primary" href="index.html?code=1">코드 넣기</a></main>`;
   if (ui.stage === 'error') return `<main class="center-page"><h1>공용 화면을 열 수 없습니다</h1><p>${esc(ui.error)}</p><div class="row"><a class="btn primary" href="?new=1">새 방 만들기</a><a class="btn" href="index.html">처음으로</a></div></main>`;
   const pub = engine.pub;
   if (!pub) return `<main class="center-page"><p class="hint">방을 불러오는 중…</p></main>`;
@@ -264,7 +319,7 @@ function html() {
   const status = [
     `<span class="pill ${engine.connected ? 'ok' : 'bad'}">${engine.connected ? '연결됨' : '연결 끊김'}</span>`,
     engine.lastCommitError ? `<span class="pill bad">기록 실패</span>` : '',
-    left !== null && left > 0 && left <= CONFIG.lock.warnMs ? `<span class="pill hot" title="이 시간이 지나면 이 기기는 공용 화면으로 쓸 수 없습니다. 더 쓰려면 관리자에게 새 코드를 받아 첫 화면에서 넣습니다.">허락 ${leftText(left)} 남음</span>` : '',
+    left !== null && left > 0 && left <= CONFIG.lock.warnMs ? `<span class="pill hot" title="이 시간이 지나면 이 기기는 공용 화면으로 쓸 수 없습니다. 더 쓰려면 관리자에게 새 코드를 받아 첫 화면에서 넣습니다.">사용 기간 ${leftText(left)} 남음</span>` : '',
     `<span class="pill quiet">${transportName(CONFIG)}</span>`,
     pub.eve ? `<span class="pill ok" title="게임이 끝날 때마다 탈락한 사람과 순위를 이 방에 남기는 중입니다">탈락 기록 중 · 생존 ${pub.roster.filter((r) => !r.out).length}명</span>` : '',
     speech.supported ? `<button class="pill ${speech.on ? 'ok' : 'quiet'} as-btn" data-act="voice" title="공용 화면의 음성 안내를 켜거나 끕니다">음성 안내 ${speech.on ? '켜짐' : '꺼짐'}</button>` : `<span class="pill quiet" title="이 브라우저는 읽어 주기 기능이 없습니다">음성 안내 불가</span>`,
@@ -276,8 +331,9 @@ function html() {
   const err = pub.err ? `<div class="banner bad">${esc(pub.err)} ${btn('닫기', 'error.clear', {}, 'small')}</div>` : '';
   const resumeHint = '폰들이 다시 들어온 것을 확인한 뒤 아래 "재개"를 누르면 남은 시간부터 이어집니다.';
   const paused = !pub.paused ? ''
-    : pub.pausedBy === 'grant' ? `<div class="banner hot">공용 화면 허락이 끝나기 직전이라 게임을 멈춰 두었습니다. 시간이 멈춰 있습니다. 새 코드로 다시 열었다면 ${resumeHint}</div>`
-    : pub.pausedBy === 'halt' ? `<div class="banner hot">허락이 끝나 멈췄던 게임입니다. 시간이 멈춰 있습니다. ${resumeHint}</div>`
+    : pub.pausedBy === 'grant' ? `<div class="banner hot">공용 화면 사용 기간이 끝나기 직전이라 게임을 멈춰 두었습니다. 시간이 멈춰 있습니다. 새 코드로 다시 열었다면 ${resumeHint}</div>`
+    : pub.pausedBy === 'halt' ? `<div class="banner hot">공용 화면 사용 기간이 끝나 멈췄던 게임입니다. 시간이 멈춰 있습니다. ${resumeHint}</div>`
+    : pub.pausedBy === 'lost' ? `<div class="banner hot">공용 화면이 꺼진 채로 사용 기간이 끝났던 게임이라, 마지막으로 켜져 있던 때에서 멈춰 두었습니다. ${resumeHint}</div>`
     : `<div class="banner hot">일시정지 중입니다. 시간이 멈춰 있습니다.</div>`;
   const ended = haltBanner(left);
   const toastHtml = ui.toast ? `<div class="toast">${esc(ui.toast)}</div>` : '';
@@ -295,7 +351,7 @@ function haltBanner(left) {
   if (!h && left !== 0) return '';
   if (h && h.reason === 'gone') return `<div class="banner bad">이 방은 관리자 화면에서 지워져 진행을 멈췄습니다. <a href="?new=1" style="color:inherit">새 방 만들기</a></div>`;
   if (h && h.reason === 'denied' && ui.grant && ui.grant.state !== 'gone' && left !== 0) return `<div class="banner bad">서버가 이 공용 화면의 기록을 받아 주지 않아 진행을 멈췄습니다. 마지막으로 저장된 곳까지는 남아 있습니다. <a href="?room=${esc(code)}" style="color:inherit">다시 열기</a></div>`;
-  return `<div class="banner bad">공용 화면 허락이 끝나 진행을 멈췄습니다. 게임과 남은 시간은 멈춘 그대로 저장되어 있습니다. 관리자에게 새 코드를 받아 <a href="index.html?code=1" style="color:inherit">첫 화면</a>에서 넣으면 이 방을 멈춘 곳에서 이어서 엽니다.</div>`;
+  return `<div class="banner bad">공용 화면 사용 기간이 끝나 진행을 멈췄습니다. 게임과 남은 시간은 멈춘 그대로 저장되어 있습니다. 관리자에게 새 코드를 받아 <a href="index.html?code=1" style="color:inherit">첫 화면</a>에서 넣으면 이 방을 멈춘 곳에서 이어서 엽니다.</div>`;
 }
 
 /**
