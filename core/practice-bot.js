@@ -184,6 +184,13 @@ const PLANS = {
     if (v.phase !== 'pick' || pv.quit || pv.mine !== null) return null;
     return { key: `p${v.round}`, range: sec(4, 30), keepDeadline: true };
   },
+  'lone-number'(v, pv) {
+    // 숫자를 정하는 시간(제가 정한 값). 마감 전에는 꼭 낸다. 다시 고르기는 고르는 사람일 때만, 조금 더 빨리.
+    if (pv.quit || pv.mine !== null) return null;
+    if (v.phase === 'pick') return { key: `p${v.round}`, range: sec(4, 30), keepDeadline: true };
+    if (v.phase === 'playoff' && pv.po && pv.po.need) return { key: 'po', range: sec(3, 15), keepDeadline: true };
+    return null;
+  },
   hexagon(v, pv, me) {
     // 버저: 기억을 더듬는 시간(제가 정한 값). 상대나 내가 답할 때마다 새로 생각한다.
     if (v.phase === 'open') return { key: `b${v.bi}:${v.silenceUntil}`, range: sec(4, 22) };
@@ -193,7 +200,7 @@ const PLANS = {
 };
 
 /** 화면에 보여 줄 "방금 한 일". 숨겨야 하는 내용(낸 숫자 등)은 적지 않는다. */
-const LABELS = { ready: '준비 완료를 누름', answer: '답을 냄', submit: '카드를 냄', place: '돌을 놓음', hold: '보류함', first: '첫 선을 정함', play: '타일을 냄', hap: '합 선언', gyeol: '결 선언', pass: '넘김', name: '세 장을 지목', move: '말을 옮김', drop: '말을 내려놓음', buzz: '버저를 누름', 'hexagon:name': '세 칸을 고름', 'black-white-2:play': '수를 냄', secret: '비밀식을 잠금', guess: '추측을 냄', down: '버튼을 누름', up: '버튼에서 손을 뗌', peek: '행동을 함', save: '행동을 함', turn: '화살표를 돌림', put: '컵에 넣어 보냄', 'piggy-bank:answer': '개수를 답함', doubt: '의심함', ticket: '리셋표를 냄', 'piggy-bank:guess': '리셋 도전을 함', skip: '리셋 도전을 하지 않음', 'wall-baduk:place': '말을 놓음', 'wall-baduk:move': '말을 옮기고 벽을 세움', 'gradation:place': '숫자를 배치함', pick: '통을 냄', raise: '칩을 더 걺', call: '맞춰서 공개함', fold: '포기함', 'wall-baduk-2:place': '말을 놓음', 'wall-baduk-2:move': '말을 옮기고 벽을 세움', 'nine-mens-morris:place': '말을 놓음', 'nine-mens-morris:move': '말을 옮김', 'hit-stay:open': '공개할 카드를 고름', check: '걸지 않고 넘김', 'hit-stay:call': '맞춤', hit: '한 장 더 받음', stay: '멈춤', 'sniper-holdem:raise': '칩을 걺', 'sniper-holdem:call': '맞춰서 걺', 'sniper-holdem:pass': '저격 없이 지나감', snipe: '저격함', give: '남는 칩을 나눠 줌', bid: '이동 횟수를 부름', 'formula-tower:pass': '낮춰 부르지 않음', 'formula-tower:move': '블록을 옮김', quit: '보여 주기를 그만둠', 'laser-janggi:move': '말을 옮기고 빛을 쏨', 'laser-janggi:turn': '말을 돌리고 빛을 쏨', double: '양면을 선언함', open: '공개함', 'monorail:place': '철로를 놓음', impossible: '불가능을 선언함', prove: '완성해 보임', 'point-omok:pick': '세 점을 고름', 'point-omok:bid': '포인트를 걺', 'card-janggi:order': '카드 순서를 잠금', 'card-janggi:move': '수를 둠', 'color-link:place': '표식을 놓음', 'color-link:impossible': '불가능을 선언함', 'color-link:prove': '길을 그려 판정을 받음', 'color-link:choose': '먼저/나중을 고름', 'two-thirds:pick': '숫자를 확정함' };
+const LABELS = { ready: '준비 완료를 누름', answer: '답을 냄', submit: '카드를 냄', place: '돌을 놓음', hold: '보류함', first: '첫 선을 정함', play: '타일을 냄', hap: '합 선언', gyeol: '결 선언', pass: '넘김', name: '세 장을 지목', move: '말을 옮김', drop: '말을 내려놓음', buzz: '버저를 누름', 'hexagon:name': '세 칸을 고름', 'black-white-2:play': '수를 냄', secret: '비밀식을 잠금', guess: '추측을 냄', down: '버튼을 누름', up: '버튼에서 손을 뗌', peek: '행동을 함', save: '행동을 함', turn: '화살표를 돌림', put: '컵에 넣어 보냄', 'piggy-bank:answer': '개수를 답함', doubt: '의심함', ticket: '리셋표를 냄', 'piggy-bank:guess': '리셋 도전을 함', skip: '리셋 도전을 하지 않음', 'wall-baduk:place': '말을 놓음', 'wall-baduk:move': '말을 옮기고 벽을 세움', 'gradation:place': '숫자를 배치함', pick: '통을 냄', raise: '칩을 더 걺', call: '맞춰서 공개함', fold: '포기함', 'wall-baduk-2:place': '말을 놓음', 'wall-baduk-2:move': '말을 옮기고 벽을 세움', 'nine-mens-morris:place': '말을 놓음', 'nine-mens-morris:move': '말을 옮김', 'hit-stay:open': '공개할 카드를 고름', check: '걸지 않고 넘김', 'hit-stay:call': '맞춤', hit: '한 장 더 받음', stay: '멈춤', 'sniper-holdem:raise': '칩을 걺', 'sniper-holdem:call': '맞춰서 걺', 'sniper-holdem:pass': '저격 없이 지나감', snipe: '저격함', give: '남는 칩을 나눠 줌', bid: '이동 횟수를 부름', 'formula-tower:pass': '낮춰 부르지 않음', 'formula-tower:move': '블록을 옮김', quit: '보여 주기를 그만둠', 'laser-janggi:move': '말을 옮기고 빛을 쏨', 'laser-janggi:turn': '말을 돌리고 빛을 쏨', double: '양면을 선언함', open: '공개함', 'monorail:place': '철로를 놓음', impossible: '불가능을 선언함', prove: '완성해 보임', 'point-omok:pick': '세 점을 고름', 'point-omok:bid': '포인트를 걺', 'card-janggi:order': '카드 순서를 잠금', 'card-janggi:move': '수를 둠', 'color-link:place': '표식을 놓음', 'color-link:impossible': '불가능을 선언함', 'color-link:prove': '길을 그려 판정을 받음', 'color-link:choose': '먼저/나중을 고름', 'two-thirds:pick': '숫자를 확정함', 'lone-number:pick': '숫자를 확정함' };
 
 function squareAnswer(v, rng) {
   const answer = solve(v.q.grid, v.q.target).length;

@@ -26,6 +26,7 @@ import * as pointOmok from '../games/point-omok.view.js';
 import * as cardJanggi from '../games/card-janggi.view.js';
 import * as colorLink from '../games/color-link.view.js';
 import * as twoThirds from '../games/two-thirds.view.js';
+import * as loneNumber from '../games/lone-number.view.js';
 
 export const VIEWS = {
   'square-count': squareCount,
@@ -54,4 +55,5 @@ export const VIEWS = {
   'card-janggi': cardJanggi,
   'color-link': colorLink,
   'two-thirds': twoThirds,
+  'lone-number': loneNumber,
 };
