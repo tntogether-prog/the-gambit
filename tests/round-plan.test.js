@@ -159,6 +159,17 @@ test('라운드 계획: 범위 밖 입력은 까닭과 함께 거절한다(아�
     { n: 17, mode: 'P', target: [60, Infinity] },
     { n: 17, mode: 'P', target: 75 },
     { n: 3.5, mode: 'P' },
+    // G-1214-025258 R2a·R4·연동·수치 한계: 빈 칸 있는 목표, 상속 속성·배열 방식, 문자열 부활, 초로 바꾸면 무한대인 목표
+    { n: 17, mode: 'P', target: new Array(2) },
+    { n: 17, mode: 'P', target: [, 90] }, // eslint-disable-line no-sparse-arrays
+    { n: 17, mode: 'P', target: [60, , ] }, // eslint-disable-line no-sparse-arrays
+    { n: 2, mode: 'constructor' },
+    { n: 3, mode: 'toString' },
+    { n: 2, mode: '__proto__' },
+    { n: 3, mode: ['P'] },
+    { n: 17, mode: 'P', revive: 'false' },
+    { n: 17, mode: 'P', reviveUsed: 1 },
+    { n: 17, mode: 'P', target: [1e308, 1e308] },
   ]) {
     const r = planEvening(bad);
     assert.equal(r.ok, false, JSON.stringify(bad));
@@ -169,6 +180,9 @@ test('라운드 계획: 범위 밖 입력은 까닭과 함께 거절한다(아�
   // 목표 시간을 null로 주면 주지 않은 것과 같다(기본 60~90분 → 17명 P는 4라운드)
   assert.equal(planEvening({ n: 17, mode: 'P', target: null }).pick.R, 4);
   assert.equal(planEvening({ n: 17, mode: 'P', target: [60, 60] }).ok, true, '하한 = 상한은 된다');
+  assert.equal(planEvening({ n: 17, mode: 'P', target: [0, 0] }).ok, true, '[0, 0]도 된다');
+  assert.equal(planEvening({ n: 17, mode: 'P', target: [240, 240] }).pick.R, 7, '큰 목표는 그대로 계산');
+  assert.equal(planEvening({ n: 17, mode: 'P', revive: false }).pick.R, 4, '불리언 false는 그대로');
   // 경계 안은 그대로 된다: 20명, 살아 있는 사람 + 떨어진 사람 = 20명
   assert.equal(planEvening({ n: 20, mode: 'P' }).ok, true);
   assert.equal(planEvening({ n: 14, mode: 'P', p: 6 }).ok, true);
