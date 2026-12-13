@@ -289,3 +289,163 @@ test('참가자 식별: 공용 화면의 예약 ID(@host)로 들어온 사람은
   assert.equal(w.s.roster['@host'], undefined, '입력으로도 생기지 않는다');
   session.stop();
 });
+
+// ───── ChatGPT 검수 G-1213-235249 ─────
+
+/** 네모 세기에서 지금 문제가 열릴 때까지 돌린다. */
+async function untilQuestion(w) {
+  for (let i = 0; i < 200 && w.s.game.st.phase !== 'q'; i++) await w.idle(500);
+  assert.equal(w.s.game.st.phase, 'q');
+  return w.s.game.st;
+}
+
+test('H1: 빼기를 누른 사이 그 사람이 먼저 통과해 적용 때 안 됐으면, 공용 화면에 까닭을 알리고 결과를 남긴다', async () => {
+  const w = await open(96, 4);
+  startGame(w, 'square-count', EIGHT.slice(0, 4));
+  let st = await untilQuestion(w);
+  w.phone('U01').session.sendGame({ t: 'answer', q: st.qi, n: st.q.answer });   // 첫 정답(1점)
+  await w.idle(2 * SEC);
+  const qi = st.qi;
+  for (let i = 0; i < 200 && !(w.s.game.st.phase === 'q' && w.s.game.st.qi !== qi); i++) await w.idle(500);
+  st = w.s.game.st;
+  slowHost(w, 150);
+  const T = w.sim.now + 500;
+  await untilSent(w, T);
+  w.phone('U01').session.sendGame({ t: 'answer', q: st.qi, n: st.q.answer });   // 두 번째 정답 → 통과
+  await untilHost(w, T + 50);
+  const r = w.cmd('game.drop', { uid: 'U01' });
+  assert.equal(r.ok, true, '누를 때는 아직 통과 전이라 받는다');
+  w.engine.takeNotices();
+  await w.idle(2 * SEC);
+  const unit = w.s.game.st.units.find((u) => u.members.includes('U01')).id;
+  assert.ok(w.s.game.st.passed.includes(unit), '먼저 낸 정답으로 통과했다');
+  assert.ok(!(w.s.game.st.quit || {}).U01, '빠지지 않았다');
+  assert.deepEqual({ t: w.engine.lastHost.t, ok: w.engine.lastHost.ok, error: w.engine.lastHost.error }, { t: 'quit', ok: false, error: '이미 통과했습니다' });
+  assert.deepEqual(w.engine.takeNotices(), ['민수 님을 빼지 못했습니다: 이미 통과했습니다'], '공용 화면에 띄울 까닭');
+});
+
+test('H1: 대신 진행을 건너뛰었을 때도 까닭을 알리고, 자리 비움은 알리지 않는다', async () => {
+  const w = await open(84, 8);
+  startGame(w, 'two-thirds', EIGHT);
+  await w.idle(4 * SEC);
+  const st = w.s.game.st;
+  for (const uid of EIGHT.slice(0, 7)) w.phone(uid).session.sendGame({ t: 'pick', r: st.round, x: 30 });
+  await w.idle(2 * SEC);
+  slowHost(w, 150);
+  const T = w.sim.now + 500;
+  await untilSent(w, T);
+  w.phone('U08').session.sendGame({ t: 'pick', r: st.round, x: 40 });   // 마지막 사람 → 바로 공개
+  await untilHost(w, T + 50);
+  assert.equal(w.cmd('game.force').ok, true);
+  w.engine.takeNotices();
+  await w.idle(1 * SEC);
+  assert.equal(w.engine.lastHost.skipped, true);
+  assert.deepEqual(w.engine.takeNotices(), ['그사이 게임이 넘어가 대신 진행은 하지 않았습니다']);
+  assert.equal(w.cmd('game.away', { uid: 'U02', on: true }).ok, true);
+  await w.idle(1 * SEC);
+  assert.equal(w.engine.lastHost.t, 'away');
+  assert.deepEqual(w.engine.takeNotices(), [], '자리 비움은 공용 화면이 스스로 보내는 알림이라 띄우지 않는다');
+});
+
+test('H3: 마감이 없는 단계(무거운 13을 놓는 시간 무제한)에서도, 그사이 차례가 넘어갔으면 다음 사람 몫을 대신 놓지 않는다', async () => {
+  const w = await open(88, 4, { games: { heavy13: { placeMs: 0 } } });
+  startGame(w, 'heavy13', EIGHT.slice(0, 4));
+  await w.idle(2 * SEC);
+  let st = w.s.game.st;
+  assert.equal(st.phase, 'submit');
+  for (const uid of EIGHT.slice(0, 4)) w.phone(uid).session.sendGame({ t: 'submit', r: st.round, n: Math.max(...st.hand[uid].nums), c: 'R' });
+  await w.idle(2 * SEC);
+  st = w.s.game.st;
+  assert.equal(st.phase, 'place');
+  assert.equal(st.deadline, null, '놓는 시간 무제한: 마감이 없다');
+  const first = st.cur;
+  slowHost(w, 150);
+  const T = w.sim.now + 500;
+  await untilSent(w, T);
+  w.phone(first).session.sendGame({ t: 'hold', r: st.round });            // 첫 사람이 보류(서버 T)
+  await untilHost(w, T + 50);                                            // 그 보류가 공용 화면에 오기 전에 "대신 진행"
+  assert.equal(w.cmd('game.force').ok, true);
+  await w.idle(2 * SEC);
+  st = w.s.game.st;
+  assert.deepEqual(st.log, [{ id: first, hold: true }], '보류만 있고, 다음 사람 몫을 대신 놓지 않았다');
+  assert.notEqual(st.cur, first, '차례는 다음 사람');
+  assert.equal(w.engine.lastHost.skipped, true);
+});
+
+// ───── QUESTIONS 45-저-2: 공용 화면의 인터넷이 느린 날 그만큼 더 기다리기 (YS 2026-12-14 00:06) ─────
+// ChatGPT G-1213-235249 표: 0.3초만 기다리면 공용 화면까지 편도 0.45초 걸리는 날 마감 0.09초 전 숫자가 빠진다(합 180).
+// 0.6초를 기다리면 들어간다(합 200). 1.7초 걸리는 날은 1.5초 한도라 여전히 빠진다.
+
+/**
+ * 8명이 평균의 3분의 2 첫 판을 연 뒤, 공용 화면 쪽 통신을 hostMs로 느리게 하고 U02~U07의 30을 받는다
+ * (이 여섯 입력이 공용 화면에 닿는 데 걸린 시간을 엔진이 잰다). 그다음 U01의 20이 마감 0.09초 전에 서버에 들어가게 보낸다.
+ */
+async function slowDayTwenty(seed, hostMs, cfg) {
+  const w = await open(seed, 8, cfg);
+  startGame(w, 'two-thirds', EIGHT);
+  await w.idle(4 * SEC);
+  const st = w.s.game.st;
+  assert.equal(st.phase, 'pick');
+  slowHost(w, hostMs);
+  for (const uid of EIGHT.slice(1, 7)) w.phone(uid).session.sendGame({ t: 'pick', r: st.round, x: 30 });
+  await w.idle(4 * SEC);
+  assert.equal(Object.keys(w.s.game.st.picks).length, 6);
+  const D = w.s.game.st.until;
+  await untilSent(w, D - 90);
+  w.phone('U01').session.sendGame({ t: 'pick', r: st.round, x: 20 });
+  await w.idle(4 * SEC);
+  return { w, D };
+}
+
+test('45-저-2: 공용 화면까지 0.45초 걸리는 날은 0.6초를 기다려, 마감 0.09초 전 숫자를 받아들인다', async () => {
+  const { w, D } = await slowDayTwenty(97, 450);
+  const a = lastAction(w, 'U01');
+  assert.ok(a && a.at < D, '마감 전에 서버에 들어간 숫자');
+  assert.equal(a.ok, true, '늦게 닿았어도 마감 전 입력으로 받는다');
+  assert.equal(roundOne(w).sum, 200, '20 + 30×6 = 200');
+  const tick = w.journal.find((e) => e.k === 't');
+  assert.ok(tick, '마감이 처리됐다');
+});
+
+test('45-저-2: 기다리는 시간은 잰 시간 + 0.15초이고, 보통 날은 0.3초, 아주 느린 날도 1.5초를 넘지 않는다', async () => {
+  const w = await open(98, 2);
+  const e = w.engine;
+  assert.equal(e.confirmWait(), 300, '잰 것이 없으면 0.3초');
+  const now = w.hostConn.serverNow();
+  e.lags = [{ at: now, ms: 40 }, { at: now, ms: 120 }];
+  assert.equal(e.confirmWait(), 300, '보통 날(0.12초 이하)은 0.3초 그대로');
+  e.lags.push({ at: now, ms: 450 });
+  assert.equal(e.confirmWait(), 600, '0.45초 걸린 입력이 있으면 0.6초');
+  e.lags.push({ at: now, ms: 1700 });
+  assert.equal(e.confirmWait(), 1500, '한도 1.5초');
+  e.lags = [{ at: now - 600001, ms: 1700 }, { at: now, ms: 100 }];
+  assert.equal(e.confirmWait(), 300, '10분이 지난 잰 값은 잊는다');
+  for (let i = 0; i < 25; i++) e.noteLag(now - 500);
+  assert.equal(e.lags.length, 20, '최근 20개만 둔다');
+  e.noteLag(now - 6000);
+  assert.equal(e.lags.length, 20, '5초보다 늦은 것(밀린 입력)은 재지 않는다');
+  assert.ok(e.lags.every((l) => l.ms <= 5000));
+});
+
+test('45-저-2: 1.7초 걸리는 날은 1.5초까지만 기다려서 마감 0.09초 전 숫자는 여전히 늦은 것으로 처리된다(알려진 한계)', async () => {
+  const { w, D } = await slowDayTwenty(99, 1700);
+  const a = lastAction(w, 'U01');
+  assert.ok(a && a.at < D);
+  assert.equal(a.ok, false, '한도를 넘게 늦게 닿았다');
+  assert.equal(roundOne(w).sum, 180, 'U01의 20이 빠진 30×6 = 180');
+});
+
+test('45-저-2: 다시 연결된 직후 밀려 들어오는 입력은 속도로 재지 않는다', async () => {
+  const w = await open(100, 2);
+  const e = w.engine;
+  e.lags = [];
+  e.onConnection(false);
+  e.noteLag(w.hostConn.serverNow() - 900);
+  assert.equal(e.lags.length, 0, '끊긴 동안은 재지 않는다');
+  e.onConnection(true);
+  e.noteLag(w.hostConn.serverNow() - 900);
+  assert.equal(e.lags.length, 0, '다시 연결된 뒤 1초 동안 닿는 것은 밀린 입력이다');
+  await w.idle(1200);
+  e.noteLag(w.hostConn.serverNow() - 900);
+  assert.equal(e.lags.length, 1);
+});
