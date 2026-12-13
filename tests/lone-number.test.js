@@ -390,3 +390,42 @@ test('혼자 숫자: 다시 고르기 화면 문구와 큰 묶음 배치 (GPT �
     assert.match(pub, /--cols:2/);
   }
 });
+
+test('혼자 숫자: 폰의 다시 고르기 결과는 한 열과 내 결과 한 줄, 작은 묶음이 넷 이상이면 공용 카드를 작게 (GPT 재검수 G-1213-234454 L2a·L2b)', () => {
+  const x = (me) => ({ now: T0, me, local: { n: '' }, busy: false });
+  // L2a: 스무 명 한 묶음 → 다시 고르기 결과. 폰은 네 열이 아니라 한 열, 맨 위에 내 결과
+  {
+    const { st, act, open, fire, round } = game(20, { rounds: 1 });
+    round(Array(20).fill(3));
+    const t = open();
+    assert.equal(st.phase, 'playoff');
+    act('P1', { t: 'pick', r: st.round, po: 1, x: 7 }, t - 1000);          // P1만 혼자 7, P2~P19는 1로 겹침, P20은 안 냄
+    for (let i = 2; i <= 19; i++) act('P' + i, { t: 'pick', r: st.round, po: 1, x: 1 }, t - 900);
+    fire(t);
+    assert.equal(st.phase, 'pshow');
+    const v = clone(ln.publicView(st));
+    const p1 = view.phoneHtml(v, clone(ln.playerView(st, 'P1')), x('P1'));
+    assert.doesNotMatch(p1, /class="cols"/, '폰은 한 열');
+    assert.match(p1, /ln-mine[^>]*>내 숫자 <b>7<\/b> · 혼자! 묶음에서 앞섭니다/);
+    assert.match(view.phoneHtml(v, clone(ln.playerView(st, 'P5')), x('P5')), /ln-mine[^>]*>내 숫자 <b>1<\/b> · 겹침/);
+    assert.match(view.phoneHtml(v, clone(ln.playerView(st, 'P20')), x('P20')), /ln-mine[^>]*>안 냈습니다 · 묶음에서 맨 뒤/);
+    assert.match(view.publicHtml(v, x(null)), /--cols:4/, '공용 화면은 그대로 네 열');
+  }
+  // L2b: 두 명씩 열 묶음(1판에 P1~P10이 1~10을 혼자, 2판에 P11~P20이 1~10을 혼자 → Pk와 P(k+10)이 같은 점수·혼자 1번)
+  {
+    const { st, open, round } = game(20, { rounds: 2 });
+    round([...Array.from({ length: 10 }, (_, i) => i + 1), ...Array(10).fill(20)]);
+    round([...Array(10).fill(20), ...Array.from({ length: 10 }, (_, i) => i + 1)]);
+    open();
+    assert.equal(st.phase, 'playoff');
+    assert.equal(st.po.groups.length, 10);
+    const pub = view.publicHtml(clone(ln.publicView(st)), x(null));
+    assert.match(pub, /class="ln-groups many"/);
+    // 묶음이 셋 이하면 전과 같은 큰 카드
+    const g3 = game(8, { rounds: 1 });
+    g3.round([1, 1, 2, 2, 3, 3, 8, 8]);
+    g3.open();
+    assert.ok(g3.st.po.groups.length <= 3);
+    assert.doesNotMatch(view.publicHtml(clone(ln.publicView(g3.st)), x(null)), /ln-groups many/);
+  }
+});

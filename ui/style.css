@@ -1209,6 +1209,11 @@ body.host .tt-reveal .ln-bars:not(.small) .ln-barbox { height: 15em; }
 /* 큰 묶음: 다섯 명마다 한 열(최대 네 열). 두 열이면 카드를 조금 넓게, 세 열 이상이면 화면 너비로(GPT 검수 G-1213-224736 L2) */
 .ln-group ul.cols { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: .15em .9em; }
 .ln-group.mid { flex-basis: 22em; } .ln-group.wide { flex-basis: 100%; }
+/* 작은 묶음이 넷 이상이면 카드를 작게(한 줄에 네 개). 두 명씩 열 묶음도 1366×768 첫 화면에 들어오게(GPT 재검수 G-1213-234454 L2b) */
+.ln-groups.many { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .35em; }
+.ln-groups.many .ln-group { padding: .45em .65em; min-width: 0; } .ln-groups.many .ln-group .hint { font-size: .8em; } .ln-groups.many .ln-group li { font-size: .92em; }
+.ln-groups.many .ln-group.mid, .ln-groups.many .ln-group.wide { grid-column: 1 / -1; }   /* 큰 묶음 카드는 한 줄을 다 쓴다 */
+.ln-mine { margin: .2em 0 .4em; }
 /* 폰의 숫자판: 4열. 칸마다 숫자와 "혼자면 받을 점수" */
 .ln-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: .35em; width: 100%; }
 .ln-cell { font: inherit; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 2.6em; padding: .1em 0; background: var(--panel2); color: var(--ink); border: 1px solid var(--line); border-radius: var(--r); cursor: pointer; line-height: 1.1; }
