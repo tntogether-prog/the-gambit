@@ -12,7 +12,8 @@ import { createState, applyAction, PAY } from './trust-pairs.logic.js';
 export const SYMS = ['★', '●', '▲', '◆', '♥', '♣', '♠', '■', '✚', '☾'];
 const sym = (no) => `<b class="tp-sym tp-s${no}">${SYMS[(no - 1) % SYMS.length]}</b>`;
 const WORD = { C: '협력', D: '배신' };
-const seatName = (p) => `<span class="tp-seat">${p.seat}</span>${esc(p.name)}`;
+// 이름을 따로 감싸 두어, 칸이 좁으면 이름만 말줄임(…)되고 자리 번호와 '냄/생각 중' 표시는 잘리지 않게 한다(GPT 검수 G-1213-231800 E)
+const seatName = (p) => `<span class="tp-seat">${p.seat}</span><span class="tp-name">${esc(p.name)}</span>`;
 
 const roundPill = (v) => `<span class="pill">${Math.max(1, Math.min(v.round, v.rounds))} / ${v.rounds}판</span>`;
 /** 낼 사람(짝이 있고 빠지지 않은 사람) 중 확정한 수. */
@@ -21,12 +22,22 @@ function doneCount(v) {
   return `${need.filter((p) => p.done).length} / ${need.length}`;
 }
 
+/**
+ * 쉬는 사람이 받을 점수를 화면에 적는 말. 쉼은 보통 2점이지만 아무도 안 낸 판은 쉰 사람도 0점이다(closeRound).
+ * 내는 중에는 아직 모르므로 "2점(아무도 안 내면 0점)", 공개 때는 실제 결과(협력+배신이 0이면 +0)를 적는다.
+ * 전에는 공개 화면에 "모두 0점"과 "쉼 (+2점)"이 함께 나왔다(GPT 검수 G-1213-231800 A).
+ */
+function restPts(v) {
+  if (v.phase === 'show' && v.last) return v.last.C + v.last.D ? `+${v.rest}점` : '+0점';
+  return `${v.rest}점, 아무도 안 내면 0점`;
+}
+
 /** 점수표(둘 다 협력 3·3, 혼자 배신 5·0, 둘 다 배신 1·1, 안 냄·쉼 2). */
 function payHtml(v, small = false) {
   return `<table class="tp-pay ${small ? 'small' : ''}"><thead><tr><th></th><th>짝 협력</th><th>짝 배신</th></tr></thead><tbody>
     <tr><th>나 협력</th><td class="cc">${PAY.C.C} · ${PAY.C.C}</td><td class="cd">${PAY.C.D} · ${PAY.D.C}</td></tr>
     <tr><th>나 배신</th><td class="dc">${PAY.D.C} · ${PAY.C.D}</td><td class="dd">${PAY.D.D} · ${PAY.D.D}</td></tr></tbody></table>
-    <p class="hint tp-pay-note">칸마다 "나 · 짝" 점수 · 짝만 안 내면 나 ${v.rest}점 · 쉬면 ${v.rest}점</p>`;
+    <p class="hint tp-pay-note">칸마다 "나 · 짝" 점수 · 짝만 안 내면 나 ${v.rest}점 · 쉬면 ${v.rest}점 · 아무도 안 낸 판은 모두 0점</p>`;
 }
 
 /** 짝 목록(두 열). 내는 중에는 확정 여부만, 공개 화면에서도 누가 무엇을 냈는지는 없다. */
@@ -36,8 +47,8 @@ function pairsHtml(v, x) {
     const tag = p.quit ? '<span class="tag quiet">빠짐</span>' : p.away ? '<span class="tag quiet">자리 비움</span>' : v.phase === 'pick' ? (p.done ? '<span class="tag ok">냄</span>' : '<span class="tag quiet">생각 중</span>') : '';
     return `<span class="tp-who ${p.id === x.me ? 'me' : ''}">${seatName(p)}${tag}</span>`;
   };
-  const rest = v.resting.length ? `<p class="tp-rest">쉼 · ${v.resting.map((i) => `<span class="tp-who ${v.players[i].id === x.me ? 'me' : ''}">${seatName(v.players[i])}</span>`).join(' ')} <span class="quiet">(+${v.rest}점)</span></p>` : '';
-  return `<ol class="tp-pairs">${v.pairs.map(([a, b], k) => `<li>${sym(k + 1)}${who(a)}${who(b)}</li>`).join('')}</ol>${rest}`;
+  const rest = v.resting.length ? `<p class="tp-rest">쉼 · ${v.resting.map((i) => `<span class="tp-who ${v.players[i].id === x.me ? 'me' : ''}">${seatName(v.players[i])}</span>`).join(' ')} <span class="quiet">(${restPts(v)})</span></p>` : '';
+  return `<ol class="tp-pairs">${v.pairs.map(([a, b], k) => `<li>${sym((v.pnos && v.pnos[k]) || k + 1)}${who(a)}${who(b)}</li>`).join('')}</ol>${rest}`;
 }
 
 /** 공개한 판의 요약: "협력 11 · 배신 5 · 둘 다 협력 4짝 · 안 냄 1". */
@@ -145,7 +156,7 @@ export function phoneHtml(v, pv, x) {
   if (pv.quit) return `<div class="panel center"><p class="big">이 게임에서 빠졌습니다</p><p class="hint">남은 사람들이 끝날 때까지 기다려 주세요 · 다음 게임에는 그대로 참가할 수 있습니다</p></div>`;
   const status = `<p class="status">${roundPill(v)}${v.phase === 'pick' ? timer(v.deadline, x.now) : ''}</p>`;
   if (v.phase === 'pick') {
-    if (pv.resting) return `${status}<div class="panel center"><p class="big">이번 판은 쉽니다</p><p class="hint">+${v.rest}점 · 다음 판에 새 짝을 만납니다</p></div>${myHistHtml(v, pv)}`;
+    if (pv.resting) return `${status}<div class="panel center"><p class="big">이번 판은 쉽니다</p><p class="hint">${restPts(v)} · 다음 판에 새 짝을 만납니다</p></div>${myHistHtml(v, pv)}`;
     if (!pv.pair) return `${status}<div class="panel center"><p class="big">잠시만 기다려 주세요</p></div>`;
     if (pv.mine) {
       return `${status}${mateCard(v, pv)}<div class="panel center tt-done"><p class="hint">${v.round}판에 낸 선택</p><p class="tt-big ${pv.mine === 'C' ? 'tp-c' : 'tp-d'}">${WORD[pv.mine]}</p>
