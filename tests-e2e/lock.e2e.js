@@ -2,7 +2,8 @@
 //  - 첫 화면에는 코드 칸 하나뿐이고, 허락받지 않은 기기는 공용 화면 주소를 직접 쳐도 첫 화면으로 돌아온다(방도 생기지 않는다).
 //  - 관리자 화면에서 일회용 코드를 만들고, 노트북의 첫 화면에 넣으면 그 노트북이 공용 화면이 된다. 같은 코드는 두 번 못 쓴다.
 //  - 참가자는 공용 화면에 뜬 방 코드를 같은 칸에 넣어 들어온다. 틀린 코드는 어느 쪽이든 같은 말만 듣는다.
-//  - 관리자가 끊으면 공용 화면에 알림이 뜨고 새 참가자는 못 들어온다. 새 코드를 받으면 같은 방을 이어 연다.
+//  - 관리자가 끊으면 공용 화면이 멈추고(흐리게, 알림 띠) 이미 들어와 있던 폰은 "방이 닫혔습니다"가 되고 새 참가자는 못 들어온다.
+//    새 코드를 받으면 같은 방을 이어 열고, 닫혔던 폰은 "다시 들어가기"로 돌아온다.
 //  - 허락이 한 시간 안으로 남으면 공용 화면 위쪽에 남은 시간이 보인다.
 //  - 연결 점검 화면은 허락받은 기기에서 끝까지 통과하고, 허락받지 않은 기기에서는 이유를 말하고 멈춘다.
 //  - 첫 화면 맨 아래 작은 "관리자" 글자를 누르면 관리자 화면(로그인)으로 간다.
@@ -229,6 +230,8 @@ try {
   await laptop.waitForSelector('.pill.hot', { state: 'detached' });
 
   // ----- 7. 관리자가 끊는다 -----
+  await phone.goto(`${base}/play.html?room=${room}`);              // 가온의 폰을 다시 방에 둔다(4에서 다른 주소로 옮겨 갔다)
+  await phone.waitForSelector('.topbar .who:has-text("가온")');
   await admin.click('button:has-text("지금 끊기")');
   await admin.waitForSelector('text=이 기기를 끊을까요?');
   await shot(admin, '관리자-끊기-확인');
@@ -237,9 +240,16 @@ try {
   await admin.click('button:has-text("지금 끊기")');
   await admin.click('.admin-dev button.danger:has-text("끊기"):not(:has-text("지금"))');
   await admin.waitForSelector('text=지금 허락된 기기가 없습니다');
-  await laptop.waitForSelector('.banner.bad:has-text("공용 화면 허락이 끝나")');
+  await laptop.waitForSelector('.banner.bad:has-text("공용 화면 허락이 끝나 진행을 멈췄습니다")');
+  await laptop.waitForSelector('main.stage.halted');               // 멈춘 화면은 흐리게 남고 버튼이 눌리지 않는다(GPT 검수 A1)
+  assert.ok(await laptop.evaluate(() => window.__engine.halted && window.__engine.halted.reason === 'grant'), '엔진이 멈췄다');
+  const haltNote = await laptop.evaluate(() => JSON.parse(localStorage.getItem('gambit.host.halt')));
+  assert.equal(haltNote.room, room, '멈춘 방과 때를 브라우저에 적어 둔다(다시 열 때 이어 가려고)');
   await shot(laptop, '공용-화면-끊김');
   assert.equal(relay.hub.root.hostCodes, undefined, '끊으면 그 기기가 쓴 코드도 지워진다');
+  await phone.waitForSelector('h1:has-text("방이 닫혔습니다")');    // 이미 들어와 있던 폰도 닫힌다(GPT 검수 A2)
+  assert.equal(await phone.locator('a:has-text("다시 들어가기")').count(), 1);
+  await shot(phone, '폰-방이-닫힘');
 
   const late = await (await browser.newContext(PHONE)).newPage();
   watch(late, '늦은 폰');
@@ -268,11 +278,57 @@ try {
   assert.equal((await laptop.textContent('.code.xl')).trim(), room, '같은 방을 이어서 연다');
   await laptop.waitForSelector('text=가온');
   assert.equal(await laptop.locator('.banner.bad').count(), 0);
+  assert.equal(await laptop.locator('main.stage.halted').count(), 0, '새 허락으로 다시 열면 멈춤이 풀린다');
+  assert.equal(await laptop.evaluate(() => localStorage.getItem('gambit.host.halt')), null, '적어 둔 멈춘 때는 쓰고 지운다');
+  await phone.click('a:has-text("다시 들어가기")');                // 닫혔던 폰은 같은 방으로 그대로 돌아온다(이름은 남아 있다)
+  await phone.waitForSelector('.topbar .who:has-text("가온")');
   await late.goto(`${base}/`);
   await enter(late, room);
   await late.waitForSelector('form[data-form=name] input');
   assert.deepEqual(rooms(), [room]);
   log('새 코드를 받아 같은 방을 이어서 엶');
+
+  // ----- 8-2. 게임 도중 허락이 끝나면: 15초 전에 스스로 멈춰 저장, 끝나면 엔진이 멈추고 폰이 닫힘, 다시 열면 남은 시간 그대로(GPT 검수 A1·A2) -----
+  await late.fill('form[data-form=name] input', '나래');
+  await late.click('form[data-form=name] button');
+  await laptop.waitForSelector('text=나래');
+  const eng = (fn, arg) => laptop.evaluate(fn, arg);
+  await eng(() => {                                                // 게임 고르기는 다른 시험이 화면으로 눌러 본다. 여기서는 엔진에 바로 시킨다
+    const e = window.__engine, ids = e.activeIds();
+    for (const [t, p] of [['setup.open'], ['setup.game', { id: 'black-white' }], ['setup.none']]) e.command(t, p);
+    for (const uid of ids) e.command('setup.toggle', { uid });
+    e.command('setup.rules'); e.command('rules.start');
+  });
+  await phone.waitForSelector('.gamebar');
+  await late.waitForSelector('.gamebar');
+  const hostUid2 = relay.hub.root.rooms[room].meta.hostUid;
+  const fullUntil = relay.hub.root.hosts[hostUid2].until;
+  relay.hub.seed(`hosts/${hostUid2}/until`, Date.now() + 18000);   // 허락이 18초 뒤에 끝나게 당긴다
+  await laptop.waitForSelector('.banner.hot:has-text("허락이 끝나기 직전이라 게임을 멈춰 두었습니다")', { timeout: 10000 });
+  await phone.waitForSelector('.banner.hot:has-text("일시정지 중입니다")');
+  const atPause = await eng(() => { const e = window.__engine; return { left: e.logic().timers(e.s.game.st).reduce((m, t) => Math.min(m, t.at), Infinity) - e.s.paused.at, by: e.s.paused.by }; });
+  assert.equal(atPause.by, 'grant');
+  assert.equal(relay.hub.root.rooms[room].public && JSON.parse(relay.hub.root.rooms[room].public.j).pausedBy, 'grant', '멈춘 상태가 서버에 저장됐다');
+  await shot(laptop, '공용-화면-허락-끝나기-직전-멈춤');
+  await laptop.waitForSelector('main.stage.halted', { timeout: 25000 });   // 허락 시각이 지나면 엔진이 멈춘다
+  await phone.waitForSelector('h1:has-text("방이 닫혔습니다")', { timeout: 10000 });   // 폰은 공개 내용에 적힌 허락 끝 시각에 닫힌다
+  await late.waitForSelector('h1:has-text("방이 닫혔습니다")', { timeout: 10000 });
+  relay.hub.seed(`hosts/${hostUid2}/until`, fullUntil);            // 새 허락을 받은 셈(코드를 넣는 길은 위 8에서 눌러 봤다)
+  await laptop.goto(`${base}/host.html?room=${room}`);
+  await laptop.waitForSelector('.banner.hot:has-text("허락이 끝나기 직전이라 게임을 멈춰 두었습니다")');
+  assert.equal(await laptop.locator('main.stage.halted').count(), 0);
+  await phone.click('a:has-text("다시 들어가기")');
+  await late.click('a:has-text("다시 들어가기")');
+  await phone.waitForSelector('.gamebar');
+  await late.waitForSelector('.gamebar');
+  await shot(laptop, '공용-화면-다시-열어-이어짐');
+  await laptop.click('footer.controls button:has-text("재개")');
+  await laptop.waitForFunction(() => window.__engine.pub && !window.__engine.pub.paused);
+  const leftNow = await eng(() => { const e = window.__engine; return e.nextTimer().at - e.conn.serverNow(); });
+  assert.ok(Math.abs(leftNow - atPause.left) < 2500, `재개하면 멈출 때 남았던 시간(${atPause.left}ms)부터 흐른다: ${leftNow}ms`);
+  await eng(() => window.__engine.command('game.abort'));
+  await laptop.waitForSelector('.code.xl');
+  log(`게임 도중 허락이 끝남: 15초 전 스스로 멈춤, 끝나면 공용 화면 멈춤·폰 닫힘, 다시 열어 재개하면 남은 시간 ${Math.round(atPause.left / 1000)}초부터`);
 
   // ----- 9. 코드 없애기, 관리자 화면 나가기 -----
   await admin.click('button:has-text("일회용 코드 만들기")');
