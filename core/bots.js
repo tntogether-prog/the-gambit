@@ -531,6 +531,17 @@ export const BOTS = {
   // 헥사곤: 숫자는 가려져 있으므로, 사람이 외운 것을 흉내 내려고 판 번호로 숫자를 되찾는다.
   // 이미 나온 줄의 목록은 화면에 없어서 봇도 모른다. 그래서 자동 시험에서는 이미 나온 줄을 다시 부르기도 한다.
   // 연습 상대는 memo(자기만 쓰는 메모)를 넘겨 준다. 그러면 방금 나온 답을 볼 때마다 적어 두고, 적어 둔 줄은 다시 부르지 않는다.
+  // 평균의 3분의 2: 지난 판 목표의 0.55~1.05배 근처를 낸다(사람이 흔히 하듯 조금씩 낮춰 간다). 첫 판은 15~50, 열 번에 한 번은 아무 숫자.
+  // 자기 폰에 보이는 것(지난 판의 합과 낸 사람 수)만 쓴다. 이미 냈으면 다시 내지 않는다(한 번 확정하면 바꿀 수 없다).
+  'two-thirds'(pub, priv, me, rng) {
+    if (!priv || priv.quit || pub.phase !== 'pick' || priv.mine !== null) return null;
+    let x;
+    if (rng.next() < 0.1) x = rng.int(101);
+    else if (!pub.last || !pub.last.n) x = 15 + rng.int(36);
+    else x = Math.round(((2 * pub.last.sum) / (3 * pub.last.n)) * (0.55 + rng.next() * 0.5)) + rng.int(5) - 2;
+    return { t: 'pick', r: pub.round, x: Math.max(0, Math.min(100, x)) };
+  },
+
   hexagon(pub, priv, me, rng, now, memo = null) {
     let said = [];
     if (memo) {

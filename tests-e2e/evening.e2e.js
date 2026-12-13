@@ -1,5 +1,5 @@
 // 실제 브라우저 시험. 로컬 시험 서버를 띄우고 크롬에서 공용 화면 1개(iPad 크기)와 폰 화면 여러 개를 열어
-// 화면의 버튼을 실제로 눌러 가며 입장 → 점검 → 만든 게임 모두(지금 25개)를 끝까지 진행한다. 도중에 폰 끊김, 새로고침, 공용 화면 새로고침을 넣는다.
+// 화면의 버튼을 실제로 눌러 가며 입장 → 점검 → 만든 게임 모두(지금 26개)를 끝까지 진행한다. 도중에 폰 끊김, 새로고침, 공용 화면 새로고침을 넣는다.
 //   npm install            (playwright-core 설치)
 //   node tests-e2e/evening.e2e.js          PHONES=17 SHOTS=폴더 CHROME=크롬경로 HOST_VP=1366x768 로 바꿀 수 있다
 
@@ -39,8 +39,10 @@ const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 6000, cou
   .replace("'sniper-holdem': { betMs: 45000, snipeMs: 30000, giveMs: 60000, showMs: 12000 }", "'sniper-holdem': { betMs: 45000, snipeMs: 30000, giveMs: 60000, showMs: 700, maxHands: 8 }")
   .replace("'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 15000 }", "'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 800 }")
   .replace("'formula-tower': { bidMs: 300000, underMs: 120000, demoMs: 120000, showMs: 12000 }", "'formula-tower': { bidMs: 300000, underMs: 120000, demoMs: 120000, showMs: 700, goal: 3, maxProblems: 6 }")
-  .replace("'double-sided-poker': { betMs: 60000, showMs: 8000 }", "'double-sided-poker': { betMs: 60000, showMs: 700, maxHands: 12 }");   // 양면포커도 판 결과 8초를 0.7초로, 60판을 12판으로
+  .replace("'double-sided-poker': { betMs: 60000, showMs: 8000 }", "'double-sided-poker': { betMs: 60000, showMs: 700, maxHands: 12 }")   // 양면포커도 판 결과 8초를 0.7초로, 60판을 12판으로
+  .replace("'two-thirds': { rounds: 8, pickMs: 100000, showMs: 20000, countMs: 3000, minPickMs: 0 }", "'two-thirds': { rounds: 3, pickMs: 100000, showMs: 2500, countMs: 700, minPickMs: 0 }");   // 평균의 3분의 2는 8판을 3판으로, 공개를 보여 주는 20초를 2.5초로
 assert.ok(config.includes('showMs: 800, maxHands: 5 }'), '힛스테이 설정을 줄이지 못했습니다');
+assert.ok(config.includes("'two-thirds': { rounds: 3,"), '평균의 3분의 2 설정을 줄이지 못했습니다');
 assert.ok(config.includes('gapMs: 6000, countMs: 700') && config.includes('awayMs: 2500,') && config.includes('gapMs: 900 }') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes('doubtMs: 1500, maxTurns: 8 }') && config.includes("'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 800 }") && config.includes('placeMs: 90000, showMs: 800 }') && config.includes('showMs: 500, betweenMs: 800 }') && config.includes('showMs: 700, maxHands: 12 }') && config.includes('turnMs: 90000, showMs: 900 }') && config.includes('showMs: 700, maxHands: 8 }') && config.includes('showMs: 700, goal: 3, maxProblems: 6 }') && config.includes("'double-sided-poker': { betMs: 60000, showMs: 700, maxHands: 12 }"), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
 const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
 const base = `http://127.0.0.1:${relay.port}`;
@@ -240,6 +242,15 @@ async function uiStep() {
     // 첫째 사람은 2차례에 맞히고 둘째 사람은 계속 틀린다(같은 차례에 둘 다 맞히면 새 식으로 다시 하게 된다)
     type(first ? (v.round === 1 ? '111111111' : '18/3=24/4') : '12+3=10+6');
     return click(byText('.btn', '이 추측 내기')) ? '추측 제출' : null;
+  }
+  if (g.id === 'two-thirds') {
+    // 숫자판으로 0~100을 적고 "이 숫자로 확정"을 누른다(지난 판 목표 근처). 이미 냈으면 할 일이 없다. 절반쯤은 이번 걸음에 망설인다
+    if (v.phase !== 'pick' || pv.quit || pv.mine !== null || Math.random() < 0.5) return null;
+    const t = v.last && v.last.n ? (2 * v.last.sum) / (3 * v.last.n) : 33;
+    const n = Math.max(0, Math.min(100, Math.round(t * (0.6 + Math.random() * 0.5))));
+    click(byText('.key', '지움'));
+    for (const d of String(n)) click(all('.key').find((k) => k.textContent.trim() === d));
+    return click(byText('.btn', '이 숫자로 확정')) ? `숫자 ${n}` : null;
   }
   if (g.id === 'time-auction') {
     // 누르고 있는 버튼: 손가락을 대는 것(pointerdown)과 떼는 것(pointerup)을 화면에 그대로 보낸다
@@ -830,7 +841,7 @@ async function reloadHost() {
   assert.equal(await host.evaluate(() => window.__engine.recovered), true);
 }
 
-// ───── 게임 25개 ─────
+// ───── 게임 26개 ─────
 let pending = [];
 const bg = (promise) => pending.push(promise.catch((e) => errors.push(`끼워 넣은 상황 실패: ${e.message}`)));
 let skipped = false;
@@ -1595,6 +1606,62 @@ if (N >= 3) {
   assert.equal(r21.eliminated.length, 1);
   assert.ok(seenCl.board, '공용 화면과 폰의 판을 한 번은 맞춰 봤어야 한다');
   log(`  컬러 링크: ${r21.rankings[0].label}, ${r21.note}, 불가능 선언 ${seenCl.claim ? '있음' : '없음'}, 먼저/나중 고르기 ${seenCl.choose ? '있음' : '없음'}, 판 끝난 까닭 ${[...seenCl.whys].join('·')}, 차례인 폰 새로고침 ${turnReloadCl ? '함' : '하기 전에 끝남'}, 시간 초과 처리 ${forcedCl ? '함' : '하기 전에 끝남'}`);
+}
+
+// 평균의 3분의 2: 폰 모두(기본 17명)가 숫자판으로 숫자를 적고 "이 숫자로 확정"을 누른다(8판을 3판으로 줄임).
+// 내는 동안 공용 화면 정보에 낸 숫자가 없는지, 공개 때 점이 낸 사람 수만큼 찍히는지, 낸 폰을 새로고침해도 낸 숫자가 다시 보이는지,
+// 공용 화면의 "참가자 빼기"로 한 사람을 빼면 그 사람이 순위에서 빠지는지, 공용 화면 새로고침 뒤에도 이어지는지 본다.
+if (N >= 8) {
+  const seenTt = { hidden: 0, dots: 0, reload: false, drop: null };
+  const out = phones[6 % N];                                                 // 둘째 판에 공용 화면에서 뺄 사람
+  const r22 = await playThrough('평균의 3분의 2', phones, { capSec: 360, shotAt: 4, chaos: async (k) => {
+    const st = await host.evaluate(() => { const g = window.__engine && window.__engine.s.game; if (!g || g.id !== 'two-thirds') return null; const s = g.st; const h = s.hist[s.hist.length - 1]; return { phase: s.phase, round: s.round, picked: Object.keys(s.picks), n: h ? h.n : null, quit: s.quit }; }).catch(() => null);
+    if (!st) return;
+    if (st.phase === 'pick' && st.picked.length) {                          // 공용 화면 정보(폰 모두가 받는 것)에 낸 숫자가 없다: 사람마다 냄/안 냄만 있다
+      const keys = await host.evaluate(() => [...new Set(window.__engine.pub.game.view.players.flatMap((p) => Object.keys(p)))].sort().join(',')).catch(() => '');
+      if (keys) { assert.equal(keys, 'away,done,id,name,quit', '내는 중 공용 화면 정보의 사람 칸'); seenTt.hidden++; }
+    }
+    if (st.phase === 'show') {                                              // 공개: 수직선의 점(겹친 것은 개수) = 낸 사람 수
+      const dots = await host.$$eval('.tt-stage .tt-col', (cols) => cols.reduce((acc, c) => acc + (c.querySelector('.tt-many') ? Number(c.querySelector('.tt-many').textContent) : c.querySelectorAll('.tt-dot').length), 0)).catch(() => -1);
+      if (dots >= 0) { assert.equal(dots, st.n, '점 개수가 낸 사람 수와 같아야 한다'); seenTt.dots++; }
+    }
+    if (!seenTt.reload && st.phase === 'pick' && st.picked.length) {         // 낸 폰을 새로고침: 낸 숫자가 다시 보이고 숫자판은 없다
+      const p = phones.find((x) => st.picked.includes(x.uid) && x.i !== 0 && x.i !== N - 1);
+      if (p) {
+        const mine = await host.evaluate((uid) => window.__engine.s.game.st.picks[uid], p.uid);
+        await reloadPhone(p);
+        const still = await host.evaluate((r) => window.__engine.s.game.st.phase === 'pick' && window.__engine.s.game.st.round === r, st.round);
+        if (still) {
+          await p.page.waitForSelector('.tt-done .tt-big');
+          assert.equal(Number(await p.page.textContent('.tt-done .tt-big')), mine, '새로고침한 폰에 낸 숫자가 다시 보여야 한다');
+          assert.equal(await p.page.$('.keypad'), null, '낸 폰에는 숫자판이 없다');
+          seenTt.reload = true;
+          log(`  낸 폰 새로고침 → 낸 숫자 ${mine}이(가) 다시 보임`);
+        }
+      }
+    }
+    if (!seenTt.drop && st.round === 2 && st.phase === 'pick') {            // 공용 화면의 "참가자 빼기" → 이름 → "빼기"(한 번 눌러서는 빠지지 않는다)
+      await host.click('button:has-text("참가자 빼기")');
+      await host.waitForSelector('.drop-sheet');
+      await host.click(`.drop-list button[data-ask*='"${out.uid}"']`);
+      await host.waitForSelector('.controls.ask button.danger:has-text("빼기")');
+      assert.equal(await host.evaluate((uid) => !!window.__engine.s.game.st.quit[uid], out.uid), false, '이름만 눌러서는 빠지지 않는다');
+      await shot(host, 'host-평균의 3분의 2-참가자 빼기 확인');
+      await host.click('.controls.ask button.danger:has-text("빼기")');
+      await host.waitForFunction((uid) => !!window.__engine.s.game.st.quit[uid], out.uid);
+      await out.page.waitForSelector('text=이 게임에서 빠졌습니다');
+      seenTt.drop = out;
+      log(`  둘째 판에 ${names[out.i]} 님을 공용 화면에서 뺌 → 폰에 "이 게임에서 빠졌습니다"`);
+    }
+    if (k === 12) { await reloadHost(); log('  공용 화면 새로고침 → 같은 판에서 이어짐'); }
+    if (st.phase === 'show' && st.round === 1 && seenTt.dots === 1) { await shot(host, 'host-평균의 3분의 2-공개'); await shot(phones[0].page, 'phone-평균의 3분의 2-공개'); }
+  } });
+  assert.ok(seenTt.hidden > 0 && seenTt.dots > 0, '내는 중 정보와 공개 점을 한 번 이상 확인했어야 한다');
+  assert.ok(seenTt.drop, '공용 화면에서 한 사람을 뺐어야 한다');
+  assert.equal(r22.rankings.length, N - 1);
+  assert.deepEqual(r22.unranked.map((r) => r.ids[0]), [out.uid], '뺀 사람은 순위 없음');
+  assert.equal(r22.eliminated.length, 0);
+  log(`  평균의 3분의 2: 1위 ${r22.rankings[0].name} (${r22.rankings[0].label}), 공개 점 확인 ${seenTt.dots}번, 낸 폰 새로고침 ${seenTt.reload ? '함' : '하기 전에 판이 닫힘'}`);
 }
 
 await settle('마지막 확인');

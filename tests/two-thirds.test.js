@@ -1,0 +1,309 @@
+// 평균의 3분의 2 규칙 시험. 채점(공통 단위 정수), 동점 가르기, 일찍 공개, 자리 비움과 빼기, 마감, 비밀 화면, 화면 정보 크기를 본다.
+// ChatGPT 지시서(docs/ai/gpt/G-1213-204014-평균의-3분의-2-지시서.md) 2절·5절의 인수 시험 목록을 따른다.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as tt from '../games/two-thirds.logic.js';
+import * as view from '../games/two-thirds.view.js';
+import { BOTS } from '../core/bots.js';
+import { makeRng } from '../core/rng.js';
+
+const T0 = 1_800_000_000_000;
+const HOST = '@host';
+const people = (n) => Array.from({ length: n }, (_, i) => ({ id: 'P' + (i + 1), name: '사람' + (i + 1) }));
+const ids = (n) => people(n).map((p) => p.id);
+const clone = (x) => JSON.parse(JSON.stringify(x));
+
+/** 상태 하나와 그것을 움직이는 도구. 시각은 직접 넘긴다. */
+function game(n, config = {}, seed = 7, longIds = false) {
+  // longIds: 실제 참가자 id(로그인 id, 28자)와 같은 길이로 바꿔 화면 정보 크기를 잰다
+  const players = longIds ? people(n).map((p) => ({ ...p, id: p.id.padEnd(28, 'x') })) : people(n);
+  const st = tt.createState({ players, config, seed, now: T0 });
+  const act = (pid, a, now) => tt.applyAction(st, pid, a, { now });
+  const fire = (now) => {                                                  // 엔진처럼: 가장 이른 타이머가 now 이전이면 그 시각으로 부른다
+    for (let guard = 0; guard < 100; guard++) {
+      const t = (tt.timers(st) || []).sort((a, b) => a.at - b.at)[0];
+      if (!t || t.at > now) return;
+      tt.onTimer(st, t.id, { now: t.at });
+    }
+  };
+  const open = () => { fire(st.until); assert.equal(st.phase, 'pick'); return st.until; };
+  return { st, act, fire, open };
+}
+
+test('평균의 3분의 2: 차이를 공통 단위 정수로 바꾼 값이 분수로 계산한 차이와 같다 (n = 1~20)', () => {
+  for (let n = 1; n <= 20; n++) {
+    assert.equal(tt.L % n, 0, `L은 ${n}으로 나누어떨어져야 한다`);
+    for (const sum of [0, 1, 33, 99, 100 * n, Math.floor(37.5 * n)]) {
+      if (sum > 100 * n) continue;
+      for (const x of [0, 1, 33, 67, 100]) {
+        const scaled = tt.scaledDist(x, n, sum);
+        assert.ok(Number.isSafeInteger(scaled), '정수여야 한다');
+        // 정확한 분수: |3nx − 2S| / (3n). 공통 단위로는 그 × 3L.
+        const num = Math.abs(3 * n * x - 2 * sum), den = 3 * n;
+        assert.equal(scaled * den, num * tt.UNIT, `n=${n}, 합=${sum}, x=${x}`);
+      }
+    }
+  }
+  // 8판 모두 101(가장 큰 값)이어도 안전한 정수 안이다
+  assert.ok(Number.isSafeInteger(tt.MISS * tt.UNIT * 12));
+});
+
+test('평균의 3분의 2: 제출 인원이 판마다 달라도 실제 차이 합대로 순위가 난다 (지시서 2절의 반례)', () => {
+  // 1판: 8명이 [20, 23, 32, 33, 33, 33, 33, 33] → 합 240, 목표 20. A(20)는 0, B(23)는 3.
+  // 2판: 4명만 [25, 20, 35, 40] → 합 120, 목표 20. A(25)는 5, B(20)는 0. 실제 합 A 5, B 3 → B가 앞.
+  // 분자 |3nx − 2S|를 그대로 더하면 A 60, B 72로 뒤집힌다. 공통 단위로 더하면 뒤집히지 않아야 한다.
+  const { st, act, open } = game(8, { rounds: 2, minPickMs: 0 });
+  let t = open();
+  [20, 23, 32, 33, 33, 33, 33, 33].forEach((x, i) => assert.equal(act('P' + (i + 1), { t: 'pick', r: 1, x }, t - 50000).ok, true));
+  assert.equal(st.phase, 'show', '모두 내면 바로 공개');
+  assert.equal(st.hist[0].sum, 240);
+  assert.equal(st.dist.P1, 0);
+  assert.equal(st.dist.P2, 3 * tt.UNIT);
+  t = st.until;
+  tt.onTimer(st, 's1', { now: t });
+  [[1, 25], [2, 20], [3, 35], [4, 40]].forEach(([i, x]) => act('P' + i, { t: 'pick', r: 2, x }, t + 1000));
+  tt.onTimer(st, 'p2', { now: st.until });                                 // 나머지 4명은 안 냄 → 101
+  assert.equal(st.phase, 'over');
+  assert.equal(st.dist.P1, 5 * tt.UNIT);
+  assert.equal(st.dist.P2, 3 * tt.UNIT);
+  const order = tt.standings(st).map((r) => r.id);
+  assert.ok(order.indexOf('P2') < order.indexOf('P1'), 'B(P2)가 A(P1)보다 앞이어야 한다');
+  assert.equal(st.dist.P5, tt.scaledDist(33, 8, 240) + tt.MISS * tt.UNIT, '안 낸 판은 101');
+});
+
+test('평균의 3분의 2: 한 명만 내면 목표는 그 숫자의 3분의 1, 아무도 안 내면 모두 101이고 판은 지나간다', () => {
+  const { st, act, open } = game(8, { rounds: 3 });
+  let t = open();
+  assert.equal(act('P1', { t: 'pick', r: 1, x: 60 }, t - 1000).ok, true);
+  tt.onTimer(st, 'p1', { now: t });
+  assert.equal(tt.distOf(st, st.hist[0], 'P1'), 20 * tt.UNIT, '혼자 60을 내면 목표 40, 차이는 60의 3분의 1인 20');
+  assert.equal(tt.distOf(st, st.hist[0], 'P2'), tt.MISS * tt.UNIT);
+  tt.onTimer(st, 's1', { now: st.until });
+  tt.onTimer(st, 'p2', { now: st.until });                                 // 아무도 안 냄
+  assert.equal(st.hist[1].n, 0);
+  assert.ok(ids(8).every((id) => tt.distOf(st, st.hist[1], id) === tt.MISS * tt.UNIT));
+  assert.equal(st.phase, 'show', '다시 하지 않고 다음 판으로');
+  assert.equal(view.announce(tt.publicView(st)).text, '아무도 숫자를 내지 않았습니다.');
+});
+
+test('평균의 3분의 2: 아무도 한 번도 내지 않으면 순위를 내지 않고 모두 순위 없음으로 돌려준다', () => {
+  const { st, fire } = game(8, { rounds: 2 });
+  fire(T0 + 10 * 3600e3);
+  assert.equal(st.phase, 'over');
+  const res = tt.getResult(st);
+  assert.deepEqual(res.rankings, []);
+  assert.equal(res.unranked.length, 8);
+  assert.match(res.note, /순위를 정하지 않았습니다/);
+});
+
+test('평균의 3분의 2: 동점은 가장 크게 빗나간 판 → 낸 판 수 → 시작할 때 숨긴 추첨 순서로 가른다', () => {
+  const { st } = game(8, { rounds: 2 });
+  const U = tt.UNIT;
+  Object.assign(st, { phase: 'over', end: 'done', hist: [{ round: 1, n: 1, sum: 1, miss: 7, xs: [1, null, null, null, null, null, null, null] }] });
+  // P1·P2: 합 10, 가장 큰 차이 P1 6 / P2 8 → P1 앞. P3·P4: 합·가장 큰 차이 같고 낸 판 수 P4가 많음 → P4 앞.
+  // P5·P6: 모두 같음 → 추첨 순서(lots)로.
+  st.dist = { P1: 10 * U, P2: 10 * U, P3: 20 * U, P4: 20 * U, P5: 30 * U, P6: 30 * U, P7: 40 * U, P8: 50 * U };
+  st.worst = { P1: 6 * U, P2: 8 * U, P3: 12 * U, P4: 12 * U, P5: 15 * U, P6: 15 * U, P7: 40 * U, P8: 50 * U };
+  st.subs = { P1: 2, P2: 2, P3: 1, P4: 2, P5: 2, P6: 2, P7: 2, P8: 2 };
+  const rows = tt.standings(st);
+  const pos = (id) => rows.findIndex((r) => r.id === id);
+  assert.ok(pos('P1') < pos('P2'));
+  assert.ok(pos('P4') < pos('P3'));
+  const first = st.lots.indexOf('P5') < st.lots.indexOf('P6') ? 'P5' : 'P6';
+  assert.equal(rows[4].id, first, '모두 같으면 추첨 순서가 앞인 사람이 앞');
+  assert.deepEqual(rows.map((r) => r.rank), [1, 2, 3, 4, 5, 6, 7, 8], '순위는 겹치지 않는다');
+  assert.deepEqual(rows.filter((r) => r.lot).map((r) => r.id).sort(), ['P5', 'P6'], '추첨으로만 갈린 사람만 표시');
+  const res = tt.getResult(st);
+  assert.match(res.note, /추첨/);
+  assert.ok(res.rankings.find((r) => r.ids[0] === 'P5').label.includes('추첨'));
+  // 추첨 순서는 씨앗으로 정해지고 상태에 들어 있어 복구해도 같다
+  assert.deepEqual(tt.createState({ players: people(8), seed: 7, now: T0 }).lots, st.lots);
+});
+
+test('평균의 3분의 2: 자리 비움인 사람이 안 냈으면 마감까지 기다리고, 빼면 기다리지 않는다', () => {
+  const { st, act, open } = game(8);
+  const t = open();
+  assert.equal(act(HOST, { t: 'away', pid: 'P8', on: true }, t - 90000).ok, true);
+  for (let i = 1; i <= 7; i++) act('P' + i, { t: 'pick', r: 1, x: 10 * i }, t - 80000);
+  assert.equal(st.phase, 'pick', '자리 비움인 사람을 마감까지 기다린다(지시서 5절)');
+  assert.equal(tt.publicView(st).players.find((p) => p.id === 'P8').away, true);
+  // 돌아와서 내면 자리 비움이 풀리고 모두 냈으므로 바로 공개
+  const back = game(8); const t2 = back.open();
+  back.act(HOST, { t: 'away', pid: 'P8', on: true }, t2 - 90000);
+  for (let i = 1; i <= 7; i++) back.act('P' + i, { t: 'pick', r: 1, x: 10 * i }, t2 - 80000);
+  assert.equal(back.act('P8', { t: 'pick', r: 1, x: 5 }, t2 - 70000).ok, true);
+  assert.equal(back.st.phase, 'show');
+  assert.equal(back.st.away.P8, undefined);
+  // 빼면: 이번 판에 낸 숫자가 있어도 빼고, 남은 사람이 모두 냈으므로 바로 공개. 빠진 사람은 순위에서 빠진다
+  assert.equal(act('P1', { t: 'quit' }, t - 70000).ok, false, '폰에서는 스스로 빠질 수 없다');
+  assert.equal(act(HOST, { t: 'quit', pid: 'P8' }, t - 70000).ok, true);
+  assert.equal(st.phase, 'show');
+  assert.equal(st.hist[0].n, 7);
+  assert.equal(tt.distOf(st, st.hist[0], 'P8'), null, '빠진 사람은 이 판에서 채점하지 않는다');
+  assert.equal(st.hist[0].xs[7], tt.OUT);
+  assert.equal(act('P8', { t: 'pick', r: 2, x: 1 }, st.until + 10).ok, false);
+});
+
+test('평균의 3분의 2: 내는 중에 빠지면 그 사람의 이번 판 숫자는 평균에서 빠지고, 지난 판 기록은 남는다', () => {
+  const { st, act, open } = game(8);
+  let t = open();
+  for (let i = 1; i <= 8; i++) act('P' + i, { t: 'pick', r: 1, x: 30 }, t - 50000);
+  tt.onTimer(st, 's1', { now: st.until });
+  t = st.until;
+  act('P1', { t: 'pick', r: 2, x: 100 }, t - 90000);
+  act(HOST, { t: 'quit', pid: 'P1' }, t - 80000);
+  for (let i = 2; i <= 8; i++) act('P' + i, { t: 'pick', r: 2, x: 9 }, t - 70000);
+  assert.equal(st.hist[1].n, 7);
+  assert.equal(st.hist[1].sum, 63, 'P1의 100은 빠진다');
+  assert.equal(tt.pickOf(st, st.hist[0], 'P1'), 30, '지난 판 기록은 그대로');
+  assert.equal(tt.pickOf(st, st.hist[1], 'P1'), undefined, '빠진 판은 기록이 없다');
+  const res = tt.getResult(st);
+  assert.equal(res.unranked.length, 1);
+  assert.equal(res.unranked[0].ids[0], 'P1');
+});
+
+test('평균의 3분의 2: 남은 사람이 둘 이하면 닫히지 않은 판은 버리고 닫힌 판까지로 끝낸다', () => {
+  const { st, act, open } = game(8);
+  let t = open();
+  for (let i = 1; i <= 8; i++) act('P' + i, { t: 'pick', r: 1, x: i * 5 }, t - 50000);
+  tt.onTimer(st, 's1', { now: st.until });
+  t = st.until;
+  act('P1', { t: 'pick', r: 2, x: 0 }, t - 90000);
+  for (let i = 3; i <= 8; i++) act(HOST, { t: 'quit', pid: 'P' + i }, t - 80000);
+  assert.equal(st.phase, 'over');
+  assert.equal(st.end, 'few');
+  assert.equal(st.hist.length, 1, '2판은 버린다');
+  const res = tt.getResult(st);
+  assert.equal(res.rankings.length, 2);
+  assert.equal(res.unranked.length, 6);
+  assert.match(res.note, /둘 이하/);
+});
+
+test('평균의 3분의 2: 마감 시각과 같거나 늦은 입력, 다른 판의 입력, 두 번째 입력, 범위 밖 숫자는 받지 않는다', () => {
+  const { st, act, open } = game(8);
+  const t = open();
+  assert.equal(act('P1', { t: 'pick', r: 1, x: 50 }, t).ok, false, '마감과 같은 시각은 마감이 먼저');
+  assert.equal(act('P1', { t: 'pick', r: 2, x: 50 }, t - 1000).ok, false);
+  for (const x of [-1, 101, 2.5, '7', null]) assert.equal(act('P1', { t: 'pick', r: 1, x }, t - 1000).ok, false, `x=${x}`);
+  assert.equal(act('P1', { t: 'pick', r: 1, x: 0 }, t - 1000).ok, true, '0도 낼 수 있다');
+  assert.equal(act('P1', { t: 'pick', r: 1, x: 9 }, t - 900).ok, false, '확정하면 바꿀 수 없다');
+  assert.equal(act('ZZ', { t: 'pick', r: 1, x: 9 }, t - 900).ok, false);
+  assert.equal(act('P2', { t: 'force' }, t - 900).ok, false, '대신 진행은 공용 화면만');
+  assert.equal(act('P2', { t: 'away', pid: 'P3', on: true }, t - 900).ok, false);
+  assert.equal(act(HOST, { t: 'force' }, t - 800).ok, true, '공용 화면: 지금 공개');
+  assert.equal(st.phase, 'show');
+  assert.equal(st.hist[0].n, 1);
+});
+
+test('평균의 3분의 2: 모두 확정해도 minPickMs가 있으면 그때 공개한다 (지시서의 80초 안)', () => {
+  const { st, act, open } = game(8, { minPickMs: 80000 });
+  const t = open();
+  const opened = st.openAt;
+  for (let i = 1; i <= 8; i++) act('P' + i, { t: 'pick', r: 1, x: 40 }, opened + 10000);
+  assert.equal(st.phase, 'pick');
+  assert.equal(st.until, opened + 80000);
+  tt.onTimer(st, 'p1', { now: st.until });
+  assert.equal(st.phase, 'show');
+  assert.ok(t > opened + 80000);
+});
+
+test('평균의 3분의 2: 8판 뒤 끝나고, 결과에 모두가 한 번씩 겹치지 않는 순위로 있다. 일시정지는 시계를 민다', () => {
+  for (const n of [8, 17, 20]) {
+    const { st, act, fire } = game(n, {}, n);
+    const rng = makeRng(n);
+    let now = T0;
+    while (st.phase !== 'over') {
+      fire(now);
+      if (st.phase === 'pick') {
+        for (const id of ids(n)) {
+          if (rng.next() < 0.1) continue;                                 // 열 명에 한 명은 안 낸다
+          const a = BOTS['two-thirds'](tt.publicView(st), tt.playerView(st, id), id, rng);
+          if (a) act(id, a, now);
+        }
+      }
+      now += 5000;
+    }
+    assert.equal(st.hist.length, 8);
+    const res = tt.getResult(st);
+    assert.equal(res.rankings.length, n);
+    assert.deepEqual(res.rankings.map((r) => r.rank), Array.from({ length: n }, (_, i) => i + 1));
+    assert.equal(new Set(res.rankings.map((r) => r.ids[0])).size, n);
+  }
+  const { st, open } = game(8);
+  const t = open();
+  tt.shiftTime(st, 30000);
+  assert.equal(st.until, t + 30000);
+});
+
+test('평균의 3분의 2: 내는 동안 숫자는 어디에도 없고, 공개 뒤에는 이름 없이 작은 순으로만, 끝난 뒤에만 전체가 보인다', () => {
+  const { st, act, open } = game(8);
+  const t = open();
+  const xs = [77, 3, 50, 12, 90, 44, 61, 25];
+  xs.slice(0, 7).forEach((x, i) => act('P' + (i + 1), { t: 'pick', r: 1, x }, t - 50000));
+  const pub = tt.publicView(st);
+  const text = JSON.stringify(pub);
+  assert.equal(pub.players.filter((p) => p.done).length, 7, '누가 냈는지는 보인다');
+  assert.ok(!/"(77|90|61)"|:77|:90|:61/.test(text), '공개 정보에 낸 숫자가 없어야 한다');
+  assert.equal(tt.playerView(st, 'P1').mine, 77, '본인에게는 접수된 숫자를 돌려준다');
+  assert.equal(tt.playerView(st, 'P2').mine, 3);
+  assert.ok(!JSON.stringify(tt.playerView(st, 'P2')).includes('77'), '남의 숫자는 개인 정보에도 없다');
+  assert.equal(pub.final, null);
+  assert.ok(!('dist' in pub.players[0]), '누적 차이는 공개하지 않는다');
+  act('P8', { t: 'pick', r: 1, x: 25 }, t - 40000);
+  const shownPub = tt.publicView(st);
+  assert.deepEqual(shownPub.last.dots, xs.slice().sort((a, b) => a - b), '이름 없이 작은 순으로');
+  assert.ok(!('xs' in shownPub.last), '공개한 판에도 순서(누가 냈는지)는 없다');
+  assert.ok(view.publicHtml(shownPub, { now: t, me: null }).includes('목표'));
+});
+
+test('평균의 3분의 2: 화면 정보 크기 (17명·20명, 폰마다 내려받는 양)', () => {
+  for (const n of [17, 20]) {
+    const { st, act, fire } = game(n, {}, 7, true);
+    let now = T0;
+    const rng = makeRng(3);
+    let maxPub = 0, maxPriv = 0, maxSt = 0;
+    while (st.phase !== 'over') {
+      fire(now);
+      if (st.phase === 'pick') for (const id of st.pids) { const a = BOTS['two-thirds'](tt.publicView(st), tt.playerView(st, id), id, rng); if (a) act(id, a, now); }
+      if (st.phase !== 'over') maxPub = Math.max(maxPub, JSON.stringify(tt.publicView(st)).length);
+      maxPriv = Math.max(maxPriv, ...st.pids.map((id) => JSON.stringify(tt.playerView(st, id)).length));
+      maxSt = Math.max(maxSt, JSON.stringify(st).length);
+      now += 4000;
+    }
+    const over = JSON.stringify(tt.publicView(st)).length;
+    // 네모 세기 17명 공개 정보가 약 1.8KB다. 내는 중 공개 정보는 그 안팎, 끝난 뒤 전체 공개 표는 한 번만 내려받는다.
+    assert.ok(maxPub < 3000, `${n}명 공개 정보 ${maxPub}자`);
+    assert.ok(over < 5000, `${n}명 끝난 뒤 공개 정보 ${over}자`);
+    assert.ok(maxPriv < 800, `${n}명 개인 정보 ${maxPriv}자`);
+    console.log(`      ${n}명(id 28자): 진행 중 공개 정보 최대 ${maxPub}자, 끝난 뒤 ${over}자, 개인 정보 최대 ${maxPriv}자, 상태 최대 ${maxSt}자`);
+  }
+});
+
+test('평균의 3분의 2: 화면이 오류 없이 그려진다 (공용·폰, 판 앞·내는 중·공개·끝)', () => {
+  const { st, act, fire } = game(8);
+  const x = (me) => ({ now: T0, me, local: { n: '42' }, busy: false });
+  const draw = () => {
+    const v = clone(tt.publicView(st));
+    assert.ok(view.publicHtml(v, x(null)).length > 100);
+    for (const id of ['P1', 'P8']) assert.ok(view.phoneHtml(v, clone(tt.playerView(st, id)), x(id)).length > 50);
+    return v;
+  };
+  draw();
+  fire(st.until);
+  assert.match(view.phoneHtml(clone(tt.publicView(st)), clone(tt.playerView(st, 'P1')), x('P1')), /이 숫자로 확정/);
+  act('P1', { t: 'pick', r: 1, x: 42 }, st.until - 1000);
+  assert.match(view.phoneHtml(clone(tt.publicView(st)), clone(tt.playerView(st, 'P1')), x('P1')), /1판에 낸 숫자/);
+  for (let i = 2; i <= 8; i++) act('P' + i, { t: 'pick', r: 1, x: i * 3 }, st.until - 900);
+  const v = draw();
+  assert.equal(v.phase, 'show');
+  assert.match(view.announce(v).text, /1판 목표는/);
+  fire(T0 + 10 * 3600e3);
+  const end = draw();
+  assert.match(view.publicHtml(end, x(null)), /전체 공개/);
+  assert.equal(view.dropList(end).length, 0);
+  assert.equal(view.reduceLocal({ n: '10' }, { k: 'd', d: '0' }).n, '100');
+  assert.equal(view.reduceLocal({ n: '100' }, { k: 'd', d: '1' }).n, '100', '세 자리까지');
+  assert.equal(view.reduceLocal({ n: '0' }, { k: 'd', d: '7' }).n, '7');
+  assert.ok(view.rulesHtml().includes('움직이는 예시'));
+});
