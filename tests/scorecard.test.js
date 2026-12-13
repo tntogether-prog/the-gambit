@@ -7,6 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cardOf, computeScorecard, cardKey, soleWinner } from '../core/scorecard.js';
+import { scorecardHtml } from '../ui/scorecard-view.js';
 import { World } from './helpers/world.js';
 import { BOTS } from '../core/bots.js';
 
@@ -313,6 +314,67 @@ async function playGame(w, id, uids) {
   assert.equal(w.s.phase, 'result');
   return w.s.result.res;
 }
+
+test('스코어카드(C6): 저녁 도중에는 살아 있는 사람을 "생존"으로 쓰고, 최종 순위로 주는 역전의 명수는 내지 않는다', () => {
+  // 4명: 메인 매치에서 D 탈락, 데스매치에서 B가 살아 돌아옴, C 탈락 → A·B가 살아 있음(아직 우승자 없음)
+  const b = builder(['A', 'B', 'C', 'D']);
+  b.game('heavy13', '무거운 13', [['A', 1], ['B', 2], ['C', 3], ['D', 4]], ['D']);
+  b.game('black-white', '흑과 백', [['B', 1], ['C', 2]], ['C']);
+  const mid = b.sc();
+  assert.equal(mid.champ, null);
+  const live = Object.fromEntries(mid.people.map((s) => [s.name, s.live]));
+  assert.deepEqual(live, { A: true, B: true, C: false, D: false });
+  assert.equal(award(mid, 'comeback'), null, '저녁 도중에는 역전의 명수를 내지 않습니다');
+  const html = scorecardHtml(mid, b.card(), { page: 2 });
+  assert.equal((html.match(/class="live">생존</g) || []).length, 2);
+  // 결승까지 끝나면 생존 표시는 사라지고 역전의 명수가 나온다(B가 데스매치에 다녀와서 우승)
+  b.game('point-omok', '포인트 오목', [['B', 1], ['A', 2]], ['A']);
+  const end = b.sc();
+  assert.equal(end.champ, b.ID.B);
+  assert.ok(end.people.every((s) => !s.live));
+  assert.deepEqual(award(end, 'comeback').names, ['B']);
+});
+
+// ----- ChatGPT 화면 검수(G-1213-195921-2)의 S1·S2: 그리기(ui/scorecard-view.js) -----
+
+test('스코어카드 화면(S1): 라운드가 많아 두 줄로 나눌 때, 라운드가 적은 아래 줄은 그 수만큼만 열을 만들고 너비를 줄인다', () => {
+  // 12명이 메인 매치마다 한 명씩 떨어져 10라운드 뒤 둘이 결승 = 11칸(위 6 + 아래 5)
+  const names = Array.from({ length: 12 }, (_, i) => `p${i}`);
+  const b = builder(names);
+  for (let k = 0; k < 10; k++) {
+    const live = names.slice(0, 12 - k);
+    b.game('heavy13', '무거운 13', live.map((nm, i) => [nm, i + 1]), [live[live.length - 1]]);
+  }
+  b.game('black-white', '흑과 백', [['p0', 1], ['p1', 2]], ['p1']);
+  const sc = b.sc();
+  assert.equal(sc.rounds.length, 11);
+  assert.equal(sc.rounds.at(-1).final, true);
+  const html = scorecardHtml(sc, b.card(), { page: 0 });
+  const grids = [...html.matchAll(/class="sc-grid[^"]*" style="--cols:(\d+);--fill:([\d.]+)"/g)].map((m) => [Number(m[1]), Number(m[2])]);
+  assert.deepEqual(grids, [[6, 1], [5, 5 / 6]]);
+  // 아래 줄: 머리 칸(라운드 5개, 그 가운데 마지막이 결승) 다음 바로 "메인 매치" 행 이름이 온다(전에는 열이 6개라 행 이름이 윗줄로 밀림)
+  const second = html.slice(html.lastIndexOf('class="sc-grid'));
+  const heads = second.slice(0, second.indexOf('rh main')).match(/class="ch( fin)?"/g) || [];
+  assert.equal(heads.length, 5);
+});
+
+test('스코어카드 화면(S2): 결승을 이긴 사람을 손으로 탈락시키면 결승 칸에 트로피·우승 대신 "승리"와 손으로 고친 것이 나온다', () => {
+  // 둘이 결승: B가 1위, A가 2위인데 게임이 탈락을 붙이지 않음 → 공용 화면에서 B를 손으로 탈락 → 우승자는 A
+  const b = builder(['A', 'B']);
+  b.game('hit-stay', '힛스테이', [['B', 1], ['A', 2]], []);
+  b.out('B');
+  const sc = b.sc();
+  assert.equal(sc.champ, b.ID.A);
+  const host = scorecardHtml(sc, b.card(), { page: 0 });
+  const fin = host.slice(host.indexOf('class="sc-final"'));
+  const cell = fin.slice(0, fin.indexOf('</div>'));
+  assert.ok(!cell.includes('🏆'), '우승자가 아닌 결승 1위에게 트로피를 붙이면 안 됩니다');
+  assert.ok(cell.includes('B 승리'));
+  assert.ok(cell.includes('직접 탈락 B'), '결승 칸에도 손으로 고친 것이 보여야 합니다');
+  const phone = scorecardHtml(sc, b.card(), { phone: true, page: 0, me: b.ID.A });
+  const card = phone.slice(phone.indexOf('sc-rcard final'));
+  assert.ok(!card.slice(0, card.indexOf('직접')).includes('🏆'));
+});
 
 test('스코어카드(엔진): 한 명이 남아 대기실로 돌아오면 공용 화면과 폰에 재료가 가고, 되살리면 사라진다', async () => {
   const w = new World({ seed: 48 });
