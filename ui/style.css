@@ -1119,6 +1119,8 @@ body.phone .sc-foot { padding: .5em .7em; }
 .tt-line.small .tt-dot { width: .62em; height: .62em; }
 .tt-dot.me { background: var(--mint); box-shadow: 0 0 0 2px #fff; }
 .tt-many { font-size: .7em; line-height: 1; }
+/* 가까운 두 숫자의 개수 표시가 겹치지 않게 하나는 점 위로(.tt-col이 column-reverse라 order가 클수록 위) */
+.tt-many.up { order: 1; }
 .tt-avg, .tt-target { position: absolute; top: 0; bottom: 0; width: 0; }
 .tt-avg { border-left: 2px dashed var(--dim); }
 .tt-target { border-left: 3px solid var(--amber); top: -.4em; }
@@ -1159,3 +1161,52 @@ body.host .tt-reveal .tt-line:not(.small) .tt-tick { font-size: .85em; }
 .tt-demo-head { font-weight: 700; } .tt-demo-head b { color: var(--amber); }
 .tt-demo-d { display: flex; justify-content: space-around; } .tt-demo-d .me { color: var(--mint); }
 .tt-demo-sum { font-size: 1.35em; text-align: center; } .tt-demo-sum b { color: var(--amber); }
+
+/* ───── 혼자 숫자 (games/lone-number.*) ───── */
+/* 숫자마다 몇 명이 냈는지 막대. 칸 수(--n)는 시작 인원수(8~20). 혼자 낸 숫자는 민트, 겹친 숫자는 붉은 회색, 아무도 안 낸 숫자는 빈칸. */
+.ln-bars { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: .25em; align-items: end; padding-top: .3em; }
+.ln-col { display: flex; flex-direction: column; align-items: stretch; min-width: 0; }
+.ln-barbox { position: relative; height: 9em; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+.ln-bars.small .ln-barbox { height: 4.2em; }
+body.host .tt-reveal .ln-bars:not(.small) .ln-barbox { height: 15em; }
+.ln-bar { display: flex; justify-content: center; align-items: flex-start; width: 100%; border-radius: .3em .3em 0 0; background: #55607a; font-style: normal; }
+.ln-bar b { font-size: .8em; line-height: 1.5; color: #fff; }
+.ln-bars.small .ln-bar b { font-size: .62em; line-height: 1.35; }
+.ln-col.solo .ln-bar { background: var(--mint); } .ln-col.solo .ln-bar b { color: #04170f; }
+.ln-col.dup .ln-bar { background: color-mix(in srgb, var(--red) 45%, #3a4252); }
+.ln-pts, .ln-dupn { font-style: normal; font-weight: 800; white-space: nowrap; line-height: 1.2; margin-bottom: .1em; }
+.ln-pts { color: var(--mint); font-size: .85em; } .ln-dupn { color: color-mix(in srgb, var(--red) 70%, var(--dim)); font-size: .62em; }
+.ln-bars.small .ln-pts { font-size: .62em; } .ln-bars.small .ln-dupn { font-size: .5em; }
+.ln-x { text-align: center; font-size: .8em; color: var(--dim); border-top: 2px solid var(--line); padding-top: .1em; font-variant-numeric: tabular-nums; }
+.ln-bars.small .ln-x { font-size: .62em; }
+.ln-col.me .ln-x { color: var(--blue); font-weight: 800; } .ln-col.me .ln-bar { box-shadow: 0 0 0 2px var(--blue); }
+.ln-note { color: var(--amber); font-weight: 700; }
+.ln-plus { color: var(--mint); font-weight: 800; }
+/* 열 판 뒤 총점표(공용 화면 오른쪽) */
+.ln-scores { display: flex; flex-direction: column; gap: .2em; font-size: .86em; }
+.ln-scores li { display: flex; align-items: center; gap: .4em; padding: .15em .5em; background: var(--panel); border-radius: .5em; }
+.ln-scores .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ln-sc { color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; } .ln-sc b { color: var(--ink); }
+.ln-scores li.tie { outline: 1px solid var(--amber); } .ln-scores li.me { background: color-mix(in srgb, var(--blue) 18%, var(--panel)); }
+/* 열한 명 이상: 두 줄(왼쪽 줄을 먼저 위→아래로 채움). 칸이 좁아지므로 글자와 여백을 조금 줄이고, 긴 이름은 말줄임표로 줄인다 */
+.ln-scores.two { display: grid; grid-template-rows: repeat(var(--rows), auto); grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .2em .3em; font-size: .78em; }
+.ln-scores.two li { gap: .25em; padding: .15em .35em; }
+.ln-scores.two .tag { padding: 0 .35em; font-size: .78em; }
+/* 동점 다시 고르기 묶음 */
+.ln-groups { display: flex; flex-wrap: wrap; gap: .5em; margin-top: .5em; }
+.ln-group { flex: 1 1 12em; gap: .25em; }
+.ln-group ul { display: flex; flex-direction: column; gap: .15em; }
+.ln-group li { display: flex; align-items: center; gap: .4em; } .ln-group li .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ln-group li.me .who { color: var(--blue); } .ln-x-big { font-size: 1.2em; }
+/* 폰의 숫자판: 4열. 칸마다 숫자와 "혼자면 받을 점수" */
+.ln-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: .35em; width: 100%; }
+.ln-cell { font: inherit; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 2.6em; padding: .1em 0; background: var(--panel2); color: var(--ink); border: 1px solid var(--line); border-radius: var(--r); cursor: pointer; line-height: 1.1; }
+.ln-cell b { font-size: 1.25em; } .ln-cell small { font-size: .7em; color: var(--mint); }
+.ln-cell.on { background: var(--blue); border-color: var(--blue); color: #fff; } .ln-cell.on small { color: #e8f2ff; }
+@media (max-height: 700px) { .ln-cell { min-height: 2.25em; } }
+/* 끝난 뒤의 표: 평균의 3분의 2와 같은 꼴 */
+.final.g-lone-number { font-size: .76em; }
+/* 규칙 안내의 움직이는 예시: 숫자와 혼자일 때 점수 */
+.ln-demo-scale { display: grid; grid-template-columns: repeat(8, 1fr); gap: .3em; }
+.ln-demo-scale span { display: flex; flex-direction: column; align-items: center; padding: .25em 0; background: var(--panel2); border-radius: .4em; }
+.ln-demo-scale b { font-size: 1.2em; } .ln-demo-scale small { color: var(--mint); font-size: .75em; }

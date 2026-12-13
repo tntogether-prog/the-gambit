@@ -1,5 +1,5 @@
 // 연습 상대 화면 시험. 로컬 시험 서버를 띄우고 크롬에서 공용 화면 1개, 연습 상대 화면 1개(연습 상대 9명), 사람 역할 폰 1개를 연다.
-// 사람 역할 폰은 아무것도 누르지 않는다. 연습 상대만으로 준비 표시 → 시작 전 점검 → 만든 게임 모두(지금 26개)가 끝까지 진행되는지 본다.
+// 사람 역할 폰은 아무것도 누르지 않는다. 연습 상대만으로 준비 표시 → 시작 전 점검 → 만든 게임 모두(지금 27개)가 끝까지 진행되는지 본다.
 //   node tests-e2e/bots.e2e.js        SHOTS=폴더 CHROME=크롬경로 로 바꿀 수 있다
 
 import assert from 'node:assert/strict';
@@ -29,9 +29,11 @@ const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 1500, cou
   .replace("'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 15000 }", "'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 800 }")
   .replace("'formula-tower': { bidMs: 300000, underMs: 120000, demoMs: 120000, showMs: 12000 }", "'formula-tower': { bidMs: 300000, underMs: 120000, demoMs: 120000, showMs: 600, goal: 3, maxProblems: 8 }")
   .replace("'double-sided-poker': { betMs: 60000, showMs: 8000 }", "'double-sided-poker': { betMs: 60000, showMs: 700, maxHands: 30 }")   // 양면포커는 판 결과 8초를 0.7초로, 60판을 30판으로
-  .replace("'two-thirds': { rounds: 8, pickMs: 100000, showMs: 20000, countMs: 3000, minPickMs: 0 }", "'two-thirds': { rounds: 3, pickMs: 100000, showMs: 1500, countMs: 700, minPickMs: 0 }");   // 평균의 3분의 2는 8판을 3판으로, 공개를 보여 주는 20초를 1.5초로
+  .replace("'two-thirds': { rounds: 8, pickMs: 100000, showMs: 20000, countMs: 3000, minPickMs: 0 }", "'two-thirds': { rounds: 3, pickMs: 100000, showMs: 1500, countMs: 700, minPickMs: 0 }")
+  .replace("'lone-number': { rounds: 10, pickMs: 85000, showMs: 20000, countMs: 3000, minPickMs: 0, playMs: 45000, playShowMs: 15000, spread: 5 }", "'lone-number': { rounds: 3, pickMs: 85000, showMs: 1500, countMs: 700, minPickMs: 0, playMs: 45000, playShowMs: 1500, spread: 5 }");   // 혼자 숫자도 10판을 3판으로   // 평균의 3분의 2는 8판을 3판으로, 공개를 보여 주는 20초를 1.5초로
 assert.ok(config.includes('showMs: 800, maxHands: 8 }'), '힛스테이 설정을 줄이지 못했습니다');
 assert.ok(config.includes("'two-thirds': { rounds: 3,"), '평균의 3분의 2 설정을 줄이지 못했습니다');
+assert.ok(config.includes("'lone-number': { rounds: 3,"), '혼자 숫자 설정을 줄이지 못했습니다');
 assert.ok(config.includes('gapMs: 1500, countMs: 700') && config.includes('gapMs: 900') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes('doubtMs: 1500, maxTurns: 8 }') && config.includes('placeMs: 90000, showMs: 800 }') && config.includes('showMs: 500, betweenMs: 800 }') && config.includes('showMs: 700 }') && config.includes('turnMs: 90000, showMs: 900 }') && config.includes('showMs: 600, maxHands: 12 }') && config.includes('showMs: 600, goal: 3, maxProblems: 8 }') && config.includes("'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 800 }") && config.includes("'double-sided-poker': { betMs: 60000, showMs: 700, maxHands: 30 }"), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
 const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
 const base = `http://127.0.0.1:${relay.port}`;
@@ -91,7 +93,7 @@ await host.waitForFunction((n) => document.querySelectorAll('.taps li').length =
 log(`순서 점검: 연습 상대 ${BOTS}명 응답`);
 await hostClick('대기실로');
 
-// ───── 게임 26개 ─────
+// ───── 게임 27개 ─────
 let autoSeen = false;
 async function playGame(title, pick, capSec) {
   await hostClick('게임 고르기');
@@ -182,6 +184,10 @@ assert.equal(r25.eliminated.length, 1);
 const r26 = await playGame('평균의 3분의 2', [1, 2, 3, 4, 5, 6, 7, 8, 9].map(bot), 300);   // 연습 상대 9명. 판마다 4~30초에 숫자를 확정한다(빠르기를 곱함)
 assert.equal(r26.rankings.length, 9, '모두 숫자를 냈으므로 9명 모두 순위가 있다');
 assert.equal(r26.eliminated.length, 0, '이 게임은 스스로 탈락시키지 않는다');
+const r27 = await playGame('혼자 숫자', [1, 2, 3, 4, 5, 6, 7, 8, 9].map(bot), 420);   // 연습 상대 9명. 판마다 4~30초에 숫자를 확정한다(동점이면 다시 고르기 3~15초)
+assert.equal(r27.rankings.length, 9, '모두 숫자를 냈으므로 9명 모두 순위가 있다');
+assert.deepEqual(r27.rankings.map((r) => r.rank), [1, 2, 3, 4, 5, 6, 7, 8, 9], '겹치지 않는 순위');
+assert.equal(r27.eliminated.length, 0, '이 게임은 스스로 탈락시키지 않는다');
 assert.equal(r9.eliminated.length, 1);
 const r17 = await playGame('저격 홀덤', [1, 2, 3, 4, 5].map(bot), 300);       // 판 결과를 보여 주는 12초를 0.6초로, 50판을 12판으로 줄였다
 assert.equal(r17.rankings.length, 5);
