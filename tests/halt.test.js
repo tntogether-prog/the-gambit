@@ -5,7 +5,9 @@
 //        멈춘 때에 일시정지된 것으로 이어져 "재개"를 누르면 남은 시간부터 흐른다.
 //  - A2, B3: 방이 닫히거나 지워지면 폰이 알아채고 닫힌다. 서버가 구독을 취소해 주지 않아도 30초 확인이나 허락 끝 시각으로 닫힌다.
 // 메모리 서버(가상 시계)로 돈다. 실제 Firebase가 구독을 언제 취소하는지는 여기서 확인할 수 없다.
-// 재검수(G-1213-190330)의 R4(허락이 이어졌는데 새 끝 시각이 늦게 와서 폰이 닫힘), R6(지운 방과 같은 코드로 새로 만든 방)도 여기서 본다.
+// 재검수(G-1213-190330)의 R1(일시정지 직전에 온 정답·마감), R2(멈춘 때의 번호가 다를 때, 사용 기간이 지나면 스스로 멈춤),
+// R3(기록은 하나씩, 실패 뒤에는 정해 둔 때까지 모음), R4(허락이 이어졌는데 새 끝 시각이 늦게 와서 폰이 닫힘),
+// R5(멈춘 뒤 명단 구독), R6(지운 방과 같은 코드로 새로 만든 방)도 여기서 본다.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -38,6 +40,16 @@ function failNext(conn, times, code = null) {
     }
     return real(map);
   };
+}
+
+function startGame(w, id, uids = ['U01', 'U02']) {
+  assert.equal(w.cmd('setup.open').ok, true);
+  assert.equal(w.cmd('setup.game', { id }).ok, true);
+  w.cmd('setup.none');
+  for (const uid of uids) assert.equal(w.cmd('setup.toggle', { uid }).ok, true);
+  assert.equal(w.cmd('setup.rules').ok, true);
+  assert.equal(w.cmd('rules.start').ok, true);
+  assert.equal(w.s.phase, 'play');
 }
 
 function startBlackWhite(w) {
@@ -134,17 +146,97 @@ test('A1: 허락이 끊기면 엔진이 멈추고, 새 허락으로 다시 열�
   assert.ok(Math.abs(after - before) < 2 * SEC, `재개하면 멈출 때 남았던 시간(${before})부터 흐른다: ${after}`);
 });
 
-test('A1: 다시 열 때 서버 기록이 멈춘 뒤에 바뀌었으면(번호가 다르면) 멈춘 때를 쓰지 않는다', async () => {
+test('R2: 다시 열 때 서버 기록의 번호가 달라도 멈춘 때를 버리지 않고, 서버 기록의 마지막 처리 시각에 멈춘다', async () => {
   const w = await open(45);
   startBlackWhite(w);
   await w.idle(2 * SEC);
-  const stale = { at: w.hostConn.serverNow() - 5 * MIN, n: w.s.n - 3 };
+  const stale = { at: w.hostConn.serverNow() - 5 * MIN, n: w.s.n - 3 };   // 멈춘다고 적은 뒤에 기록이 더 들어간 경우
   await w.idle(2 * SEC);
-  const engine = new HostEngine({ conn: w.hostConn, code: w.code, games: GAMES, cfg: w.cfg, sched: w.sched });
+  const lastAt = w.s.lastAt;
+  const snapGame = JSON.stringify(w.s.game);
   w.engine.stop();
+  await w.idle(3 * MIN);                                       // 30초 마감이 지나도록 꺼져 있었다
+  const engine = new HostEngine({ conn: w.hostConn, code: w.code, games: GAMES, cfg: w.cfg, sched: w.sched });
   w.engine = engine;
   await drive(w.sim, engine.start({ resume: stale }));
-  assert.equal(w.s.paused, null, '지난 기록의 멈춘 때는 버린다');
+  await w.idle(5 * SEC);
+  assert.equal(w.s.paused && w.s.paused.by, 'halt');
+  assert.equal(w.s.paused.at, lastAt, '멈춘 때(5분 전)보다 서버 기록의 마지막 처리 시각이 늦으므로 그때에 멈춘다');
+  assert.equal(JSON.stringify(w.s.game), snapGame, '"재개"를 누르기 전에는 지나간 마감을 처리하지 않는다');
+});
+
+test('R2: 공용 화면이 꺼진 채로 사용 기간이 끝난 방은 "lost"로 표시해 일시정지로 연다', async () => {
+  const w = await open(57);
+  startBlackWhite(w);
+  await w.idle(3 * SEC);
+  const aliveAt = w.hostConn.serverNow();
+  const snapGame = JSON.stringify(w.s.game);
+  w.engine.stop();                                             // 15초 전 일시정지도, 멈춘 기록도 없이 꺼짐
+  await w.idle(10 * MIN);
+  const engine = new HostEngine({ conn: w.hostConn, code: w.code, games: GAMES, cfg: w.cfg, sched: w.sched });
+  w.engine = engine;
+  await drive(w.sim, engine.start({ resume: { at: aliveAt, n: null, by: 'lost' } }));   // ui/host-app.js의 resumeFrom이 넘기는 것
+  await w.idle(5 * SEC);
+  assert.equal(w.s.paused && w.s.paused.by, 'lost');
+  assert.equal(w.pub.pausedBy, 'lost');
+  assert.equal(JSON.stringify(w.s.game), snapGame);
+});
+
+test('R2: 사용 기간 끝 시각이 지나면 엔진이 스스로 멈추고, 멈춘 때는 그 시각을 넘지 않는다', async () => {
+  const w = await open(58);
+  startBlackWhite(w);
+  await w.idle(2 * SEC);
+  const until = w.hostConn.serverNow() + 5 * SEC;
+  w.engine.setGrantUntil(until);
+  await w.idle(20 * SEC);
+  assert.equal(w.engine.halted && w.engine.halted.reason, 'grant');
+  assert.ok(w.engine.halted.at <= until, `멈춘 때 ${w.engine.halted.at} ≤ 끝 시각 ${until}`);
+  assert.ok(w.s.lastAt <= until, '끝 시각 뒤의 일은 처리하지 않았다');
+});
+
+test('R1: 일시정지를 누르기 직전에 공용 화면에 온 정답은 거절되지 않고 점수가 된다', async () => {
+  const w = await open(59, 2, { latency: [60, 60], hostLatency: [10, 10], skewMs: 0 });
+  startGame(w, 'square-count');
+  for (let i = 0; i < 200 && w.s.game.st.phase !== 'q'; i++) await w.idle(500);
+  const st = w.s.game.st;
+  assert.equal(st.phase, 'q');
+  const phone = w.phone('U01');
+  phone.session.sendGame({ t: 'answer', q: st.qi, n: st.q.answer });
+  await w.idle(150);                                           // 공용 화면에 도착했고, 순서 확정(0.3초)을 기다리는 중
+  assert.equal(w.engine.pending.size, 1, '정답이 확정을 기다리고 있다');
+  assert.equal(w.cmd('game.pause', { by: 'grant' }).ok, true);   // 허락 15초 전 자동 일시정지
+  assert.equal(w.s.paused, null, '누른 시각보다 이른 입력을 먼저 처리하므로 아직 멈추지 않았다');
+  await w.idle(2 * SEC);
+  assert.ok(w.s.paused, '그다음 멈춘다');
+  assert.equal(w.s.game.st.tries.U01 && w.s.game.st.tries.U01.ok, true, '정답으로 처리되었다');
+  assert.equal(phone.session.lastAck && phone.session.lastAck.ok, true, '폰에도 정답 처리로 알린다');
+});
+
+test('R1: 일시정지를 누르기 직전에 지난 마감은 멈추기 전에 처리된다', async () => {
+  const w = await open(60, 2, { hostLatency: [10, 10], skewMs: 0 });
+  startBlackWhite(w);
+  const t = w.engine.nextTimer();
+  await w.idle(t.at - w.hostConn.serverNow() + 100);          // 마감 0.1초 뒤: 아직 확정 대기 중이라 처리되지 않았다
+  const st = w.s.game.st;
+  assert.ok(GAMES.get('black-white').timers(st).some((x) => x.id === t.id && x.at === t.at), '아직 남아 있는 마감');
+  assert.equal(w.cmd('game.pause').ok, true);
+  await w.idle(2 * SEC);
+  assert.ok(w.s.paused);
+  assert.ok(!GAMES.get('black-white').timers(w.s.game.st).some((x) => x.id === t.id && x.at === t.at), '멈추기 전에 그 마감이 처리되었다');
+  assert.ok(w.s.paused.at > t.at);
+});
+
+test('R1: 멈춘 뒤에 누른 입력은 그대로 거절된다', async () => {
+  const w = await open(61, 2, { latency: [60, 60], hostLatency: [10, 10], skewMs: 0 });
+  startGame(w, 'square-count');
+  for (let i = 0; i < 200 && w.s.game.st.phase !== 'q'; i++) await w.idle(500);
+  assert.equal(w.cmd('game.pause').ok, true);
+  await w.idle(1 * SEC);
+  assert.ok(w.s.paused);
+  const st = w.s.game.st;
+  w.phone('U02').session.sendGame({ t: 'answer', q: st.qi, n: st.q.answer });
+  await w.idle(1 * SEC);
+  assert.equal(w.phone('U02').session.lastAck.msg, '일시정지 중입니다');
 });
 
 test('A1: 허락이 끝나기 직전에 스스로 일시정지해 저장해 두면, 다시 열었을 때 그 일시정지에서 이어진다', async () => {
@@ -239,13 +331,15 @@ async function phoneWithUntil(w, uid, ms) {
 test('R4: 끝나기 직전에 허락이 이어졌는데 새 끝 시각이 늦게 와도 폰이 닫히지 않는다', async () => {
   const w = await open(53, 1);
   const { s, until } = await phoneWithUntil(w, 'U01', 2 * MIN);
-  await w.idle(2 * MIN - 13 * SEC);                           // 끝나기 10초 전
+  await w.idle(2 * MIN - 8 * SEC);                            // 끝나기 5초 전
   w.hub.seed('hosts/HOSTUID/until', until + 60 * MIN);       // 새 코드로 허락이 이어짐(서버)
-  await w.idle(15 * SEC);                                     // 폰이 아는 끝 시각 + 1초가 지남. 새 공개 내용은 아직 안 옴
+  failNext(w.hostConn, 4);                                    // 새 끝 시각을 담은 기록이 1·2·4·8초 동안 실패해서 폰에 늦게 간다
+  w.engine.setGrantUntil(until + 60 * MIN);
+  await w.idle(8 * SEC);                                      // 폰이 아는 끝 시각 + 1초가 지남. 새 공개 내용은 아직 안 옴
+  assert.equal(s.pub.until, until, '폰은 아직 옛 끝 시각만 안다');
   assert.equal(s.closed, null, '방 정보가 읽히므로 허락이 이어진 것으로 보고 닫지 않는다');
   assert.equal(s.endPending, false);
-  w.engine.setGrantUntil(until + 60 * MIN);                   // 늦게 온 새 끝 시각
-  await w.idle(3 * SEC);
+  await w.idle(15 * SEC);                                     // 다시 보낸 기록이 성공한다
   assert.equal(s.pub.until, until + 60 * MIN);
   assert.equal(s.closed, null);
 });
@@ -296,6 +390,51 @@ test('R6: 서버가 구독을 먼저 취소해도 방이 지워졌으면 "지워
   w.hub.seed(`rooms/${w.code}`, null);
   await w.idle(2 * SEC);
   for (const uid of ['U01', 'U02']) assert.equal(w.phone(uid).session.closed, 'gone', uid);
+});
+
+test('R3: 기록은 한 번에 하나만 보낸다(앞의 기록이 끝나야 다음 기록을 보낸다)', async () => {
+  const w = await open(62, 3, { hostLatency: [200, 200] });
+  const real = w.hostConn.update.bind(w.hostConn);
+  let flying = 0, most = 0, calls = 0;
+  w.hostConn.update = (map) => { calls++; flying++; most = Math.max(most, flying); const p = real(map); p.then(() => flying--, () => flying--); return p; };
+  startBlackWhite(w);
+  for (const uid of ['U01', 'U02', 'U03']) w.phone(uid).session.send('ready', { on: true });
+  await w.idle(10 * SEC);
+  assert.ok(calls >= 2);
+  assert.equal(most, 1, `동시에 보낸 기록 수 ${most}`);
+  assert.deepEqual(w.rawPublic(), w.engine.buildPublic(), '마지막에는 서버와 공용 화면이 같다');
+});
+
+test('R3: 기록이 실패하면 새 입력이 와도 정해 둔 다시 보내기 때까지 모았다가 한 번에 보낸다', async () => {
+  const w = await open(63, 2, { hostLatency: [10, 10] });
+  const real = w.hostConn.update.bind(w.hostConn);
+  const times = [];
+  failNext(w.hostConn, 1);
+  const failing = w.hostConn.update;
+  w.hostConn.update = (map) => { times.push(w.sim.now); return failing(map); };
+  w.phone('U01').session.send('ready', { on: true });
+  await w.idle(300);
+  assert.ok(w.engine.lastCommitError, '첫 기록이 실패했다');
+  const failedAt = times[0];
+  w.phone('U02').session.send('ready', { on: true });         // 실패 뒤에 온 입력
+  await w.idle(400);
+  assert.equal(times.length, 1, '다시 보내기 때(1초) 전에는 보내지 않는다');
+  await w.idle(2 * SEC);
+  assert.ok(times.length >= 2 && times[1] - failedAt >= 1000, `두 번째 기록은 1초 뒤: ${times[1] - failedAt}ms`);
+  assert.equal(w.engine.lastCommitError, null);
+  assert.equal(w.inboxSize(), 0, '실패한 기록의 입력 지우기와 새 입력 지우기가 모두 반영됐다');
+  assert.equal(w.rawPublic().roster.filter((r) => r.ready).length, 2);
+  assert.ok(real);
+});
+
+test('R5: 멈춘 뒤에는 명단 구독을 끊어 새로 들어온 사람이 화면 속 명단을 바꾸지 않는다', async () => {
+  const w = await open(64, 2);
+  w.engine.halt('grant');
+  assert.equal(w.engine.unsubs.length, 0);
+  const before = JSON.stringify(w.s.roster);
+  w.hub.seed(`rooms/${w.code}/players/U09`, { name: '늦은사람', joinedAt: w.sim.now });
+  await w.idle(2 * SEC);
+  assert.equal(JSON.stringify(w.s.roster), before);
 });
 
 test('B3: 관리자가 방을 지우면 공용 화면은 멈추고 폰은 닫힌다', async () => {

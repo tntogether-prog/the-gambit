@@ -92,7 +92,7 @@ function noteUsed(next) {
   const code = ui.shown;
   if (!code || !next[code] || !next[code].used) return;
   ui.shown = null;
-  toast('코드가 쓰였습니다. 아래에 허락된 기기가 보입니다.');
+  toast('코드가 쓰였습니다. 아래 "공용 화면으로 쓰는 기기"에 보입니다.');
 }
 
 function liveHosts() {
@@ -262,7 +262,7 @@ function html() {
     const inapp = inAppBrowser();
     return `<main class="center-page"><h1>관리자</h1>
       <button class="btn wide admin-google" data-act="login" ${ui.busy ? 'disabled' : ''}><span class="admin-gdot"></span>Google 계정으로 로그인</button>
-      <p class="hint">허락된 계정만 들어올 수 있습니다</p>
+      <p class="hint">관리자로 등록된 계정만 들어올 수 있습니다</p>
       ${inapp ? '<p class="hint bad">앱 안의 브라우저에서는 구글 로그인이 막힐 수 있습니다. 크롬, 삼성 인터넷, 사파리에서 열어 주세요.</p>' : ''}${err}</main>`;
   }
   if (ui.stage === 'notadmin' || ui.stage === 'norules') {
@@ -297,13 +297,13 @@ function html() {
   const list = hosts.length ? hosts.map((g) => {
     const asking = ui.confirm === g.uid;
     return `<div class="admin-dev" data-host="${esc(g.uid)}"><div class="top"><b>${esc(g.label || '기기')}</b><span class="pill ${g.on ? 'ok' : 'quiet'}">${g.on ? '공용 화면 켜짐' : '꺼져 있음'}</span></div>
-      <span class="hint">${esc([when(g.at) ? `${when(g.at)}에 허락` : '', g.room ? `방 ${g.room}` : '', `${leftText(g.until - now())} 남음`].filter(Boolean).join(' · '))}</span>
+      <span class="hint">${esc([when(g.at) ? `${when(g.at)}에 코드 넣음` : '', g.room ? `방 ${g.room}` : '', `${leftText(g.until - now())} 남음`].filter(Boolean).join(' · '))}</span>
       ${asking
         ? `<div class="row left"><span>이 기기를 끊을까요? 진행 중인 게임도 멈춥니다.</span><button class="btn small" data-act="cancel">취소</button><button class="btn small danger" data-act="cut" data-arg="${esc(g.uid)}" ${ui.busy ? 'disabled' : ''}>끊기</button></div>`
         : `<div class="row left"><button class="btn small danger" data-act="ask" data-arg="${esc(g.uid)}">지금 끊기</button></div>`}</div>`;
-  }).join('') : `<p class="hint">${ui.hosts ? '지금 허락된 기기가 없습니다.' : '불러오는 중…'}</p>`;
+  }).join('') : `<p class="hint">${ui.hosts ? '지금 공용 화면으로 쓰는 기기가 없습니다.' : '불러오는 중…'}</p>`;
   return `<main class="admin"><div class="admin-head"><h2>관리자</h2><span class="hint">${esc(ui.me.name || '로그인됨')}</span><button class="btn small ghost" data-act="logout">로그아웃</button></div>
-    ${codeBox}${selfBox}<div class="panel"><h3>허락한 기기</h3>${list}</div>${roomsHtml()}${err}
+    ${codeBox}${selfBox}<div class="panel"><h3>공용 화면으로 쓰는 기기</h3>${list}</div>${roomsHtml()}${err}
     <p class="hint center">${esc(transportName(CONFIG))} · 버전 ${BUILD}</p>${toastHtml}</main>`;
 }
 
