@@ -1127,8 +1127,8 @@ body.phone .sc-foot { padding: .5em .7em; }
 .tt-line.small .tt-dot { width: .62em; height: .62em; }
 .tt-dot.me { background: var(--mint); box-shadow: 0 0 0 2px #fff; }
 .tt-many { font-size: .7em; line-height: 1; }
-/* 가까운 두 숫자의 개수 표시가 겹치지 않게 하나는 점 위로(.tt-col이 column-reverse라 order가 클수록 위) */
-.tt-many.up { order: 1; }
+/* 가까운 숫자끼리 몰려 개수 표시가 겹칠 때는 막대 위 표시를 빼고 수직선 아래 한 줄로 적는다(GPT 검수 G-1213-224736-2 F 잔여) */
+.tt-crowd { margin-top: .15em; font-size: .75em; color: var(--dim); text-align: center; }
 .tt-avg, .tt-target { position: absolute; top: 0; bottom: 0; width: 0; }
 .tt-avg { border-left: 2px dashed var(--dim); }
 .tt-target { border-left: 3px solid var(--amber); top: -.4em; }
@@ -1206,6 +1206,9 @@ body.host .tt-reveal .ln-bars:not(.small) .ln-barbox { height: 15em; }
 .ln-group ul { display: flex; flex-direction: column; gap: .15em; }
 .ln-group li { display: flex; align-items: center; gap: .4em; } .ln-group li .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ln-group li.me .who { color: var(--blue); } .ln-x-big { font-size: 1.2em; }
+/* 큰 묶음: 다섯 명마다 한 열(최대 네 열). 두 열이면 카드를 조금 넓게, 세 열 이상이면 화면 너비로(GPT 검수 G-1213-224736 L2) */
+.ln-group ul.cols { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: .15em .9em; }
+.ln-group.mid { flex-basis: 22em; } .ln-group.wide { flex-basis: 100%; }
 /* 폰의 숫자판: 4열. 칸마다 숫자와 "혼자면 받을 점수" */
 .ln-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: .35em; width: 100%; }
 .ln-cell { font: inherit; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 2.6em; padding: .1em 0; background: var(--panel2); color: var(--ink); border: 1px solid var(--line); border-radius: var(--r); cursor: pointer; line-height: 1.1; }
