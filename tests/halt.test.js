@@ -5,6 +5,7 @@
 //        멈춘 때에 일시정지된 것으로 이어져 "재개"를 누르면 남은 시간부터 흐른다.
 //  - A2, B3: 방이 닫히거나 지워지면 폰이 알아채고 닫힌다. 서버가 구독을 취소해 주지 않아도 30초 확인이나 허락 끝 시각으로 닫힌다.
 // 메모리 서버(가상 시계)로 돈다. 실제 Firebase가 구독을 언제 취소하는지는 여기서 확인할 수 없다.
+// 재검수(G-1213-190330)의 R4(허락이 이어졌는데 새 끝 시각이 늦게 와서 폰이 닫힘), R6(지운 방과 같은 코드로 새로 만든 방)도 여기서 본다.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -208,13 +209,93 @@ test('A2: 허락 끝 시각이 지나면 공개 내용에 적힌 시각으로 �
   await drive(w.sim, s.open());
   s.start();
   const until = w.sim.now + 2 * MIN;
+  w.hub.seed('hosts/HOSTUID/until', until);                   // 서버의 허락 기록도 그 시각에 끝난다
   w.engine.setGrantUntil(until);
   await w.idle(3 * SEC);
   assert.equal(s.pub.until, until, '폰이 허락 끝 시각을 안다');
   await w.idle(2 * MIN - 5 * SEC);
   assert.equal(s.closed, null);
   await w.idle(5 * SEC);
-  assert.equal(s.closed, 'ended');
+  assert.equal(s.closed, 'ended', '시각이 지나 방 정보를 확인했더니 거절되어 닫힌다');
+});
+
+/** 확인을 꺼 둔(checkMs 0) 새 폰 세션으로 바꾸고, 허락 끝 시각을 지금부터 ms 뒤로 맞춘다. */
+async function phoneWithUntil(w, uid, ms) {
+  w.hub.revoke = false;
+  const phone = w.phone(uid);
+  phone.session.stop();
+  const s = new PlayerSession({ conn: phone.conn, code: w.code, sched: w.sched, checkMs: 0 });
+  phone.session = s;
+  await drive(w.sim, s.open());
+  s.start();
+  const until = w.sim.now + ms;
+  w.hub.seed('hosts/HOSTUID/until', until);
+  w.engine.setGrantUntil(until);
+  await w.idle(3 * SEC);
+  assert.equal(s.pub.until, until);
+  return { s, phone, until };
+}
+
+test('R4: 끝나기 직전에 허락이 이어졌는데 새 끝 시각이 늦게 와도 폰이 닫히지 않는다', async () => {
+  const w = await open(53, 1);
+  const { s, until } = await phoneWithUntil(w, 'U01', 2 * MIN);
+  await w.idle(2 * MIN - 13 * SEC);                           // 끝나기 10초 전
+  w.hub.seed('hosts/HOSTUID/until', until + 60 * MIN);       // 새 코드로 허락이 이어짐(서버)
+  await w.idle(15 * SEC);                                     // 폰이 아는 끝 시각 + 1초가 지남. 새 공개 내용은 아직 안 옴
+  assert.equal(s.closed, null, '방 정보가 읽히므로 허락이 이어진 것으로 보고 닫지 않는다');
+  assert.equal(s.endPending, false);
+  w.engine.setGrantUntil(until + 60 * MIN);                   // 늦게 온 새 끝 시각
+  await w.idle(3 * SEC);
+  assert.equal(s.pub.until, until + 60 * MIN);
+  assert.equal(s.closed, null);
+});
+
+test('R4: 끝 시각에 오프라인이었으면 다시 붙을 때 확인한다(이어졌으면 그대로, 끝났으면 닫힘)', async () => {
+  const w = await open(54, 2);
+  const a = await phoneWithUntil(w, 'U01', 2 * MIN);
+  const bPhone = w.phone('U02');
+  bPhone.session.stop();
+  const b = new PlayerSession({ conn: bPhone.conn, code: w.code, sched: w.sched, checkMs: 0 });
+  bPhone.session = b;
+  await drive(w.sim, b.open());
+  b.start();
+  await w.idle(3 * SEC);
+  a.phone.conn.setOffline(true);
+  bPhone.conn.setOffline(true);
+  await w.idle(2 * MIN);                                      // 둘 다 오프라인인 채 끝 시각이 지남
+  assert.equal(a.s.closed, null, '오프라인이라 아직 정하지 않는다');
+  assert.equal(a.s.endPending, true);
+  w.hub.seed('hosts/HOSTUID/until', a.until + 60 * MIN);     // 그사이 허락이 이어짐
+  a.phone.conn.setOffline(false);
+  await w.idle(3 * SEC);
+  assert.equal(a.s.closed, null, '다시 붙어 확인했더니 허락이 이어져 있다');
+  assert.equal(a.s.endPending, false);
+  w.hub.seed('hosts/HOSTUID/until', w.sim.now - 1);          // 이번에는 정말 끝남
+  bPhone.conn.setOffline(false);
+  await w.idle(3 * SEC);
+  assert.equal(b.closed, 'ended', '다시 붙자마자 확인해서 "허락이 끝남"으로 닫힌다(취소 알림 없이도)');
+});
+
+test('R6: 끊긴 동안 방이 지워지고 같은 코드로 새 방이 생기면, 다시 붙을 때 지워진 방으로 닫힌다', async () => {
+  const w = await open(55, 1);
+  w.hub.revoke = false;
+  const s = w.phone('U01').session;
+  w.phone('U01').conn.setOffline(true);
+  await w.idle(2 * SEC);
+  w.hub.seed(`rooms/${w.code}`, null);                        // 관리자가 지움
+  await w.idle(2 * SEC);
+  w.hub.seed(`rooms/${w.code}/meta`, { hostUid: 'HOSTUID', createdAt: w.sim.now });   // 같은 코드로 새 방
+  w.hub.seed(`rooms/${w.code}/public`, w.raw(`rooms/${w.code}/public`) || { j: '{}' });
+  w.phone('U01').conn.setOffline(false);
+  await w.idle(3 * SEC);
+  assert.equal(s.closed, 'gone', '방을 만든 시각이 달라 예전 방이 지워진 것으로 본다');
+});
+
+test('R6: 서버가 구독을 먼저 취소해도 방이 지워졌으면 "지워졌습니다"로 닫힌다', async () => {
+  const w = await open(56, 2);                                // revoke 켜짐: 지우는 순간 구독 취소가 먼저 온다
+  w.hub.seed(`rooms/${w.code}`, null);
+  await w.idle(2 * SEC);
+  for (const uid of ['U01', 'U02']) assert.equal(w.phone(uid).session.closed, 'gone', uid);
 });
 
 test('B3: 관리자가 방을 지우면 공용 화면은 멈추고 폰은 닫힌다', async () => {
