@@ -37,13 +37,20 @@ function findForceable(logic, n, seed) {
   return null;
 }
 
+// "대신 진행"(force)이 아예 없는 게임과 그 까닭. 여기 없는 게임은 반드시 시험돼야 한다.
+// 전에는 "20게임 이상 시험"만 봐서 어떤 게임이 빠져도 통과할 수 있었다(2026-12-13 ChatGPT 재검수 G-1213-214326 권고).
+const NO_FORCE = {
+  'twelve-janggi': '한 수 90초를 넘기면 바로 지므로 공용 화면이 대신 넘길 일이 없다',
+};
+
 test('공용 화면 전용 입력: 참가자 폰이 보낸 "대신 진행"은 모든 게임에서 거절되고 상태가 그대로다', () => {
-  let checked = 0;
+  const checked = [];
   for (const logic of GAME_LIST) {
     const n = sizeOf(logic.meta);
     const found = findForceable(logic, n, 7);
-    if (!found) continue;                                             // 대신 진행할 일이 없는 게임(십이장기 등)은 건너뜀
-    checked++;
+    if (NO_FORCE[logic.meta.id]) { assert.equal(found, null, `${logic.meta.name}: 대신 진행이 없다고 적었는데 받아들여짐`); continue; }
+    assert.ok(found, `${logic.meta.name}: 공용 화면의 대신 진행이 받아들여지는 상태를 찾지 못함(없는 게임이면 NO_FORCE에 까닭과 함께 적을 것)`);
+    checked.push(logic.meta.id);
     for (const p of people(n)) {
       const before = JSON.stringify(found.st);
       const draft = clone(found.st);
@@ -52,7 +59,7 @@ test('공용 화면 전용 입력: 참가자 폰이 보낸 "대신 진행"은 �
       assert.equal(JSON.stringify(draft), before, `${logic.meta.name}: 거절했는데 상태가 바뀜`);
     }
   }
-  assert.ok(checked >= 20, `대신 진행을 시험한 게임 수 ${checked}`);
+  assert.equal(checked.length, GAME_LIST.length - Object.keys(NO_FORCE).length, `대신 진행을 시험한 게임: ${checked.join(', ')}`);
 });
 
 test('공용 화면 전용 입력: 참가자가 남의 자리 비움을 켜거나 남을 게임에서 뺄 수 없다(meta.away·meta.drop이 있는 게임)', () => {
@@ -79,13 +86,16 @@ test('공용 화면 전용 입력: 참가자가 남의 자리 비움을 켜거�
 // 위 고침 뒤에는 '@host'로 보내야 한다. 처음 고칠 때 보낸 사람을 null로 둔 예시가 오류를 내 공용 화면의 규칙 안내가
 // 뜨지 않았다(크롬 시험 e2e가 시간 경매 규칙 안내에서 멈춤). 예시가 모두 오류 없이 그려지는지 여기서 먼저 잡는다.
 test('규칙 안내의 움직이는 예시: 모든 게임에서 오류 없이 그려진다(예시가 보내는 "대신 진행"이 거절되지 않음)', async () => {
+  // 움직이는 예시가 아직 없는 게임(규칙 안내 예시 작업의 남은 묶음). 여기 없는 게임은 예시가 있어야 한다.
+  const NO_DEMO = ['hit-stay', 'sniper-holdem'];
   let drawn = 0;
   for (const logic of GAME_LIST) {
     const view = await import(`../games/${logic.meta.id}.view.js`);
-    if (typeof view.rulesHtml !== 'function') continue;               // 예시가 아직 없는 게임(힛스테이, 저격 홀덤)은 건너뛴다
+    if (NO_DEMO.includes(logic.meta.id)) continue;
+    assert.equal(typeof view.rulesHtml, 'function', `${logic.meta.name}: 움직이는 예시(rulesHtml)가 없음(없어도 되면 NO_DEMO에 적을 것)`);
     const html = view.rulesHtml({});
     assert.ok(typeof html === 'string' && html.length > 0, `${logic.meta.name}: 예시가 비었습니다`);
     drawn++;
   }
-  assert.ok(drawn >= 20, `예시를 그려 본 게임 수 ${drawn}`);
+  assert.equal(drawn, GAME_LIST.length - NO_DEMO.length, `예시를 그려 본 게임 수 ${drawn}`);
 });
