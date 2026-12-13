@@ -171,7 +171,7 @@ export function phoneHtml(v, pv, x) {
     if (!pv.pair) return `${status}<div class="panel center"><p class="big">잠시만 기다려 주세요</p></div>`;
     if (pv.mine) {
       return `${status}${mateCard(v, pv)}<div class="panel center tt-done"><p class="hint">${v.round}판에 낸 선택</p><p class="tt-big ${pv.mine === 'C' ? 'tp-c' : 'tp-d'}">${WORD[pv.mine]}</p>
-        <p class="hint">모두 내거나 시간이 끝나면 공개합니다 · 낸 사람 ${doneCount(v)}</p></div>${myHistHtml(v, pv)}`;
+        <p class="hint">${v.minPickMs > 0 ? `모두 내도 ${Math.round(v.minPickMs / 1000)}초가 지나야 공개합니다` : '모두 내거나 시간이 끝나면 공개합니다'} · 낸 사람 ${doneCount(v)}</p></div>${myHistHtml(v, pv)}`;   // 최소 대기가 있으면 공용 화면과 같은 조건을 폰에도(GPT 3차 검수 G-1214-010435)
     }
     const c = x.local.c || null;
     const btn = (k) => `<button class="tp-choice ${k === 'C' ? 'coop' : 'betray'} ${c === k ? 'on' : ''}" data-ui='${attr({ k: 'sel', c: k })}'>${WORD[k]}</button>`;

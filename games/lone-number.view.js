@@ -132,9 +132,11 @@ function myPlayoffLine(v, x) {
   const k = po.groups[gi].indexOf(me);
   const alive = po.groups[gi].filter((i) => !v.players[i].quit).length;
   const xx = po.xs[gi][k], pts = po.pts[gi][k];
+  // 혼자 낸 사람이 여럿이면 그중에서도 작은 숫자가 앞서므로 "앞섭니다"라고 단정하지 않는다. 안 낸 사람이 여럿이면 그들끼리는 추첨이라 "맨 뒤"도 쓰지 않는다
+  // (GPT 3차 검수 G-1214-003912 L2a 문구). 정확한 순위는 곧 나오는 최종 결과 화면에서 본다.
   const body = alive < 2 ? '혼자 남아 순서 그대로'
-    : xx === null ? '안 냈습니다 · 묶음에서 맨 뒤'
-    : pts > 0 ? `내 숫자 <b>${xx}</b> · 혼자! 묶음에서 앞섭니다` : `내 숫자 <b>${xx}</b> · 겹침`;
+    : xx === null ? '안 냈습니다 · 겹친 사람 다음'
+    : pts > 0 ? `내 숫자 <b>${xx}</b> · 혼자` : `내 숫자 <b>${xx}</b> · 겹침`;
   return `<p class="big center ln-mine">${body}</p>`;
 }
 
