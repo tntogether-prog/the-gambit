@@ -90,7 +90,12 @@ export function phoneHtml(v, pv, x) {
   let status, big, sub, cls = '', off = false;
   if (v.phase === 'ready') {
     status = `<span>예고</span>${timer(v.deadline, x.now)}`;
+    // 예고 시간이 지났는데 아직 다음 화면(공통 시계)이 오지 않았다: 공용 화면이 예고 끝 직전 입력을 기다리는 중이다(보통 0.3초,
+    // 공용 화면 인터넷이 느린 날은 최대 1.5초, QUESTIONS 45-저-2). 참여는 이미 정해졌고 시계는 예고 끝부터 흐르므로 "지금 떼면 불참"이라고 하지 않는다
+    // (ChatGPT G-1214-010233 2번). 시간이 0이 되는 순간 startTicker가 화면을 다시 그려서 이 문구로 바뀐다.
+    const past = v.deadline && x.now >= v.deadline;
     if (!able) { big = '대상이 아닙니다'; sub = '단판이 끝나면 결과가 나옵니다'; off = true; }
+    else if (past) { big = on ? '누르는 중' : '예고 끝'; sub = '참여 여부 확인 중 · 시작 뒤 뗀 시간은 경매에 반영됩니다'; cls = on ? 'on' : ''; }
     else if (on) { big = '누르는 중'; sub = '예고가 끝날 때까지 누르고 있으면 참여입니다. 지금 떼면 불참입니다'; cls = 'on'; }
     else { big = '누르고 있기'; sub = '예고가 끝날 때 누르고 있어야 참여입니다'; }
   } else if (v.phase === 'run') {
