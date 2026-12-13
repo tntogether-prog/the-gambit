@@ -40,10 +40,19 @@
 #      - 못 찾음(요청이 TO-GPT 에 없음, 또는 PR 없이 main 에 바로 올린 옛 요청)과
 #        GitHub 묻기 실패를 따로 적는다(검수 P1).
 #      - 일부 요청만 찾고 일부는 못 찾아도, 못 찾은 것까지 같은 댓글에 적는다(검수 P1).
-#   4) 받은 편지함 = 열린 PR 가운데 제목이 "GPT 답 받은 편지함"으로 시작하는 것.
+#   4) 받은 편지함 = 열린 PR 가운데 제목이 "GPT 답 받은 편지함"으로 시작하는 것(보통 하나).
 #      받은 편지함 PR을 새로 여는 사이(몇십 초)에 답이 올 수 있어 30초 간격으로
 #      몇 번 다시 찾는다. 그래도 없거나 댓글을 못 달면 실패로 끝낸다(작업 기록이
 #      빨간색이 되어 알림이 빠진 것이 보이게. 검수 P1·P4).
+#      열린 받은 편지함이 둘 이상이면 모두에 단다(어느 쪽을 지켜보는지 모르므로).
+#   5) 단 뒤에 다시 확인(검수 P5): 받은 편지함을 찾은 뒤 댓글을 달기 전에 그 PR이
+#      닫히고 새 받은 편지함이 열리면(받은 편지함을 연 스레드가 자기 작업을 올릴 때),
+#      닫힌 PR에만 댓글이 남고 아무도 못 본다. 그래서 단 뒤 열린 받은 편지함을 다시
+#      찾아, 아직 안 단 받은 편지함이 생겼으면 거기에도 단다(그쪽의 숨은 표시로 다시
+#      거르므로 이미 단 곳에 두 번 달지 않는다). 최대 네 바퀴.
+#      남는 한계(검수 P3a·P3b, 낮음): 받은 편지함을 새로 열면 지난 표시가 없어 옛 답이
+#      다시 알려질 수 있고, 서로 다른 답 PR 두 개가 동시에 돌면 같은 답이 두 번 갈 수
+#      있다. 받는 스레드가 G 번호로 이미 넘긴 답인지 보고 거른다.
 #
 # 막으려는 것
 #   - 답 PR의 코드를 실행하지 않는다: 워크플로는 main 을 받아 이 파일(main 판)만
@@ -86,16 +95,44 @@ pick_c() {
   echo "${out% }"
 }
 
-# ── 0) 받은 편지함 PR 찾기(새로 여는 사이를 견디려고 몇 번 다시 찾음) ──────────────
-inbox=""
-for try in $(seq 1 "$INBOX_TRIES"); do
-  inbox=$(gh api "repos/$REPO/pulls?state=open&per_page=100" \
-    --jq '[.[] | select(.title | startswith("GPT 답 받은 편지함"))] | sort_by(.number) | (.[0].number // empty)' || true)
-  [ -n "$inbox" ] && break
-  [ -n "$DRY_RUN" ] && break
-  echo "받은 편지함 PR이 아직 없음($try/$INBOX_TRIES)"
-  if [ "$try" -lt "$INBOX_TRIES" ]; then sleep 30; fi
-done
+# ── 받은 편지함 찾기와 지난 표시 읽기(함수) ──────────────────────────────────────
+# 열린 받은 편지함 PR 번호들(작은 번호부터, 공백으로 나눔). 없으면 빈 문자열.
+find_inboxes() {
+  gh api "repos/$REPO/pulls?state=open&per_page=100" \
+    --jq '[.[] | select(.title | startswith("GPT 답 받은 편지함")) | .number] | sort | map(tostring) | join(" ")'
+}
+# 받은 편지함이 나올 때까지 30초 간격으로 INBOX_TRIES 번 찾는다(새로 여는 사이를 견디려고).
+# 결과는 표준 출력, 진행 기록은 표준 오류로(결과를 $( ) 로 받으므로).
+wait_inboxes() {
+  local try found=""
+  for try in $(seq 1 "$INBOX_TRIES"); do
+    found=$(find_inboxes || true)
+    [ -n "$found" ] && break
+    [ -n "$DRY_RUN" ] && break
+    echo "받은 편지함 PR이 아직 없음($try/$INBOX_TRIES)" >&2
+    if [ "$try" -lt "$INBOX_TRIES" ]; then sleep 30; fi
+  done
+  echo "$found"
+}
+# 받은 편지함 하나의 지난 봇 댓글에서 숨은 표시의 답 이름을 모두 모은다(" G-a G-b " 꼴).
+# 사람이 적은 같은 모양의 표시는 보지 않는다(봇 댓글만). 100개씩 쪽을 넘긴다.
+read_seen() {
+  local inbox="$1" page=1 json n marks m w out=" "
+  while [ "$page" -le 50 ]; do
+    json=$(gh api "repos/$REPO/issues/$inbox/comments?per_page=100&page=$page") || return 1
+    n=$(jq 'length' <<< "$json")
+    marks=$(jq -r '.[] | select(.user.login == "github-actions[bot]") | .body' <<< "$json" \
+      | grep -oE "<!-- ${MARK}[^>]*-->" || true)
+    while IFS= read -r m; do
+      [ -z "$m" ] && continue
+      m=${m#"<!-- $MARK"}; m=${m%-->}
+      for w in $m; do out+="$w "; done
+    done <<< "$marks"
+    [ "$n" -lt 100 ] && break
+    page=$((page + 1))
+  done
+  echo "$out"
+}
 
 # ── 1) 새로 온 답 모으기 ────────────────────────────────────────────────────────
 # FROM-GPT.md 에 이 PR이 새로 더한 줄 가운데 답 머리줄만.
@@ -123,35 +160,6 @@ if [ "${#keys[@]}" -eq 0 ]; then
   [ -z "${creq[$k]}" ] && creq[$k]=$(pick_c "$ANSWER_BODY")
 fi
 
-# ── 2) 이미 알린 답은 빼기 ──────────────────────────────────────────────────────
-seen=" "
-if [ -n "$inbox" ] && [ -z "$IGNORE_SEEN" ]; then
-  page=1
-  while [ "$page" -le 50 ]; do
-    json=$(gh api "repos/$REPO/issues/$inbox/comments?per_page=100&page=$page") \
-      || fail "받은 편지함 #$inbox 의 지난 댓글을 읽지 못했습니다(같은 답을 두 번 알리지 않으려고 멈춤)"
-    n=$(jq 'length' <<< "$json")
-    marks=$(jq -r '.[] | select(.user.login == "github-actions[bot]") | .body' <<< "$json" \
-      | grep -oE "<!-- ${MARK}[^>]*-->" || true)
-    while IFS= read -r m; do
-      [ -z "$m" ] && continue
-      m=${m#"<!-- $MARK"}; m=${m%-->}
-      for w in $m; do seen+="$w "; done
-    done <<< "$marks"
-    [ "$n" -lt 100 ] && break
-    page=$((page + 1))
-  done
-fi
-
-new=()
-for k in "${keys[@]}"; do
-  if [[ "$seen" == *" $k "* ]]; then echo "이미 알린 답: $k"; else new+=("$k"); fi
-done
-if [ "${#new[@]}" -eq 0 ]; then
-  echo "답 PR #$ANSWER_PR 에 새로 알릴 답이 없습니다(모두 이미 알림)"
-  exit 0
-fi
-
 # ── 3) 요청마다 올린 Claude PR 찾기 ─────────────────────────────────────────────
 declare -A where=()          # 요청 번호 → "#43 (`claude/…`)" 또는 못 찾은 까닭
 find_pr() {
@@ -175,23 +183,39 @@ find_pr() {
   where[$id]="$hit"
 }
 
-lines=""
-for k in "${new[@]}"; do
-  cs="${creq[$k]}"
-  if [ -z "$cs" ]; then
-    lines+=$'\n'"- $k ← 요청 번호 없음(YS가 ChatGPT에게 직접 맡긴 일일 수 있음). 내용을 보고 맡을 스레드를 골라 주세요."
-    continue
+# ── 2)·4) 받은 편지함 하나에 새 답만 알리기 ─────────────────────────────────────
+# 이 함수는 $( ) 안에서 부르지 않는다(find_pr 가 결과를 where 에 모아 두므로).
+deliver() {
+  local inbox="$1" seen=" " k cs id parts lines="" body
+  local -a new=()
+  if [ -n "$inbox" ] && [ -z "$IGNORE_SEEN" ]; then
+    seen=$(read_seen "$inbox") \
+      || fail "받은 편지함 #$inbox 의 지난 댓글을 읽지 못했습니다(같은 답을 두 번 알리지 않으려고 멈춤)"
   fi
-  parts=""
-  for id in $cs; do
-    [ -z "${where[$id]+x}" ] && find_pr "$id"
-    echo "  $k · $id → ${where[$id]}"
-    parts+="${parts:+; }$id ← ${where[$id]}"
+  for k in "${keys[@]}"; do
+    if [[ "$seen" == *" $k "* ]]; then echo "#$inbox: 이미 알린 답 $k"; else new+=("$k"); fi
   done
-  lines+=$'\n'"- $k: $parts"
-done
+  if [ "${#new[@]}" -eq 0 ]; then
+    echo "#$inbox: 답 PR #$ANSWER_PR 에 새로 알릴 답이 없습니다(모두 이미 알림)"
+    return 0
+  fi
 
-body="🔔 ChatGPT 답이 열렸습니다: #$ANSWER_PR
+  for k in "${new[@]}"; do
+    cs="${creq[$k]}"
+    if [ -z "$cs" ]; then
+      lines+=$'\n'"- $k ← 요청 번호 없음(YS가 ChatGPT에게 직접 맡긴 일일 수 있음). 내용을 보고 맡을 스레드를 골라 주세요."
+      continue
+    fi
+    parts=""
+    for id in $cs; do
+      [ -z "${where[$id]+x}" ] && find_pr "$id"
+      echo "  $k · $id → ${where[$id]}"
+      parts+="${parts:+; }$id ← ${where[$id]}"
+    done
+    lines+=$'\n'"- $k: $parts"
+  done
+
+  body="🔔 ChatGPT 답이 열렸습니다: #$ANSWER_PR
 - 제목: $ANSWER_TITLE
 
 새로 온 답: 요청 번호 ← 그 요청을 올린 Claude PR(작업 가지)$lines
@@ -201,16 +225,32 @@ body="🔔 ChatGPT 답이 열렸습니다: #$ANSWER_PR
 _자동 알림 · .github/workflows/gpt-answer-ping.yml_
 <!-- $MARK ${new[*]} -->"
 
-# ── 4) 댓글 달기 ────────────────────────────────────────────────────────────────
-if [ -n "$DRY_RUN" ]; then
-  echo "--- 받은 편지함 #${inbox:-(없음)} 에 달 댓글(DRY_RUN) ---"
-  echo "$body"
-  exit 0
-fi
-if [ -z "$inbox" ]; then
-  echo "$body"
-  fail "열린 받은 편지함 PR(제목이 'GPT 답 받은 편지함'으로 시작)이 없어 알림을 달지 못했습니다"
-fi
-gh api "repos/$REPO/issues/$inbox/comments" -f body="$body" > /dev/null \
-  || fail "받은 편지함 #$inbox 에 댓글을 달지 못했습니다"
-echo "받은 편지함 #$inbox 에 알림을 달았습니다: ${new[*]}"
+  if [ -n "$DRY_RUN" ]; then
+    echo "--- 받은 편지함 #${inbox:-(없음)} 에 달 댓글(DRY_RUN) ---"
+    echo "$body"
+    return 0
+  fi
+  gh api "repos/$REPO/issues/$inbox/comments" -f body="$body" > /dev/null \
+    || fail "받은 편지함 #$inbox 에 댓글을 달지 못했습니다"
+  echo "받은 편지함 #$inbox 에 알림을 달았습니다: ${new[*]}"
+}
+
+# ── 5) 달고 나서 받은 편지함이 바뀌지 않았는지 다시 확인(검수 P5) ──────────────────
+done_set=" "                 # 이번 실행에서 이미 다룬 받은 편지함 번호들
+for round in 1 2 3 4; do
+  inboxes=$(wait_inboxes)
+  if [ -z "$inboxes" ]; then
+    if [ -n "$DRY_RUN" ]; then deliver ""; exit 0; fi
+    fail "열린 받은 편지함 PR(제목이 'GPT 답 받은 편지함'으로 시작)이 없어 알림을 달지 못했습니다"
+  fi
+  pending=""
+  for i in $inboxes; do [[ "$done_set" == *" $i "* ]] || pending+=" $i"; done
+  if [ -z "$pending" ]; then
+    echo "받은 편지함이 그대로입니다($inboxes). 끝"
+    exit 0
+  fi
+  [ "$round" -gt 1 ] && echo "받은 편지함이 바뀌었습니다: 새로 생긴 곳($pending)에도 답니다"
+  for i in $pending; do deliver "$i"; done_set+="$i "; done
+  [ -n "$DRY_RUN" ] && exit 0
+done
+echo "::warning::받은 편지함이 계속 바뀌어 네 바퀴 만에 멈췄습니다(다룬 곳:$done_set)"

@@ -791,7 +791,7 @@ section.check > .panel:first-child { grid-column: 1 / -1; }
   body.host .rules-body.split { display: flex; }          /* 공용 화면을 폰으로 열었을 때: 규칙과 예시를 위아래로 */
   .rules-top { grid-template-columns: 1fr; }
   body.host .topbar .url { display: none; }               /* 좁은 화면에서는 주소를 감추고 방 코드만 보인다 */
-  body.host .topbar .bar-note { order: 9; flex-basis: 100%; max-width: 100%; }   /* 좁은 화면: 알림은 띠 아래 줄에 */
+  body.host .topbar .bar-note { order: 9; flex-basis: 100%; max-width: 100%; white-space: normal; }   /* 좁은 화면: 알림은 띠 아래 줄에, 길면 두 줄로(끝의 까닭이 잘리지 않게, G-1214-022516 3b) */
   .join-box.has-qr { flex-direction: column; gap: .8em; } /* 공용 화면을 폰으로 열었을 때: QR 아래에 방 코드 */
   .controls .btn { white-space: nowrap; padding-left: .8em; padding-right: .8em; } .controls .wide { display: none; }
   .bw-left .wide { display: none; } .b2-band .wide { display: none; } .b2-bar i { width: 1.1em; }

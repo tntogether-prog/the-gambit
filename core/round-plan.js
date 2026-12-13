@@ -43,6 +43,8 @@
 export const OVERHEAD = 90;
 /** 앱이 받는 최대 인원(프로젝트 기준 5~20명). 처음 계획도 ㄴ단계도 살아 있는 사람 + 떨어진 사람이 이 수를 넘지 않는다. */
 export const MAX_PLAYERS = 20;
+/** 목표 시간 기본값(분). 12-13 20:29 YS: 인원과 상관없이 1시간~1시간 30분. */
+export const DEFAULT_TARGET = [60, 90];
 export function gameSeconds(players) {
   if (players <= 2) { const t = [5, 10, 18]; return t.map((s) => 19 * s); }
   if (players <= 6) { const t = [8, 15, 30]; return t.map((s) => 19 * (5 + 6 + s) + 10); }
@@ -148,25 +150,40 @@ const minutes = (sec) => sec.map((s) => Math.round(s / 60));
  * @param {boolean} [o.reviveUsed] 부활전을 이미 했나(ㄴ단계)
  * @param {number} [o.p]        승부로 떨어져 아직 자리에 있는 사람(ㄴ단계. 탈주한 사람은 빼고 센다)
  * @param {number} [o.elapsedMin] 이미 지난 분(ㄴ단계). 목표 시간에서 뺀다
- * @param {[number, number]} [o.target] 목표 분(기본 [60, 90], 12-13 20:29 YS)
+ * @param {[number, number]} [o.target] 목표 분(주지 않거나 null이면 [60, 90], 12-13 20:29 YS). 주면 0 ≤ 하한 ≤ 상한인 유한한 두 수
  * @param {number} [o.R]        라운드 수를 정했으면(±로 고른 값) 그 수
  * @param {number} [o.spread]   탈락 매치 인원을 고르게 나누는 무게(초, 기본 0 = 아스트라 원안). 위 better() 주석
  * @returns {{ ok: boolean, reason?: string, options: Array, pick: object|null }}
  *   options: 가능한 라운드 수마다 { R, min: [빠름, 기준, 느림], steps }, R 오름차순. pick: 고른 것(R을 줬으면 그 R).
  */
-export function planEvening({ n, mode, revive = false, reviveUsed = false, p = 0, elapsedMin = 0, target = [60, 90], R = null, spread = 0 }) {
+export function planEvening({ n, mode, revive = false, reviveUsed = false, p = 0, elapsedMin = 0, target = null, R = null, spread = 0 }) {
   if (mode === 'GP') return { ok: false, reason: '지니어스식(꼴찌가 상대 지명)은 감옥동 매치와 함께 쓸 수 없습니다. 데스매치 저녁에서 고르세요.', options: [], pick: null };
-  if (!MODES[mode]) return { ok: false, reason: `모르는 방식: ${mode}`, options: [], pick: null };
+  // R4(G-1214-025258): 방식은 문자열 'P'·'D'·'G'만. MODES[mode]만 보면 'constructor'·'toString'·'__proto__'나 ['P'] 같은
+  // 상속 속성·배열도 통과해 2·3명에서 결승·준결승 예외로 들어갔다. 자기 속성인 문자열만 받는다.
+  if (typeof mode !== 'string' || !Object.hasOwn(MODES, mode)) return { ok: false, reason: `모르는 방식: ${String(mode)}`, options: [], pick: null };
   // 입력 범위(아스트라 G-1214-023059 R1): 사람 수는 정수만, 앱이 받는 최대 20명. 범위 밖이면 2.5명 부활전이나 21명 계획 같은
   // 말이 안 되는 계획을 내지 않고 까닭과 함께 거절한다. 탈주한 사람을 p에서 빼는 일은 부르는 쪽(딜러 진행)의 몫이다.
   const bad = (reason) => ({ ok: false, reason, options: [], pick: null });
-  if (!Number.isInteger(n) || n < 2) return bad('살아 있는 사람이 2명보다 적습니다.');
+  // R3(G-1214-024409): 정수가 아님과 2명 미만을 나눠 알린다(3.5명을 "2명보다 적다"고 하지 않게)
+  if (!Number.isInteger(n)) return bad('살아 있는 사람 수는 정수여야 합니다.');
+  if (n < 2) return bad('살아 있는 사람이 2명보다 적습니다.');
   if (n > MAX_PLAYERS) return bad(`살아 있는 사람이 ${MAX_PLAYERS}명보다 많습니다.`);
   if (!Number.isInteger(p) || p < 0) return bad('떨어진 사람 수(p)는 0 이상의 정수여야 합니다.');
   if (n + p > MAX_PLAYERS) return bad(`살아 있는 사람과 떨어진 사람을 합해 ${MAX_PLAYERS}명보다 많습니다.`);
   if (!Number.isFinite(elapsedMin) || elapsedMin < 0) return bad('지난 시간(분)은 0 이상이어야 합니다.');
   if (R != null && (!Number.isInteger(R) || R < 0)) return bad('라운드 수는 0 이상의 정수여야 합니다.');
   if (!Number.isFinite(spread) || spread < 0) return bad('고르게 나누는 무게(spread)는 0 이상이어야 합니다.');
+  // 연동 참고(G-1214-025258): 부활 두 칸은 참/거짓만. 문자열 'false'가 참으로 읽혀 부활전이 끼던 것을 막는다.
+  if (typeof revive !== 'boolean' || typeof reviveUsed !== 'boolean') return bad('패자부활전 켬(revive)과 이미 함(reviveUsed)은 참/거짓이어야 합니다.');
+  // R2(G-1214-024409): 목표 시간을 밖에서 받을 때. 주지 않으면 기본 60~90분, 주면 [하한, 상한]이 유한하고 0 ≤ 하한 ≤ 상한이어야 한다.
+  // (null이면 예외가 나고, 빈 배열·거꾸로 된 구간은 엉뚱한 추천이 나오던 것을 막는다. 지난 분을 뺀 남은 구간이 음수인 것은 정상이다.)
+  if (target == null) target = DEFAULT_TARGET;
+  // R2a(G-1214-025258): every()는 비어 있는 칸([, 90], new Array(2))을 건너뛰므로 두 칸을 따로 본다.
+  // 수치 한계: 1e308분처럼 유한해도 초로 바꾸면 무한대가 되는 값은 비교가 틀어지므로 초로 바꾼 값도 유한해야 한다(상한을 정하지는 않음).
+  if (!Array.isArray(target) || target.length !== 2 || !Number.isFinite(target[0]) || !Number.isFinite(target[1])
+    || target[0] < 0 || target[0] > target[1] || !Number.isFinite(target[1] * 60)) {
+    return bad('목표 시간은 [하한, 상한] 분이고 0 ≤ 하한 ≤ 상한이어야 합니다.');
+  }
   const best = solve(mode, n, p, revive && !reviveUsed, new Map(), spread);
   const options = [...best.entries()].sort((a, b) => a[0] - b[0]).map(([r, v]) => ({ R: r, min: minutes(v.sec), sec: v.sec, steps: v.steps }));
   // 준결승: 지금 3명이 남았는데 이 방식으로는 라운드를 만들 수 없을 때(P는 감옥동 3명이 안 되고, D는 짝을 지으면 생존 확정이 없음).
