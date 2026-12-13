@@ -9,6 +9,8 @@ import assert from 'node:assert/strict';
 import { readFile, mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startRelay } from '../server/relay.js';
+import { GAME_LIST } from '../core/registry.js';
+import { problemWith } from '../core/engine.js';
 
 const BOTS = 9;
 const SHOTS = process.env.SHOTS || null;
@@ -80,6 +82,20 @@ log(`방 ${code}: 사람 역할 폰 1대 + 연습 상대 ${BOTS}명 입장`);
 
 const outNames = () => host.$$eval('.roster.outs .who', (els) => els.map((e) => e.textContent));
 const heads = () => host.$$eval('.cards-head', (els) => els.map((e) => e.textContent.trim()));
+// 게임 고르기 화면의 묶음 제목(예: "참가자 10명이 모두 함께 하는 게임 2개")을 지금 등록된 게임 목록으로 계산한다.
+// 예전에는 25·1·24 같은 숫자를 직접 적어 두어, 게임이 하나 늘 때마다(12.13-8 평균의 3분의 2) 이 시험이 깨졌다.
+// 묶는 기준은 ui/host-app.js의 fitOf와 같다: 인원 조건(problemWith)에 맞으면 '모두 함께', 최소 인원은 되면 '몇 명만', 모자라면 '할 수 없는'.
+// 빈 묶음은 화면에 제목이 나오지 않으므로 여기서도 뺀다.
+function expectedHeads(who, n) {
+  const fitOf = (m) => (!problemWith(m, n) ? 'all' : n >= m.minPlayers ? 'some' : 'none');
+  const count = { all: 0, some: 0, none: 0 };
+  for (const g of GAME_LIST) count[fitOf(g.meta)]++;
+  return [
+    count.all && `${who} ${n}명이 모두 함께 하는 게임 ${count.all}개`,
+    count.some && `${n}명 가운데 몇 명만 골라서 하는 게임 ${count.some}개`,
+    count.none && `지금 인원으로는 할 수 없는 게임 ${count.none}개`,
+  ].filter(Boolean);
+}
 /** 명단의 두 번 누르는 작은 버튼(탈락, 되살리기): 한 번 누르면 되묻는 글자로 바뀌고, 한 번 더 누르면 실행된다. */
 async function tapTwice(name, label, askLabel) {
   const li = `.roster li:has(.who:text-is("${name}"))`;
@@ -121,8 +137,8 @@ assert.ok((await hostText('.lobby h2')).includes(`참가자 ${N}명`));
 assert.equal(await host.$('.pill:has-text("탈락 기록 중")'), null);
 assert.equal(await phone.$('.eve-me'), null, '켜기 전에는 폰에 생존·탈락 표시가 없다');
 await hostClick('게임 고르기');
-assert.deepEqual(await heads(), [`참가자 ${N}명이 모두 함께 하는 게임 1개`, `${N}명 가운데 몇 명만 골라서 하는 게임 24개`]);
-assert.equal(await host.$$eval('.game-card', (els) => els.length), 25);
+assert.deepEqual(await heads(), expectedHeads('참가자', N));
+assert.equal(await host.$$eval('.game-card', (els) => els.length), GAME_LIST.length);
 assert.equal(await host.$$eval('.game-card[disabled]', (els) => els.length), 0);
 await shot(host, 'host-setup-before');
 await hostClick('취소');
@@ -189,7 +205,7 @@ await shot(host, 'host-lobby-after-2');
 const aliveBots = async () => (await host.$$eval('.roster:not(.outs) .who', (els) => els.map((e) => e.textContent))).filter((n) => n !== '가온');
 const six = (await aliveBots()).slice(0, 6);
 const r3 = await playGame('러시안 룰렛', six, 300, async () => {
-  assert.deepEqual(await heads(), [`생존자 ${N - 2}명이 모두 함께 하는 게임 1개`, `${N - 2}명 가운데 몇 명만 골라서 하는 게임 24개`]);
+  assert.deepEqual(await heads(), expectedHeads('생존자', N - 2));
   assert.equal(await host.$$eval('.roster .pick.out[disabled]', (els) => els.length), 2, '탈락한 두 명은 고를 수 없게 흐리게 나온다');
   await hostClick('생존자 전원');
   await host.waitForFunction((n) => document.querySelectorAll('.roster .pick.sel').length === n, N - 2);
@@ -224,7 +240,8 @@ await shot(phone, 'phone-lobby-after-4'); await shot(host, 'host-lobby-after-4')
 
 // ───── 5명이 남았다: 6명이 있어야 하는 러시안 룰렛은 누를 수 없고, 오늘 한 게임에는 표시가 붙는다 ─────
 await hostClick('게임 고르기');
-assert.deepEqual(await heads(), ['생존자 5명이 모두 함께 하는 게임 5개', '5명 가운데 몇 명만 골라서 하는 게임 19개', '지금 인원으로는 할 수 없는 게임 1개']);
+assert.deepEqual(await heads(), expectedHeads('생존자', 5));
+assert.ok((await heads()).some((h) => h.startsWith('지금 인원으로는 할 수 없는 게임')), '5명일 때는 할 수 없는 게임 묶음이 있어야 한다(러시안 룰렛 등)');
 const off = '.game-card.off[disabled]:has(h3:text-is("러시안 룰렛"))';
 assert.ok((await hostText(off)).includes('1명 모자람') && (await hostText(off)).includes('오늘 1번 함'));
 assert.ok((await hostText('.game-card:has(h3:text-is("네모 세기"))')).includes('오늘 1번 함'));
