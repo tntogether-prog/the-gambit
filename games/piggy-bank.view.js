@@ -228,7 +228,7 @@ function demoPlay() {
     act(to, { t: 'answer', n });
     if (doubt) act(doubt, { t: 'doubt' });
     const opened = st.opened && { ...st.opened };
-    act(null, { t: 'force' });                                         // 연 컵 보여 주기(또는 의심 기다리기)를 끝낸다
+    act('@host', { t: 'force' });                                         // 연 컵 보여 주기(또는 의심 기다리기)를 끝낸다
     turns.push({ who, b, w, to, n, doubt, color, cup, before, inside, opened, score0, score: { ...st.score }, next: st.cur });
   };
   turn('a', 2, 1, 'b', 3, 'c');
