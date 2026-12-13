@@ -9,7 +9,8 @@
 //  - 첫 화면 맨 아래 작은 "관리자" 글자를 누르면 관리자 화면(로그인)으로 간다.
 //  - 관리자 화면에 코드와 함께 뜨는 QR의 주소를 새 기기에서 열면(카메라로 찍은 것과 같다) 코드를 넣지 않아도 바로 공용 화면이 열린다.
 //  - 관리자 화면의 "이 기기를 공용 화면으로"를 누르면 코드를 옮겨 적지 않고 그 기기에서 바로 공용 화면이 열린다.
-//  - 관리자 화면 맨 아래 "서버에 있는 방": 공용 화면이 꺼진 뒤 24시간이 지난 방은 저절로 지워지고, 켜져 있는 방은 남는다.
+//  - 관리자 화면 맨 아래 "서버에 있는 방": 공용 화면이 꺼진 뒤 7일이 지난 방은 저절로 지워지고, 켜져 있는 방은 남는다.
+//    지우기를 누르면 그 방의 켜짐을 서버에서 다시 보고 경고한다(목록을 읽은 뒤 다시 켜진 방도 경고. 재검수 B2-2).
 //    손으로 지울 수 있고, 켜져 있는 방을 지우려 하면 확인 줄이 경고한다. 공용 화면은 방에 "아직 쓰는 중"(host/beat)을 적는다(질문 47).
 // 실제 서버의 구글 로그인 자리는 시험 서버의 관리자 열쇠가 대신한다. 구글 로그인과 실제 Firebase 규칙은 올린 주소에서 직접 봐야 한다.
 //   node tests-e2e/lock.e2e.js        SHOTS=폴더 CHROME=크롬경로 로 바꿀 수 있다
@@ -145,13 +146,15 @@ try {
   assert.ok(Math.abs(beat().at - Date.now()) < 60000, '공용 화면이 방에 지금 시각을 적는다');
   const hourMs = 3600e3;
   const doc = (pub) => ({ v: 1, j: JSON.stringify(pub) });
-  relay.hub.seed('rooms/OLDRM', { meta: { hostUid: 'OLDHOST', createdAt: Date.now() - 30 * hourMs }, host: { lock: { sid: 'x', at: Date.now() - 29 * hourMs } }, public: doc({ phase: 'lobby', eve: null }) });
+  relay.hub.seed('rooms/OLDRM', { meta: { hostUid: 'OLDHOST', createdAt: Date.now() - 200 * hourMs }, host: { lock: { sid: 'x', at: Date.now() - 193 * hourMs } }, public: doc({ phase: 'lobby', eve: null }) });
+  relay.hub.seed('rooms/WEEK6', { meta: { hostUid: 'U8', createdAt: Date.now() - 150 * hourMs }, host: { beat: { at: Date.now() - 145 * hourMs, phase: 'lobby', game: '' } }, public: doc({ phase: 'lobby', eve: null }) });
   relay.hub.seed('rooms/RECNT', { meta: { hostUid: 'U9', createdAt: Date.now() - 3 * hourMs }, host: { beat: { at: Date.now() - 2 * hourMs, phase: 'result', game: '네모 세기' } },
     players: { a: { name: '가' }, b: { name: '나' } }, public: doc({ phase: 'result', eve: { n: 3, out: {} } }) });
   await admin.click('.admin-rooms button:has-text("새로 고침")');
   await admin.waitForSelector('.toast:has-text("오래된 방 1개를 지웠습니다")');
-  assert.deepEqual(rooms().sort(), [room, 'RECNT'].sort(), '공용 화면이 꺼진 뒤 24시간이 지난 방(29시간 전)만 지워진다');
-  assert.deepEqual(await admin.locator('.admin-room').evaluateAll((els) => els.map((e) => e.getAttribute('data-room'))), [room, 'RECNT'], '켜져 있는 방이 맨 위');
+  assert.deepEqual(rooms().sort(), [room, 'RECNT', 'WEEK6'].sort(), '공용 화면이 꺼진 뒤 7일이 지난 방(8일 전)만 지워지고 6일 된 방은 남는다');
+  assert.match(await admin.textContent('.admin-rooms'), /공용 화면이 꺼진 뒤 7일이 지난 방은/);
+  assert.deepEqual(await admin.locator('.admin-room').evaluateAll((els) => els.map((e) => e.getAttribute('data-room'))), [room, 'RECNT', 'WEEK6'], '켜져 있는 방이 맨 위');
   const liveText = (await admin.textContent(`.admin-room[data-room="${room}"]`)).replace(/\s+/g, ' ');
   assert.match(liveText, /공용 화면 켜짐 · 크롬 · 리눅스/);
   assert.match(liveText, /대기실 · 참가자 0명/);
@@ -159,20 +162,31 @@ try {
   const offText = (await admin.textContent('.admin-room[data-room="RECNT"]')).replace(/\s+/g, ' ');
   assert.match(offText, /꺼져 있음/);
   assert.match(offText, /결과 화면 · 네모 세기 · 참가자 2명 · 탈락 기록 게임 3개/);
-  assert.match(offText, /마지막으로 켜져 있던 때 (오늘|어제) \d\d:\d\d · (오늘|내일) \d\d:\d\d에 저절로 지워짐/);
+  assert.match(offText, /마지막으로 켜져 있던 때 (오늘|어제) \d\d:\d\d · \d+월 \d+일 \d\d:\d\d에 저절로 지워짐/);
   await shot(admin, '관리자-방-목록');
   await admin.click(`.admin-room[data-room="${room}"] button:has-text("지우기")`);
   await admin.waitForSelector(`.admin-room[data-room="${room}"] .admin-ask.hot:has-text("지금 공용 화면이 켜져 있는 방입니다")`);
   await shot(admin, '관리자-켜진-방-지우기-확인');
   await admin.click(`.admin-room[data-room="${room}"] button:has-text("취소")`);
   assert.equal(await admin.locator('.admin-ask').count(), 0);
+  // 재검수 B2-2: 목록을 읽은 뒤 RECNT의 공용 화면이 다시 켜져 표시를 새로 적었다. 목록에는 아직 "꺼져 있음"이지만, 지우기를 누르면 서버에서 다시 보고 경고한다
+  const oldBeat = relay.hub.root.rooms.RECNT.host.beat;
+  relay.hub.seed('rooms/RECNT/host/beat', { at: Date.now(), phase: 'play', game: '흑과 백' });
+  assert.match((await admin.textContent('.admin-room[data-room="RECNT"]')).replace(/\s+/g, ' '), /꺼져 있음/, '목록은 아직 예전 것');
   await admin.click('.admin-room[data-room="RECNT"] button:has-text("지우기")');
+  await admin.waitForSelector('.admin-room[data-room="RECNT"] .admin-ask.hot:has-text("지금 공용 화면이 켜져 있는 방입니다")');
+  assert.match((await admin.textContent('.admin-room[data-room="RECNT"]')).replace(/\s+/g, ' '), /공용 화면 켜짐/, '다시 읽은 표시로 그 줄도 바뀐다');
+  await admin.click('.admin-room[data-room="RECNT"] button:has-text("취소")');
+  relay.hub.seed('rooms/RECNT/host/beat', oldBeat);   // 다시 꺼진 것으로 되돌린다(2시간 전)
+  await admin.click('.admin-room[data-room="RECNT"] button:has-text("지우기")');
+  await admin.waitForSelector('.admin-room[data-room="RECNT"] .admin-ask button.danger');
   assert.match((await admin.textContent('.admin-room[data-room="RECNT"] .admin-ask')).replace(/\s+/g, ' '), /RECNT 방을 지울까요\? 참가자 명단\(2명\)과 탈락 기록\(게임 3개\)도 함께 사라집니다\. 되돌릴 수 없습니다\./);
   await shot(admin, '관리자-방-지우기-확인');
   await admin.click('.admin-room[data-room="RECNT"] .admin-ask button.danger');
   await admin.waitForSelector('.toast:has-text("RECNT 방을 지웠습니다")');
-  assert.deepEqual(rooms(), [room], '손으로 지운 방이 서버에서 사라진다');
-  assert.equal(await admin.locator('.admin-room').count(), 1);
+  assert.deepEqual(rooms().sort(), [room, 'WEEK6'].sort(), '손으로 지운 방이 서버에서 사라진다');
+  assert.equal(await admin.locator('.admin-room').count(), 2);
+  relay.hub.seed('rooms/WEEK6', null);   // 뒤의 단계가 방 개수를 세지 않도록 치운다
   log('방 목록: 오래된 방은 저절로, 꺼진 방은 손으로 지움. 켜져 있는 방은 남음');
 
   // ----- 4. 참가자는 같은 칸에 방 코드를 넣는다 -----
@@ -401,6 +415,53 @@ try {
   assert.equal(relay.hub.root.hostCodes && Object.values(relay.hub.root.hostCodes).filter((c) => !c.used).length, 0, '쓰고 남은 코드가 없다');
   assert.ok(rooms().includes(room2) && room2 !== room3);
   log('관리자 기기를 버튼 하나로 공용 화면으로 엶');
+
+  // ----- 11. 지난 방: 결과 보기와 이 기기에서 다시 열기(질문 47-아) -----
+  // 이틀 전에 남의 노트북(OLDHOST, 사용 기간 끝남)이 연 방. 탈락 기록에 게임 둘(무거운 13 셋이서 → 흑과 백 결승)이 남아 있다.
+  const dayMs = 24 * hourMs;
+  const T0 = Date.now() - 2 * dayMs;
+  const pastState = {
+    n: 9, phase: 'lobby',
+    roster: { pa: { name: '서연', seat: 0 }, pb: { name: '도윤', seat: 1 }, pc: { name: '지훈', seat: 2 } },
+    eve: { at: T0, games: 2, out: { pc: { n: 1, at: T0 + 20 * 60e3, by: 'game' }, pb: { n: 2, at: T0 + 40 * 60e3, by: 'game' } }, log: [
+      { k: 'game', n: 1, id: 'heavy-13', name: '무거운 13', at: T0 + 20 * 60e3, players: ['pa', 'pb', 'pc'], ranks: [{ r: 1, ids: ['pa'] }, { r: 2, ids: ['pb'] }, { r: 3, ids: ['pc'] }], out: ['pc'], alive: 3 },
+      { k: 'game', n: 2, id: 'black-white', name: '흑과 백', at: T0 + 40 * 60e3, players: ['pa', 'pb'], ranks: [{ r: 1, ids: ['pa'] }, { r: 2, ids: ['pb'] }], out: ['pb'], alive: 2 },
+    ] },
+  };
+  relay.hub.seed('rooms/PASTX', { meta: { hostUid: 'OLDHOST', createdAt: T0 - 60e3 }, host: { beat: { at: T0 + 45 * 60e3, phase: 'lobby', game: '' }, snap: { v: 9, j: JSON.stringify(pastState) } },
+    players: { pa: { name: '서연' }, pb: { name: '도윤' }, pc: { name: '지훈' } }, public: doc({ phase: 'lobby', eve: { n: 2, out: {} } }) });
+  await admin.click('.admin-rooms button:has-text("새로 고침")');
+  await admin.waitForSelector('.admin-room[data-room="PASTX"]');
+  assert.ok(rooms().includes('PASTX'), '이틀 된 방은 지워지지 않는다(7일)');
+  await admin.click('.admin-room[data-room="PASTX"] button:has-text("결과 보기")');
+  await admin.waitForSelector('.sc');
+  const scText = (await admin.textContent('.sc')).replace(/\s+/g, ' ');
+  assert.match(scText, /서연/);
+  assert.match(scText, /흑과 백/);
+  await shot(admin, '관리자-지난-방-결과-보기-1');
+  await admin.click('.sc [data-act="sc-page"][data-p="1"]');
+  await admin.waitForSelector('.sc [data-act="sc-page"][data-p="1"][aria-pressed="true"]');
+  await shot(admin, '관리자-지난-방-결과-보기-2');
+  await admin.click('.sc button:has-text("관리자 화면으로")');
+  await admin.waitForSelector('.admin-room[data-room="PASTX"]');
+  assert.deepEqual(Object.keys(relay.hub.root.rooms.PASTX).sort(), ['host', 'meta', 'players', 'public'], '결과 보기는 방에 아무것도 쓰지 않는다');
+  // 노트북이 지금 쓰고 있는 방(room)을 관리자 기기로 이어받는다. 켜져 있는 방이라 한 번 더 묻는다
+  await admin.click(`.admin-room[data-room="${room}"] button:has-text("이 기기에서 다시 열기")`);
+  await admin.waitForSelector(`.admin-room[data-room="${room}"] .admin-ask.hot:has-text("지금 공용 화면이 켜져 있는 방입니다")`);
+  await shot(admin, '관리자-켜진-방-이어받기-확인');
+  const laptopHost = relay.hub.root.rooms[room].meta.hostUid;
+  await admin.click(`.admin-room[data-room="${room}"] button:has-text("이 기기에서 열기")`);
+  await admin.waitForURL(new RegExp(`host\\.html\\?room=${room}`));
+  await admin.waitForFunction((c) => document.querySelector('.code.xl') && document.querySelector('.code.xl').textContent.trim() === c, room);
+  const takenBy = relay.hub.root.rooms[room].meta.hostUid;
+  assert.notEqual(takenBy, laptopHost, '방의 호스트가 관리자 기기로 바뀐다');
+  assert.equal(relay.hub.root.hostCodes[relay.hub.root.hosts[takenBy].code].room, room, '이어받을 방을 적은 코드로 사용 기간을 받았다');
+  await laptop.waitForFunction(() => window.__engine && (window.__engine.yielded || window.__engine.halted), null, { timeout: 15000 });
+  await shot(laptop, '노트북-방을-넘겨줌');
+  await shot(admin, '관리자-기기가-이어받은-방');
+  await admin.goto(`${base}/admin.html`);
+  await admin.waitForSelector('.admin-dev');
+  log(`지난 방: 관리자 화면에서 결과 보기(방에 쓰지 않음), 노트북이 쓰던 방 ${room}을 확인 뒤 관리자 기기로 이어받음(노트북은 멈춤)`);
 
   await admin.click('button:has-text("로그아웃")');
   await admin.waitForSelector('button:has-text("Google 계정으로 로그인")');

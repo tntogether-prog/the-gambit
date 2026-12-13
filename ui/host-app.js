@@ -37,6 +37,7 @@ const LEGACY_HALT_KEY = 'gambit.host.halt';               // 12.13-1에서 쓰�
 const RUN_KEEP_MS = 30 * 86400000;                       // 이보다 오래된 방의 기록은 지운다
 const PAUSE_BEFORE_MS = 15000;                           // 허락이 끝나기 이만큼 전에 진행 중인 게임을 스스로 일시정지해 저장해 둔다
 
+let taking = false;                                       // 이 기기에서 다시 열기로 방을 이어받는 중(실패하면 그에 맞는 안내를 띄우려고)
 async function boot() {
   const params = new URLSearchParams(location.search);
   code = normalizeCode(params.get('room') || '');
@@ -66,6 +67,14 @@ async function boot() {
     }
     ui.grant = grant;                                            // 'legacy'는 서버에 옛 규칙이 게시되어 있는 동안만 나온다(그때는 서버도 막지 않는다)
     if (grant.state === 'ok') store.set(GRANT_HINT, String(grant.until));
+    if (code && params.has('take')) {
+      taking = true;
+      // 관리자 화면의 "이 기기에서 다시 열기"(질문 47-아): 남의 기기가 만든 방을 이 기기가 이어받는다. 방의 호스트를 이 접속자로 바꾼다.
+      // 서버 규칙은 관리자가 그 방을 적어 만든 코드로 사용 기간을 받은 기기에게만 이 쓰기를 허락한다(rooms/$code/.write 세 번째 절).
+      // 원래 기기는 이제 이 방에 쓸 수 없어 멈춘다. 이미 이 기기의 방이면 같은 값을 다시 쓸 뿐이다.
+      await conn.set(`${P.meta(code)}/hostUid`, conn.uid);
+      history.replaceState(null, '', `?room=${code}`);
+    }
     if (!code && !params.has('new') && ui.saved) { ui.stage = 'choose'; return render(); }
     if (!code) {
       code = await createRoom(conn, { len: CONFIG.room.codeLen });
@@ -92,7 +101,9 @@ async function boot() {
     console.error(err);
     ui.stage = 'error';
     ui.error = err && err.code === 'PERMISSION_DENIED'
-      ? `이 브라우저는 ${code} 방의 공용 화면이 아닙니다. 방을 만든 기기의 같은 브라우저에서 열거나 새 방을 만들어 주세요.`
+      ? (taking
+        ? `${code} 방을 이 기기로 이어받지 못했습니다. 서버 규칙을 새로 게시했는지 확인하고, 관리자 화면에서 다시 눌러 주세요.`
+        : `이 브라우저는 ${code} 방의 공용 화면이 아닙니다. 방을 만든 기기의 같은 브라우저에서 열거나 새 방을 만들어 주세요.`)
       : `연결하지 못했습니다: ${err && err.message ? err.message : err}`;
   }
   render();
