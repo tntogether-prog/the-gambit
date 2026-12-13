@@ -94,11 +94,12 @@ export function planHtml(plan, { msg = '', note = '', actions = true } = {}) {
   const card = `<main class="sc-body pl-card">${bands.map((b) => bandHtml(b, bands.length > 1, units(b) / full, R >= 16)).join('')}
     <p class="sc-legend"><span><span class="pl-blank">　</span> 빈칸은 게임을 하며 채워집니다</span><span><b class="sc-cut">바로 탈락</b> 메인 매치 꼴찌</span><span><b class="pl-rv-dot"></b> 패자부활전</span></p></main>`;
 
-  // 아래 안내 줄: 막힌 까닭 > 함께 바뀐 것 > YS가 고른 종류를 인원 때문에 바꿔 둔 라운드 > 평소 안내
+  // 아래 안내 줄: 막힌 까닭(빨강)이 있으면 그것만. 없으면 이번에 함께 바뀐 것(note)과 YS가 고른 종류를 인원 때문에 바꿔 둔 라운드를
+  // 둘 다 한 줄에 잇는다(GPT 2차 검수 G-1214-045810 1번: 한쪽 알림이 다른 쪽 변경을 가리던 것). 둘 다 없으면 평소 안내.
   const swapped = (plan.swapped || []).map((r) => `${r}라운드`).join('·');
+  const notes = [note && esc(note), swapped && `${swapped}는 지금 인원으로 고르신 종류가 안 되어 다른 쪽으로 두었습니다.`].filter(Boolean);
   const line = msg ? `<span class="bad">${esc(msg)}</span>`
-    : note ? `<span class="pl-note">${esc(note)}</span>`
-    : swapped ? `<span class="pl-note">${swapped}는 지금 인원으로 고르신 종류가 안 되어 다른 쪽으로 두었습니다.</span>`
+    : notes.length ? `<span class="pl-note">${notes.join(' ')}</span>`
     : '바로 떨어질 사람, 감옥동·데스매치에 갈 사람, 게임은 딜러가 정합니다. 시간은 게임 길이를 어림한 값입니다.';
   const buttons = actions
     ? '<button class="btn primary" data-act="plan-save">이 틀로 저장</button><button class="btn" data-act="plan-close">대기실로</button>'
@@ -126,9 +127,14 @@ function bandHtml(cols, small, fill = 1, tight = false) {
     if (col.kind === 'revive') { c.push(`<div class="pl-rv${tight ? ' tight' : ''}" style="grid-row: span 2">${tight ? `<span>탈락자</span><span>${col.r.p}명</span><span>→ ${col.r.count}명</span><span>부활</span>` : `<b>부활전</b><span>탈락자 ${col.r.p}명</span><span>→ ${col.r.count}명 부활</span>`}<span class="pl-blank">　</span></div>`); continue; }
     const r = col.r;
     // 감옥동 라운드는 메인 매치에서 아무도 안 떨어진다. 데스매치 라운드는 꼴찌 1명이 바로 떨어지고 그 위 사람들이 1:1로 간다.
+    // tight(16라운드 이상)는 칸 글자 자리가 약 86px(1366×768)라 "아래 6명 → 감옥동"이 두 줄로 넘어가 칸 밖으로 밀렸다
+    // (GPT 2차 검수 G-1214-045810 3번). 그래서 "아래"·"그 위"·"바로"를 빼고 짧게 쓴다. 빨간 "꼴찌 1명 탈락"의 뜻은 아래 범례
+    // ("바로 탈락 = 메인 매치 꼴찌")가 알려 준다.
+    const to = (m, kind) => `${tight ? '' : (kind === 'prison' || !r.d ? '아래 ' : '그 위 ')}${m}명 → <b class="pl-k ${kind}">${KINDS[kind]}</b>`;
+    const safe = '<span class="pl-safe">바로 탈락 없음</span>';
     const rule = r.kind === 'prison'
-      ? `<span class="pl-safe">바로 탈락 없음</span><br>아래 ${r.m}명 → <b class="pl-k prison">감옥동</b>`
-      : `${r.d ? `<b class="sc-cut">꼴찌 ${r.d}명 바로 탈락</b><br>그 위` : '<span class="pl-safe">바로 탈락 없음</span><br>아래'} ${r.m}명 → <b class="pl-k death">데스매치</b>`;
+      ? `${safe}<br>${to(r.m, 'prison')}`
+      : `${r.d ? `<b class="sc-cut">꼴찌 ${r.d}명 ${tight ? '' : '바로 '}탈락</b>` : safe}<br>${to(r.m, 'death')}`;
     c.push(`<div>${game}<div class="pl-top"><span>①<i class="pl-blank">　</i></span><span>②<i class="pl-blank">　</i></span><span>③<i class="pl-blank">　</i></span></div>`
       + `<span class="pl-rule">${rule}</span></div>`);
   }
@@ -137,7 +143,7 @@ function bandHtml(cols, small, fill = 1, tight = false) {
     if (col.kind !== 'round') continue;                                        // 결승·부활전 칸이 이 행까지 차지한다
     const r = col.r;
     const what = r.kind === 'prison' ? `${r.m}명 · ${r.e}명 탈락` : (r.m === 2 ? '1:1 · 1명 탈락' : `1:1 ${r.m / 2}판 · ${r.e}명 탈락`);
-    c.push(`<div class="pl-side ${r.kind}">${game}<span class="pl-rule">${tight ? '' : `<b class="pl-k ${r.kind}">${KINDS[r.kind]}</b> `}${what}</span><div class="pl-top"><span>살아남음<i class="pl-blank">　</i></span><span>탈락<i class="pl-blank">　</i></span></div></div>`);
+    c.push(`<div class="pl-side ${r.kind}">${game}<span class="pl-rule">${tight ? '' : `<b class="pl-k ${r.kind}">${KINDS[r.kind]}</b> `}${what}</span><div class="pl-top"><span>${tight ? '생존' : '살아남음'}<i class="pl-blank">　</i></span><span>탈락<i class="pl-blank">　</i></span></div></div>`);
   }
-  return `<div class="sc-grid pl-grid ${small ? 'small' : ''}" style="grid-template-columns:${tmpl};width:calc(6.2em + (100% - 6.2em) * ${fill.toFixed(4)})">${c.join('')}</div>`;
+  return `<div class="sc-grid pl-grid${small ? ' small' : ''}${tight ? ' tight' : ''}" style="grid-template-columns:${tmpl};width:calc(6.2em + (100% - 6.2em) * ${fill.toFixed(4)})">${c.join('')}</div>`;
 }

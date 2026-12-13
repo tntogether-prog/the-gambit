@@ -68,7 +68,7 @@ export function split(x, k, kind = 'death') {
  */
 export function roundOk(x, k, kind = 'death') {
   if (!Number.isInteger(x) || !Number.isInteger(k) || k < 1 || x - k < 2) return false;
-  if (!Object.hasOwn(KINDS, kind)) return false;
+  if (!(typeof kind === 'string' && Object.hasOwn(KINDS, kind))) return false;
   const s = split(x, k, kind);
   if (kind === 'prison' && (s.m > PRISON_MAX || s.m - s.e < 1)) return false;
   return x - s.d - s.m >= 1;
@@ -82,7 +82,7 @@ export function roundOk(x, k, kind = 'death') {
  */
 export function defaultKinds(entries, ks, picked = null) {
   return entries.map((x, i) => {
-    const mine = picked && Object.hasOwn(KINDS, picked[i]) ? picked[i] : null;
+    const mine = picked && typeof picked[i] === 'string' && Object.hasOwn(KINDS, picked[i]) ? picked[i] : null;
     const want = mine || (i % 2 === 0 ? 'prison' : 'death');
     if (roundOk(x, ks[i], want)) return want;
     const other = want === 'prison' ? 'death' : 'prison';
@@ -108,30 +108,43 @@ export function reviveSpots(R) {
 
 /**
  * 틀의 모양 검사. 화면에서 만든 값뿐 아니라 주소·저장에서 되살린 값도 이걸 거친다(GPT 검수 4번: n=4·n=21이 통과하던 것).
- * 맞으면 null, 아니면 까닭 한 줄.
+ * full: 참이면 "다 만든 틀"로 보고 entries(라운드마다 입장 인원)가 꼭 있어야 한다(check가 씀).
+ *       거짓이면 인원을 나누기 전 단계(defaultPlan이 n·R·부활전·고른 종류만 볼 때)라 entries가 없어도 된다.
+ *       GPT 2차 검수 G-1214-045810 2번: check({n:5,R:2})처럼 entries가 빠진 값이 통과했다가 drops()에서 멈추던 것.
+ * 맞으면 null, 아니면 까닭 한 줄. 어떤 값이 들어와도 예외를 내지 않는다(저장·복원에서 망가진 값이 와도 화면이 멈추지 않게).
  */
-export function shapeError(plan) {
+export function shapeError(plan, { full = false } = {}) {
   if (!plan || typeof plan !== 'object') return '틀이 없습니다.';
   const { n, R, entries, revive, picked } = plan;
   if (!Number.isInteger(n) || n < MIN_PLAYERS || n > MAX_PLAYERS) return `참가 인원은 ${MIN_PLAYERS}~${MAX_PLAYERS}명입니다.`;
+  if (!Number.isInteger(R) || R < 1) return '라운드 수는 1 이상의 정수입니다.';
   const rvErr = reviveError(revive, R);
   if (rvErr) return rvErr;
   const most = (n - 2) + (revive ? revive.count : 0);
-  if (!Number.isInteger(R) || R < 1 || R > most) return `라운드 수는 1~${most}입니다.`;
-  if (entries !== undefined) {
+  if (R > most) return `라운드 수는 1~${most}입니다.`;
+  if (full || entries !== undefined) {
     if (!Array.isArray(entries) || entries.length !== R) return '라운드마다 입장 인원이 있어야 합니다.';
     if (entries[0] !== n) return '1라운드에는 모두 들어갑니다.';
     // 한 라운드는 1명 이상 떨어지고 2명 이상 남으므로 들어가는 인원은 3명 이상. 부활로 늘어도 처음 인원을 넘을 수는 없다.
     if (!entries.every((x) => Number.isInteger(x) && x >= 3 && x <= n)) return `입장 인원은 3~${n}명의 정수입니다.`;
   }
-  if (picked != null && (!Array.isArray(picked) || !picked.every((k) => k == null || Object.hasOwn(KINDS, k)))) return '라운드 종류는 감옥동 또는 데스매치입니다.';
+  // 고른 종류: 칸마다 비었거나(null·undefined) 'prison'·'death' 글자 하나. 글자가 아닌 것(배열 ['prison'], toString을 바꾼 객체 등)은
+  // Object.hasOwn에 넣기 전에 걸러야 한다. hasOwn은 키를 글자로 바꾸므로 ['prison']이 'prison'으로 통과하거나 변환 중에 예외가 났다
+  // (GPT 2차 검수 2번).
+  if (picked != null) {
+    if (!Array.isArray(picked)) return '라운드 종류는 감옥동 또는 데스매치입니다.';
+    for (let i = 0; i < picked.length; i++) {
+      const k = picked[i];
+      if (k != null && !(typeof k === 'string' && Object.hasOwn(KINDS, k))) return '라운드 종류는 감옥동 또는 데스매치입니다.';
+    }
+  }
   return null;
 }
 
 /** 부활전 설정 모양 검사(null은 부활전 없음). R을 주면 자리가 reviveSpots(R) 안인지도 본다. */
 function reviveError(revive, R) {
   if (revive == null) return null;
-  if (typeof revive !== 'object' || !Number.isInteger(revive.after) || !Number.isInteger(revive.count)) return '패자부활전 설정이 잘못되었습니다.';
+  if (typeof revive !== 'object' || Array.isArray(revive) || !Number.isInteger(revive.after) || !Number.isInteger(revive.count)) return '패자부활전 설정이 잘못되었습니다.';
   if (revive.count < REVIVE_MIN || revive.count > REVIVE_MAX) return `부활 인원은 ${REVIVE_MIN}~${REVIVE_MAX}명입니다.`;
   if (R !== undefined) {
     const sp = reviveSpots(R);
@@ -224,10 +237,19 @@ export function drops(plan) {
  * 틀이 말이 되는지 보고, 라운드마다 딜러의 나눔과 예상 시간을 붙인다.
  * 라운드마다의 종류(kinds)는 늘 여기서 picked와 인원으로 다시 정한다(defaultKinds). 반환하는 plan에는 kinds가 들어 있다.
  * swapped: YS가 고른 종류가 지금 인원으로는 안 되어 다른 종류로 둔 라운드 번호(1부터). 화면이 알려 준다.
+ *
+ * 들어온 값에서 쓰는 것은 n, R, entries, revive, picked뿐이다. 앞 결과에 붙어 있던 것(notice·blocked 같은 한 번만 보일 알림,
+ * kinds·swapped·rounds·time·ok·reason 같은 계산 결과)은 버리고 새로 만든다.
+ * GPT 2차 검수 G-1214-045810 1번: 앞 조작의 notice("패자부활전을 1·2 사이로 옮겼습니다")가 다음 조작에도 따라와서 새로 바뀐 것
+ * (고른 종류를 인원 때문에 바꿔 둔 라운드)을 가렸고, 앞의 blocked가 남아 canAdjust가 되돌리기 버튼까지 막았다.
  */
 export function check(plan) {
-  const bad = shapeError(plan);
-  if (bad) return { ...plan, ok: false, reason: bad };
+  const base = plan && typeof plan === 'object'
+    ? { n: plan.n, R: plan.R, entries: plan.entries, revive: plan.revive ?? null, picked: plan.picked ?? null }
+    : plan;
+  const bad = shapeError(base, { full: true });
+  if (bad) return { ...(base || {}), ok: false, reason: bad };
+  plan = base;
   const { R, entries, revive } = plan;
   const ks = drops(plan);
   const kinds = defaultKinds(entries, ks, plan.picked);
@@ -278,7 +300,10 @@ export function timeOf(rounds) {
 // can…() 함수는 화면이 버튼을 미리 흐리게 하려고 같은 계산을 해 본다.
 // ---------------------------------------------------------------------------------------------
 
-/** 바꾸기 전의 틀(check를 다시 거친 것)에 까닭을 붙여 돌려준다 */
+/**
+ * 바꾸기 전의 틀(check를 다시 거친 것)에 까닭을 붙여 돌려준다.
+ * check가 앞의 notice·blocked를 버리므로, 돌려주는 틀에는 이번 까닭(blocked) 하나만 붙는다.
+ */
 function keep(plan, why) {
   return { ...check(plan), blocked: why };
 }
@@ -288,11 +313,13 @@ function keep(plan, why) {
  * 말이 안 되면(앞 라운드에서 아무도 안 떨어짐, 이 라운드가 다음보다 적음 등) 바꾸지 않고 까닭을 돌려준다.
  */
 export function adjustEntry(plan, r, delta) {
-  if (!Number.isInteger(r) || r < 2 || r > plan.R) return keep(plan, '1라운드 인원은 참가 인원 그대로입니다.');
+  const cur = check(plan);
+  if (!cur.ok) return cur;                                                     // 망가진 틀이 오면 예외 없이 실패와 까닭(GPT 2차 검수 2번)
+  if (!Number.isInteger(r) || r < 2 || r > cur.R) return keep(plan, '1라운드 인원은 참가 인원 그대로입니다.');
   if (delta !== 1 && delta !== -1) return keep(plan, '인원은 한 명씩 바꿉니다.');
-  const entries = plan.entries.slice();
+  const entries = cur.entries.slice();
   entries[r - 1] += delta;
-  const next = check({ ...plan, entries });
+  const next = check({ ...cur, entries });
   return next.ok ? next : keep(plan, next.reason);
 }
 
@@ -307,7 +334,9 @@ export function canAdjust(plan, r, delta) {
  * 부활전 자리가 새 라운드 수의 범위(reviveSpots) 밖이면 가장 가까운 자리로 옮기고 알린다. 라운드가 1개가 되면 부활전을 뺀다.
  */
 export function setRounds(plan, R) {
-  let rv = plan.revive, notice = '';
+  const cur = check(plan);
+  if (!cur.ok) return cur;
+  let rv = cur.revive, notice = '';
   if (rv) {
     const sp = reviveSpots(R);
     if (!sp) { rv = null; notice = '라운드가 1개라 패자부활전을 뺐습니다.'; }
@@ -317,7 +346,7 @@ export function setRounds(plan, R) {
       notice = `패자부활전을 ${a}·${a + 1} 사이로 옮겼습니다.`;
     }
   }
-  const next = defaultPlan(plan.n, R, rv, plan.picked);
+  const next = defaultPlan(cur.n, R, rv, cur.picked);
   if (!next.ok) return keep(plan, next.reason);
   return notice ? { ...next, notice } : next;
 }
@@ -334,14 +363,16 @@ export function canSetRounds(plan, R) {
  * 라운드 수를 되는 데까지 줄이고 알린다. 그래도 안 되면 바꾸지 않고 까닭을 돌려준다.
  */
 export function setRevive(plan, revive) {
-  const bad = reviveError(revive, plan.R);
+  const cur = check(plan);
+  if (!cur.ok) return cur;
+  const bad = reviveError(revive, cur.R);
   if (bad) return keep(plan, bad);
-  let R = plan.R, notice = '';
-  const most = (plan.n - 2) + (revive ? revive.count : 0);
+  let R = cur.R, notice = '';
+  const most = (cur.n - 2) + (revive ? revive.count : 0);
   if (R > most) { R = most; notice = `${revive ? `부활 ${revive.count}명이면` : '패자부활전이 없으면'} 라운드는 많아야 ${most}개라 ${most}라운드로 줄였습니다.`; }
   // 라운드를 줄여 부활전 자리가 범위를 벗어나면 가장 가까운 자리로 옮긴다(setRounds와 같게)
   let rv = revive;
-  if (rv && R !== plan.R) {
+  if (rv && R !== cur.R) {
     const sp = reviveSpots(R);
     if (!sp) return keep(plan, '라운드가 1개가 되어 패자부활전을 넣을 자리가 없습니다.');
     if (rv.after < sp[0] || rv.after > sp[1]) {
@@ -350,7 +381,7 @@ export function setRevive(plan, revive) {
       notice += ` 패자부활전은 ${a}·${a + 1} 사이로 옮겼습니다.`;
     }
   }
-  const next = defaultPlan(plan.n, R, rv, plan.picked);
+  const next = defaultPlan(cur.n, R, rv, cur.picked);
   if (!next.ok) return keep(plan, next.reason);
   return notice ? { ...next, notice } : next;
 }
@@ -368,13 +399,13 @@ export function canSetRevive(plan, revive) {
 export function setKind(plan, r, kind) {
   const cur = check(plan);
   if (!cur.ok) return cur;
-  if (!Number.isInteger(r) || r < 1 || r > plan.R) return keep(plan, '없는 라운드입니다.');
-  if (!Object.hasOwn(KINDS, kind)) return keep(plan, '감옥동 또는 데스매치만 고를 수 있습니다.');
+  if (!Number.isInteger(r) || r < 1 || r > cur.R) return keep(plan, '없는 라운드입니다.');
+  if (!(typeof kind === 'string' && Object.hasOwn(KINDS, kind))) return keep(plan, '감옥동 또는 데스매치만 고를 수 있습니다.');
   const k = drops(cur)[r - 1], x = cur.entries[r - 1];
   if (!roundOk(x, k, kind)) return keep(plan, `${r}라운드: ${x}명에서 ${k}명이 떨어지는 ${KINDS[kind]}${kind === 'prison' ? '은' : '는'} 만들 수 없습니다.`);
-  const picked = Array.from({ length: plan.R }, (_, i) => (plan.picked && plan.picked[i]) || null);
+  const picked = Array.from({ length: cur.R }, (_, i) => (cur.picked && cur.picked[i]) || null);
   picked[r - 1] = kind;
-  return check({ ...plan, picked });
+  return check({ ...cur, picked });
 }
 
 /** r라운드를 다른 종류로 바꿀 수 있는가 */
