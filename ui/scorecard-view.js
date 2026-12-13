@@ -260,11 +260,17 @@ function cellFor(id, r, tight, word = 'full', champ = null) {
   const handOut = (r.manualOut || []).includes(id);                        // 이 라운드에서 손으로 탈락시킨 채 끝남(C5)
   if (!gs.some((g) => g.players.includes(id))) return handOut ? { html: `<span class="c">${xOut}</span>`, cls: 'cut' } : { html: '<span class="d">·</span>', cls: '' };
   if (r.final) {
-    // 우승·준우승은 결승의 단독 1위가 저녁의 우승자일 때만(C4). 공동 1위(무승부)면 둘 다 "결승".
+    // 우승·준우승은 이 결승이 저녁의 우승을 정했을 때만 쓴다: 단독 1위가 저녁의 우승자(C4, C4a).
+    //  - 공동 1위(무승부)거나, 결승 뒤 되살려 다른 사람이 우승했으면 둘 다 "결승"(경기 결과만). 전에는 우승자가 있기만 하면
+    //    결승에서 진 사람을 "준우승"으로 써서, 되살아나 최종 우승한 사람의 결승 칸에 "준우승"이 나왔다(ChatGPT 재검수 C4a).
     const w = winnersOf(r.main);
-    const won = w.includes(id) && id === champ;
-    const lost = !!champ && w.length > 0 && r.main.out.includes(id);
-    return { html: won ? (tight ? medal(1) : '우승') : lost ? (tight ? medal(2) : '준우승') : '<span class="d">결승</span>', cls: won ? 'champ' : '' };
+    const decided = w.length === 1 && w[0] === champ;
+    const won = decided && id === champ;
+    const lost = decided && r.main.out.includes(id);
+    const base = won ? (tight ? medal(1) : '우승') : lost ? (tight ? medal(2) : '준우승') : '<span class="d">결승</span>';
+    // 결승 라운드에서 손으로 탈락시킨 채 끝난 사람은 탈락 표시를 붙인다(ChatGPT 재검수 C5a: 결승에서는 이 확인을 건너뛰었다)
+    if (handOut && !won) return { html: `<span class="c">${base}${xOut}</span>`, cls: 'cut' };
+    return { html: base, cls: won ? 'champ' : '' };
   }
   const parts = [];
   let cut = false;

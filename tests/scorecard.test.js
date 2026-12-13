@@ -376,6 +376,42 @@ test('스코어카드 화면(S2): 결승을 이긴 사람을 손으로 탈락시
   assert.ok(!card.slice(0, card.indexOf('직접')).includes('🏆'));
 });
 
+// ----- ChatGPT 재검수 2차(G-1213-203556-2)의 C1a·C4a·C5a -----
+
+test('스코어카드(C1a): 혼자 남은 사람이 바뀌면(명단 들고 나기로) 시각과 기록 줄 수가 같아도 열쇠가 바뀐다', () => {
+  // A·B가 흑과 백 → A 혼자 남아 카드를 닫음 → C가 들어오고 A를 내보내 C 혼자 남음(들고 나기는 탈락 기록에 없다)
+  const b = builder(['A', 'B', 'C']);
+  b.kick('C');                                   // C는 아직 안 들어온 것으로
+  b.game('black-white', '흑과 백', [['A', 1], ['B', 2]], ['B']);
+  const k1 = cardKey(b.card());
+  const later = { ...b.card(), alive: [b.ID.C] }; // 기록은 그대로, 살아 있는 사람만 C
+  assert.equal(later.log.length, b.card().log.length);
+  assert.notEqual(cardKey(later), k1, '혼자 남은 사람이 바뀌면 다시 저절로 떠야 합니다');
+  assert.equal(cardKey(b.card()), k1, '같은 우승자를 다시 그릴 때는 열쇠가 그대로(닫은 화면이 다시 뜨지 않음)');
+});
+
+test('스코어카드 화면(C4a·C5a): 결승 뒤 되살려 다른 사람이 우승하면 결승 칸은 우승·준우승이 아니라 경기 결과, 손 탈락은 탈락 표시', () => {
+  // A가 결승(흑과 백)에서 B를 이김 → B 되살림 → A 손 탈락 → 최종 우승은 B
+  const b = builder(['A', 'B']);
+  b.game('black-white', '흑과 백', [['A', 1], ['B', 2]], ['B']);
+  b.in('B');
+  b.out('A');
+  const sc = b.sc();
+  assert.equal(sc.champ, b.ID.B);
+  const html = scorecardHtml(sc, b.card(), { page: 2 });
+  const row = (who) => (html.match(new RegExp(`<td class="who">${who}</td>(.*?)</tr>`)) || [])[1] || '';
+  assert.ok(row('B'), 'B의 줄이 있어야 합니다');
+  assert.ok(!row('B').includes('준우승'), '최종 우승자의 결승 칸에 준우승을 쓰면 안 됩니다(C4a)');
+  assert.ok(row('A').includes('탈락'), '결승 라운드에서 손으로 탈락시킨 사람은 탈락 표시(C5a)');
+  // 결승이 우승을 정한 보통의 경우는 그대로: 이긴 사람 우승, 진 사람 준우승
+  const n = builder(['A', 'B']);
+  n.game('black-white', '흑과 백', [['A', 1], ['B', 2]], ['B']);
+  const h2 = scorecardHtml(n.sc(), n.card(), { page: 2 });
+  const row2 = (who) => (h2.match(new RegExp(`<td class="who">${who}</td>(.*?)</tr>`)) || [])[1] || '';
+  assert.ok(row2('A').includes('우승') && !row2('A').includes('준우승'));
+  assert.ok(row2('B').includes('준우승'));
+});
+
 test('스코어카드(엔진): 한 명이 남아 대기실로 돌아오면 공용 화면과 폰에 재료가 가고, 되살리면 사라진다', async () => {
   const w = new World({ seed: 48 });
   await w.openRoom();

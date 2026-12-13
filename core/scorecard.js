@@ -57,11 +57,14 @@ export function cardOf(eve, roster, alive) {
 }
 
 /**
- * 스코어카드 재료 하나를 가리키는 열쇠(C1). 저녁 시작 시각과 기록 줄 수로 만든다.
+ * 스코어카드 재료 하나를 가리키는 열쇠(C1). 저녁 시작 시각, 기록 줄 수, 지금 살아 있는 사람(uid)으로 만든다.
  *  - 공용 화면과 폰이 "이 결과를 이미 띄웠다(닫았다)"를 기억할 때 쓴다.
  *  - 게임을 더 하거나, 손으로 탈락·되살리기를 하면 기록 줄이 늘어 열쇠가 바뀐다. 새 저녁은 시작 시각이 달라 열쇠가 바뀐다.
+ *  - 명단에서 내보내기·새로 들어오기는 탈락 기록에 남지 않는다. 그래서 A가 혼자 남아 닫은 뒤 C가 들어오고 A를 내보내
+ *    C가 혼자 남으면, 시각과 줄 수가 같아 다시 뜨지 않았다(ChatGPT 재검수 C1a). 살아 있는 사람을 열쇠에 넣어 막는다.
+ *    같은 우승자의 화면을 다시 그릴 때는 열쇠가 그대로라 닫은 화면이 다시 뜨지 않는다.
  */
-export const cardKey = (card) => (card ? `${card.at}:${card.log.length}` : null);
+export const cardKey = (card) => (card ? `${card.at}:${card.log.length}:${(card.alive || []).join(',')}` : null);
 
 /** 게임의 단독 1위(uid). 1위 줄이 없거나 공동 1위면 null(무승부로 본다, C4). */
 export function soleWinner(g) {
