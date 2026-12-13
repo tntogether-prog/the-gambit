@@ -117,6 +117,7 @@ function score(st, pid, kind, delta, cards) {
 
 export function applyAction(st, pid, a, ctx) {
   if (a.t === 'force') {
+    if (pid !== '@host') return fail('공용 화면에서만 할 수 있습니다');   // 참가자 폰이 직접 보낸 'force'는 거절한다(남의 차례를 시간 초과로 넘기는 길을 막음. 2026-12-13 ChatGPT 검수 H2, tests/host-only.test.js)
     if (st.phase !== 'gap') return fail('지금은 대신 진행할 일이 없습니다');
     openBoard(st, ctx.now);
     return ok();

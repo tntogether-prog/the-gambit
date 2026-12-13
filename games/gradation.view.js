@@ -190,7 +190,7 @@ function demoPlay() {
     const before = snap();
     act(follow, { t: 'pick', i: fi });
     const after = snap();
-    act(null, { t: 'force' });
+    act('@host', { t: 'force' });   // 공용 화면의 "대신 진행"과 같은 길(참가자가 보낸 force는 거절되므로 '@host'로 보낸다. 2026-12-13)
     return { before, after, p: after.plays[after.plays.length - 1] };
   });
 }

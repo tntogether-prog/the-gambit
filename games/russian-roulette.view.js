@@ -155,7 +155,7 @@ function demoPlay() {
     const r = applyAction(st, pid, { ...a, k: st.no }, { now: 0 });
     if (!r.ok) throw new Error(`러시안 룰렛 예시: ${r.error}`);
     const out = { pid, a, before, view: JSON.parse(JSON.stringify(publicView(st))), mine: st.mine[pid] ? { ...st.mine[pid] } : null, cards: st.cards.slice(), arrow: st.arrow, losers: losers(st) };
-    applyAction(st, null, { t: 'force' }, { now: 0 });                   // 결과 보여 주기를 끝내고 다음 차례로
+    applyAction(st, '@host', { t: 'force' }, { now: 0 });                   // 결과 보여 주기를 끝내고 다음 차례로
     return out;
   });
 }

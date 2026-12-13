@@ -20,7 +20,7 @@ export const meta = {
     '상대 말이 있는 칸에 들어가면 그 말은 내 포로가 됩니다. 포로는 다음 내 차례부터 빈칸에 내려놓을 수 있지만 상대 끝줄에는 놓지 못합니다. 후를 잡으면 자로 돌아갑니다.',
     '왕을 잡으면 바로 승리입니다. 내 왕이 상대 끝줄에 들어가면 상대에게 한 수가 주어지고, 그 수에 왕이 잡히지 않으면 승리입니다.',
     '한 수는 90초 안에 둡니다. 넘기면 집니다. 둘 수 있는 수가 없어도 집니다.',
-    '같은 판 모양이 세 번 나오면 무승부로 새 판을 엽니다(선 교대). 무승부가 두 번이거나 한 판이 200수가 되면 남은 말 수, 왕의 전진 거리, 추첨 순으로 가립니다.',
+    '같은 판 모양(둘 차례와 양쪽 포로까지 같을 때)이 세 번 나오면 무승부로 새 판을 엽니다(선 교대). 무승부가 두 번이거나 한 판이 200수가 되면 남은 말 수, 왕의 전진 거리, 추첨 순으로 가립니다.',
   ],
 };
 
@@ -139,7 +139,9 @@ export function applyAction(st, pid, a, ctx) {
   st.reps[key] = (st.reps[key] || 0) + 1;
   if (st.reps[key] >= 3) {                                                          // 같은 판·같은 차례·같은 포로가 세 번
     st.draws++;
-    if (st.draws >= st.cfg.drawLimit) decideByCount(st, 'draws'); else newGame(st, ctx.now, true);
+    // 두 번째 무승부면 여기서 승패가 정해진다. 그때는 "무승부"라고만 알리면 틀린 말이 되므로 알림을 나눈다(2026-12-13 ChatGPT 검수 G-1213-203904).
+    if (st.draws >= st.cfg.drawLimit) { decideByCount(st, 'draws'); return ok('같은 모양이 세 번 나와 무승부입니다. 무승부가 두 번이라 남은 말 수로 승패를 가렸습니다'); }
+    newGame(st, ctx.now, true);
     return ok('같은 모양이 세 번 나와 무승부입니다');
   }
   if (st.moves >= st.cfg.maxMoves) { decideByCount(st, 'moves'); return ok(); }

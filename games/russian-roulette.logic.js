@@ -103,6 +103,7 @@ function doPublic(st, id, pair, now, auto = false) {
 
 export function applyAction(st, pid, a, ctx) {
   if (a.t === 'force') {
+    if (pid !== '@host') return fail('공용 화면에서만 할 수 있습니다');   // 참가자 폰이 직접 보낸 'force'는 거절한다(남의 차례를 시간 초과로 넘기는 길을 막음. 2026-12-13 ChatGPT 검수 H2, tests/host-only.test.js)
     // 공용 화면의 "대신 진행". 차례 중에는 시간 초과와 같게(칸 1·2 공개 조사), 결과를 보여 주는 동안에는 바로 다음으로 넘어간다.
     if (st.phase === 'turn') { doPublic(st, st.cur, 0, ctx.now, true); return ok(); }
     if (st.phase === 'show') { closeShow(st, ctx.now); return ok(); }
