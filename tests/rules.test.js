@@ -155,23 +155,45 @@ const CASES = [
   ['관리자는 공용 화면이 쓰는 방도 지울 수 있다(관리자 화면이 확인 줄에서 경고한다)', 'ADMIN', 'write', 'rooms/FFFFF', null, true],
   ['지워진 방의 공용 화면은 그 방에 더 쓸 수 없다(방이 저절로 되살아나지 않는다)', 'H', 'write', 'rooms/FFFFF/public', doc, false],
   // ----- 방 이어받기(질문 47-아): 관리자가 방을 적어 만든 코드로 사용 기간을 받은 기기는 남의 방을 이어받는다 -----
-  ['호스트가 방을 하나 연다(나중에 다른 기기가 이어받을 방)', 'H', 'write', 'rooms/GGGGG/meta', { hostUid: 'H', createdAt: SV }, true],
-  ['이어받을 방 코드가 너무 긴 코드는 만들 수 없다', 'ADMIN', 'write', 'hostCodes/TAKE09', { exp: at(10 * min), by: 'ADMIN', at: SV, room: 'TOOLONGCODE' }, false],
-  ['관리자가 GGGGG를 이어받을 코드를 만든다', 'ADMIN', 'write', 'hostCodes/TAKE01', { exp: at(10 * min), by: 'ADMIN', at: SV, room: 'GGGGG' }, true],
-  ['다른 방을 이어받을 코드도 만든다', 'ADMIN', 'write', 'hostCodes/TAKE02', { exp: at(10 * min), by: 'ADMIN', at: SV, room: 'ZZZZZ' }, true],
-  ['코드를 받기 전에는 이어받을 수 없다', 'U2', 'write', 'rooms/GGGGG/meta/hostUid', 'U2', false],
+  // 12.14부터(ChatGPT 검수 G-1213-205027-2의 R1): 호스트 칸 하나만, 코드를 차지한 기기만, 그 방의 세대(만든 시각 roomAt)가 맞을 때만,
+  // 같은 쓰기에서 코드에 took(이어받은 때)을 처음 적을 때만 된다. 여러 곳을 한 번에 쓰는 사례는 'update'에 경로 ''(맨 위)를 준다.
+  ['호스트가 방을 하나 연다(나중에 다른 기기가 이어받을 방. 만든 시각 12345)', 'H', 'write', 'rooms/GGGGG/meta', { hostUid: 'H', createdAt: 12345 }, true],
+  ['이어받을 방 코드가 너무 긴 코드는 만들 수 없다', 'ADMIN', 'write', 'hostCodes/TAKE09', { exp: at(10 * min), by: 'ADMIN', at: SV, room: 'TOOLONGCODE', roomAt: 12345 }, false],
+  ['방 세대가 숫자가 아닌 코드는 만들 수 없다', 'ADMIN', 'write', 'hostCodes/TAKE08', { exp: at(10 * min), by: 'ADMIN', at: SV, room: 'GGGGG', roomAt: '12345' }, false],
+  ['관리자가 GGGGG를 이어받을 코드를 만든다', 'ADMIN', 'write', 'hostCodes/TAKE01', { exp: at(10 * min), by: 'ADMIN', at: SV, room: 'GGGGG', roomAt: 12345 }, true],
+  ['다른 방을 이어받을 코드도 만든다', 'ADMIN', 'write', 'hostCodes/TAKE02', { exp: at(10 * min), by: 'ADMIN', at: SV, room: 'ZZZZZ', roomAt: 1 }, true],
+  ['같은 방 코드지만 세대가 다른 코드(지워지기 전의 GGGGG를 가리킴)', 'ADMIN', 'write', 'hostCodes/TAKE03', { exp: at(10 * min), by: 'ADMIN', at: SV, room: 'GGGGG', roomAt: 999 }, true],
+  ['코드를 받기 전에는 이어받을 수 없다', 'U2', 'update', '', { 'rooms/GGGGG/meta/hostUid': 'U2', 'hostCodes/TAKE01/took': SV }, false],
+  ['차지하지 않은 코드에는 이어받기 표시를 할 수 없다', 'U2', 'write', 'hostCodes/TAKE01/took', SV, false],
   ['U2가 그 코드를 차지한다', 'U2', 'write', 'hostCodes/TAKE01/used', { by: 'U2', at: SV }, true],
   ['U2가 사용 기간을 받는다', 'U2', 'write', 'hosts/U2', { code: 'TAKE01', until: at(10 * min + 23 * hour), at: SV }, true],
   ['U3는 다른 방의 코드로 사용 기간을 받는다', 'U3', 'write', 'hostCodes/TAKE02/used', { by: 'U3', at: SV }, true],
   ['U3의 사용 기간', 'U3', 'write', 'hosts/U3', { code: 'TAKE02', until: at(10 * min + 23 * hour), at: SV }, true],
-  ['다른 방의 코드로는 이 방을 이어받을 수 없다', 'U3', 'write', 'rooms/GGGGG/meta/hostUid', 'U3', false],
-  ['이어받으면서 호스트를 남으로 적을 수는 없다', 'U2', 'write', 'rooms/GGGGG/meta/hostUid', 'U3', false],
+  ['U4는 세대가 다른 코드를 차지한다', 'U4', 'write', 'hostCodes/TAKE03/used', { by: 'U4', at: SV }, true],
+  ['U4의 사용 기간', 'U4', 'write', 'hosts/U4', { code: 'TAKE03', until: at(10 * min + 23 * hour), at: SV }, true],
+  ['다른 방의 코드로는 이 방을 이어받을 수 없다', 'U3', 'update', '', { 'rooms/GGGGG/meta/hostUid': 'U3', 'hostCodes/TAKE02/took': SV }, false],
+  ['세대가 다른 코드로는 이어받을 수 없다(방이 지워진 뒤 같은 코드로 새로 생긴 방)', 'U4', 'update', '', { 'rooms/GGGGG/meta/hostUid': 'U4', 'hostCodes/TAKE03/took': SV }, false],
+  ['남이 차지한 코드에 이어받기 표시를 할 수 없다', 'U3', 'write', 'hostCodes/TAKE01/took', SV, false],
+  ['이어받기 표시에 서버 시각이 아닌 값은 못 쓴다', 'U2', 'update', '', { 'rooms/GGGGG/meta/hostUid': 'U2', 'hostCodes/TAKE01/took': 1 }, false],
+  ['이어받으면서 호스트를 남으로 적을 수는 없다', 'U2', 'update', '', { 'rooms/GGGGG/meta/hostUid': 'U3', 'hostCodes/TAKE01/took': SV }, false],
+  ['이어받기 표시 없이 호스트만 바꿀 수는 없다(한 번만 쓰게 하는 표시)', 'U2', 'write', 'rooms/GGGGG/meta/hostUid', 'U2', false],
+  ['방 정보를 통째로 바꿔 이어받을 수는 없다(호스트 칸만)', 'U2', 'update', '', { 'rooms/GGGGG/meta': { hostUid: 'U2', createdAt: 12345 }, 'hostCodes/TAKE01/took': SV }, false],
+  ['이어받으며 방 안의 게임 상태를 함께 고칠 수는 없다', 'U2', 'update', '', { 'rooms/GGGGG/meta/hostUid': 'U2', 'hostCodes/TAKE01/took': SV, 'rooms/GGGGG/public': doc }, false],
   ['이어받기 전에는 방 안을 쓸 수 없다(먼저 호스트를 자기로 바꿔야 한다)', 'U2', 'write', 'rooms/GGGGG/public', doc, false],
-  ['U2가 GGGGG를 이어받는다', 'U2', 'write', 'rooms/GGGGG/meta/hostUid', 'U2', true],
+  ['U2가 GGGGG를 이어받는다(호스트 칸과 이어받기 표시를 한 번에)', 'U2', 'update', '', { 'rooms/GGGGG/meta/hostUid': 'U2', 'hostCodes/TAKE01/took': SV }, true],
   ['이어받은 기기는 그 방을 그대로 진행한다', 'U2', 'write', 'rooms/GGGGG/public', doc, true],
   ['원래 공용 화면은 그 방에 더 쓸 수 없다', 'H', 'write', 'rooms/GGGGG/public', doc, false],
-  ['보통 코드로 받은 기기는 남의 방을 되가져갈 수 없다(관리자 화면에서 다시 이어받아야 한다)', 'H', 'write', 'rooms/GGGGG/meta/hostUid', 'H', false],
+  ['보통 코드로 받은 기기는 남의 방을 되가져갈 수 없다(관리자 화면에서 다시 이어받아야 한다)', 'H', 'update', '', { 'rooms/GGGGG/meta/hostUid': 'H', 'hostCodes/HCODE0/took': SV }, false],
   ['참가자는 이어받은 방을 읽는다(새 호스트의 사용 기간으로)', 'U1', 'read', 'rooms/GGGGG/public', null, true],
+  ['관리자가 같은 방을 다른 기기(U5)로 다시 이어받게 할 코드를 만든다', 'ADMIN', 'write', 'hostCodes/TAKE04', { exp: at(10 * min), by: 'ADMIN', at: SV, room: 'GGGGG', roomAt: 12345 }, true],
+  ['U5가 그 코드를 차지한다', 'U5', 'write', 'hostCodes/TAKE04/used', { by: 'U5', at: SV }, true],
+  ['U5의 사용 기간', 'U5', 'write', 'hosts/U5', { code: 'TAKE04', until: at(10 * min + 23 * hour), at: SV }, true],
+  ['U5가 GGGGG를 이어받는다', 'U5', 'update', '', { 'rooms/GGGGG/meta/hostUid': 'U5', 'hostCodes/TAKE04/took': SV }, true],
+  ['먼저 이어받았던 U2는 같은 코드로 다시 빼앗을 수 없다(이어받기는 한 번만)', 'U2', 'update', '', { 'rooms/GGGGG/meta/hostUid': 'U2', 'hostCodes/TAKE01/took': SV }, false],
+  ['이어받기 표시만 다시 써도 안 된다', 'U2', 'write', 'hostCodes/TAKE01/took', SV, false],
+  ['이어받기 표시를 지울 수도 없다', 'U2', 'write', 'hostCodes/TAKE01/took', null, false],
+  ['U2는 이제 그 방에 쓸 수 없다', 'U2', 'write', 'rooms/GGGGG/public', doc, false],
+  ['U5는 그 방을 진행한다', 'U5', 'write', 'rooms/GGGGG/public', doc, true],
 ];
 
 const resolve = (value) => {
@@ -187,7 +209,7 @@ function policyRunner() {
   return {
     read: (uid, path) => canRead(uid, splitPath(path), hub.root, hub.now()),
     write: (uid, path, value) => write(uid, [[path, value]]),
-    update: (uid, base, patch) => write(uid, Object.entries(patch).map(([k, v]) => [`${base}/${k}`, v])),
+    update: (uid, base, patch) => write(uid, Object.entries(patch).map(([k, v]) => [base ? `${base}/${k}` : k, v])),   // base ''는 맨 위(여러 갈래를 한 번에)
   };
 }
 
@@ -202,7 +224,7 @@ async function jsonRunner() {
   return {
     read: (uid, path) => as(uid).read(path, Date.now()).allowed,          // 평가기는 읽기에서 현재 시각을 직접 넘겨 줘야 now를 안다
     write: (uid, path, value) => keep(as(uid).write(path, value)),
-    update: (uid, base, patch) => keep(as(uid).update(base, patch)),
+    update: (uid, base, patch) => keep(as(uid).update(base || '/', patch)),
   };
 }
 

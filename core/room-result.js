@@ -7,13 +7,18 @@ import { unpack } from './room.js';
 import { cardOf } from './scorecard.js';
 
 /**
- * 복구 기록(host/snap 노드 그대로)에서 결과를 뽑는다. 기록이 없거나 깨졌으면 null.
+ * 복구 기록(host/snap 노드 그대로)에서 결과를 뽑는다. 기록이 없거나 명단이 깨졌으면 null.
  * 돌려주는 것
  *   names: 명단에 있는 사람 이름(자리 순서). 탈락 기록이 없는 방에서 "누가 왔는지"만이라도 보여 주려고
- *   card:  스코어카드 재료(cardOf 결과). 탈락 기록을 켜지 않았거나 끝난 게임이 없으면 null
+ *   card:  스코어카드 재료(cardOf 결과). 탈락 기록을 켜지 않았거나 끝난 게임이 없거나 기록이 깨졌으면 null
+ *   broken: 탈락 기록은 있는데 모양이 깨져서(빈 줄, 순위표가 빠진 게임 등) 스코어카드를 만들 수 없으면 true
  *   phase: 마지막 단계(lobby, play …), n: 기록 번호
  * 살아 있는 사람은 엔진의 aliveIds()와 같은 방법으로 센다: 명단에서 내보내지 않았고(gone 없음) 탈락하지 않은 사람, 자리 순서.
  * 엔진을 띄우지 않고 읽기만 하려고 그 몇 줄을 여기에 옮겼다. 엔진(core/engine.js의 activeIds, aliveIds)을 바꾸면 여기도 맞춘다.
+ *
+ * 2026-12-14 ChatGPT 검수(G-1213-205027-2의 R2): 명단과 게임 수는 있는데 log에 빈 줄(null)이 있거나 게임 줄에 순위표(ranks)가 빠진 기록이면
+ * cardOf가 예외를 던져 "결과 보기"가 아무것도 열지 못했다. 이제 기록 줄의 모양을 먼저 보고, 깨졌으면 card 없이 broken: true와 명단을 돌려준다
+ * (관리자 화면은 "기록이 불완전합니다" 안내와 참가자 이름을 보인다). 그래도 계산 중에 예외가 나면 같은 방법으로 돌려준다.
  */
 export function resultOf(snapNode) {
   const s = unpack(snapNode);
@@ -22,10 +27,38 @@ export function resultOf(snapNode) {
   const active = Object.entries(s.roster).filter(([, r]) => r && !r.gone).sort((a, b) => seatOf(a[1]) - seatOf(b[1])).map(([id]) => id);
   const eve = s.eve && typeof s.eve === 'object' && Array.isArray(s.eve.log) && s.eve.out && typeof s.eve.out === 'object' ? s.eve : null;
   const alive = eve ? active.filter((id) => !eve.out[id]) : active;
-  return {
+  const base = {
     names: active.map((id) => String(s.roster[id].name || '?')),
-    card: eve && eve.games > 0 ? cardOf(eve, s.roster, alive) : null,
     phase: typeof s.phase === 'string' ? s.phase : null,
     n: typeof s.n === 'number' ? s.n : null,
   };
+  if (!eve || !(eve.games > 0)) return { ...base, card: null, broken: false };
+  if (!eveOk(eve)) return { ...base, card: null, broken: true };
+  try {
+    return { ...base, card: cardOf(eve, s.roster, alive), broken: false };
+  } catch {
+    return { ...base, card: null, broken: true };   // 모양 검사를 지나도 계산이 실패하면 깨진 기록으로 본다(결과 보기가 멈추지 않게)
+  }
+}
+
+const isIds = (a) => Array.isArray(a) && a.every((id) => typeof id === 'string');
+
+/**
+ * 탈락 기록이 cardOf·computeScorecard가 읽을 수 있는 모양인지. 엔진이 쓰는 모양(core/engine.js의 eve.log.push 두 곳)과 같다.
+ *   게임 줄: { k: 'game', n, id, name, at, players: [uid], ranks: [{ r, ids: [uid] }], out: [uid], alive? }
+ *   손으로 고친 줄: { k: 'out' | 'in', uid, n, at }
+ *   out(지금 탈락한 사람): { uid: { at, n?, by? } }
+ */
+export function eveOk(eve) {
+  if (!eve || typeof eve !== 'object' || !Array.isArray(eve.log) || !eve.out || typeof eve.out !== 'object') return false;
+  if (!Object.values(eve.out).every((o) => o && typeof o === 'object')) return false;
+  return eve.log.every((e) => {
+    if (!e || typeof e !== 'object') return false;
+    if (e.k === 'game') {
+      return isIds(e.players) && isIds(e.out) &&
+        Array.isArray(e.ranks) && e.ranks.every((r) => r && typeof r === 'object' && typeof r.r === 'number' && isIds(r.ids));
+    }
+    if (e.k === 'out' || e.k === 'in') return typeof e.uid === 'string';
+    return false;
+  });
 }
