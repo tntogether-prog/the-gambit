@@ -2,7 +2,7 @@
 // 구글 계정으로 로그인한 사람 가운데 서버의 admins 목록에 있는 계정만 쓸 수 있다(판정은 서버 규칙이 한다).
 // 코드는 이 화면에 뜬다. 문자나 메일로 보내지 않는다. 코드 옆에 QR(사이트 주소 + 코드)을 함께 띄워서, 공용 화면으로 쓸 기기가 카메라로 찍기만 하면 바로 공용 화면이 열리게 한다.
 // 맨 아래에는 서버에 남아 있는 방 목록을 보여 주고 지울 수 있게 한다(질문 47). 공용 화면이 꺼진 뒤 오래된 방(CONFIG.room.keepMs)은
-// 이 화면을 열 때와 열어 둔 동안 몇 분마다 저절로 지운다. Firebase 무료 요금제에는 서버가 혼자 도는 기능이 없어서 관리자 화면이 맡는다.
+// 이 화면을 열 때와 "새로 고침"을 누를 때 저절로 지운다(열어 둔 동안 몇 분마다 하던 것은 2026-12-14 YS 결정으로 뺐다, 질문 47-차). Firebase 무료 요금제에는 서버가 혼자 도는 기능이 없어서 관리자 화면이 맡는다.
 // 방마다 "결과 보기"(그 방의 스코어카드를 이 화면에서 봄)와 "이 기기에서 다시 열기"(남의 노트북이 만든 방도 이 기기의 공용 화면으로 이어받음)가 있다(질문 47-아).
 
 import { CONFIG } from '../config.js';
@@ -138,50 +138,33 @@ async function tidy() {
 }
 
 /**
- * 손으로 지우기·다시 열기 전에 그 방의 "아직 쓰는 중" 표시, 공용 화면이 연 표식, 방 정보(주인·만든 시각)를 서버에서 다시 읽어 목록의 그 줄을 고친다(ChatGPT 재검수 B2-2).
- * 목록은 화면을 켤 때와 "새로 고침"을 누를 때만 읽으므로, 그사이 공용 화면이 표시를 새로 적었어도 목록에는 예전 시각이 남아 "꺼져 있음"으로 보일 수 있다.
- * 그러면 "지금 공용 화면이 켜져 있는 방입니다" 경고가 빠진다. 방 전체(게임 기록이 들어 있어 수십 KB)가 아니라 작은 세 칸만 읽는다.
+ * 손으로 지우기·다시 열기 전에 그 방 하나를 서버에서 다시 읽어 목록의 그 줄을 지금 모습으로 바꾼다(ChatGPT 재검수 B2-2).
+ * 목록은 화면을 켤 때와 "새로 고침"을 누를 때만 읽으므로, 그사이 공용 화면이 다시 켜졌거나 다른 기기가 이어받았거나
+ * 사람이 들어오고 게임이 끝났어도 목록에는 예전 모습이 남아 있다. 그러면 켜짐 경고가 빠지거나(B2-4) "함께 사라집니다"의 참가자·게임 수가 틀린다(B2-6).
  *
- * 2026-12-14 재검수 G-1214-024738의 B2-4: 예전에는 표시 시각만 고치고 주인(hostUid)은 목록의 옛 값을 그대로 두었다.
- * 그사이 다른 기기가 그 방을 이어받아 "켜짐"이 새 주인의 허락 기록에만 적혀 있으면, 비교 기준(mark)은 켜짐인데 화면은 옛 주인으로 계산해 "꺼져 있음"이었고
- * 경고 없이 지울 수 있었다. 이제 다시 읽은 주인·만든 시각으로 그 줄을 고쳐, 화면의 켜짐과 비교 기준의 켜짐이 같은 값에서 나온다.
- * 만든 시각이 목록과 다르면(지워지고 같은 코드로 새 방이 생겼으면) 참가자 수·게임 수도 옛 방의 것이므로 방 전체를 한 번 읽어 그 줄을 통째로 바꾼다.
- * 방 정보(meta)가 없으면 정말 없는 방인지 방 전체를 읽어 가른다(정보 없이 남은 조각만 있는 방도 지울 수 있게).
+ * 그 방 하나를 통째로 읽는다(누를 때 한 번, 방 하나라 수십 KB). 2026-12-14 재검수 G-1214-034007의 B2-6:
+ * 예전(12.14-10)에는 작은 세 칸(표시·창 표식·방 정보)만 읽고 같은 세대면 참가자 수·게임 수를 목록 값으로 두어서,
+ * 목록을 읽은 뒤 5명이 들어와 게임 2개를 마친 방도 "참가자 0명"으로 묻고 그대로 지웠다. 방 전체로 만든 roomInfo·roomMark는
+ * "지우기"를 누를 때의 트랜잭션(방 전체)과 같은 함수·같은 재료라 비교 기준이 어긋나지 않는다.
  *
  * 돌려주는 것
- *   { kind: 'ok', mark }  다시 읽었다. mark는 "지우기"·"열기"를 누를 때 서버의 방과 비교하는 기준(core/room.js의 roomMark, B2-3)
- *   { kind: 'gone' }      서버에 그 방이 없다(목록에서 그 줄을 뺀다)
- *   { kind: 'fail' }      읽지 못했다(확인 줄은 "확인하지 못했습니다"로 경고하고 "다시 확인" 버튼을 보인다, B2-5)
+ *   { kind: 'ok', mark, was }  다시 읽었다. mark는 "지우기"·"열기"를 누를 때 서버의 방과 비교하는 기준(core/room.js의 roomMark, B2-3).
+ *                              was는 고치기 전 목록 줄의 만든 시각(다시 열기가 "누르기 전에 새 방으로 바뀌었는지" 보는 데 쓴다, B2-7)
+ *   { kind: 'gone' }           서버에 그 방이 없다(목록에서 그 줄을 뺀다)
+ *   { kind: 'fail' }           읽지 못했다(확인 줄은 "확인하지 못했습니다"와 "다시 확인"만 보인다, B2-5·B2-7)
  */
 async function refreshRoom(code) {
-  const liveMs = CONFIG.room.liveMs;
-  let beat, lock, meta;
-  try { [beat, lock, meta] = await Promise.all([conn.get(P.hostBeat(code)), conn.get(P.hostLock(code)), conn.get(P.meta(code))]); }
-  catch { return { kind: 'fail' }; }
+  let room;
+  try { room = await conn.get(P.room(code)); } catch { return { kind: 'fail' }; }
   const row = Array.isArray(ui.rooms) ? ui.rooms.find((r) => r.code === code) : null;
-  const metaAt = meta && typeof meta.createdAt === 'number' ? meta.createdAt : null;
-  // 세 칸으로 방 모양을 만든다(방 전체로 만든 비교 기준과 같은 값이 나온다. 지울 때의 트랜잭션은 방 전체로 같은 함수를 쓴다)
-  let room = { meta, host: { beat, lock } };
-  let whole = false;                                     // 방 전체를 읽었는지(그러면 참가자 수·게임 수까지 새로 쓴다)
-  if (!meta || !row || metaAt !== row.createdAt) {
-    try { room = await conn.get(P.room(code)); } catch { return { kind: 'fail' }; }
-    if (!room) {
-      if (Array.isArray(ui.rooms)) ui.rooms = ui.rooms.filter((r) => r.code !== code);
-      return { kind: 'gone' };
-    }
-    whole = true;
+  const was = row ? row.createdAt : null;
+  if (!room) {
+    if (Array.isArray(ui.rooms)) ui.rooms = ui.rooms.filter((r) => r.code !== code);
+    return { kind: 'gone' };
   }
   const info = roomInfo(code, room);
-  if (Array.isArray(ui.rooms)) {
-    ui.rooms = ui.rooms.map((r) => {
-      if (r.code !== code) return r;
-      if (whole) return info;
-      // 같은 세대: 참가자 수·게임 수는 목록의 것을 두고, 주인·시각·단계만 지금 값으로. 단계·게임 이름은 표시에 없으면 목록의 것을 둔다
-      return { ...r, hostUid: info.hostUid, createdAt: info.createdAt, beatAt: info.beatAt, last: info.last,
-        phase: info.phase || r.phase, game: beat && typeof beat.game === 'string' ? beat.game : r.game };
-    });
-  }
-  return { kind: 'ok', mark: roomMark(code, room, ui.hosts, now(), liveMs) };
+  if (Array.isArray(ui.rooms)) ui.rooms = ui.rooms.map((r) => (r.code === code ? info : r));
+  return { kind: 'ok', mark: roomMark(code, room, ui.hosts, now(), CONFIG.room.liveMs), was };
 }
 
 /**
@@ -240,15 +223,25 @@ async function act(name, arg, el = null) {
       ui.roomAsk = null; ui.openAsk = null; ui.openSeen = null; ui.roomSeen = null; ui.roomChanged = false;
       const got = await refreshRoom(arg);
       if (got.kind === 'gone') { ui.roomFresh = null; toast(`${arg} 방은 이미 지워졌습니다`); }
-      else {
-        // 켜짐 판단은 지우기와 같은 기준(다시 읽은 주인·시각으로 만든 mark)을 쓴다(재검수 G-1214-024738의 B2-4: "다시 열기의 확인도 같은 상태로")
-        ui.roomFresh = got.kind === 'ok';
-        ui.openSeen = got.kind === 'ok' ? got.mark : null;
-        if (got.kind !== 'ok' || got.mark.live) ui.openAsk = arg;
+      else if (got.kind === 'fail') {                       // 읽지 못했으면 열지 않고 "다시 확인"만 보인다(재검수 G-1214-034007의 B2-7: 기준 없이 열면 그사이 같은 코드로 생긴 남의 새 방을 이어받을 수 있었다)
+        ui.roomFresh = false; ui.openAsk = arg;
+      } else if (typeof got.mark.createdAt !== 'number' || got.mark.createdAt !== got.was) {
+        // 목록에 보이던 방과 지금 서버의 방이 다른 세대다(지워지고 같은 코드로 새 방이 생김), 또는 만든 시각이 없는 깨진 방이다.
+        // 사람이 고른 것은 목록의 옛 방이므로 열지 않고, 그 줄을 지금 모습으로 바꾼 뒤 다시 고르게 한다(B2-7)
+        ui.roomFresh = null;
+        toast(typeof got.mark.createdAt !== 'number' ? `${arg} 방은 기록이 깨져 있어 열 수 없습니다` : `${arg} 방이 방금 새로 만들어진 방으로 바뀌었습니다. 목록을 보고 다시 골라 주세요`);
+      } else {
+        // 켜짐 판단은 지우기와 같은 기준(다시 읽은 방으로 만든 mark)을 쓴다(재검수 G-1214-024738의 B2-4: "다시 열기의 확인도 같은 상태로")
+        ui.roomFresh = true;
+        ui.openSeen = got.mark;
+        if (got.mark.live) ui.openAsk = arg;
         else if (await reopen(arg, got.mark.createdAt)) return;   // 공용 화면으로 넘어간다. 방이 없어졌거나 새 방으로 바뀌었으면 알리고 이 화면에 남는다
       }
     }
-    else if (name === 'open') { if (await reopen(arg, ui.openSeen ? ui.openSeen.createdAt : null)) return; }
+    else if (name === 'open') {                             // 켜진 방이라 한 번 더 물은 뒤 "이 기기에서 열기". 물을 때 본 방(openSeen)이 있어야 연다
+      if (ui.openSeen && typeof ui.openSeen.createdAt === 'number') { if (await reopen(arg, ui.openSeen.createdAt)) return; }
+      else { ui.openAsk = null; ui.roomFresh = null; }      // 기준이 없다(읽지 못한 채로 물었다): 열지 않는다. 화면에는 이 버튼이 보이지 않지만 혹시 눌려도 막는다
+    }
     else if (name === 'rooms') { ui.busy = false; await loadRooms(); }   // 새로 고침(오래된 방 정리도 함께 한다)
     else if (name === 'askRoom') {                          // 지울지 묻기 전에 그 방이 지금 켜져 있는지 서버에서 다시 본다(목록은 화면을 켜거나 새로 고친 때의 것이다). "다시 확인"도 이것
       ui.roomAsk = arg; ui.roomFresh = null; ui.roomSeen = null; ui.roomChanged = false; ui.openAsk = null; ui.openSeen = null; render();
@@ -298,7 +291,7 @@ async function act(name, arg, el = null) {
  * (rules/database.rules.json의 rooms/$code/.write 세 번째 절). 그래서 남의 노트북이 만든 방도 이 기기의 공용 화면으로 이어서 연다.
  * 원래 노트북은 그 방에 더 쓸 수 없어 멈춘다. 코드를 만들 수 있는 것은 관리자뿐이므로 관리자만 이 길을 연다.
  */
-async function reopen(code, seenAt = null) {
+async function reopen(code, seenAt) {   // seenAt: 사람이 확인한 그 방의 만든 시각(반드시 넘긴다)
   // 그 방의 세대(만든 시각)를 코드에 함께 적는다. 서버 규칙은 이어받을 때 지금 그 방의 만든 시각이 이 값과 같아야 허락한다(R1).
   // 그사이 방이 지워지고 같은 코드로 남의 새 방이 생겼으면 그 방을 이어받지 않게 하려는 것이다.
   const createdAt = await conn.get(`${P.meta(code)}/createdAt`);
@@ -309,10 +302,12 @@ async function reopen(code, seenAt = null) {
     return false;
   }
   // 물을 때 본 방(seenAt)과 세대가 다르면(물은 뒤 지워지고 같은 코드로 새 방이 생겼으면) 열지 않고 그 줄을 지금 모습으로 고친다(재검수 G-1214-024738)
-  if (typeof seenAt === 'number' && createdAt !== seenAt) {
+  if (createdAt !== seenAt) {
     ui.openAsk = null; ui.openSeen = null;
-    await refreshRoom(code);
-    toast(`${code} 방이 방금 새로 만들어진 방으로 바뀌었습니다. 목록을 보고 다시 골라 주세요`);
+    const got = await refreshRoom(code);                    // 그 줄을 지금 모습으로. 다시 읽기의 결과에 맞춰 알린다(G-1214-034007: 실패인데 "목록을 보고 다시 고르라"고 하던 것)
+    toast(got.kind === 'gone' ? `${code} 방은 이미 지워졌습니다`
+      : got.kind === 'fail' ? `${code} 방이 바뀐 것 같은데 서버를 다시 읽지 못했습니다. 잠시 뒤 "새로 고침"을 눌러 주세요`
+        : `${code} 방이 방금 새로 만들어진 방으로 바뀌었습니다. 목록을 보고 다시 골라 주세요`);
     return false;
   }
   const key = await makeCode({ room: code, roomAt: createdAt });
@@ -406,21 +401,29 @@ function roomsHtml() {
     // 확인할 때 켜져 있다고 본 방(roomSeen.live)은, 확인 줄을 띄워 둔 사이 시간이 지나 화면의 켜짐이 꺼짐으로 바뀌어도 경고를 남긴다(재검수 G-1214-024738의 B2-4).
     //   "지우기"를 누를 때의 비교는 이 경고를 보았다는 전제로 "아직 쓰는 중" 시각의 변화를 넘어가기 때문이다(core/room.js의 sameMark).
     const seenOn = ui.roomAsk === r.code && !!(ui.roomSeen && ui.roomSeen.live);
-    const unsure = ui.roomFresh === false && !r.on;
+    const unsure = ui.roomFresh === false;
     // "지우기"를 눌렀는데 지우지 않았으면 그 까닭부터 알린다(재검수 B2-3, B2-5)
-    const moved = ui.roomChanged === 'moved' ? '<b>방금 이 방의 상태가 바뀌어 지우지 않았습니다.</b> 다른 기기가 이 방을 열었거나 공용 화면이 다시 켜졌을 수 있습니다. 아래는 지금 모습입니다. '
+    const moved = ui.roomChanged === 'moved' ? '<b>방금 이 방의 상태가 바뀌어 지우지 않았습니다.</b> 다른 기기가 이 방을 열었거나, 공용 화면이 다시 켜졌거나, 참가자나 게임 기록이 늘었을 수 있습니다. 아래는 지금 모습입니다. '
       : ui.roomChanged === 'unread' ? '<b>확인 줄을 띄울 때 서버를 읽지 못해 아직 지우지 않았습니다.</b> 아래는 방금 서버에서 읽은 모습입니다. ' : '';
     const warn = moved + (r.on ? '<b>지금 공용 화면이 켜져 있는 방입니다.</b> 지우면 진행 중인 게임이 멈추고 참가자 화면이 닫힙니다. '
       : seenOn ? '<b>조금 전 확인할 때 공용 화면이 켜져 있던 방입니다.</b> 아직 켜져 있다면 지울 때 진행 중인 게임이 멈추고 참가자 화면이 닫힙니다. '
-      : unsure ? '<b>공용 화면이 지금 켜져 있는지 확인하지 못했습니다.</b> 켜져 있다면 지울 때 진행 중인 게임이 멈추고 참가자 화면이 닫힙니다. "다시 확인"을 눌러 주세요. ' : '');
+      : '') + (unsure ? '<b>이 방을 서버에서 다시 읽지 못했습니다.</b> 지금 켜져 있는지, 몇 명이 들어 있는지 모르는 채로 지우지 않도록 "다시 확인"을 눌러 주세요. ' : '');
     const ask = ui.roomAsk === r.code
       ? (ui.roomFresh === null
         ? `<div class="admin-ask"><span>공용 화면이 켜져 있는지 확인하는 중…</span></div>`
+        : ui.roomFresh === false
+          // 서버를 읽지 못했으면 지우기를 묻지 않고 "다시 확인"만 둔다(G-1214-034007 권고: 지우기까지 보이면 무엇을 누를지 헷갈린다. 눌러도 B2-5로 지우지는 않았다)
+          ? `<div class="admin-ask hot"><span>${warn}</span>
+          <div class="row left"><button class="btn small" data-act="cancel">취소</button><button class="btn small" data-act="askRoom" data-arg="${esc(r.code)}" ${ui.busy ? 'disabled' : ''}>다시 확인</button></div></div>`
         : `<div class="admin-ask ${r.on || seenOn || unsure || ui.roomChanged ? 'hot' : ''}"><span>${warn}${esc(r.code)} 방을 지울까요?${lost ? ` ${esc(lost)}도 함께 사라집니다.` : ''} 되돌릴 수 없습니다.</span>
-          <div class="row left"><button class="btn small" data-act="cancel">취소</button>${ui.roomFresh === false ? `<button class="btn small" data-act="askRoom" data-arg="${esc(r.code)}" ${ui.busy ? 'disabled' : ''}>다시 확인</button>` : ''}<button class="btn small danger" data-act="delRoom" data-arg="${esc(r.code)}" ${ui.busy ? 'disabled' : ''}>지우기</button></div></div>`)
+          <div class="row left"><button class="btn small" data-act="cancel">취소</button><button class="btn small danger" data-act="delRoom" data-arg="${esc(r.code)}" ${ui.busy ? 'disabled' : ''}>지우기</button></div></div>`)
       : ui.openAsk === r.code
-        ? `<div class="admin-ask hot"><span><b>지금 공용 화면이 켜져 있는 방${ui.roomFresh === false ? '일 수 있습니다' : '입니다'}.</b> 이 기기에서 열면 그 화면은 이 방에서 멈추고, 참가자는 같은 방 코드로 이 기기의 방에 이어서 들어옵니다.</span>
-          <div class="row left"><button class="btn small" data-act="cancel">취소</button><button class="btn small primary" data-act="open" data-arg="${esc(r.code)}" ${ui.busy ? 'disabled' : ''}>이 기기에서 열기</button></div></div>`
+        ? (ui.roomFresh === false
+          // 서버를 읽지 못했으면 열지 않고 "다시 확인"만(재검수 G-1214-034007의 B2-7)
+          ? `<div class="admin-ask hot"><span><b>이 방을 서버에서 다시 읽지 못했습니다.</b> 지금 누가 쓰고 있는지 모르는 채로 열면 다른 화면을 멈출 수 있어 열지 않았습니다. "다시 확인"을 눌러 주세요.</span>
+          <div class="row left"><button class="btn small" data-act="cancel">취소</button><button class="btn small" data-act="askOpen" data-arg="${esc(r.code)}" ${ui.busy ? 'disabled' : ''}>다시 확인</button></div></div>`
+          : `<div class="admin-ask hot"><span><b>지금 공용 화면이 켜져 있는 방입니다.</b> 이 기기에서 열면 그 화면은 이 방에서 멈추고, 참가자는 같은 방 코드로 이 기기의 방에 이어서 들어옵니다.</span>
+          <div class="row left"><button class="btn small" data-act="cancel">취소</button><button class="btn small primary" data-act="open" data-arg="${esc(r.code)}" ${ui.busy ? 'disabled' : ''}>이 기기에서 열기</button></div></div>`)
         : `<div class="row left">${r.players || r.games ? `<button class="btn small" data-act="view" data-arg="${esc(r.code)}" ${ui.busy ? 'disabled' : ''}>결과 보기</button>` : ''}<button class="btn small" data-act="askOpen" data-arg="${esc(r.code)}" ${ui.busy ? 'disabled' : ''}>이 기기에서 다시 열기</button><button class="btn small danger" data-act="askRoom" data-arg="${esc(r.code)}">지우기</button></div>`;
     return `<div class="admin-room" data-room="${esc(r.code)}"><div class="top"><b class="code">${esc(r.code)}</b>
         <span class="pill ${r.on ? 'ok' : 'quiet'}">${r.on ? `공용 화면 켜짐${r.label ? ` · ${esc(r.label)}` : ''}` : '꺼져 있음'}</span></div>
@@ -493,4 +496,5 @@ app.addEventListener('click', (ev) => {
 });
 
 window.__admin = ui;                                        // 점검용
+window.__adminConn = () => conn;                            // 점검용(크롬 시험이 서버 읽기 실패를 만들 때 쓴다)
 boot();

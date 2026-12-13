@@ -235,6 +235,60 @@ try {
   await admin.waitForSelector('.toast:has-text("GEN01 방을 지웠습니다")');
   assert.deepEqual(rooms().sort(), [room].sort());
   log('방 목록: 방금 이어받은 켜진 방은 경고, 이미 지워진 방은 확인 줄 없이 알림, 새로 생긴 같은 코드의 방은 새로 읽어 물음');
+  // 재검수 G-1214-034007의 B2-6: 같은 방(같은 주인·세대)에 목록을 읽은 뒤 사람이 들어오고 게임이 끝났다. 확인 줄은 지금 수로 묻고,
+  // 확인 줄을 띄운 뒤 또 늘면 누르는 순간 멈추고 다시 묻는다
+  relay.hub.seed('rooms/GROW1', { meta: { hostUid: 'U4', createdAt: Date.now() - 5 * hourMs }, host: { beat: { at: Date.now() - 4 * hourMs, phase: 'lobby', game: '' } },
+    public: doc({ phase: 'lobby', eve: null }) });
+  await admin.click('.admin-rooms button:has-text("새로 고침")');
+  await admin.waitForSelector('.admin-room[data-room="GROW1"]');
+  assert.match((await admin.textContent('.admin-room[data-room="GROW1"]')).replace(/\s+/g, ' '), /참가자 0명/);
+  relay.hub.seed('rooms/GROW1/players', { a: { name: '가' }, b: { name: '나' }, c: { name: '다' }, d: { name: '라' }, e: { name: '마' } });
+  relay.hub.seed('rooms/GROW1/public', doc({ phase: 'lobby', eve: { n: 2, out: {} } }));
+  await admin.click('.admin-room[data-room="GROW1"] button:has-text("지우기")');
+  await admin.waitForSelector('.admin-room[data-room="GROW1"] .admin-ask button.danger');
+  assert.match((await admin.textContent('.admin-room[data-room="GROW1"] .admin-ask')).replace(/\s+/g, ' '), /참가자 명단\(5명\)과 탈락 기록\(게임 2개\)도 함께 사라집니다/, '목록을 읽은 뒤 늘어난 수로 묻는다');
+  relay.hub.seed('rooms/GROW1/players/f', { name: '바' });
+  await admin.click('.admin-room[data-room="GROW1"] .admin-ask button.danger');
+  await admin.waitForSelector('.admin-room[data-room="GROW1"] .admin-ask.hot:has-text("참가자나 게임 기록이 늘었을 수 있습니다")');
+  assert.ok(relay.hub.root.rooms.GROW1, '확인 줄을 띄운 뒤 사람이 늘면 지우지 않는다');
+  assert.match((await admin.textContent('.admin-room[data-room="GROW1"] .admin-ask')).replace(/\s+/g, ' '), /참가자 명단\(6명\)/);
+  // 재검수 G-1214-034007: 서버를 읽지 못하면 "다시 확인"만 보인다(지우기·열기 버튼 없음). 관리자 화면의 서버 연결에 한 번만 읽기 실패를 끼워 넣는다
+  const failOnce = (path) => admin.evaluate((p) => {
+    const c = window.__adminConn(); const get = c.get.bind(c);
+    c.get = (q) => { if (q === p) { c.get = get; return Promise.reject(new Error('시험: 읽기 실패')); } return get(q); };
+  }, path);
+  await admin.click('.admin-room[data-room="GROW1"] button:has-text("취소")');
+  await failOnce('rooms/GROW1');
+  await admin.click('.admin-room[data-room="GROW1"] button:has-text("지우기")');
+  await admin.waitForSelector('.admin-room[data-room="GROW1"] .admin-ask.hot:has-text("이 방을 서버에서 다시 읽지 못했습니다")');
+  assert.equal(await admin.locator('.admin-room[data-room="GROW1"] .admin-ask button.danger').count(), 0, '읽지 못하면 지우기 버튼이 없다');
+  await admin.click('.admin-room[data-room="GROW1"] .admin-ask button:has-text("다시 확인")');
+  await admin.waitForSelector('.admin-room[data-room="GROW1"] .admin-ask button.danger');
+  await admin.click('.admin-room[data-room="GROW1"] button:has-text("취소")');
+  // B2-7: 다시 열기도 읽지 못하면 열지 않고 "다시 확인"만. 켜진 방으로 만들어 두면 다시 확인 뒤에도 바로 넘어가지 않고 한 번 더 묻는다
+  relay.hub.seed('rooms/GROW1/host/beat', { at: Date.now(), phase: 'lobby', game: '' });
+  await failOnce('rooms/GROW1');
+  await admin.click('.admin-room[data-room="GROW1"] button:has-text("이 기기에서 다시 열기")');
+  await admin.waitForSelector('.admin-room[data-room="GROW1"] .admin-ask.hot:has-text("이 방을 서버에서 다시 읽지 못했습니다")');
+  assert.equal(await admin.locator('.admin-room[data-room="GROW1"] button:has-text("이 기기에서 열기")').count(), 0, '읽지 못하면 열기 버튼이 없다');
+  await admin.waitForSelector('.toast', { state: 'detached', timeout: 6000 }).catch(() => {});   // 앞 단계의 알림이 확인 줄을 가리지 않게
+  await shot(admin, '관리자-다시-열기-읽기-실패');
+  await admin.click('.admin-room[data-room="GROW1"] .admin-ask button:has-text("다시 확인")');
+  await admin.waitForSelector('.admin-room[data-room="GROW1"] button:has-text("이 기기에서 열기")');
+  await admin.click('.admin-room[data-room="GROW1"] button:has-text("취소")');
+  // B2-7: 목록에 보이던 방이 첫 클릭 전에 지워지고 같은 코드로 꺼진 새 방이 생겼다. 바로 열지 않고 그 줄만 바꾼 뒤 다시 고르게 한다
+  const codesBefore = Object.keys(relay.hub.root.hostCodes || {}).length;
+  relay.hub.seed('rooms/GROW1', { meta: { hostUid: 'U3', createdAt: Date.now() - hourMs }, host: { beat: { at: Date.now() - 50 * 60e3, phase: 'lobby', game: '' } }, public: doc({ phase: 'lobby', eve: null }) });
+  await admin.click('.admin-room[data-room="GROW1"] button:has-text("이 기기에서 다시 열기")');
+  await admin.waitForSelector('.toast:has-text("GROW1 방이 방금 새로 만들어진 방으로 바뀌었습니다")');
+  assert.match(admin.url(), /admin\.html/, '공용 화면으로 넘어가지 않는다');
+  assert.equal(Object.values(relay.hub.root.hostCodes || {}).filter((c) => c && c.room === 'GROW1').length, 0, '그 방을 이어받을 코드를 만들지 않는다');
+  assert.ok(Object.keys(relay.hub.root.hostCodes || {}).length <= codesBefore);
+  assert.match((await admin.textContent('.admin-room[data-room="GROW1"]')).replace(/\s+/g, ' '), /참가자 0명/, '그 줄은 새 방의 모습');
+  relay.hub.seed('rooms/GROW1', null);
+  await admin.click('.admin-rooms button:has-text("새로 고침")');
+  await admin.waitForFunction(() => !document.querySelector('.admin-room[data-room="GROW1"]'));
+  log('방 목록: 늘어난 참가자·게임 수로 다시 묻기, 읽지 못하면 다시 확인만, 첫 클릭 전에 새 방으로 바뀌면 열지 않음');
   log('방 목록: 오래된 방은 저절로, 꺼진 방은 손으로 지움. 켜져 있는 방은 남음');
 
   // ----- 4. 참가자는 같은 칸에 방 코드를 넣는다 -----
