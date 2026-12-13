@@ -8,6 +8,7 @@ import { createRoom, P, L, GRANT_HINT, readGrant, claimHost } from '../core/room
 import { normalizeCode, SERVER_TS } from '../core/util.js';
 import { morph, esc, attr, timer, startTicker, keepAwake, browserSched, resultHtml, deviceLabel, leftText, BUILD } from './dom.js';
 import { speech, primeSpeech, toggleSpeech, say, sayAll, stopReading, isReading } from './speech.js';
+import { RUN_PREFIX, parseRun, resumeFrom, nextRun, mayForget } from '../core/host-run.js';
 import { VIEWS } from './views.js';
 import { qrSvg } from './qr.js';
 import { cardOf, computeScorecard, cardKey } from '../core/scorecard.js';
@@ -25,14 +26,11 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* 저장이 막힌 브라우저 */ } },
   del(k) { try { localStorage.removeItem(k); } catch { /* 무시 */ } },
 };
-// 방마다 공용 화면이 마지막으로 살아 있던 때를 이 브라우저에 적어 둔다(GPT 재검수 R2). 'gambit.host.run.방코드' = { at, n, until, halt }
-//  - 돌고 있는 동안(서버에 붙어 있을 때만) 1초마다: at = 지금 서버 시각, n = 서버가 받아 준 마지막 기록 번호, until = 사용 기간 끝, halt = null
-//  - 엔진이 멈추면: at = 멈춘 때, halt = 까닭('grant' | 'denied'). 방이 지워졌으면('gone') 지운다.
-// 같은 방을 다시 열 때 이것을 보고 엔진에 멈춘 때를 넘긴다(resumeFrom). 멈춘 기록이 있으면 그때, 멈춘 기록 없이 꺼졌는데
-// 그사이 사용 기간이 끝났으면 마지막으로 살아 있던 때에 일시정지된 것으로 연다. 그래서 15초 전 일시정지를 놓쳤어도
+// 방마다 공용 화면이 마지막으로 살아 있던 때를 이 브라우저에 적어 둔다(GPT 재검수 R2, 3차 ⑤). 무엇을 언제 적고 어떻게 읽는지는
+// core/host-run.js에 있다. 같은 방을 다시 열 때 이것을 보고 엔진에 멈춘 때를 넘긴다(resumeFrom). 멈춘 기록이 있으면 그때, 멈춘 기록 없이
+// 꺼졌는데 그사이 사용 기간이 끝났으면 마지막으로 살아 있던 때에 일시정지된 것으로 연다. 그래서 15초 전 일시정지를 놓쳤어도
 // 지나간 마감이 "재개" 전에 저절로 처리되지 않는다. 방마다 따로 적으므로 다른 방을 열어도 지워지지 않고,
-// 엔진이 시작에 성공한 뒤에야 새 기록으로 덮인다. 방의 공용 화면은 방을 만든 브라우저만 될 수 있으므로(서버 규칙) 늘 이 브라우저에 있다.
-const RUN_PREFIX = 'gambit.host.run.';
+// 엔진이 시작에 성공한 뒤에야 새 기록으로 덮인다. 같은 방을 나중에 연 탭의 기록은 먼저 연 탭이 덮지 않는다.
 const LEGACY_HALT_KEY = 'gambit.host.halt';               // 12.13-1에서 쓰던 한 칸짜리 기록(방 하나만 기억). 읽기만 하고 지운다
 const RUN_KEEP_MS = 30 * 86400000;                       // 이보다 오래된 방의 기록은 지운다
 const PAUSE_BEFORE_MS = 15000;                           // 허락이 끝나기 이만큼 전에 진행 중인 게임을 스스로 일시정지해 저장해 둔다
@@ -167,23 +165,11 @@ function watchEnd() {
 
 /** 이 방의 공용 화면 기록을 읽는다(없거나 깨졌으면 null). 12.13-1의 한 칸짜리 멈춘 기록이 이 방 것이면 그것을 쓴다. */
 function readRun(room) {
-  let rec = null;
-  try { rec = JSON.parse(store.get(RUN_PREFIX + room) || 'null'); } catch { rec = null; }
+  let rec = parseRun(store.get(RUN_PREFIX + room));
   if (!rec) {
     try { const h = JSON.parse(store.get(LEGACY_HALT_KEY) || 'null'); if (h && h.room === room) rec = { at: h.at, n: h.n, until: null, halt: 'grant' }; } catch { /* 깨진 값은 버린다 */ }
   }
   return rec && typeof rec.at === 'number' ? rec : null;
-}
-
-/**
- * 다시 열 때 엔진에 넘길 멈춘 때. 멈춘 기록이 있으면 그때('halt'). 멈춘 기록은 없지만 그 뒤로 사용 기간이 끝났으면
- * (공용 화면이 꺼진 채로 끝남) 마지막으로 살아 있던 때와 사용 기간 끝 가운데 이른 쪽('lost'). 둘 다 아니면 null(새로고침처럼 바로 이어 감).
- */
-function resumeFrom(rec, now) {
-  if (!rec) return null;
-  if (rec.halt) return { at: rec.at, n: rec.n, by: 'halt' };
-  if (typeof rec.until === 'number' && rec.until <= now) return { at: Math.min(rec.at, rec.until), n: rec.n, by: 'lost' };
-  return null;
 }
 
 /** 오래된 방의 기록을 지운다(브라우저에 쌓이지 않게). */
@@ -201,20 +187,24 @@ function pruneRuns() {
 }
 
 /**
- * 이 방의 공용 화면 기록을 적는다. 돌고 있으면 1초마다(watchEnd), 멈추면 바로(render). 서버에 붙어 있지 않은 동안은
- * 살아 있던 때를 늘리지 않는다(끊긴 동안 처리한 것이 없으므로 끊긴 때가 마지막으로 살아 있던 때다).
- * 멈췄으면 말하던 것을 그친다. 방이 지워졌으면 이 방의 기록과 "이어서 열기"를 지운다.
+ * 이 방의 공용 화면 기록을 적는다. 돌고 있으면 1초마다(watchEnd), 멈추면 바로(render). 무엇을 적을지는 core/host-run.js의 nextRun:
+ * 서버에 붙어 있지 않은 동안은 살아 있던 때를 늘리지 않고, 멈춘 뒤에는 멈춘 기록을 한 번만 적고, 같은 방을 나중에 연 탭의 기록은 덮지 않는다.
+ * 멈췄으면 말하던 것을 그친다. 방이 지워졌으면 이 방의 기록과 "이어서 열기"를 한 번 지운다(나중에 연 탭의 기록이면 두고 간다).
  */
+let goneNoted = false;
 function noteRun() {
   if (!engine || !engine.s || engine.yielded || ui.stage !== 'run') return;
   const h = engine.halted;
   if (h) stopReading();
-  if (h && h.reason === 'gone') { store.del(RUN_PREFIX + code); if (store.get('gambit.host.room') === code) store.del('gambit.host.room'); return; }
-  if (!h && !engine.connected) return;
-  const rec = h
-    ? { at: h.at, n: Math.max(h.n, engine.savedN), until: engine.grantUntil, halt: h.reason }
-    : { at: conn.serverNow(), n: engine.savedN, until: engine.grantUntil, halt: null };
-  store.set(RUN_PREFIX + code, JSON.stringify(rec));
+  const prev = readRun(code);
+  if (h && h.reason === 'gone') {
+    if (goneNoted) return;
+    goneNoted = true;
+    if (mayForget(prev, engine.sid)) { store.del(RUN_PREFIX + code); if (store.get('gambit.host.room') === code) store.del('gambit.host.room'); }
+    return;
+  }
+  const rec = nextRun(prev, { sid: engine.sid, halted: h, connected: engine.connected, now: conn.serverNow(), savedN: engine.savedN, until: engine.grantUntil });
+  if (rec) store.set(RUN_PREFIX + code, JSON.stringify(rec));
 }
 
 /** 허락이 얼마나 남았는지. 잠금이 없는 서버(옛 규칙, 잠금 없는 시험 서버)에서는 null. */
@@ -480,7 +470,10 @@ function playControls(view, pub) {
     return `<footer class="controls ask"><p class="ask-text"><b>${esc(info.label)}</b> · 제한시간이 끝난 것처럼 지금 처리합니다. 실행할까요?</p>${btn('취소', 'ui.cancel', {})}${btn('실행', 'game.force', {}, 'danger')}</footer>`;
   }
   const force = !info ? '' : info.confirm ? askBtn(info.label, { key: 'force', label: info.label }) : btn(info.label, 'game.force', {});
-  return `<footer class="controls">${pub.paused ? btn('재개', 'game.resume', {}, 'primary') : btn('일시정지', 'game.pause', {})}${force}${drops.length ? askBtn('참가자 빼기', { key: 'drop' }) : ''}${askBtn('게임 중단', { key: 'abort' }, 'ghost')}</footer>`;
+  const pauseBtn = pub.paused ? btn('재개', 'game.resume', {}, 'primary')
+    : pub.pausing ? '<button class="btn" disabled>멈추는 중…</button>'          // 누른 때보다 먼저 온 입력을 처리하는 0.3초 남짓(재검수 3차 ④)
+    : btn('일시정지', 'game.pause', {});
+  return `<footer class="controls">${pauseBtn}${force}${drops.length ? askBtn('참가자 빼기', { key: 'drop' }) : ''}${askBtn('게임 중단', { key: 'abort' }, 'ghost')}</footer>`;
 }
 /** 누르면 확인 줄을 여는 버튼. */
 const askBtn = (label, ask, cls = '') => `<button class="btn ${cls}" data-ask='${attr(ask)}'>${esc(label)}</button>`;

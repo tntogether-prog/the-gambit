@@ -109,14 +109,18 @@ export class PlayerSession {
   /**
    * 방이 아직 열려 있는지 방 정보를 한 번 읽어 확인한다. 없거나 다른 방이면 'gone', 거절되면 'denied'(허락 끝 시각이 지나
    * 확인하던 중이면 'ended')로 닫는다. 결과: 'open' | 'closed' | 'skip'(오프라인이라 묻지 않음) | 'error'(통신 오류, 넘어감).
-   * 실제 Firebase의 get()은 서버에 닿지 못하면 기기에 남은 값을 줄 수 있어서 오프라인일 때는 묻지 않는다.
+   * 실제 Firebase의 get()은 서버에 닿지 못하면 기기에 남은 값을 줄 수 있어서 오프라인일 때는 묻지 않고, 읽는 사이 연결이 바뀐 답도 버린다('skip').
    */
   async verify() {
     if (this.closed) return 'closed';
     if (!this.online) return 'skip';
+    const conn = this.connKey;                       // 이 연결에서 물은 것인지 확인하려고(재검수 3차 R4 메모)
     try {
       const meta = await this.conn.get(P.meta(this.code));
       if (this.closed) return 'closed';
+      // 읽는 사이 연결이 끊겼거나 다시 붙었으면 그 답은 기기에 남은 값일 수 있어 믿지 않는다. 확인하지 못한 것으로 두면
+      // 끝 시각이 지났다는 표시(endPending)도 그대로 남아, 다시 붙을 때 확인한다.
+      if (!this.online || this.connKey !== conn) return 'skip';
       if (this.isOtherRoom(meta)) { this.close('gone'); return 'closed'; }
       this.endPending = false;                       // 방 정보는 공용 화면의 허락이 살아 있을 때만 읽힌다: 허락이 이어졌다
       return 'open';
