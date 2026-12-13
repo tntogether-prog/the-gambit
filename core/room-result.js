@@ -25,15 +25,19 @@ export function resultOf(snapNode) {
   if (!s || typeof s !== 'object' || !s.roster || typeof s.roster !== 'object') return null;
   const seatOf = (r) => (r && typeof r.seat === 'number' ? r.seat : 0);
   const active = Object.entries(s.roster).filter(([, r]) => r && !r.gone).sort((a, b) => seatOf(a[1]) - seatOf(b[1])).map(([id]) => id);
-  const eve = s.eve && typeof s.eve === 'object' && Array.isArray(s.eve.log) && s.eve.out && typeof s.eve.out === 'object' ? s.eve : null;
-  const alive = eve ? active.filter((id) => !eve.out[id]) : active;
   const base = {
     names: active.map((id) => String(s.roster[id].name || '?')),
     phase: typeof s.phase === 'string' ? s.phase : null,
     n: typeof s.n === 'number' ? s.n : null,
   };
+  // 탈락 기록을 켜지 않았거나(eve 없음) 끝난 게임이 없으면 스코어카드가 없을 뿐 깨진 것이 아니다
+  const eve = s.eve && typeof s.eve === 'object' ? s.eve : null;
   if (!eve || !(eve.games > 0)) return { ...base, card: null, broken: false };
-  if (!eveOk(eve)) return { ...base, card: null, broken: true };
+  // 끝난 게임이 있다고 적혀 있는데 log·out이 통째로 없거나, 게임 줄 수가 적힌 게임 수와 다르면 깨진 기록이다
+  // (재검수 G-1214-024738: 예전에는 log나 out이 통째로 없으면 "탈락 기록을 켜지 않았다"로, log가 비면 빈 스코어카드로 보였다).
+  // 엔진은 게임이 끝날 때마다 games를 하나 올리고 게임 줄을 하나 남기므로(core/engine.js의 recordResult) 둘은 늘 같다.
+  if (!eveOk(eve) || eve.log.filter((e) => e.k === 'game').length !== eve.games) return { ...base, card: null, broken: true };
+  const alive = active.filter((id) => !eve.out[id]);
   try {
     return { ...base, card: cardOf(eve, s.roster, alive), broken: false };
   } catch {
@@ -46,6 +50,8 @@ const isIds = (a) => Array.isArray(a) && a.every((id) => typeof id === 'string')
 /**
  * 탈락 기록이 cardOf·computeScorecard가 읽을 수 있는 모양인지. 엔진이 쓰는 모양(core/engine.js의 eve.log.push 두 곳)과 같다.
  *   게임 줄: { k: 'game', n, id, name, at, players: [uid], ranks: [{ r, ids: [uid] }], out: [uid], alive? }
+ *     ranks의 r은 순위 숫자이거나, 순위가 없는 사람(네모 세기 미통과, 여럿이 하는 게임에서 내지 않음·그만둠)이면 null이다
+ *     (엔진이 결과의 unranked를 r: null로 남긴다). 12.14-8은 null을 깨진 것으로 보는 실수가 있어 그런 저녁이 "기록 불완전"으로 보였다.
  *   손으로 고친 줄: { k: 'out' | 'in', uid, n, at }
  *   out(지금 탈락한 사람): { uid: { at, n?, by? } }
  */
@@ -56,7 +62,7 @@ export function eveOk(eve) {
     if (!e || typeof e !== 'object') return false;
     if (e.k === 'game') {
       return isIds(e.players) && isIds(e.out) &&
-        Array.isArray(e.ranks) && e.ranks.every((r) => r && typeof r === 'object' && typeof r.r === 'number' && isIds(r.ids));
+        Array.isArray(e.ranks) && e.ranks.every((r) => r && typeof r === 'object' && (typeof r.r === 'number' || r.r === null) && isIds(r.ids));
     }
     if (e.k === 'out' || e.k === 'in') return typeof e.uid === 'string';
     return false;

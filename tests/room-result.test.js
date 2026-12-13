@@ -97,4 +97,30 @@ test('결과 보기(검수 R2): 탈락 기록이 깨진 방은 예외 없이 "�
   const none = resultOf(snap({ at: 1, games: 0, out: {}, log: [] }));
   assert.equal(none.card, null);
   assert.equal(none.broken, false);
+  assert.equal(resultOf(snap(undefined)).broken, false, '탈락 기록을 켜지 않은 방');
+
+  // 재검수 G-1214-024738: 끝난 게임이 있다고 적혀 있는데 기록이 통째로 없거나 게임 줄 수가 모자라면 깨진 기록이다
+  const missing = [
+    ['게임 줄 목록(log)이 통째로 없음', { at: 1, games: 1, out: {} }],
+    ['탈락한 사람 목록(out)이 통째로 없음', { at: 1, games: 1, log: [good] }],
+    ['게임 수는 1인데 줄이 비었음', { at: 1, games: 1, out: {}, log: [] }],
+    ['게임 수는 2인데 게임 줄이 하나', { at: 1, games: 2, out: {}, log: [good] }],
+  ];
+  for (const [title, eve] of missing) {
+    const got = resultOf(snap(eve));
+    assert.equal(got.card, null, title);
+    assert.equal(got.broken, true, title);
+    assert.deepEqual(got.names, ['가', '나'], `${title}: 명단은 보인다`);
+  }
+});
+
+test('결과 보기: 순위가 없는 사람(네모 세기 미통과, 내지 않음·그만둠)이 있는 게임도 스코어카드가 나온다', () => {
+  // 엔진은 결과의 unranked를 r: null로 남긴다(core/engine.js의 recordResult). 12.14-8은 이것을 깨진 기록으로 잘못 보았다
+  const roster = { a: { name: '가', seat: 0 }, b: { name: '나', seat: 1 }, c: { name: '다', seat: 2 } };
+  const square = { k: 'game', n: 1, id: 'square-count', name: '네모 세기', at: 10, players: ['a', 'b', 'c'],
+    ranks: [{ r: 1, ids: ['a'] }, { r: 2, ids: ['b'] }, { r: null, ids: ['c'], l: '미통과 (정답 0회)' }], out: [], alive: 3 };
+  const got = resultOf({ v: 1, j: JSON.stringify({ phase: 'lobby', n: 5, roster, eve: { at: 1, games: 1, out: {}, log: [square] } }) });
+  assert.equal(got.broken, false);
+  assert.ok(got.card);
+  assert.doesNotThrow(() => computeScorecard(got.card));
 });

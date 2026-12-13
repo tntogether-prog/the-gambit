@@ -235,9 +235,23 @@ test('손으로 지우기(B2-3): 켜진 방이라는 경고를 보고 누르면 
   assert.ok(sameMark(seen, markOf(w.hub.root.rooms.HOT01)), '표시 시각만 바뀐 것은 같은 방으로 본다');
   assert.deepEqual(await w.run(dropRoomIfSame(w.admin, 'HOT01', seen, markOf)), { done: true, gone: false });
   assert.deepEqual(await w.run(dropRoomIfSame(w.admin, 'HOT01', seen, markOf)), { done: true, gone: true }, '이미 없다');
-  // 확인 줄을 띄울 때 서버를 읽지 못했으면(seen = null, "확인하지 못했습니다" 경고) 비교 없이 지운다
-  w.hub.seed('rooms', { UNSUR: oldRoom('H1') });
-  assert.equal((await w.run(dropRoomIfSame(w.admin, 'UNSUR', null, markOf))).done, true);
+});
+
+test('손으로 지우기(재검수 B2-5): 비교할 기준이 없으면(확인 줄을 띄울 때 서버를 못 읽었거나 방이 없었음) 그사이 생긴 방을 지우지 않고 지금 모습을 돌려준다', async () => {
+  const w = await world();
+  const now = () => w.admin.serverNow();
+  const markOf = (room) => roomMark('REUSE', room, {}, now(), LIVE);
+  // 확인 줄을 띄울 때는 서버에 그 방이 없었다(기준 없음). 누르기 전에 다른 기기가 같은 코드로 새 방을 만든다
+  w.hub.seed('rooms', { REUSE: { meta: { hostUid: 'H2', createdAt: NOW }, host: { lock: { sid: 'fresh', at: NOW } } } });
+  const r = await w.run(dropRoomIfSame(w.admin, 'REUSE', null, markOf));
+  assert.equal(r.done, false, '본 적 없는 방은 지우지 않는다');
+  assert.ok(w.hub.root.rooms.REUSE, '새 방이 그대로 있다');
+  assert.equal(r.mark.hostUid, 'H2', '지금 모습을 돌려준다(관리자 화면이 이걸로 확인 줄을 다시 띄운다)');
+  assert.equal(r.info.createdAt, NOW);
+  // 돌려받은 모습을 보고 한 번 더 누르면 그 모습과 비교해 지운다
+  assert.deepEqual(await w.run(dropRoomIfSame(w.admin, 'REUSE', r.mark, markOf)), { done: true, gone: false });
+  // 기준이 없어도 방이 이미 없으면 그대로 끝낸다
+  assert.deepEqual(await w.run(dropRoomIfSame(w.admin, 'REUSE', null, markOf)), { done: true, gone: true });
 });
 
 test('손으로 지우기(B2-3): 비교하는 바로 그 순간 끼어든 쓰기도 놓치지 않는다(트랜잭션)', async () => {
