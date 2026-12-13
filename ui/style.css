@@ -981,6 +981,8 @@ body.host .eve-log .ranks { display: block; columns: 2; column-gap: .6em; } body
 .sc-grid .rh.main { color: var(--mint); } .sc-grid .rh.prison { color: var(--amber); } .sc-grid .rh.death { color: var(--red); }
 .sc-grid .ch { background: var(--panel2); font-weight: 800; text-align: center; font-size: .9em; }
 .sc-grid .ch small { color: var(--dim); font-weight: 600; font-size: .8em; margin-left: .3em; }
+/* 두 줄로 나눌 때 라운드가 적은 아래 줄은 표 너비를 줄여 라운드 칸 너비를 위 줄과 맞춘다(S1, --fill = 이 줄 라운드 수 / 위 줄 라운드 수) */
+.sc-grid { width: calc(6.2em + (100% - 6.2em) * var(--fill, 1)); }
 /* 라운드가 많아 두 줄로 나눌 때는 글자를 줄이고 1·2·3위를 한 줄에 */
 .sc-grid.small > div { font-size: .7em; padding: .3em .45em; } .sc-grid.small .sc-g { margin-bottom: .1em; }
 .sc-grid.small .sc-final .win { font-size: 1.9em; } .sc-grid.small .sc-final .trophy { font-size: 1.6em; } .sc-grid.small .sc-final .vs { font-size: 1em; }
@@ -1049,6 +1051,8 @@ body.host .sc-body:has(.sc-grid.small) { gap: .4em; padding-top: .5em; padding-b
 .sc-ptab th { background: var(--panel2); color: var(--dim); font-weight: 700; }
 .sc-ptab .who { text-align: left; } .sc-ptab td.who { font-weight: 700; }
 .sc-ptab td.pl { color: var(--amber); font-weight: 800; }
+/* 저녁 도중(우승자 없음)에 살아 있는 사람은 순위 대신 "생존"(C6) */
+.sc-ptab td.pl .live { color: var(--mint); font-weight: 700; font-size: .85em; }
 .sc-ptab .c { display: inline-flex; align-items: center; gap: .25em; }
 .sc-ptab .x { color: var(--red); font-weight: 800; }
 .sc .d { color: var(--dim); }
@@ -1099,6 +1103,10 @@ body.phone .sc-awards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .
 body.phone .sc-aw { padding: .4em .55em; } body.phone .sc-aw .n { font-size: 1.05em; } body.phone .sc-aw .w { display: none; }
 body.phone .sc-ptab { font-size: .7em; } body.phone .sc-ptab th, body.phone .sc-ptab td { padding: .28em .22em; }
 body.phone .sc-ptab.tight th, body.phone .sc-ptab.tight td { padding: .26em .12em; }
+/* 가로로 크게 보기의 표는 폰용 축소(.7em)를 받지 않는다(ChatGPT 화면 검수 S3). 위의 body.phone 규칙이 더 구체적이라
+   .sc-wide .sc-ptab의 1em을 이겨서, 크게 보려고 연 표가 오히려 0.7배로 작아졌다. 같은 구체성 이상으로 뒤에 다시 쓴다. */
+body.phone .sc-wide .sc-ptab { font-size: 1em; }
+body.phone .sc-wide .sc-ptab th, body.phone .sc-wide .sc-ptab td, body.phone .sc-wide .sc-ptab.tight th, body.phone .sc-wide .sc-ptab.tight td { padding: .25em .35em; }
 body.phone .sc-foot { padding: .5em .7em; }
 /* 대기실의 "오늘 결과 보기"(명단 제목 옆, "탈락 기록 끝내기" 앞)와 폰 대기실의 "오늘의 스코어카드 보기" */
 .roster-head .sc-open + .btn { margin-left: 0; }

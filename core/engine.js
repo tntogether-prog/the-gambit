@@ -59,7 +59,7 @@ export class HostEngine {
     this.retryMs = 0;
     this.cancelRetry = null;
     this.grantUntil = null;                   // 공용 화면 허락이 끝나는 서버 시각. 폰에 알려 그때 "방이 닫혔습니다"를 띄우게 한다(잠금이 없으면 null)
-    this.pauseReq = null;                     // 일시정지를 누른 때 { at, by }. 그보다 이른 입력·마감을 먼저 처리한 뒤 멈춘다(R1)
+    // 일시정지를 누른 때는 상태(s.pauseReq = { at, by })에 둔다. 기록에 함께 저장되므로 멈추기 전에 공용 화면을 새로 열어도 잃지 않는다(재검수 3차 ④)
     this.inflight = null;                     // 지금 보내는 중인 기록 { n, pubText, priv, done }. 한 번에 하나만 보낸다(R3)
   }
 
@@ -131,7 +131,6 @@ export class HostEngine {
     this.halted = { reason, at, n: this.savedN };
     if (this.cancelWake) { this.cancelWake(); this.cancelWake = null; }
     if (this.cancelRetry) { this.cancelRetry(); this.cancelRetry = null; }
-    this.pauseReq = null;
     for (const off of this.unsubs) off();             // 명단·입력함도 더 듣지 않는다(멈춘 뒤 화면 속 상태가 바뀌지 않게, R5)
     this.unsubs = [];
     this.log('공용 화면을 멈춤', reason);
@@ -214,21 +213,21 @@ export class HostEngine {
 
   logic() { return this.s.game ? this.games.get(this.s.game.id) : null; }
 
-  /** 다음에 처리할 마감. 일시정지 중에는 멈춘 시각보다 이른 마감만(멈추기 전에 이미 지난 마감이다). */
+  /** 다음에 처리할 마감. 일시정지 중에는 멈춘 시각까지의 마감만(멈추기 전에 이미 지난 마감이다. 멈춘 시각과 같은 마감도 멈추기 전에 처리한다: 같은 시각이면 마감, 입력, 일시정지 순서, QUESTIONS 45-버). */
   nextTimer() {
     const s = this.s;
     if (s.phase !== 'play' || !s.game) return null;
     const cut = s.paused ? s.paused.at : Infinity;
     let best = null;
-    for (const t of this.logic().timers(s.game.st) || []) if (t.at < cut && (!best || t.at < best.at)) best = t;
+    for (const t of this.logic().timers(s.game.st) || []) if (t.at <= cut && (!best || t.at < best.at)) best = t;
     return best;
   }
 
   /** 아직 적용하지 않은 일시정지. 게임이 그사이 끝났거나 이미 멈춰 있으면 버린다. */
   pendingPause() {
     const s = this.s;
-    if (this.pauseReq && (s.phase !== 'play' || !s.game || s.paused)) this.pauseReq = null;
-    return this.pauseReq;
+    if (s.pauseReq && (s.phase !== 'play' || !s.game || s.paused)) { s.pauseReq = null; this.dirty = true; }
+    return s.pauseReq || null;
   }
 
   needsOrder() {
@@ -275,11 +274,14 @@ export class HostEngine {
     this.scheduleWake();
   }
 
-  /** 일시정지를 적용한다. 누른 시각에 멈춘 것으로 친다(재개하면 그 뒤로 지난 시간만큼 마감이 밀린다). */
+  /**
+   * 일시정지를 적용한다. 누른 시각에 멈춘 것으로 친다(재개하면 그 뒤로 지난 시간만큼 마감이 밀린다).
+   * 게임 시계(s.lastAt)는 여기서 누른 시각으로 당기지 않는다. 누른 시각보다 이른 입력이 이 뒤에 늦게 도착해도
+   * 그 입력이 서버에 들어온 시각 그대로 판정하기 위해서다(재검수 3차 ①: 마감 0.09초 전의 정답이 누른 시각으로 밀려 시간 초과가 되던 것).
+   */
   applyPause(pz) {
     const s = this.s;
-    this.pauseReq = null;
-    s.lastAt = Math.max(s.lastAt, pz.at);
+    s.pauseReq = null;
     s.paused = { at: pz.at, ...(pz.by === 'grant' ? { by: 'grant' } : {}) };   // by: 'grant'는 허락이 끝나기 직전에 공용 화면이 스스로 멈춘 것
     this.note({ k: 'pause', now: pz.at });
     this.dirty = true;
@@ -309,7 +311,10 @@ export class HostEngine {
     this.dirty = true;
     if (this.recent.has(e.key)) return;                             // 재전송된 같은 입력
     this.remember(e.key);
-    const now = Math.max(e.at, s.lastAt);
+    // 게임 시계는 뒤로 가지 않는다(s.lastAt). 다만 일시정지 중에는 멈춘 시각에서 더 나아가지 않는다. 멈춘 뒤에 누른 입력(거절됨)이
+    // 시계를 밀어 두면, 멈추기 전에 누르고 늦게 도착한 입력이 그 밀린 시각으로 판정되기 때문이다(재검수 3차 ①).
+    const cut = s.phase === 'play' && s.paused ? s.paused.at : Infinity;
+    const now = Math.max(Math.min(e.at, cut), s.lastAt);
     s.lastAt = now;
     if (!s.roster[e.uid]) return;                                   // 명단에 없는 사람의 입력은 버린다
     let payload = null;
@@ -371,7 +376,7 @@ export class HostEngine {
     const g = s.game;
     if (s.phase !== 'play' || !g) return fail('진행 중인 게임이 없습니다');
     if (!payload || payload.gid !== g.gid) return fail('지난 게임의 입력입니다');
-    if (s.paused && !(typeof ctx.at === 'number' && ctx.at < s.paused.at)) return fail('일시정지 중입니다');   // 멈춘 시각보다 이른 입력은 늦게 왔을 뿐이다(R1)
+    if (pausedAt(s, ctx.at)) return fail('일시정지 중입니다');
     if (uid !== HOST && !g.players.includes(uid)) return fail('이 게임의 참가자가 아닙니다');
     const draft = clone(g.st);
     const result = this.logic().applyAction(draft, uid, payload.a || {}, ctx);
@@ -451,7 +456,10 @@ export class HostEngine {
     if (this.halted) return fail('공용 화면 사용 기간이 끝나 진행을 멈췄습니다');
     const s = this.s;
     const now = Math.max(this.conn.serverNow(), s.lastAt);
-    s.lastAt = now;
+    // 일시정지를 누를 때와 멈춰 있는 동안에는 게임 시계(s.lastAt)를 지금으로 당기지 않는다. 누르기 전에 서버에 들어온 입력이
+    // 늦게 도착해도 들어온 시각 그대로 판정하기 위해서다(재검수 3차 ①). 재개는 시계를 지금으로 옮긴다.
+    const frozen = s.phase === 'play' && (type === 'game.pause' || (s.paused && type !== 'game.resume'));
+    if (!frozen) s.lastAt = now;
     let result;
     try { result = this.hostCommand(type, payload, { now }) || ok(); } catch (err) { result = this.crash(err); }
     this.dirty = true;
@@ -565,7 +573,7 @@ export class HostEngine {
       }
       case 'game.pause':                                  // 바로 멈추지 않고 누른 시각을 적어 둔다. pump가 그보다 이른 입력·마감을 먼저 처리한 뒤 멈춘다(R1)
         if (s.phase !== 'play' || s.paused || this.pendingPause()) return fail('진행 중일 때만 멈출 수 있습니다');
-        this.pauseReq = { at: ctx.now, by: p.by === 'grant' ? 'grant' : null };
+        s.pauseReq = { at: ctx.now, by: p.by === 'grant' ? 'grant' : null };
         return ok();
       case 'game.resume': {
         if (s.phase !== 'play' || !s.paused) return fail(this.pendingPause() ? '아직 멈추는 중입니다' : '멈춰 있지 않습니다');
@@ -573,6 +581,8 @@ export class HostEngine {
         const draft = clone(s.game.st);
         this.logic().shiftTime(draft, gap);
         this.note({ k: 'shift', ms: gap, now: ctx.now });
+        // 멈춰 있던 구간을 게임에 남긴다(기록에 저장됨). 그 구간에 서버에 들어온 입력은 재개 뒤에 늦게 도착해도 거절한다(재검수 3차 ②).
+        s.game.pauses = [...(s.game.pauses || []), { a: s.paused.at, b: ctx.now }].slice(-PAUSE_KEEP);
         s.game.st = draft; s.paused = null;
         return ok();
       }
@@ -634,6 +644,7 @@ export class HostEngine {
     const order = s.check && s.check.order;
     return {
       phase: s.phase, code: s.code, paused: !!s.paused, pausedAt: s.paused ? s.paused.at : null, pausedBy: s.paused && s.paused.by ? s.paused.by : null, sensed: !!s.sensed,
+      pausing: !!(s.pauseReq && s.phase === 'play' && !s.paused),   // 일시정지를 눌렀고 먼저 온 입력을 처리하는 중(공용 화면이 "멈추는 중…"으로 보여 준다)
       until: this.grantUntil,                       // 공용 화면 허락이 끝나는 서버 시각. 폰은 이때 "방이 닫혔습니다"를 띄운다(잠금이 없으면 null)
       roster: this.activeIds().map((id) => ({ id, name: s.roster[id].name, ready: !!s.roster[id].ready, ...(s.eve && s.eve.out[id] ? { out: 1 } : {}) })),
       // 탈락 기록: 폰에는 몇 번째 게임까지 했는지와 누가 어느 게임에서 탈락했는지만 보낸다(순위가 담긴 전체 기록은 공용 화면만 가진다).
@@ -744,13 +755,28 @@ export function problemWith(meta, count) {
   return null;
 }
 
+/** 게임마다 남겨 두는 지난 일시정지 구간의 수. 이보다 오래된 구간에 들어온 입력이 이제 와서 도착할 일은 없다. */
+const PAUSE_KEEP = 8;
+
+/**
+ * 서버 시각 at에 들어온 게임 입력이 일시정지 중에 들어온 것인가. 지금 멈춰 있으면 멈춘 시각보다 늦은 입력, 이미 재개했으면
+ * 지난 일시정지 구간(멈춘 시각 a보다 늦고 재개한 시각 b보다 이른) 안의 입력이다. 멈춘 시각과 같은 입력은 받는다(같은 시각이면
+ * 입력이 일시정지보다 먼저, QUESTIONS 45-버). 재개한 시각과 같은 입력도 받는다(재개는 누른 시각부터 흐름). 시각을 모르는 입력
+ * (공용 화면의 "대신 진행" 등)은 지금 멈춰 있을 때만 일시정지 중으로 본다. 도착 순서와 상관없이 같은 답을 낸다(재검수 3차 ②·③).
+ */
+function pausedAt(s, at) {
+  if (typeof at !== 'number') return !!s.paused;
+  if (s.paused && at > s.paused.at) return true;
+  return ((s.game && s.game.pauses) || []).some((z) => at > z.a && at < z.b);
+}
+
 function freshState(code, salt) {
   return {
     ver: 1, code, n: 0, phase: 'lobby',
     roster: {}, joinSeq: 0,
     check: null, setup: null, rules: null, game: null, result: null, paused: null,
     eve: null,                                           // 탈락 기록(켜기 전에는 null)
-    acks: {}, recent: [], lastAt: 0, lastError: null,
+    acks: {}, recent: [], lastAt: 0, lastError: null, pauseReq: null,
     rng: seedFrom(code + ':' + salt),
   };
 }
