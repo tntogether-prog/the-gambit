@@ -6,7 +6,7 @@
 
 import { CONFIG } from '../config.js';
 import { connect, transportName } from '../core/transport.js';
-import { L, P, isDenied, roomInfo, hostState, staleRooms } from '../core/room.js';
+import { L, P, isDenied, roomInfo, hostState, roomLive, roomStale, staleRooms, sweepRooms, dropEndedGrant, dropOldCode } from '../core/room.js';
 import { SERVER_TS, randomCode } from '../core/util.js';
 import { morph, esc, leftText, inAppBrowser, BUILD } from './dom.js';
 import { qrSvg } from './qr.js';
@@ -66,8 +66,7 @@ async function enter(me) {
   conn.onValue(L.codes, (v) => { noteUsed(v || {}); ui.codes = v || {}; tidy(); render(); }, (err) => { fail(err); render(); });
   conn.onValue(L.hosts, (v) => {
     const first = ui.hosts === null;
-    ui.hosts = v || {};
-    if (Array.isArray(ui.rooms)) for (const r of ui.rooms) Object.assign(r, hostState(r.code, r.hostUid, ui.hosts));   // 켜짐·꺼짐 표시는 실시간으로 맞춘다
+    ui.hosts = v || {};                                     // 방 목록의 켜짐·꺼짐은 그릴 때마다 이것과 지금 시각으로 다시 구한다(roomLive)
     tidy();
     if (first) loadRooms();                                 // 방마다 공용 화면이 켜져 있는지 알아야 오래된 방을 가릴 수 있으므로, 허락 기록을 받은 뒤에 방 목록을 읽는다
     render();
@@ -103,19 +102,28 @@ function liveHosts() {
     .sort((a, b) => (b.at || 0) - (a.at || 0));
 }
 
-/** 끝난 것을 치운다: 시간이 지난 허락 기록, 그리고 살아 있는 허락이 쓰고 있지 않은 지난 코드. */
-function tidy() {
-  if (ui.stage !== 'run' || !ui.codes || !ui.hosts) return;
-  const t = now();
-  const map = {};
-  const inUse = new Set();
-  for (const [uid, g] of Object.entries(ui.hosts)) {
-    if (g && typeof g.until === 'number' && g.until > t) { if (typeof g.code === 'string') inUse.add(g.code); } else map[L.host(uid)] = null;
-  }
-  for (const [code, rec] of Object.entries(ui.codes)) {
-    if (!inUse.has(code) && (!rec || typeof rec.exp !== 'number' || rec.exp <= t)) map[L.code(code)] = null;
-  }
-  if (Object.keys(map).length) conn.update(map).catch(() => {});
+/**
+ * 끝난 것을 치운다: 시간이 지난 허락 기록, 그리고 살아 있는 허락이 쓰고 있지 않은 지난 코드.
+ * 받아 둔 목록(ui.hosts, ui.codes)으로 고르기만 하고, 지울 때는 하나씩 트랜잭션으로 서버의 지금 값을 다시 본다(core/room.js의 dropEndedGrant, dropOldCode).
+ * 고른 뒤 지우기 전에 같은 기기가 새로 허락받으면 그 새 기록을 지우지 않으려는 것이다(ChatGPT 검수 B4). 지난 코드는 끝난 지 2분이 지나야 지운다.
+ * 목록이 바뀔 때마다 불리므로, 앞의 정리가 끝나기 전에는 새로 시작하지 않는다.
+ */
+let tidying = false;
+async function tidy() {
+  if (tidying || ui.stage !== 'run' || !ui.codes || !ui.hosts) return;
+  tidying = true;
+  try {
+    const t = now();
+    const grace = CONFIG.lock.codeGraceMs || 120000;
+    const live = (g) => !!g && typeof g.until === 'number' && g.until > now();
+    const inUse = (code) => Object.values(ui.hosts || {}).some((g) => live(g) && g.code === code);   // 지울 때의 최신 목록으로 다시 본다
+    const jobs = [];
+    for (const [uid, g] of Object.entries(ui.hosts)) if (!live(g)) jobs.push(dropEndedGrant(conn, uid, now));
+    for (const [code, rec] of Object.entries(ui.codes)) {
+      if (!inUse(code) && (!rec || typeof rec.exp !== 'number' || rec.exp <= t - grace)) jobs.push(dropOldCode(conn, code, now, inUse, grace));
+    }
+    await Promise.allSettled(jobs);                         // 정리는 실패해도 해가 없다. 다음 정리 때 다시 한다
+  } finally { tidying = false; }
 }
 
 /**
@@ -128,15 +136,19 @@ async function loadRooms() {
   ui.loadingRooms = true; render();
   try {
     const all = (await conn.get(P.rooms)) || {};
-    const list = Object.entries(all).map(([code, room]) => roomInfo(code, room, ui.hosts));
+    const list = Object.entries(all).map(([code, room]) => roomInfo(code, room));
     ui.rooms = list; ui.roomsAt = now();
-    const stale = staleRooms(list, now(), CONFIG.room.keepMs);
+    const { keepMs, liveMs } = CONFIG.room;
+    const stale = staleRooms(list, ui.hosts, now(), keepMs, liveMs);   // 받아 둔 목록으로 고르고
     if (stale.length) {
-      await conn.update(Object.fromEntries(stale.map((code) => [P.room(code), null])));
-      ui.rooms = list.filter((r) => !stale.includes(r.code));
-      if (stale.includes(ui.roomAsk)) ui.roomAsk = null;
-      ui.swept = { n: stale.length, at: now() };
-      toast(`오래된 방 ${stale.length}개를 지웠습니다`);
+      // 지울 때는 방마다 서버의 지금 값으로 다시 판단한다. 그사이 다시 쓰인 방은 남는다(검수 B1). 허락 기록과 시각도 그 순간의 것을 쓴다
+      const gone = await sweepRooms(conn, stale, (info) => roomStale(info, ui.hosts, now(), keepMs, liveMs));
+      ui.rooms = ui.rooms.filter((r) => !gone.includes(r.code));
+      if (gone.includes(ui.roomAsk)) ui.roomAsk = null;
+      if (gone.length) {
+        ui.swept = { n: gone.length, at: now() };
+        toast(`오래된 방 ${gone.length}개를 지웠습니다`);
+      }
     }
   } catch (err) {
     if (isDenied(err)) ui.rooms = 'denied'; else fail(err);
@@ -221,7 +233,9 @@ function roomsHtml() {
     return `<div class="panel admin-rooms">${head}<p class="keep">방 목록은 Firebase 콘솔에 새 서버 규칙을 게시한 뒤에 보입니다(안내: docs/FIREBASE_SETUP.md 6절).</p></div>`;
   }
   if (!Array.isArray(ui.rooms)) return `<div class="panel admin-rooms">${head}<p class="hint">불러오는 중…</p></div>`;
-  const list = ui.rooms.slice().sort((a, b) => (b.on - a.on) || ((b.last || 0) - (a.last || 0)));
+  const t = now();
+  const list = ui.rooms.map((r) => ({ ...r, on: roomLive(r, ui.hosts, t, CONFIG.room.liveMs), label: hostState(r.code, r.hostUid, ui.hosts).label }))
+    .sort((a, b) => (b.on - a.on) || ((b.last || 0) - (a.last || 0)));
   const rows = list.map((r) => {
     const what = [r.phase ? PHASE[r.phase] || r.phase : '상태 모름', r.phase === 'play' || r.phase === 'rules' || r.phase === 'result' ? r.game : '', `참가자 ${r.players}명`, r.games ? `탈락 기록 게임 ${r.games}개` : ''].filter(Boolean).join(' · ');
     const end = r.on ? '공용 화면이 켜져 있어 지우지 않음'

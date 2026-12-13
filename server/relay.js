@@ -48,6 +48,7 @@ export function startRelay({ port = 8080, host = '0.0.0.0', quiet = false, files
     switch (m.op) {
       case 'get': return { value: hub.get(cid, m.path) };
       case 'write': hub.write(cid, m.ops); return {};
+      case 'cas': return hub.cas(cid, m.path, m.expect, m.value);   // 비교 후 쓰기(트랜잭션). 관리자 화면의 오래된 방 정리가 쓴다
       case 'sub': hub.subscribe(cid, m.id, m.path, m.kind, (ev) => push(cid, { sub: m.id, ...ev })); return {};
       case 'unsub': hub.unsubscribe(cid, m.id); return {};
       case 'ondisc': hub.onDisconnect(cid, m.path, m.value); return {};
