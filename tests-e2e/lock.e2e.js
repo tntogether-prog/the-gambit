@@ -202,7 +202,39 @@ try {
   await admin.waitForSelector('.toast:has-text("RECNT 방을 지웠습니다")');
   assert.deepEqual(rooms().sort(), [room, 'WEEK6'].sort(), '손으로 지운 방이 서버에서 사라진다');
   assert.equal(await admin.locator('.admin-room').count(), 2);
-  relay.hub.seed('rooms/WEEK6', null);   // 뒤의 단계가 방 개수를 세지 않도록 치운다
+  // 재검수 G-1214-024738의 B2-4: 목록을 읽은 뒤 다른 기기(U7)가 WEEK6을 이어받았다. "아직 쓰는 중" 표시는 아직 없고, U7의 허락 기록에만 "이 방을 켜 둠"이 적혀 있다.
+  // 목록은 옛 주인(U8)으로 계산해 "꺼져 있음"이다. 지우기를 누르면 다시 읽은 주인으로 그 줄을 고쳐 켜짐 경고를 띄워야 한다(고치기 전에는 경고 없이 지웠다)
+  relay.hub.seed('hosts/U7', { code: 'TAKE77', until: Date.now() + hourMs, at: Date.now(), label: '태블릿', on: true, room: 'WEEK6' });
+  relay.hub.seed('rooms/WEEK6/meta/hostUid', 'U7');
+  assert.match((await admin.textContent('.admin-room[data-room="WEEK6"]')).replace(/\s+/g, ' '), /꺼져 있음/, '목록은 아직 옛 주인으로 본다');
+  await admin.click('.admin-room[data-room="WEEK6"] button:has-text("지우기")');
+  await admin.waitForSelector('.admin-room[data-room="WEEK6"] .admin-ask.hot:has-text("지금 공용 화면이 켜져 있는 방입니다")');
+  assert.match((await admin.textContent('.admin-room[data-room="WEEK6"]')).replace(/\s+/g, ' '), /공용 화면 켜짐 · 태블릿/, '다시 읽은 주인으로 그 줄도 바뀐다');
+  await admin.waitForSelector('.toast', { state: 'detached', timeout: 6000 }).catch(() => {});   // 앞 단계의 알림("RECNT 방을 지웠습니다")이 확인 줄을 가리지 않게
+  await shot(admin, '관리자-방금-이어받은-방-지우기-확인');
+  await admin.click('.admin-room[data-room="WEEK6"] button:has-text("취소")');
+  relay.hub.seed('hosts/U7', null);
+  // B2-5: 목록에는 있지만 서버에서는 이미 지워진 방. 확인 줄을 띄우지 않고 이미 없다고 알린다(예전에는 기준 없이 확인 줄이 떠서, 누르기 전에 같은 코드로 생긴 새 방을 지울 수 있었다)
+  relay.hub.seed('rooms/WEEK6', null);
+  await admin.click('.admin-room[data-room="WEEK6"] button:has-text("지우기")');
+  await admin.waitForSelector('.toast:has-text("WEEK6 방은 이미 지워져 있었습니다")');
+  assert.equal(await admin.locator('.admin-room[data-room="WEEK6"]').count(), 0, '그 줄을 뺀다');
+  assert.equal(await admin.locator('.admin-ask').count(), 0, '확인 줄을 띄우지 않는다');
+  // 같은 코드로 새 방이 생겼으면(만든 시각이 다르면) 참가자 수도 새 방의 것으로 다시 읽어 묻는다
+  relay.hub.seed('rooms/GEN01', { meta: { hostUid: 'U5', createdAt: Date.now() - 150 * hourMs }, host: { beat: { at: Date.now() - 145 * hourMs, phase: 'lobby', game: '' } },
+    players: { a: { name: '가' }, b: { name: '나' }, c: { name: '다' } }, public: doc({ phase: 'lobby', eve: null }) });
+  await admin.click('.admin-rooms button:has-text("새로 고침")');
+  await admin.waitForSelector('.admin-room[data-room="GEN01"]');
+  assert.match((await admin.textContent('.admin-room[data-room="GEN01"]')).replace(/\s+/g, ' '), /참가자 3명/);
+  relay.hub.seed('rooms/GEN01', { meta: { hostUid: 'U6', createdAt: Date.now() - hourMs }, host: { beat: { at: Date.now() - 50 * 60e3, phase: 'lobby', game: '' } },
+    players: { a: { name: '가' }, b: { name: '나' }, c: { name: '다' }, d: { name: '라' }, e: { name: '마' } }, public: doc({ phase: 'lobby', eve: null }) });
+  await admin.click('.admin-room[data-room="GEN01"] button:has-text("지우기")');
+  await admin.waitForSelector('.admin-room[data-room="GEN01"] .admin-ask button.danger');
+  assert.match((await admin.textContent('.admin-room[data-room="GEN01"] .admin-ask')).replace(/\s+/g, ' '), /참가자 명단\(5명\)/, '새 방의 참가자 수로 묻는다');
+  await admin.click('.admin-room[data-room="GEN01"] .admin-ask button.danger');
+  await admin.waitForSelector('.toast:has-text("GEN01 방을 지웠습니다")');
+  assert.deepEqual(rooms().sort(), [room].sort());
+  log('방 목록: 방금 이어받은 켜진 방은 경고, 이미 지워진 방은 확인 줄 없이 알림, 새로 생긴 같은 코드의 방은 새로 읽어 물음');
   log('방 목록: 오래된 방은 저절로, 꺼진 방은 손으로 지움. 켜져 있는 방은 남음');
 
   // ----- 4. 참가자는 같은 칸에 방 코드를 넣는다 -----
