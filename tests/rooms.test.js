@@ -4,12 +4,15 @@
 // - 저절로 지울 방을 고를 때, 시간이 지난 방만 고르고 지금 공용 화면이 켜져 있는 방은 시간과 상관없이 남기는지
 // - 고른 뒤 지우기 전에 다시 쓰인 방은 지우지 않는지(트랜잭션으로 다시 판단. 검수 B1)
 // - 끝난 허락 기록을 지우기 전에 같은 기기가 새로 허락받으면 그 기록은 남는지, 끝나기 직전에 차지한 코드는 바로 지우지 않는지(검수 B4)
+// - 코드를 차지하고 허락을 쓰기 전에 끊긴 기기가 몇 분 뒤 다시 와도, 그사이 관리자 화면의 정리가 돌았어도 같은 코드로 마저 받는지(재검수 B4-2)
+// - 방은 공용 화면이 꺼진 뒤 7일 남는지(12월 13일 YS)
 // - 메모리 서버(규칙은 core/policy.js)에서 관리자만 방 목록을 읽고 방을 통째로 지울 수 있는지
 // 규칙 파일(rules/database.rules.json)과의 일치는 tests/rules.test.js가 본다.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { roomInfo, hostState, roomLive, roomStale, staleRooms, sweepRooms, dropEndedGrant, dropOldCode, pack, P, L } from '../core/room.js';
+import { roomInfo, hostState, roomLive, roomStale, staleRooms, sweepRooms, dropEndedGrant, dropOldCode, claimHost, pack, P, L } from '../core/room.js';
+import { CONFIG } from '../config.js';
 import { MemoryHub } from '../core/hub-memory.js';
 import { MemoryConn } from '../core/transport-memory.js';
 import { Sim } from '../core/sim.js';
@@ -161,6 +164,38 @@ test('코드 정리(검수 B4): 끝난 지 2분이 지나지 않은 코드와 �
   assert.ok(w.hub.root.hostCodes.JUST00);
   assert.ok(w.hub.root.hostCodes.CODE01);
   assert.equal(w.hub.root.hostCodes.STALE0, undefined);
+});
+
+test('코드 정리(재검수 B4-2): 차지만 하고 끊긴 기기가 끝난 지 2분이 넘어 다시 와도, 정리가 먼저 돌았어도 같은 코드로 마저 받는다', async () => {
+  const w = await world();
+  const grace = CONFIG.lock.codeGraceMs;
+  assert.ok(grace >= 30 * MIN, '끊겼다 다시 올 시간을 넉넉히(30분) 둔다');
+  // H5가 끝나기 10초 전에 코드를 차지했고(used), 허락 기록을 쓰기 전에 끊겼다
+  w.hub.seed('hostCodes/LATE01', { exp: NOW + 10e3, by: 'ADMIN', at: NOW - 10 * MIN });
+  const h5 = new MemoryConn({ hub: w.hub, sim: w.sim, uid: 'H5', latency: () => 30 });
+  await w.run(h5.signIn());
+  await w.run(h5.set(`${L.code('LATE01')}/used`, { by: 'H5', at: { '.sv': 'timestamp' } }));
+  // 끝나고 121초 뒤 관리자 화면의 정리가 먼저 돈다(재검수에서 실패한 바로 그 순서)
+  w.sim.now = NOW + 10e3 + 121e3;
+  const r = await w.run(dropOldCode(w.admin, 'LATE01', () => w.admin.serverNow(), () => false, grace));
+  assert.equal(r.committed, false, '30분이 지나기 전에는 지우지 않는다');
+  // 다시 온 H5가 같은 코드로 허락을 마저 받는다(차지는 이미 했으므로 허락 기록만 쓴다)
+  const got = await w.run(claimHost(h5, 'LATE01', { grantMs: CONFIG.lock.grantMs, label: '시험' }));
+  assert.ok(got && got.until === NOW + 10e3 + CONFIG.lock.grantMs, '허락을 받았다');
+  // 30분이 지나면 지운다. 허락을 받았으면 살아 있는 허락이 쓰는 코드라 남는다
+  w.sim.now = NOW + 10e3 + grace + 1000;
+  assert.equal((await w.run(dropOldCode(w.admin, 'LATE01', () => w.admin.serverNow(), (c) => c === 'LATE01', grace))).committed, false);
+  assert.equal((await w.run(dropOldCode(w.admin, 'LATE01', () => w.admin.serverNow(), () => false, grace))).committed, true);
+});
+
+test('남길 시간: 공용 화면이 꺼진 뒤 7일(12월 13일 YS). 6일 된 방은 남고 8일 된 방은 지운다', () => {
+  assert.equal(CONFIG.room.keepMs, 7 * 24 * H);
+  const day = 24 * H;
+  const infos = [
+    { code: 'SIXDY', hostUid: 'X', beatAt: NOW - 6 * day, last: NOW - 6 * day },
+    { code: 'EIGHT', hostUid: 'X', beatAt: NOW - 8 * day, last: NOW - 8 * day },
+  ];
+  assert.deepEqual(staleRooms(infos, {}, NOW, CONFIG.room.keepMs, CONFIG.room.liveMs), ['EIGHT']);
 });
 
 test('메모리 서버: 관리자만 방 목록을 읽고 방을 통째로 지운다', () => {
