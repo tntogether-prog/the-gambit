@@ -1287,8 +1287,20 @@ body.host .tt-reveal .ln-bars:not(.small) .ln-barbox { height: 15em; }
 .pl .btn.pl-spot { min-height: 2.2em; padding: .15em .8em; font-size: .85em; white-space: nowrap; flex: none; }
 .pl .btn.pl-spot.on { background: var(--blue); border-color: var(--blue); color: #06101f; }
 .pl .btn.pl-spot.red.on { background: var(--red); border-color: var(--red); color: #1d0304; }
-.pl-ents { display: flex; flex-wrap: wrap; gap: .3em .35em; font-size: .86em; }
-.pl-ent { display: inline-flex; align-items: center; gap: .15em; background: var(--panel2); border: 1px solid var(--line); border-radius: var(--r); padding: .12em .3em; }
+.pl-ents { display: flex; flex-wrap: wrap; gap: .3em .35em; font-size: .86em; flex: 1 1 0; min-width: 0; }
+/* 라운드가 많으면(10라운드 이상) 인원 칸을 작게 해서 위쪽 설정이 세로 20% 남짓에 머물게 */
+.pl-set.many .pl-ents { font-size: .72em; }
+.pl-set.many .btn.pl-spot { font-size: .72em; padding: .1em .55em; min-height: 2em; }
+.pl-row.ents { flex-wrap: nowrap; align-items: flex-start; }
+.pl-ent { display: inline-flex; flex-direction: column; align-items: stretch; gap: .2em; background: var(--panel2); border: 1px solid var(--line); border-radius: var(--r); padding: .12em .3em .25em; }
+.pl-ent-n { display: flex; align-items: center; gap: .15em; }
+.pl-lbl.two { line-height: 1.9; }
+/* 라운드별 탈락 매치 종류 버튼: 감옥동은 노랑, 데스매치는 빨강(스코어카드의 행 색과 같게). 바꿀 수 없을 때도 글자는 읽히게 */
+.pl .btn.pl-kind { min-height: 1.7em; padding: 0 .4em; font-size: .8em; font-weight: 800; border-radius: calc(var(--r) * .7); }
+.pl .btn.pl-kind.prison { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 55%, transparent); background: color-mix(in srgb, var(--amber) 12%, transparent); }
+.pl .btn.pl-kind.death { color: var(--red); border-color: color-mix(in srgb, var(--red) 55%, transparent); background: color-mix(in srgb, var(--red) 12%, transparent); }
+.pl .btn.pl-kind:disabled { opacity: .75; cursor: default; }
+.pl-kind-none { text-align: center; color: var(--dim); font-size: .8em; line-height: 1.7; }
 .pl-ent small { color: var(--dim); font-size: .72em; font-weight: 700; margin: 0 .25em 0 .15em; }
 .pl-ent b { min-width: 1.5em; text-align: center; font-variant-numeric: tabular-nums; }
 .pl-ent.first, .pl-ent.fin { padding-right: .6em; } .pl-ent.fin b { color: var(--amber); }
@@ -1299,7 +1311,12 @@ body.host .tt-reveal .ln-bars:not(.small) .ln-barbox { height: 15em; }
 .pl .sc-body.pl-card { flex: 1; min-height: 0; overflow: hidden; gap: .45em; padding-top: .55em; padding-bottom: .4em; }
 .pl-grid { flex: 1 1 0; min-height: 0; grid-template-rows: auto 1.15fr 1fr; }
 .pl-grid > div { overflow: hidden; }
-.pl-grid .rh.elim { color: var(--amber); }
+.pl-grid .rh.elim { line-height: 1.35; }
+/* 탈락 매치 칸: 감옥동은 노랑, 데스매치는 빨강 띠와 옅은 바탕(결과 스코어카드의 감옥동·데스매치 행 색과 같게) */
+.pl-grid > div.pl-side.prison { box-shadow: inset 3px 0 0 var(--amber); background: color-mix(in srgb, var(--amber) 7%, var(--panel)); }
+.pl-grid > div.pl-side.death { box-shadow: inset 3px 0 0 var(--red); background: color-mix(in srgb, var(--red) 7%, var(--panel)); }
+.pl-k.prison { color: var(--amber); } .pl-k.death { color: var(--red); }
+.pl-safe { color: var(--mint); opacity: .85; }
 .pl-blank { display: inline-block; min-width: 3.5em; border-bottom: 1px dashed var(--line); color: transparent; line-height: 1.1; }
 .pl-blank.game { color: var(--dim); opacity: .55; border-bottom: none; font-weight: 700; }
 .pl-top { display: flex; flex-wrap: nowrap; gap: .25em .5em; color: var(--dim); margin: .15em 0; overflow: hidden; }

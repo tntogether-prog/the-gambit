@@ -4,12 +4,16 @@
 // 파라미터를 넣어. 총 라운드 수(늘리면 스코어카드가 쭉쭉 늘어남), 각 라운드에 입장하는 인원(늘리거나 줄이거나),
 // 부활전(예: 5라운드와 6라운드 사이에 빨간색으로 표시, 1명이 부활할 수도 2~3명이 부활할 수도)."
 // 탈락 매치 인원과 게임 구성은 딜러가 정한다(core/day-plan.js의 split). 이 파일은 그리기만 하고 계산은 day-plan.js가 한다.
+// 03:41 KST 시안을 본 YS: "거의 다 데스매치로 가서 감옥동 방식을 버린 것 같다" → 라운드마다 감옥동/데스매치를 섞고(기본 번갈아),
+// 입장 인원 칸 아래에 그 라운드의 종류 버튼을 두어 눌러서 바꾸게 했다.
 //
-// 칸의 모양은 오늘의 스코어카드 공용 1쪽(ui/scorecard-view.js의 bandHost)과 같게 둔다: 라운드가 열, 메인 매치·탈락 매치가 행,
+// 칸의 모양은 오늘의 스코어카드 공용 1쪽(ui/scorecard-view.js의 bandHost)과 같게 둔다: 라운드가 열, 메인 매치와 탈락 매치가 행,
 // 결승은 두 행을 합친 칸. 라운드가 많으면(열이 8개 이상) 두 줄로 나눈다. 게임 이름과 사람 이름 자리는 빈칸으로 둔다.
+// 결과 스코어카드는 감옥동과 데스매치를 다른 행에 두지만, 여기서는 세로 80% 안에 들어오게 한 행에 두고 칸 색(감옥동 노랑,
+// 데스매치 빨강)과 글자로 나눈다(두 행으로 나누면 1366×768 화면에서 칸 글자가 잘렸다).
 
 import { esc } from './dom.js';
-import { canAdjust, roundRange, REVIVE_MIN, REVIVE_MAX } from '../core/day-plan.js';
+import { canAdjust, canToggleKind, roundRange, KINDS, REVIVE_MIN, REVIVE_MAX } from '../core/day-plan.js';
 
 /** 분 → "약 2시간 5분" */
 function spanText(sec) {
@@ -25,14 +29,17 @@ const btn = (act, data, label, on, aria) => `<button class="btn step" data-act="
 
 /**
  * plan: core/day-plan.js의 check() 결과(ok, rounds, time 포함). msg: 막힌 까닭 등 한 줄 안내(선택).
- * 반환: 화면 전체 HTML. 버튼의 data-act: plan-rounds(d), plan-entry(r, d), plan-revive(after; 0이면 없음), plan-revive-count(d), plan-start, plan-close
+ * 반환: 화면 전체 HTML. 버튼의 data-act: plan-rounds(d), plan-entry(r, d), plan-kind(r; 감옥동 ↔ 데스매치), plan-revive(after; 0이면 없음),
+ *       plan-revive-count(d), plan-start, plan-close
  */
 export function planHtml(plan, { msg = '' } = {}) {
   const { n, R, revive } = plan;
+  const kinds = plan.kinds || [];
   const [least, most] = roundRange(n, revive);
   const time = plan.time ? spanText(plan.time[1]) : '';
+  const nP = kinds.filter((k) => k === 'prison').length, nD = kinds.filter((k) => k === 'death').length;
   const head = `<header class="sc-head"><span class="brand">바보 중에 젤 똑똑이</span><span class="ttl">오늘 게임 짜기</span>`
-    + `<span class="meta">${n}명 · ${R}라운드 + 결승${revive ? ' · 패자부활전 1번' : ''}${time ? ` · 예상 ${time}` : ''}</span></header>`;
+    + `<span class="meta">${n}명 · ${R}라운드 + 결승 · 감옥동 ${nP}번 · 데스매치 ${nD}번${revive ? ' · 패자부활전 1번' : ''}${time ? ` · 예상 ${time}` : ''}</span></header>`;
 
   // ----- 위쪽 설정(약 20%) -----
   const roundsCtl = `<div class="pl-ctl"><span class="pl-lbl">총 라운드</span>${btn('plan-rounds', { d: -1 }, '−', R > least, '라운드 줄이기')}<b class="pl-val">${R}</b>${btn('plan-rounds', { d: 1 }, '+', R < most, '라운드 늘리기')}</div>`;
@@ -43,14 +50,23 @@ export function planHtml(plan, { msg = '' } = {}) {
   const reviveCtl = `<div class="pl-ctl"><span class="pl-lbl">패자부활전</span>${spots.join('')}</div>`;
   const count = revive ? revive.count : REVIVE_MIN;
   const countCtl = revive ? `<div class="pl-ctl"><span class="pl-lbl">부활</span>${btn('plan-revive-count', { d: -1 }, '−', count > REVIVE_MIN, '부활 인원 줄이기')}<b class="pl-val">${count}명</b>${btn('plan-revive-count', { d: 1 }, '+', count < REVIVE_MAX, '부활 인원 늘리기')}</div>` : '';
+  // 입장 인원 칸: 위는 인원 ±, 아래는 그 라운드의 탈락 매치 종류(누르면 감옥동 ↔ 데스매치). 그 인원으로 다른 종류가 안 되면 흐리게.
+  const kindBtn = (r) => {
+    const k = kinds[r - 1];
+    if (!k) return '';
+    const can = canToggleKind(plan, r);
+    return `<button class="btn pl-kind ${k}" data-act="plan-kind" data-r="${r}" ${can ? '' : 'disabled'} aria-label="${r}라운드 ${KINDS[k]}${can ? ', 눌러서 바꾸기' : ''}">${KINDS[k]}</button>`;
+  };
   const entryCtl = plan.entries.map((x, i) => {
     const r = i + 1;
-    if (r === 1) return `<span class="pl-ent first"><small>1R</small><b>${x}</b></span>`;
-    return `<span class="pl-ent"><small>${r}R</small>${btn('plan-entry', { r, d: -1 }, '−', canAdjust(plan, r, -1), `${r}라운드 인원 줄이기`)}<b>${x}</b>${btn('plan-entry', { r, d: 1 }, '+', canAdjust(plan, r, 1), `${r}라운드 인원 늘리기`)}</span>`;
+    const top = r === 1
+      ? `<span class="pl-ent-n"><small>1R</small><b>${x}</b></span>`
+      : `<span class="pl-ent-n"><small>${r}R</small>${btn('plan-entry', { r, d: -1 }, '−', canAdjust(plan, r, -1), `${r}라운드 인원 줄이기`)}<b>${x}</b>${btn('plan-entry', { r, d: 1 }, '+', canAdjust(plan, r, 1), `${r}라운드 인원 늘리기`)}</span>`;
+    return `<span class="pl-ent${r === 1 ? ' first' : ''}">${top}${kindBtn(r)}</span>`;
   }).join('');
-  const set = `<section class="pl-set">
+  const set = `<section class="pl-set${R >= 10 ? ' many' : ''}">
     <div class="pl-row">${roundsCtl}${reviveCtl}${countCtl}</div>
-    <div class="pl-row"><span class="pl-lbl">입장 인원</span><div class="pl-ents">${entryCtl}<span class="pl-ent fin"><small>결승</small><b>2</b></span></div></div>
+    <div class="pl-row ents"><span class="pl-lbl two">입장 인원<br>탈락 매치</span><div class="pl-ents">${entryCtl}<span class="pl-ent fin"><span class="pl-ent-n"><small>결승</small><b>2</b></span><span class="pl-kind-none">　</span></span></div></div>
     ${msg ? `<p class="hint"><span class="bad">${esc(msg)}</span></p>` : ''}
   </section>`;
 
@@ -65,11 +81,11 @@ export function planHtml(plan, { msg = '' } = {}) {
   const card = `<main class="sc-body pl-card">${bands.map((b) => bandHtml(b, bands.length > 1, units(b) / full)).join('')}
     <p class="sc-legend"><span><span class="pl-blank">　</span> 빈칸은 게임을 하며 채워집니다</span><span><b class="sc-cut">바로 탈락</b> 메인 매치 꼴찌</span><span><b class="pl-rv-dot"></b> 패자부활전</span></p></main>`;
 
-  const foot = `<footer class="sc-foot"><span class="hint">바로 떨어질 사람, 탈락 매치에 갈 사람, 게임은 딜러가 정합니다. 시간은 게임 길이를 어림한 값입니다.</span><button class="btn primary" data-act="plan-start" ${plan.ok ? '' : 'disabled'}>이대로 시작</button><button class="btn" data-act="plan-close">대기실로</button></footer>`;
+  const foot = `<footer class="sc-foot"><span class="hint">바로 떨어질 사람, 감옥동·데스매치에 갈 사람, 게임은 딜러가 정합니다. 시간은 게임 길이를 어림한 값입니다.</span><button class="btn primary" data-act="plan-start" ${plan.ok ? '' : 'disabled'}>이대로 시작</button><button class="btn" data-act="plan-close">대기실로</button></footer>`;
   return `<div class="sc pl">${head}${set}${card}${foot}</div>`;
 }
 
-/** 한 줄(band): 머리 행, 메인 매치 행, 탈락 매치 행. 부활전은 좁은 빨간 열, 결승은 두 행을 합친 칸. */
+/** 한 줄(band): 머리 행, 메인 매치 행, 탈락 매치 행(감옥동·데스매치를 칸 색으로 나눔). 부활전은 좁은 빨간 열, 결승은 두 행을 합친 칸. */
 function bandHtml(cols, small, fill = 1) {
   const tmpl = ['6.2em', ...cols.map((c) => `minmax(0, ${c.kind === 'revive' ? REVIVE_FR : 1}fr)`)].join(' ');
   const c = ['<div class="rh"></div>'];
@@ -83,14 +99,19 @@ function bandHtml(cols, small, fill = 1) {
     if (col.kind === 'final') { c.push('<div class="sc-final pl-final" style="grid-row: span 2"><span class="lbl">결승</span><span class="pl-blank wide">　</span><span class="pl-q">🏆</span><span class="pl-blank">　</span></div>'); continue; }
     if (col.kind === 'revive') { c.push(`<div class="pl-rv" style="grid-row: span 2"><b>부활전</b><span>탈락자 ${col.r.p}명</span><span>→ ${col.r.count}명 부활</span><span class="pl-blank">　</span></div>`); continue; }
     const r = col.r;
+    // 감옥동 라운드는 메인 매치에서 아무도 안 떨어진다. 데스매치 라운드는 꼴찌 1명이 바로 떨어지고 그 위 사람들이 1:1로 간다.
+    const rule = r.kind === 'prison'
+      ? `<span class="pl-safe">바로 탈락 없음</span><br>아래 ${r.m}명 → <b class="pl-k prison">감옥동</b>`
+      : `${r.d ? `<b class="sc-cut">꼴찌 ${r.d}명 바로 탈락</b><br>그 위` : '<span class="pl-safe">바로 탈락 없음</span><br>아래'} ${r.m}명 → <b class="pl-k death">데스매치</b>`;
     c.push(`<div><span class="sc-g pl-blank game">게임</span><div class="pl-top"><span>①<i class="pl-blank">　</i></span><span>②<i class="pl-blank">　</i></span><span>③<i class="pl-blank">　</i></span></div>`
-      + `<span class="pl-rule">${r.d ? `<b class="sc-cut">꼴찌 ${r.d}명 바로 탈락</b><br>` : ''}아래 ${r.m}명 → 탈락 매치</span></div>`);
+      + `<span class="pl-rule">${rule}</span></div>`);
   }
-  c.push('<div class="rh elim">탈락 매치</div>');
+  c.push(`<div class="rh elim"><span><b class="pl-k prison">${KINDS.prison}</b><br><b class="pl-k death">${KINDS.death}</b></span></div>`);
   for (const col of cols) {
     if (col.kind !== 'round') continue;                                        // 결승·부활전 칸이 이 행까지 차지한다
     const r = col.r;
-    c.push(`<div><span class="sc-g pl-blank game">게임</span><span class="pl-rule">${r.m === 2 ? '1:1' : `${r.m}명이 함께`} · ${r.e}명 탈락</span><div class="pl-top"><span>살아남음<i class="pl-blank">　</i></span><span>탈락<i class="pl-blank">　</i></span></div></div>`);
+    const what = r.kind === 'prison' ? `${r.m}명 · ${r.e}명 탈락` : (r.m === 2 ? '1:1 · 1명 탈락' : `1:1 ${r.m / 2}판 · ${r.e}명 탈락`);
+    c.push(`<div class="pl-side ${r.kind}"><span class="sc-g pl-blank game">게임</span><span class="pl-rule"><b class="pl-k ${r.kind}">${KINDS[r.kind]}</b> ${what}</span><div class="pl-top"><span>살아남음<i class="pl-blank">　</i></span><span>탈락<i class="pl-blank">　</i></span></div></div>`);
   }
   return `<div class="sc-grid pl-grid ${small ? 'small' : ''}" style="grid-template-columns:${tmpl};width:calc(6.2em + (100% - 6.2em) * ${fill.toFixed(4)})">${c.join('')}</div>`;
 }
