@@ -216,30 +216,117 @@ test('오늘 게임 틀(GPT 4번): 모양이 틀린 값은 check와 defaultPlan�
 });
 
 test('오늘 게임 틀: 아무렇게나 눌러도(라운드 ±, 인원 ±, 종류, 부활전 자리·인원) 늘 말이 되는 틀만 남는다', () => {
-  // 시드가 정해진 난수로 사람마다 400번씩 누른다. 화면의 버튼이 내는 값만 쓴다.
+  // 시드가 정해진 난수로 사람마다 420번씩 누른다. 화면의 버튼이 내는 값만 쓴다.
+  // GPT 2차 검수 G-1214-045810 4번: 예전 난수(31비트 선형 합동, 아래 비트로 % 6)는 아래 비트 주기가 짧아 조작 종류가
+  // 2,100·8·2,152·13·2,118·9회로 치우쳤다(입장 인원 ±는 8번뿐). 그래서
+  //  ① 조작 종류는 차례로 돌려(step % 6) 종류마다 같은 횟수를 보장하고,
+  //  ② 나머지 고르기는 mulberry32(32비트 곱셈, 위쪽 비트를 씀)로 한다.
+  //  ③ 바뀌면 앞의 까닭(blocked)이 사라졌는지, 막히면 입장 인원·종류·부활전이 그대로인지도 본다.
   let seed = 12345;
-  const rand = (m) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % m; };
+  const rnd = () => {                                                            // mulberry32: 0 이상 1 미만
+    seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const rand = (m) => Math.floor(rnd() * m);
+  const count = [0, 0, 0, 0, 0, 0], changed = [0, 0, 0, 0, 0, 0];
   for (let n = 5; n <= 20; n++) {
     let p = defaultPlan(n);
-    for (let step = 0; step < 400; step++) {
-      const op = rand(6);
+    for (let step = 0; step < 420; step++) {
+      const op = step % 6;
+      count[op]++;
       let next;
       if (op === 0) next = setRounds(p, p.R + (rand(2) ? 1 : -1));
       else if (op === 1) next = adjustEntry(p, 2 + rand(Math.max(1, p.R - 1)), rand(2) ? 1 : -1);
       else if (op === 2) next = setKind(p, 1 + rand(p.R), rand(2) ? 'prison' : 'death');
       else if (op === 3) next = setRevive(p, null);
-      else {
+      else if (op === 4) {
         const sp = reviveSpots(p.R);
         next = sp ? setRevive(p, { after: sp[0] + rand(sp[1] - sp[0] + 1), count: 1 + rand(3) }) : setRevive(p, null);
+      } else {
+        // 부활 인원 ±만(화면의 "부활 −/+"): 부활전이 없으면 입장 인원 ±를 한 번 더
+        next = p.revive ? setRevive(p, { ...p.revive, count: p.revive.count + (rand(2) ? 1 : -1) }) : adjustEntry(p, 2 + rand(Math.max(1, p.R - 1)), rand(2) ? 1 : -1);
       }
-      assert.equal(next.ok, true, `${n}명 ${step}번째`);
-      assert.ok(Array.isArray(next.entries) && next.entries.length === next.R);
-      assert.equal(check(next).ok, true);
+      const where = `${n}명 ${step}번째(조작 ${op})`;
+      assert.equal(next.ok, true, where);
+      assert.ok(Array.isArray(next.entries) && next.entries.length === next.R, where);
+      assert.equal(check(next).ok, true, where);
       if (next.revive) {
         const sp = reviveSpots(next.R);
-        assert.ok(sp && next.revive.after >= sp[0] && next.revive.after <= sp[1]);
+        assert.ok(sp && next.revive.after >= sp[0] && next.revive.after <= sp[1], where);
+      }
+      if (next.blocked) {
+        // 막히면 앞의 틀 그대로(인원·종류·부활전·라운드 수)
+        assert.deepEqual([next.R, next.entries, next.kinds, next.revive], [p.R, p.entries, check(p).kinds, p.revive], where);
+        assert.equal(next.notice, undefined, where);
+      } else if (JSON.stringify([next.R, next.entries, next.kinds, next.revive]) !== JSON.stringify([p.R, p.entries, p.kinds, p.revive])) {
+        changed[op]++;
       }
       p = next;
     }
   }
+  // 조작 종류마다 고르게 눌렸고, 종류마다 실제로 틀이 바뀐 적이 넉넉히 있다(한쪽만 시험되는 일이 없게)
+  assert.ok(count.every((c) => c === count[0]), `조작 횟수 ${count}`);
+  assert.ok(changed.every((c) => c >= 100), `실제로 바뀐 횟수 ${changed}`);
+});
+
+test('오늘 게임 틀(GPT 2차 1번): 앞 조작의 알림·막힌 까닭이 다음 조작에 따라오지 않는다', () => {
+  // GPT가 시안에서 본 순서: 5명 → 3라운드 → 2·3 사이 1명 부활 → 2라운드로 줄임(부활전이 1·2 사이로 옮겨졌다는 알림)
+  // → 1라운드를 데스매치로 → 2라운드 입장 4 → 3명. 1라운드는 인원 때문에 감옥동으로 바뀌는데, 예전에는 옛 알림만 남았다.
+  let p = defaultPlan(5);
+  p = setRounds(p, 3);
+  p = setRevive(p, { after: 2, count: 1 });
+  p = setRounds(p, 2);
+  assert.equal(p.notice, '패자부활전을 1·2 사이로 옮겼습니다.');
+  p = setKind(p, 1, 'death');
+  assert.equal(p.notice, undefined, '종류만 바꿨는데 앞 알림이 남음');
+  p = adjustEntry(p, 2, -1);
+  assert.deepEqual(p.entries, [5, 3]);
+  assert.deepEqual(p.swapped, [1]);
+  assert.equal(p.notice, undefined);
+  assert.equal(p.blocked, undefined);
+  // 막힌 결과를 다시 넣어도 되돌리기 버튼은 살아 있다(예전에는 blocked가 남아 canAdjust가 모두 거짓)
+  let q = adjustEntry(defaultPlan(17), 2, 1);
+  const stuck = adjustEntry(q, 2, 1);
+  assert.ok(stuck.blocked);
+  assert.equal(canAdjust(stuck, 2, -1), true);
+  const back = adjustEntry(stuck, 2, -1);
+  assert.equal(back.blocked, undefined);
+  assert.equal(back.entries[1], 15);
+  // 막히면 이번 까닭 하나만(앞의 알림은 없음)
+  const moved = setRounds(setRevive(defaultPlan(17), { after: 4, count: 1 }), 10);
+  assert.ok(moved.notice);
+  const blockedAfterMove = setKind(moved, 1, 'nope');
+  assert.ok(blockedAfterMove.blocked);
+  assert.equal(blockedAfterMove.notice, undefined);
+});
+
+test('오늘 게임 틀(GPT 2차 2번): 빠지거나 망가진 값은 예외 없이 실패와 까닭', () => {
+  const bad = [
+    { n: 5, R: 2 },                                                              // entries 없음
+    { n: 5, R: 2, entries: [5, 3], picked: [['prison']] },                       // 종류가 배열
+    { n: 5, R: 2, entries: [5, 3], picked: [{ toString: 'bad' }] },              // 글자로 바꿀 수 없는 값
+    { n: 5, R: 2, entries: [5, 3], picked: 'prison' },
+    { n: 5, R: 2, entries: [5, 3], revive: [1] },
+    { n: 5, R: '2', entries: [5, 3] },
+    { n: 5, R: 2, entries: '5,3' },
+    null, undefined, 7, 'x', {},
+  ];
+  for (const b of bad) {
+    const r = check(b);
+    assert.equal(r.ok, false, JSON.stringify(b));
+    assert.equal(typeof r.reason, 'string');
+    // 바꾸는 함수와 버튼 계산도 멈추지 않는다
+    for (const f of [() => adjustEntry(b, 2, 1), () => setKind(b, 1, 'prison'), () => setRounds(b, 3), () => setRevive(b, null),
+      () => canAdjust(b, 2, 1), () => canToggleKind(b, 1), () => canSetRounds(b, 3), () => canSetRevive(b, null)]) {
+      const out = f();
+      assert.ok(out === false || (out && out.ok === false), JSON.stringify(b));
+    }
+  }
+  // 나누기 전 단계(defaultPlan)는 entries 없이도 되고, 종류 값이 이상하면 막는다
+  assert.equal(defaultPlan(5, 2).ok, true);
+  assert.equal(defaultPlan(5, 2, null, [['prison']]).ok, false);
+  assert.equal(setKind(defaultPlan(5, 2), 1, ['prison']).blocked, '감옥동 또는 데스매치만 고를 수 있습니다.');
+  assert.equal(roundOk(5, 1, ['prison']), false);
 });
