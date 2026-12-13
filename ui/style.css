@@ -982,8 +982,11 @@ body.host .eve-log .ranks { display: block; columns: 2; column-gap: .6em; } body
 .sc-grid .ch { background: var(--panel2); font-weight: 800; text-align: center; font-size: .9em; }
 .sc-grid .ch small { color: var(--dim); font-weight: 600; font-size: .8em; margin-left: .3em; }
 /* 라운드가 많아 두 줄로 나눌 때는 글자를 줄이고 1·2·3위를 한 줄에 */
-.sc-grid.small > div { font-size: .66em; padding: .3em .45em; } .sc-grid.small .sc-g { margin-bottom: .1em; } .sc-grid.small .sc-final .win { font-size: 1.3em; }
+.sc-grid.small > div { font-size: .7em; padding: .3em .45em; } .sc-grid.small .sc-g { margin-bottom: .1em; }
+.sc-grid.small .sc-final .win { font-size: 1.9em; } .sc-grid.small .sc-final .trophy { font-size: 1.6em; } .sc-grid.small .sc-final .vs { font-size: 1em; }
 .sc-grid.small .sc-top { flex-direction: row; flex-wrap: wrap; gap: .1em .55em; } .sc-grid.small .sc-sub { margin-top: .1em; }
+/* 라운드가 적어(한 줄) 자리가 남으면 글자를 키운다 */
+body.host .sc-grid:not(.small) > div { font-size: .92em; } body.host .sc-ptab:not(.many) { font-size: .9em; }
 body.host .sc-body:has(.sc-grid.small) { gap: .4em; padding-top: .5em; padding-bottom: .35em; }
 .sc-g { font-weight: 700; color: var(--ink); display: block; margin-bottom: .2em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sc-g small { color: var(--dim); font-weight: 500; }
@@ -995,18 +998,31 @@ body.host .sc-body:has(.sc-grid.small) { gap: .4em; padding-top: .5em; padding-b
 .sc-names .live { color: var(--ink); } .sc-names .live::after { content: ' ✓'; color: var(--mint); font-size: .85em; }
 .sc-names .dead { color: var(--red); text-decoration: line-through; }
 .sc-none { color: var(--line); }
-.sc-grid .sc-final { grid-row: span 3; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: .35em; text-align: center; background: color-mix(in srgb, var(--amber) 9%, var(--panel)); }
-.sc-final .crown { font-size: .75em; color: var(--amber); font-weight: 800; letter-spacing: .1em; }
-.sc-final .win { font-size: 1.6em; font-weight: 800; color: var(--amber); line-height: 1.1; }
-.sc-grid .sc-left { text-align: center; color: var(--dim); } .sc-left b { color: var(--ink); }
+/* 결승 칸: 아래 줄들을 합친 칸 하나. 금빛 바탕, 트로피, 큰 이름(12월 13일 "임팩트 있게") */
+.sc-grid .sc-final { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: .3em; text-align: center;
+  background: radial-gradient(ellipse at 50% 60%, color-mix(in srgb, var(--amber) 30%, var(--panel)) 0%, color-mix(in srgb, var(--amber) 8%, var(--panel)) 75%);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--amber) 55%, transparent); }
+.sc-final .lbl { font-size: .8em; color: var(--amber); font-weight: 800; letter-spacing: .06em; }
+.sc-final .vs { display: flex; align-items: baseline; gap: .45em; font-size: 1.1em; color: var(--dim); }
+.sc-final .vs b { font-weight: 700; } .sc-final .vs b.won { color: var(--ink); } .sc-final .vs i { font-style: normal; font-size: .75em; }
+.sc-final .trophy { font-size: 2.4em; line-height: 1; margin-top: .15em; filter: drop-shadow(0 0 .3em color-mix(in srgb, var(--amber) 60%, transparent)); }
+.sc-final .win { font-size: 2.6em; font-weight: 900; color: var(--amber); line-height: 1.05; letter-spacing: -.02em; text-shadow: 0 0 .5em color-mix(in srgb, var(--amber) 35%, transparent); }
+.sc-grid .ch.fin { color: var(--amber); }
+/* 메인 매치에서 바로 떨어진 사람: "탈락" 글자 + 줄 그은 이름 */
+.sc-out { display: flex; align-items: center; gap: .35em; margin-top: .25em; } .sc-out em { font-style: normal; color: var(--dim); font-size: .9em; }
 /* 1쪽 폰: 라운드마다 카드 한 장 */
 .sc-rcard { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: .4em .6em; display: flex; flex-direction: column; gap: .15em; font-size: .8em; }
 .sc-rcard.final { border-color: color-mix(in srgb, var(--amber) 55%, transparent); }
 .sc-rcard .rt { display: flex; align-items: baseline; gap: .4em; font-weight: 800; }
 .sc-rcard .rt small { color: var(--dim); font-weight: 600; font-size: .85em; }
-.sc-rline { display: grid; grid-template-columns: 3.2em 5.6em 1fr; gap: .3em; align-items: start; }
-.sc-rline .lb { font-weight: 700; font-size: .9em; color: var(--dim); }
-.sc-rline .lb.main { color: var(--mint); } .sc-rline .lb.prison { color: var(--amber); } .sc-rline .lb.death { color: var(--red); } .sc-rline .lb.gold { color: var(--amber); }
+.sc-rline { display: grid; grid-template-columns: 3.6em 5.4em 1fr; gap: .3em; align-items: start; padding: .2em .35em; border-radius: .35em; border-left: 3px solid transparent; }
+.sc-rline .lb { font-weight: 800; font-size: .82em; color: var(--dim); padding-top: .1em; }
+/* 메인·감옥동·데스매치 줄을 색 띠와 옅은 바탕으로 나눈다(12월 13일 "구분이 조금 더 있었으면") */
+.sc-rline.main { border-left-color: var(--mint); background: color-mix(in srgb, var(--mint) 9%, transparent); } .sc-rline.main .lb { color: var(--mint); }
+.sc-rline.prison { border-left-color: var(--amber); background: color-mix(in srgb, var(--amber) 9%, transparent); } .sc-rline.prison .lb { color: var(--amber); }
+.sc-rline.death { border-left-color: var(--red); background: color-mix(in srgb, var(--red) 10%, transparent); } .sc-rline.death .lb { color: var(--red); }
+.sc-rline.gold { border-left-color: var(--amber); background: color-mix(in srgb, var(--amber) 14%, transparent); } .sc-rline.gold .lb { color: var(--amber); }
+.sc-rcard { gap: .25em; }
 .sc-rline .gn { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .sc-rline .gn.win { color: var(--amber); font-size: 1.15em; }
 .sc-rline .top { display: flex; gap: .2em .45em; flex-wrap: wrap; } .sc-rline .top > span { display: inline-flex; gap: .2em; align-items: center; }
 .sc-rline .sc-sub { margin-top: 0; }
@@ -1019,6 +1035,13 @@ body.host .sc-body:has(.sc-grid.small) { gap: .4em; padding-top: .5em; padding-b
 .sc-aw .w { font-size: .68em; color: var(--dim); }
 .sc-aw.big { border-color: color-mix(in srgb, var(--amber) 60%, transparent); background: color-mix(in srgb, var(--amber) 10%, var(--panel)); }
 .sc-aw.big .n { color: var(--amber); }
+.sc-awards.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+/* 공용 화면 2쪽 맨 위: 우승을 가운데 가장 크게, 준우승은 그 아래 작게 */
+.sc-hero { display: flex; flex-direction: column; align-items: center; gap: .1em; padding: .5em 1em .7em; text-align: center; border-radius: var(--r);
+  background: radial-gradient(ellipse at 50% 40%, color-mix(in srgb, var(--amber) 22%, var(--panel)) 0%, var(--bg) 70%); }
+.sc-hero > .t { color: var(--amber); font-weight: 800; letter-spacing: .3em; font-size: .95em; }
+.sc-hero > .n { font-size: 3.2em; font-weight: 900; color: var(--amber); line-height: 1.1; letter-spacing: -.02em; text-shadow: 0 0 .45em color-mix(in srgb, var(--amber) 35%, transparent); }
+.sc-hero .s { font-size: 1.35em; font-weight: 800; color: var(--ink); } .sc-hero .s .t { color: #c9d1dc; font-size: .7em; margin-right: .35em; letter-spacing: .1em; }
 /* 3쪽: 사람별(사람마다 한 줄, 라운드마다 한 칸) */
 .sc-tablewrap { overflow-x: auto; }
 .sc-ptab { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); font-size: .78em; }
@@ -1037,6 +1060,34 @@ body.host .sc-body:has(.sc-grid.small) { gap: .4em; padding-top: .5em; padding-b
 .sc-ptab td.num { color: var(--ink); font-weight: 700; }
 body.host .sc-ptab.many th, body.host .sc-ptab.many td { padding: .12em .4em; }
 .sc-mine td { background: color-mix(in srgb, var(--blue) 14%, transparent); } .sc-mine td.who { color: var(--blue); }
+/* 폰 1쪽 위의 큰 시상대: 가운데 우승(가장 크게), 왼쪽 준우승, 오른쪽 3위 */
+.sc-podium { display: grid; grid-template-columns: 1fr 1.25fr 1fr; align-items: end; gap: .4em; padding: .2em .7em .1em; }
+.sc-podium .st { display: flex; flex-direction: column; align-items: center; gap: .1em; padding: .45em .3em .4em; border-radius: var(--r) var(--r) 0 0; background: var(--panel); text-align: center; min-width: 0; }
+.sc-podium .st .sc-m { font-size: 1em; }
+.sc-podium .st .n { font-weight: 900; font-size: 1.25em; line-height: 1.15; word-break: keep-all; }
+.sc-podium .st .w { color: var(--dim); font-size: .72em; font-weight: 700; }
+.sc-podium .p1 { padding-top: .7em; padding-bottom: .9em; background: color-mix(in srgb, var(--amber) 16%, var(--panel)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 50%, transparent); }
+.sc-podium .p1 .n { font-size: 1.85em; color: var(--amber); } .sc-podium .p1 .w { color: var(--amber); }
+.sc-podium .p3 { padding-bottom: .25em; }
+/* 폰 사람별: 가로로 크게 보기 버튼 */
+.sc-widebar { display: flex; justify-content: flex-end; }
+/* 폰 사람별을 가로로 크게: 화면 전체를 덮고, 폰이 세로면 내용을 90도 돌려 그린다(폰을 눕혀 보면 바로 읽힌다).
+   --W·--H는 돌린 뒤의 너비·높이. 글자 크기는 칸 수(--cols)와 줄 수(--rows)로 정해서 표가 한 화면에 들어오게 한다. */
+.sc-wide { position: fixed; inset: 0; z-index: 60; background: var(--bg); overflow: hidden; }
+.sc-wide .in { --W: 100vw; --H: 100vh; position: absolute; top: 0; left: 0; width: var(--W); height: var(--H); padding: 2.5vmin 3vmin; display: flex; flex-direction: column; justify-content: center; gap: .4em;
+  font-size: min(calc(var(--W) / (var(--cols) * 4.4)), calc(var(--H) / ((var(--rows) + 3) * 1.9))); }
+@media (orientation: portrait) {
+  .sc-wide .in { --W: 100vh; --H: 100vw; transform-origin: top left; transform: translateX(100vw) rotate(90deg); }
+}
+.sc-wide .hd { display: flex; align-items: center; gap: .3em .9em; flex-wrap: nowrap; white-space: nowrap; padding-right: 1.5em; }
+.sc-wide .hd b { font-size: 1.2em; } .sc-wide .hd > span { color: var(--dim); font-size: .85em; } .sc-wide .hd .brand { color: var(--ink); font-weight: 800; }
+.sc-wide .hd .sc-pod { font-size: .9em; flex-wrap: nowrap; }
+.sc-wide .sc-wx { position: absolute; top: 1.5vmin; right: 2.5vmin; color: var(--dim); opacity: .5; font-size: 1.1em; }
+.sc-wide .sc-ptab { font-size: 1em; } .sc-wide .sc-ptab th, .sc-wide .sc-ptab td { padding: .25em .35em; }
+/* 폰 글자 크기(가−·가+): 머리·시상대·본문에 배율을 곱한다 */
+body.phone .sc-head, body.phone .sc-podium, body.phone .sc-body { font-size: calc(1em * var(--scz, 1)); }
+.sc-zoom { display: inline-flex; gap: .3em; } body.phone .sc-foot .sc-zoom .btn { min-width: 2.8em; padding: .3em .5em; }
+body.phone .sc-foot .btn.wide { flex: 1; width: auto; } body.phone .sc-foot { flex-wrap: nowrap; }
 /* 폰 */
 body.phone .sc-tabs { display: flex; gap: .3em; padding: .5em .7em 0; }
 body.phone .sc-tabs .btn { flex: 1; min-height: 2.3em; padding: .3em .4em; font-size: .82em; }
