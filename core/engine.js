@@ -3,10 +3,14 @@
 //  - 처리 결과(공개 정보, 개인 정보, 복구용 기록)와 처리한 입력의 삭제를 한 번에 쓴다.
 //    그래서 도중에 꺼져도 "처리했는데 기록이 없다"거나 "두 번 처리했다"가 생기지 않는다.
 //  - 게임 규칙은 모른다. 규칙은 games/*.logic.js가 맡는다.
+//  - 서버가 이 공용 화면의 기록을 거절하면(허락이 끝남, 관리자가 끊음, 방이 지워짐) 그 자리에서 멈춘다(halt). 멈춘 뒤에는
+//    입력도 마감도 처리하지 않아서, 화면 속 진행과 서버에 남은 기록이 갈라지지 않는다(GPT 검수 A1).
+//  - 기록이 실패하면 그 기록을 확정된 것으로 치지 않는다. 다음 기록 때 공개·개인 내용을 전부 다시 보내고, 지우지 못한
+//    입력도 다시 지운다. 거절이 아닌 실패(통신 등)는 잠시 뒤 다시 시도한다(GPT 검수 A4).
 
 import { SERVER_TS, clone, pushId, majorityOf } from './util.js';
 import { rngOf, seedFrom } from './rng.js';
-import { P, unpack } from './room.js';
+import { P, unpack, isDenied } from './room.js';
 import { cardOf } from './scorecard.js';
 
 export const HOST = '@host';
@@ -39,9 +43,21 @@ export class HostEngine {
     this.journal = null;                      // 배열을 넣어 두면 처리한 일을 순서대로 기록한다(테스트용)
     this.pub = null;
     this.lastCommitError = null;
+    this.halted = null;                       // 멈춘 까닭과 때 { reason: 'grant' | 'denied' | 'gone', at, n }. 멈추면 다시 켜지 않는다(새로 열어 이어 간다)
+    this.savedN = 0;                          // 서버가 받아들였다고 확인한 마지막 기록 번호
+    this.commitSeq = 0;                       // 기록을 보낸 차례(늦게 온 성공이 그 뒤의 실패 표시를 지우지 않게)
+    this.failSeq = 0;
+    this.retryMs = 0;
+    this.cancelRetry = null;
+    this.grantUntil = null;                   // 공용 화면 허락이 끝나는 서버 시각. 폰에 알려 그때 "방이 닫혔습니다"를 띄우게 한다(잠금이 없으면 null)
   }
 
-  async start() {
+  /**
+   * resume: 이 방이 지난번에 멈춘 때 { at, n }(공용 화면이 이 브라우저에 적어 둔 것). 저장된 기록의 번호가 n과 같으면
+   * 그 뒤로 서버에 남은 진행이 없다는 뜻이므로, 게임 중이었다면 멈춘 때(at)에 일시정지된 것으로 이어 간다.
+   * 그래야 다시 열었을 때 지나간 마감이 한꺼번에 처리되지 않고, "재개"를 누르면 남은 시간부터 흐른다.
+   */
+  async start({ resume = null } = {}) {
     await this.conn.signIn();
     await this.conn.set(P.hostLock(this.code), { sid: this.sid, at: SERVER_TS });
     if (this.cfg.takeoverMs > 0) await new Promise((r) => this.sched.after(this.cfg.takeoverMs, r));
@@ -49,17 +65,26 @@ export class HostEngine {
     this.s = saved || freshState(this.code, this.sid);
     if (this.s.eve === undefined) this.s.eve = null;      // 탈락 기록이 생기기 전 판에서 저장한 방
     this.recovered = !!saved;
+    this.savedN = saved ? this.s.n : 0;
+    if (saved && resume && typeof resume.at === 'number' && resume.n === this.s.n && this.s.phase === 'play' && this.s.game && !this.s.paused) {
+      this.s.paused = { at: resume.at, by: 'halt' };
+      this.resumedFromHalt = true;
+    }
     if (this.journal) {                        // 이전 실행이 처리만 하고 기록하지 못한 일은 없던 일이다(테스트용 기록 정리)
       const kept = this.journal.filter((e) => e.n <= this.s.n);
       this.journal.length = 0;
       this.journal.push(...kept);
     }
     this.recent = new Set(this.s.recent);
+    const denied = () => this.halt('denied');           // 읽던 것을 서버가 끊었다(이 방을 더 볼 수 없다)
     this.unsubs = [
       this.conn.onConnection((on) => this.onConnection(on)),
-      this.conn.onValue(P.hostLock(this.code), (lock) => { if (lock && lock.sid && lock.sid !== this.sid) this.giveUp(); }),
-      this.conn.onValue(P.players(this.code), (players) => this.onPlayers(players || {})),
-      this.conn.onChildAdded(P.inbox(this.code), (key, entry) => this.onInbox(key, entry)),
+      this.conn.onValue(P.hostLock(this.code), (lock) => {
+        if (lock && lock.sid && lock.sid !== this.sid) this.giveUp();
+        else if (!lock) this.halt('gone');               // 방을 열 때 적은 표식이 사라졌다: 관리자 화면에서 방을 지웠다
+      }, denied),
+      this.conn.onValue(P.players(this.code), (players) => this.onPlayers(players || {}), denied),
+      this.conn.onChildAdded(P.inbox(this.code), (key, entry) => this.onInbox(key, entry), denied),
     ];
     this.dirty = true;
     this.pump();
@@ -68,6 +93,7 @@ export class HostEngine {
 
   stop() {
     this.stopped = true;
+    if (this.cancelRetry) { this.cancelRetry(); this.cancelRetry = null; }
     if (this.cancelWake) this.cancelWake();
     for (const off of this.unsubs) off();
     this.unsubs = [];
@@ -77,6 +103,29 @@ export class HostEngine {
     this.yielded = true;
     this.stop();
     this.onChange();
+  }
+
+  /**
+   * 멈추기. 서버가 이 공용 화면의 기록을 받아 주지 않게 됐을 때 부른다(허락이 끝남, 관리자가 끊음, 방이 지워짐).
+   * 그 뒤로는 입력도 마감도 처리하지 않고 기록도 보내지 않는다. 화면은 마지막 모습에 머문다.
+   * at은 멈춘 서버 시각, n은 그때까지 서버가 받아들인 마지막 기록 번호다. 공용 화면은 이것을 브라우저에 적어 두었다가
+   * 새 허락으로 다시 열 때 start({ resume })로 넘긴다.
+   */
+  halt(reason) {
+    if (this.halted || this.stopped || this.yielded) return;
+    this.halted = { reason, at: this.conn.serverNow(), n: this.savedN };
+    if (this.cancelWake) { this.cancelWake(); this.cancelWake = null; }
+    if (this.cancelRetry) { this.cancelRetry(); this.cancelRetry = null; }
+    this.log('공용 화면을 멈춤', reason);
+    this.onChange();
+  }
+
+  /** 허락이 끝나는 서버 시각을 알려 준다(폰에 보낸다). 잠금이 없으면 null. */
+  setGrantUntil(until) {
+    const next = typeof until === 'number' ? until : null;
+    if (next === this.grantUntil) return;
+    this.grantUntil = next;
+    if (this.s && !this.halted) { this.dirty = true; this.pump(); }
   }
 
   onConnection(on) {
@@ -132,7 +181,7 @@ export class HostEngine {
 
   // ----- 입력 받기 -----
   onInbox(key, entry) {
-    if (this.stopped || !entry || typeof entry !== 'object') return;
+    if (this.stopped || this.halted || !entry || typeof entry !== 'object') return;
     if (typeof entry.uid !== 'string' || typeof entry.type !== 'string' || typeof entry.at !== 'number') { this.done.push(key); this.dirty = true; return this.pump(); }
     this.pending.set(key, { key, uid: entry.uid, type: entry.type, at: entry.at, j: entry.j });
     this.pump();
@@ -163,7 +212,7 @@ export class HostEngine {
 
   /** 처리할 수 있는 일을 시각 순서대로 전부 처리하고, 바뀐 것이 있으면 한 번에 기록한다. */
   pump() {
-    if (this.stopped || !this.s) return;
+    if (this.stopped || this.halted || !this.s) return;
     if (this.cancelWake) { this.cancelWake(); this.cancelWake = null; }
     const now = this.conn.serverNow();
     const wait = this.cfg.confirmMs;
@@ -186,7 +235,7 @@ export class HostEngine {
   }
 
   scheduleWake() {
-    if (this.stopped || !this.connected) return;
+    if (this.stopped || this.halted || !this.connected) return;
     const now = this.conn.serverNow();
     const wait = this.cfg.confirmMs;
     let at = Infinity;
@@ -345,6 +394,7 @@ export class HostEngine {
   // ----- 공용 화면의 버튼 -----
   command(type, payload = {}) {
     if (this.stopped || !this.s) return fail('공용 화면이 멈춰 있습니다');
+    if (this.halted) return fail('공용 화면 허락이 끝나 진행을 멈췄습니다');
     const s = this.s;
     const now = Math.max(this.conn.serverNow(), s.lastAt);
     s.lastAt = now;
@@ -459,7 +509,7 @@ export class HostEngine {
         this.startGame(ctx, p.config);
         return ok();
       }
-      case 'game.pause': if (s.phase !== 'play' || s.paused) return fail('진행 중일 때만 멈출 수 있습니다'); s.paused = { at: ctx.now }; return ok();
+      case 'game.pause': if (s.phase !== 'play' || s.paused) return fail('진행 중일 때만 멈출 수 있습니다'); s.paused = { at: ctx.now, ...(p.by === 'grant' ? { by: 'grant' } : {}) }; return ok();   // by: 'grant'는 허락이 끝나기 직전에 공용 화면이 스스로 멈춘 것
       case 'game.resume': {
         if (s.phase !== 'play' || !s.paused) return fail('멈춰 있지 않습니다');
         const gap = Math.max(0, ctx.now - s.paused.at);
@@ -526,7 +576,8 @@ export class HostEngine {
     const logic = this.logic();
     const order = s.check && s.check.order;
     return {
-      phase: s.phase, code: s.code, paused: !!s.paused, pausedAt: s.paused ? s.paused.at : null, sensed: !!s.sensed,
+      phase: s.phase, code: s.code, paused: !!s.paused, pausedAt: s.paused ? s.paused.at : null, pausedBy: s.paused && s.paused.by ? s.paused.by : null, sensed: !!s.sensed,
+      until: this.grantUntil,                       // 공용 화면 허락이 끝나는 서버 시각. 폰은 이때 "방이 닫혔습니다"를 띄운다(잠금이 없으면 null)
       roster: this.activeIds().map((id) => ({ id, name: s.roster[id].name, ready: !!s.roster[id].ready, ...(s.eve && s.eve.out[id] ? { out: 1 } : {}) })),
       // 탈락 기록: 폰에는 몇 번째 게임까지 했는지와 누가 어느 게임에서 탈락했는지만 보낸다(순위가 담긴 전체 기록은 공용 화면만 가진다).
       // 단, 우승자가 정해져 대기실로 돌아오면 스코어카드 재료(card)를 함께 보내 모든 폰에 오늘의 스코어카드가 뜨게 한다(QUESTIONS 48).
@@ -560,6 +611,7 @@ export class HostEngine {
     const s = this.s;
     this.dirty = false;
     s.n++;
+    const n = s.n;
     const ops = {};
     this.pub = this.buildPublic();
     const pubText = JSON.stringify(this.pub);
@@ -569,12 +621,37 @@ export class HostEngine {
       if (text !== this.written.priv[uid]) { ops[P.priv(this.code, uid)] = { v: s.n, j: text }; this.written.priv[uid] = text; }
     }
     ops[P.hostSnap(this.code)] = { v: s.n, j: JSON.stringify(s) };
-    for (const key of this.done.splice(0)) ops[`${P.inbox(this.code)}/${key}`] = null;
+    const done = this.done.splice(0);
+    for (const key of done) ops[`${P.inbox(this.code)}/${key}`] = null;
+    const seq = ++this.commitSeq;
     this.conn.update(ops).then(
-      () => { if (this.lastCommitError) { this.lastCommitError = null; this.onChange(); } },
-      (err) => { this.lastCommitError = String(err && err.message ? err.message : err); this.log('기록 실패', err); this.onChange(); },
+      () => {
+        if (n > this.savedN) this.savedN = n;
+        if (seq > this.failSeq && this.lastCommitError) { this.lastCommitError = null; this.retryMs = 0; this.onChange(); }
+        else if (this.halted) this.onChange();          // 멈춘 뒤에 늦게 성공한 기록: 공용 화면이 적어 두는 번호(halted.n 대신 savedN)를 새로 적게
+      },
+      (err) => {
+        this.failSeq = seq;
+        this.lastCommitError = String(err && err.message ? err.message : err);
+        this.log('기록 실패', err);
+        // 이 기록은 서버에 들어가지 않았다. 보낸 것으로 쳐 둔 공개·개인 내용을 잊어서 다음 기록 때 전부 다시 보내고,
+        // 지우려던 입력도 다시 지운다(같은 입력을 두 번 처리하지는 않는다: recent에 남아 있다).
+        this.written = { pub: null, priv: {} };
+        for (const key of done) if (!this.done.includes(key)) this.done.push(key);
+        this.dirty = true;
+        if (isDenied(err)) this.halt('denied');         // 서버가 거절했다: 다시 보내도 소용없으니 멈춘다(A1)
+        else this.retryLater();
+        this.onChange();
+      },
     );
     this.onChange();
+  }
+
+  /** 거절이 아닌 까닭으로 기록이 실패했으면 1초, 2초, 4초… (15초까지) 뒤에 다시 보낸다. */
+  retryLater() {
+    if (this.cancelRetry || this.stopped || this.halted) return;
+    this.retryMs = Math.min(15000, this.retryMs ? this.retryMs * 2 : 1000);
+    this.cancelRetry = this.sched.after(this.retryMs, () => { this.cancelRetry = null; this.pump(); });
   }
 }
 

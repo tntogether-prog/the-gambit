@@ -214,6 +214,11 @@ export class RelayConn {
   deliver(ev) {
     const sub = this.subs.get(ev.sub);
     if (!sub) return;
+    if (ev.kind === 'cancel') {                                // 서버가 구독을 취소했다(읽을 권한을 잃음). Firebase처럼 다시 붙지 않는다
+      this.subs.delete(ev.sub);
+      if (sub.onError) sub.onError(Object.assign(new Error(`PERMISSION_DENIED: 구독이 취소되었습니다 ${sub.path}`), { code: 'PERMISSION_DENIED' }));
+      return;
+    }
     if (sub.kind === 'value') {
       const text = JSON.stringify(ev.value ?? null);
       if (text === sub.last) return;
