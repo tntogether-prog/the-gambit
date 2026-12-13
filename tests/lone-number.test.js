@@ -406,9 +406,9 @@ test('혼자 숫자: 폰의 다시 고르기 결과는 한 열과 내 결과 한
     const v = clone(ln.publicView(st));
     const p1 = view.phoneHtml(v, clone(ln.playerView(st, 'P1')), x('P1'));
     assert.doesNotMatch(p1, /class="cols"/, '폰은 한 열');
-    assert.match(p1, /ln-mine[^>]*>내 숫자 <b>7<\/b> · 혼자! 묶음에서 앞섭니다/);
+    assert.match(p1, /ln-mine[^>]*>내 숫자 <b>7<\/b> · 혼자</);
     assert.match(view.phoneHtml(v, clone(ln.playerView(st, 'P5')), x('P5')), /ln-mine[^>]*>내 숫자 <b>1<\/b> · 겹침/);
-    assert.match(view.phoneHtml(v, clone(ln.playerView(st, 'P20')), x('P20')), /ln-mine[^>]*>안 냈습니다 · 묶음에서 맨 뒤/);
+    assert.match(view.phoneHtml(v, clone(ln.playerView(st, 'P20')), x('P20')), /ln-mine[^>]*>안 냈습니다 · 겹친 사람 다음/);
     assert.match(view.publicHtml(v, x(null)), /--cols:4/, '공용 화면은 그대로 네 열');
   }
   // L2b: 두 명씩 열 묶음(1판에 P1~P10이 1~10을 혼자, 2판에 P11~P20이 1~10을 혼자 → Pk와 P(k+10)이 같은 점수·혼자 1번)
