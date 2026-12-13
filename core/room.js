@@ -185,7 +185,10 @@ export function sameMark(seen, cur) {
 /**
  * 손으로 지우기(B2-3). 트랜잭션으로 서버의 지금 방을 다시 읽어, 확인 줄을 띄울 때 본 것(seen)과 같을 때만 지운다.
  * 다르면 지우지 않고 지금 모습(mark)을 돌려준다. 관리자 화면은 그걸로 그 줄과 확인 줄을 다시 그린다(새 경고).
- * seen이 null이면(확인 줄을 띄울 때 서버를 읽지 못해 "확인하지 못했습니다" 경고를 보았으면) 비교 없이 지운다.
+ * seen이 null이면(확인 줄을 띄울 때 서버를 읽지 못했으면) 비교할 기준이 없다. 그때 서버에 방이 있으면 지우지 않고 지금 모습을 돌려준다.
+ *   예전(12.14-8)에는 비교 없이 지웠는데, 확인 줄을 띄운 뒤 같은 코드로 새 방이 생기면 본 적 없는 그 새 방을 지울 수 있었다
+ *   (ChatGPT 재검수 G-1214-024738의 B2-5). 이제는 돌려받은 모습을 보여 주고, 한 번 더 누르면 그 모습과 비교해 지운다.
+ *   방이 이미 없으면 그대로 끝낸다(gone: true).
  * markOf(room): 지금 방의 비교 기준. 허락 기록과 시각은 관리자 화면이 그 순간의 것을 넣는다.
  * 돌려주는 것: { done: true }(지웠거나 이미 없었음, gone: 이미 없었으면 true) | { done: false, mark, info }(바뀌어서 멈춤. info는 그 방의 지금 roomInfo)
  */
@@ -196,9 +199,8 @@ export async function dropRoomIfSame(conn, code, seen, markOf) {
     changed = null;
     saw = cur !== null;
     if (cur === null) return null;                     // 받아 둔 값이 없거나 이미 없다: null을 쓰면 서버가 진짜 값과 비교하고, 다르면 진짜 값으로 다시 부른다
-    if (seen === null) return null;
     const mark = markOf(cur);
-    if (sameMark(seen, mark)) return null;
+    if (seen !== null && sameMark(seen, mark)) return null;   // 기준(seen)이 없으면 방이 있는 한 지우지 않는다(B2-5)
     changed = { mark, info: roomInfo(code, cur) };
     return undefined;                                  // 그만둔다(쓰지 않는다)
   });
