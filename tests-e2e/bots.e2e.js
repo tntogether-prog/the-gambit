@@ -1,5 +1,5 @@
 // 연습 상대 화면 시험. 로컬 시험 서버를 띄우고 크롬에서 공용 화면 1개, 연습 상대 화면 1개(연습 상대 9명), 사람 역할 폰 1개를 연다.
-// 사람 역할 폰은 아무것도 누르지 않는다. 연습 상대만으로 준비 표시 → 시작 전 점검 → 만든 게임 모두(지금 28개)가 끝까지 진행되는지 본다.
+// 사람 역할 폰은 아무것도 누르지 않는다. 연습 상대만으로 준비 표시 → 시작 전 점검 → 만든 게임 모두(지금 29개)가 끝까지 진행되는지 본다.
 //   node tests-e2e/bots.e2e.js        SHOTS=폴더 CHROME=크롬경로 로 바꿀 수 있다
 
 import assert from 'node:assert/strict';
@@ -31,11 +31,13 @@ const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 1500, cou
   .replace("'double-sided-poker': { betMs: 60000, showMs: 8000 }", "'double-sided-poker': { betMs: 60000, showMs: 700, maxHands: 30 }")   // 양면포커는 판 결과 8초를 0.7초로, 60판을 30판으로
   .replace("'two-thirds': { rounds: 8, pickMs: 100000, showMs: 20000, countMs: 3000, minPickMs: 0 }", "'two-thirds': { rounds: 3, pickMs: 100000, showMs: 1500, countMs: 700, minPickMs: 0 }")
   .replace("'lone-number': { rounds: 10, pickMs: 85000, showMs: 20000, countMs: 3000, minPickMs: 0, playMs: 45000, playShowMs: 15000, spread: 5 }", "'lone-number': { rounds: 3, pickMs: 85000, showMs: 1500, countMs: 700, minPickMs: 0, playMs: 45000, playShowMs: 1500, spread: 5 }")
-  .replace("'trust-pairs': { rounds: 12, pickMs: 90000, showMs: 20000, countMs: 3000, minPickMs: 0, rest: 2 }", "'trust-pairs': { rounds: 3, pickMs: 90000, showMs: 1500, countMs: 700, minPickMs: 0, rest: 2 }");   // 협력과 배신도 12판을 3판으로   // 혼자 숫자도 10판을 3판으로   // 평균의 3분의 2는 8판을 3판으로, 공개를 보여 주는 20초를 1.5초로
+  .replace("'trust-pairs': { rounds: 12, pickMs: 90000, showMs: 20000, countMs: 3000, minPickMs: 0, rest: 2 }", "'trust-pairs': { rounds: 3, pickMs: 90000, showMs: 1500, countMs: 700, minPickMs: 0, rest: 2 }"
+  .replace("'split-steal': { talkMs2: 60000, talkMs3: 90000, pickMs: 20000, gapMs: 3000, openMs: 3000,", "'split-steal': { talkMs2: 20000, talkMs3: 20000, pickMs: 20000, gapMs: 700, openMs: 700,"));   // 협력과 배신도 12판을 3판으로   // 혼자 숫자도 10판을 3판으로   // 평균의 3분의 2는 8판을 3판으로, 공개를 보여 주는 20초를 1.5초로
 assert.ok(config.includes('showMs: 800, maxHands: 8 }'), '힛스테이 설정을 줄이지 못했습니다');
 assert.ok(config.includes("'two-thirds': { rounds: 3,"), '평균의 3분의 2 설정을 줄이지 못했습니다');
 assert.ok(config.includes("'lone-number': { rounds: 3,"), '혼자 숫자 설정을 줄이지 못했습니다');
 assert.ok(config.includes("'trust-pairs': { rounds: 3,"), '협력과 배신 설정을 줄이지 못했습니다');
+assert.ok(config.includes("'split-steal': { talkMs2: 20000,"), '나눌까 가질까 설정을 줄이지 못했습니다');   // 부활전: 이야기 1분·1분 30초를 20초로, 시작 전·공개 전 3초를 0.7초로
 assert.ok(config.includes('gapMs: 1500, countMs: 700') && config.includes('gapMs: 900') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes('doubtMs: 1500, maxTurns: 8 }') && config.includes('placeMs: 90000, showMs: 800 }') && config.includes('showMs: 500, betweenMs: 800 }') && config.includes('showMs: 700 }') && config.includes('turnMs: 90000, showMs: 900 }') && config.includes('showMs: 600, maxHands: 12 }') && config.includes('showMs: 600, goal: 3, maxProblems: 8 }') && config.includes("'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 800 }") && config.includes("'double-sided-poker': { betMs: 60000, showMs: 700, maxHands: 30 }"), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
 const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
 const base = `http://127.0.0.1:${relay.port}`;
@@ -95,7 +97,7 @@ await host.waitForFunction((n) => document.querySelectorAll('.taps li').length =
 log(`순서 점검: 연습 상대 ${BOTS}명 응답`);
 await hostClick('대기실로');
 
-// ───── 게임 28개 ─────
+// ───── 게임 29개 ─────
 let autoSeen = false;
 async function playGame(title, pick, capSec) {
   await hostClick('게임 고르기');
@@ -194,6 +196,9 @@ const r28 = await playGame('협력과 배신', [1, 2, 3, 4, 5, 6, 7, 8, 9].map(b
 assert.equal(r28.rankings.length, 9, '모두 냈으므로 9명 모두 순위가 있다');
 assert.deepEqual(r28.rankings.map((r) => r.rank), [1, 2, 3, 4, 5, 6, 7, 8, 9], '겹치지 않는 순위');
 assert.equal(r28.eliminated.length, 0, '이 게임은 스스로 탈락시키지 않는다');
+const r29 = await playGame('나눌까 가질까', [1, 2, 3].map(bot), 180);   // 부활전(탈락 기록이 꺼져 있으니 누구나). 이야기 8~45초 뒤 "다 얘기했어요", 3~12초에 나눠 갖기·나만 갖기를 확정한다
+assert.equal(r29.eliminated.length, 0, '부활전은 아무도 탈락시키지 않는다');
+assert.ok(Array.isArray(r29.revived) && r29.rankings.length + r29.unranked.length === 3, '세 사람 모두 결과에 있다');
 assert.equal(r9.eliminated.length, 1);
 const r17 = await playGame('저격 홀덤', [1, 2, 3, 4, 5].map(bot), 300);       // 판 결과를 보여 주는 12초를 0.6초로, 50판을 12판으로 줄였다
 assert.equal(r17.rankings.length, 5);

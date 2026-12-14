@@ -568,6 +568,14 @@ export const BOTS = {
     return { t: 'pick', r: pub.round, c: rng.next() < pc ? 'C' : 'D' };
   },
 
+  'split-steal'(pub, priv, me, rng) {
+    // 나눌까 가질까(부활전): 이야기 중에는 "다 얘기했어요", 고르기에서는 70% 나눠 갖기. 이미 누른 것·확정한 것은 할 일 없음.
+    if (!priv) return null;
+    if (pub.phase === 'talk') return priv.talked ? null : { t: 'talked' };
+    if (pub.phase === 'pick' && !priv.mine) return { t: 'pick', c: rng.next() < 0.7 ? 'S' : 'T' };
+    return null;
+  },
+
   hexagon(pub, priv, me, rng, now, memo = null) {
     let said = [];
     if (memo) {

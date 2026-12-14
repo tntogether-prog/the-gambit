@@ -114,7 +114,9 @@ function namesShort(ids, nm, max = 4) {
 function liveDead(g, nm) {
   const order = [...rankedOf(g).flatMap((x) => x.ids), ...g.ranks.filter((x) => x.r == null).flatMap((x) => x.ids)];
   const rest = g.players.filter((id) => !order.includes(id));             // 순위표에 없는 참가자(기권 등)도 빠뜨리지 않는다
-  return `<span class="sc-names">${[...order, ...rest].filter((id) => g.players.includes(id)).map((id) => `<span class="${g.out.includes(id) ? 'dead' : 'live'}">${nm(id)}</span>`).join(' ')}</span>`;
+  // 부활전(role 'revive')은 거꾸로: 되살아난 사람(rv)이 살아남은 쪽, 못 돌아온 사람은 탈락 그대로(줄 그음)
+  const dead = (id) => (g.role === 'revive' ? !(g.rv || []).includes(id) : g.out.includes(id));
+  return `<span class="sc-names">${[...order, ...rest].filter((id) => g.players.includes(id)).map((id) => `<span class="${dead(id) ? 'dead' : 'live'}">${nm(id)}</span>`).join(' ')}</span>`;
 }
 
 /**
@@ -169,7 +171,7 @@ function bandHost({ sc, nm }, rs, cols, small) {
   const c = [];
   const none = '<span class="sc-none">—</span>';
   // 이 줄(band)에 게임이 하나도 없는 행은 뺀다(예: 데스매치가 한 번도 없으면 데스매치 줄이 통째로 "—"가 되지 않게)
-  const roles = ['main', ...['prison', 'death'].filter((role) => rs.some((r) => !r.final && r.side.some((g) => g.role === role)))];
+  const roles = ['main', ...['prison', 'death', 'revive'].filter((role) => rs.some((r) => !r.final && r.side.some((g) => g.role === role)))];
   c.push('<div class="rh"></div>');
   // 라운드 머리에만 그 라운드를 시작한 인원을 쓴다(게임 이름 옆과 맨 아래 "남은 사람"에는 쓰지 않는다)
   for (const r of rs) c.push(r.final ? '<div class="ch fin">결승</div>' : `<div class="ch">${r.no}라운드<small>${r.alive}명</small></div>`);
@@ -184,7 +186,7 @@ function bandHost({ sc, nm }, rs, cols, small) {
     c.push(`<div><span class="sc-g">${esc(r.main.name)}${t.pass ? ` <small>· ${t.pass}</small>` : ''}</span><div class="sc-top">${t.top}</div>${t.out ? `<span class="sc-out"><em>탈락</em>${t.out}</span>` : ''}${manLine}</div>`);
   }
   for (const role of roles.slice(1)) {
-    c.push(`<div class="rh ${role}">${role === 'death' ? '데스매치' : '감옥동'}</div>`);
+    c.push(`<div class="rh ${role}">${role === 'death' ? '데스매치' : role === 'revive' ? '부활전' : '감옥동'}</div>`);
     for (const r of rs) {
       if (r.final) continue;                                                  // 결승 칸이 이 줄까지 차지한다
       const gs = r.side.filter((g) => g.role === role);
@@ -203,7 +205,7 @@ function legendRounds() {
 
 /** 폰: 라운드마다 카드 한 장. 줄마다 [구분, 게임, 사람]. 메인·감옥동·데스매치 줄은 왼쪽 색 띠와 바탕색으로 나눈다. */
 function roundsPhone({ sc, nm }) {
-  const ROLE = { main: '메인', prison: '감옥동', death: '데스매치' };
+  const ROLE = { main: '메인', prison: '감옥동', death: '데스매치', revive: '부활전' };
   return sc.rounds.map((r) => {
     const man = manualText(r, nm);
     const manLine = man ? `<div class="sc-rline"><span class="lb">직접</span><span class="gn"></span><span class="sc-sub">${man}</span></div>` : '';
@@ -287,6 +289,11 @@ function cellFor(id, r, tight, word = 'full', sc = null) {
     else parts.push(passFail ? `<span>${tight ? '○' : '통과'}</span>` : `<span>${row.r}${tight ? '' : '위'}</span>`);
   }
   for (const g of r.side.filter((x) => x.players.includes(id))) {
+    if (g.role === 'revive') {                                                  // 부활전: 돌아왔으면 "부활", 못 돌아왔으면 지운 "부활"(이미 탈락한 사람이라 cut은 그대로)
+      const w = { full: '부활전', short: '부활', one: '부' }[word] || '부';
+      parts.push(`<span class="k ${(g.rv || []).includes(id) ? 'ok' : 'no'}">${w}</span>`);
+      continue;
+    }
     const dead = g.out.includes(id);
     if (dead) cut = true;
     const w = { full: ['데스매치', '감옥동'], short: ['데스', '감옥'], one: ['데', '감'] }[word] || ['데', '감'];

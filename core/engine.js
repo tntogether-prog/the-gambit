@@ -202,6 +202,17 @@ export class HostEngine {
     return out ? this.activeIds().filter((id) => !out[id]) : this.activeIds();
   }
 
+  /**
+   * 이 게임에 나갈 수 있는 사람들. 보통은 aliveIds()와 같다. 부활전 게임(meta.kind === 'revive', 예: 나눌까 가질까)은 반대로
+   * 탈락 기록 중이면 탈락한 사람만 나간다(살아 있는 사람은 부활전에 나갈 까닭이 없다. QUESTIONS 56-바). 탈락 기록이 꺼져 있으면
+   * 탈락한 사람이 없으므로 명단 전원(연습이나 시험으로 해 볼 때).
+   */
+  eligibleIds(meta) {
+    if (!meta || meta.kind !== 'revive' || !this.s.eve) return this.aliveIds();
+    const out = this.s.eve.out;
+    return this.activeIds().filter((id) => out[id]);
+  }
+
   // ----- 입력 받기 -----
   onInbox(key, entry) {
     if (this.stopped || this.halted || !entry || typeof entry !== 'object') return;
@@ -562,13 +573,19 @@ export class HostEngine {
     const n = ++eve.games;
     const row = (r, rank) => ({ r: rank, ids: [...r.ids], ...(r.name ? { name: r.name } : {}), ...(r.label ? { l: r.label } : {}) });
     const out = (res.eliminated || []).filter((id) => s.roster[id]);
+    // 부활전 게임(나눌까 가질까 등)이 되살린 사람: 지금 탈락 상태인 사람만. 게임 기록 한 줄에 rv로 남기고 탈락 표시를 지운다(QUESTIONS 56-바).
+    // 손으로 되살리기(eve.in)와 달리 따로 'in' 줄을 쓰지 않는다. 스코어카드가 이 줄의 rv로 부활전임을 알고 사람 수를 맞춘다(core/scorecard.js).
+    // 지난 탈락 이력은 이전 게임 줄의 out에 그대로 남는다. 다시 떨어지면 새로 out에 들어간다.
+    const rv = (res.revived || []).filter((id) => s.roster[id] && eve.out[id]);
     eve.log.push({
       k: 'game', n, id: s.result.gameId, name: s.result.name, at: now, players: [...s.game.players],
       ranks: [...(res.rankings || []).map((r) => row(r, r.rank)), ...(res.unranked || []).map((r) => row(r, null))],
       out,
+      ...(Array.isArray(res.revived) ? { rv } : {}),             // 부활전 게임만(아무도 못 돌아왔으면 빈 배열)
       alive: this.aliveIds().length,                             // 아래에서 이 게임의 탈락을 반영하기 전에 센다
     });
     for (const id of out) if (!eve.out[id]) eve.out[id] = { n, at: now, by: 'game' };
+    for (const id of rv) delete eve.out[id];
   }
 
   crash(err) {
@@ -659,23 +676,25 @@ export class HostEngine {
         if (s.phase !== 'setup') return fail('게임 선택 화면이 아닙니다');
         const logic = this.games.get(p.id);
         if (!logic) return fail('없는 게임입니다');
-        const ids = this.aliveIds();                               // 탈락 기록 중에는 생존자만 미리 고른다
+        const ids = this.eligibleIds(logic.meta);                  // 탈락 기록 중에는 생존자만(부활전 게임은 탈락한 사람만) 미리 고른다
         s.setup = { gameId: p.id, picked: !problemWith(logic.meta, ids.length) ? ids : [] };
         return ok();
       }
       case 'setup.toggle': {
         if (s.phase !== 'setup' || !s.setup.gameId) return fail('먼저 게임을 고르세요');
         if (!this.activeIds().includes(p.uid)) return fail('명단에 없습니다');
-        if (s.eve && s.eve.out[p.uid]) return fail('탈락한 참가자입니다. 대기실에서 되살린 뒤에 고를 수 있습니다');
+        const revive = this.games.get(s.setup.gameId).meta.kind === 'revive';
+        if (s.eve && revive && !s.eve.out[p.uid]) return fail('부활전에는 탈락한 사람만 나올 수 있습니다');
+        if (s.eve && !revive && s.eve.out[p.uid]) return fail('탈락한 참가자입니다. 대기실에서 되살린 뒤에 고를 수 있습니다');
         const i = s.setup.picked.indexOf(p.uid);
         if (i >= 0) s.setup.picked.splice(i, 1); else s.setup.picked.push(p.uid);
         return ok();
       }
-      case 'setup.all': if (s.phase !== 'setup' || !s.setup.gameId) return fail('먼저 게임을 고르세요'); s.setup.picked = this.aliveIds(); return ok();
+      case 'setup.all': if (s.phase !== 'setup' || !s.setup.gameId) return fail('먼저 게임을 고르세요'); s.setup.picked = this.eligibleIds(this.games.get(s.setup.gameId).meta); return ok();
       case 'setup.none': if (s.phase !== 'setup' || !s.setup.gameId) return fail('먼저 게임을 고르세요'); s.setup.picked = []; return ok();
       case 'setup.rules': {
         if (s.phase !== 'setup' || !s.setup.gameId) return fail('먼저 게임을 고르세요');
-        const active = this.aliveIds();
+        const active = this.eligibleIds(this.games.get(s.setup.gameId).meta);   // 그사이 탈락·되살리기가 바뀌었으면 나갈 수 없는 사람을 뺀다
         s.setup.picked = active.filter((id) => s.setup.picked.includes(id));
         const problem = problemWith(this.games.get(s.setup.gameId).meta, s.setup.picked.length);
         if (problem) return fail(problem);
