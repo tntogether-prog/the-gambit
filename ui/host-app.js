@@ -346,6 +346,7 @@ function html() {
     : pub.pausedBy === 'lost' ? `<div class="banner hot">공용 화면이 꺼진 채로 사용 기간이 끝났던 게임이라, 마지막으로 켜져 있던 때에서 멈춰 두었습니다. ${resumeHint}</div>`
     : `<div class="banner hot">일시정지 중입니다. 시간이 멈춰 있습니다.</div>`;
   const ended = haltBanner(left, saveLine);
+  const grantWarn = grantWarnBanner(pub, left);
   // 알림은 위쪽 띠의 참가 주소 자리에 잠깐 바꿔 넣는다(연결·사용 기간 표시와 아래쪽 버튼, 게임판을 가리지 않게, G-1214-014811 3).
   // 위쪽 띠가 없는 스코어카드 화면에서만 아래쪽에 띄운다.
   const toastHtml = ui.toast ? `<div class="toast">${esc(ui.toast)}</div>` : '';
@@ -353,7 +354,17 @@ function html() {
   if (card) return `${ended}${err}${card}${toastHtml}${overlay}`;      // 스코어카드는 위쪽 띠 없이 화면 전체에(스크린샷 한 장에 들어가게)
   const plan = planScreen(pub);
   if (plan) return `${ended}${err}${plan}${toastHtml}${overlay}`;      // 오늘 게임 짜기도 위쪽 띠 없이 화면 전체에(세로 80%가 빈 스코어카드)
-  return `${bar}${ended}${err}${paused}<main class="stage phase-${pub.phase} ${engine.halted ? 'halted' : ''}">${phaseHtml(pub, x)}</main>${overlay}`;
+  return `${bar}${ended}${err}${grantWarn}${paused}<main class="stage phase-${pub.phase} ${engine.halted ? 'halted' : ''}">${phaseHtml(pub, x)}</main>${overlay}`;
+}
+
+/**
+ * 공용 화면 사용 기간이 6시간(CONFIG.lock.warnMs) 안으로 남았을 때 대기실에 띄우는 경고 띠(12월 14일 YS).
+ * 전날 코드를 넣은 노트북으로 다음 날 모임을 시작하면 도중에 사용 기간이 끝나 게임이 멈춘다. 게임을 시작하기 전인 대기실에서 크게 알린다.
+ * 게임 중에는 위쪽 띠의 "사용 기간 N 남음"만 보인다(게임판을 가리지 않게). 이미 끝났으면 haltBanner가 대신 알린다.
+ */
+function grantWarnBanner(pub, left) {
+  if (pub.phase !== 'lobby' || left === null || left <= 0 || left > CONFIG.lock.warnMs || engine.halted) return '';
+  return `<div class="banner hot">이 기기의 공용 화면 사용 기간이 <b>${leftText(left)}</b> 남았습니다. 모임이 그보다 길어질 수 있으면 시작 전에 관리자에게 새 코드를 받아 <a href="index.html?code=1" style="color:inherit">첫 화면</a>에서 넣어 주세요(그때부터 다시 하루). 넣은 뒤 "공용 화면 열기", "이어서 열기"를 누르면 이 방이 그대로 열립니다.</div>`;
 }
 
 /**

@@ -276,6 +276,9 @@ async function act(name, arg, el = null) {
       const g = (ui.hosts || {})[arg];
       const map = { [L.host(arg)]: null };
       if (g && typeof g.code === 'string' && (ui.codes || {})[g.code]) map[L.code(g.code)] = null;   // 코드도 지워야 그 기기가 같은 코드로 다시 허락받지 못한다
+      // 사용 기간이 끝나기 전에 새 코드를 넣어 늘린 기기(6시간 경고, 12월 14일)는 앞서 쓴 코드도 아직 남아 있을 수 있다(정리는 만료 30분 뒤).
+      // 그 코드로도 다시 허락받을 수 있으니(규칙은 used.by만 본다) 이 기기가 쓴 코드는 모두 지운다.
+      for (const [c, rec] of Object.entries(ui.codes || {})) if (rec && rec.used && rec.used.by === arg) map[L.code(c)] = null;
       await conn.update(map);
       ui.confirm = null;
       toast('끊었습니다');

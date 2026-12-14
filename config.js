@@ -29,7 +29,7 @@ export const CONFIG = {
   // 바꾸려면 rules/database.rules.json의 900000, 86400000과 core/policy.js의 CODE_MAX_MS, GRANT_MS도 함께 바꾸고 규칙을 다시 게시한다.
   // codeGraceMs: 관리자 화면이 끝난 코드를 지우기 전에 기다리는 시간 30분. 끝나기 직전에 코드를 차지한 기기가 허락 기록을 쓰기 전에 끊겼다가 다시 와도
   // 같은 코드로 마저 받을 수 있게 넉넉히 둔다(검수 B4, 재검수 B4-2: 2분이면 그사이 정리가 먼저 돌아 이어받지 못했다). 끝난 코드는 새로 차지할 수 없으므로 남아 있어도 해가 없다.
-  lock: { codeLen: 6, codeMs: 600000, grantMs: 86400000, warnMs: 3600000, codeGraceMs: 1800000 },   // warnMs: 허락이 이만큼 남으면 공용 화면 위쪽에 알린다
+  lock: { codeLen: 6, codeMs: 600000, grantMs: 86400000, warnMs: 21600000, codeGraceMs: 1800000 },   // warnMs: 공용 화면 사용 기간이 이만큼(6시간) 남으면 위쪽 띠와 대기실에 알린다(12월 14일 YS. 전날 코드를 넣은 노트북으로 다음 날 모임을 시작하지 않게)
 
   engine: {
     confirmMs: 300,          // 순서가 승패를 가르는 입력과 마감을 확정하기 전에 기다리는 시간
