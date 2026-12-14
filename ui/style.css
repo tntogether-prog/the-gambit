@@ -52,6 +52,9 @@ input:focus { outline: 2px solid var(--blue); }
 .panel.hot { border-color: var(--amber); } .panel.bad { border-color: var(--red); color: var(--red); }
 .banner { padding: .5em 1em; text-align: center; font-weight: 700; background: var(--panel2); }
 .banner.hot { background: var(--amber); color: #1c1300; } .banner.bad { background: var(--red); color: #1d0304; }
+/* 멈춤 띠 아래 한 줄: 오늘 게임 틀 저장을 확인 못 했거나 못 했을 때(GPT 검수 G-1214-152910 2). 띠와 같은 색 위에 조금 작게, 흰 바탕 칸으로 눈에 띄게 */
+.banner .banner-sub { display: block; width: fit-content; margin: .35em auto 0; padding: .15em .7em; border-radius: 6px; background: rgba(255,255,255,.85); color: #1d0304; font-size: .92em; }
+.overlay .plan-save-line { font-weight: 700; color: var(--amber); }
 .toast { position: fixed; left: 50%; bottom: 1.2em; transform: translateX(-50%); padding: .7em 1.2em; border-radius: var(--r); background: var(--panel2); border: 1px solid var(--line); font-weight: 700; box-shadow: 0 .4em 1.5em #000a; z-index: 20; max-width: 92vw; text-align: center; pointer-events: none; }   /* 알림이 아래쪽 버튼 위에 떠도 그 버튼을 누를 수 있게 */
 /* 공용 화면의 알림: 위쪽 띠의 참가 주소 자리에 들어간다. 한 줄로 두고 넘치면 말줄임(띠 높이가 바뀌어 게임판이 밀리지 않게, G-1214-014811 3) */
 .topbar .bar-note { min-width: 0; flex: 0 1 auto; max-width: 62%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 700; font-size: .9em; padding: .1em .8em; border-radius: var(--r); background: var(--panel2); border: 1px solid var(--line); }

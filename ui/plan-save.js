@@ -9,22 +9,35 @@
 //  - 'unsure' : 공용 화면이 멈췄는데(사용 기간 끝·다른 창·끔) 이 저장이 든 기록은 이미 서버로 가는 중이었다. 서버가 받았는지 아직 모른다.
 //               늦게 성공 답이 오면 'saved', 실패 답이 오면 'failed'로 바뀐다(GPT 검수 G-1214-144730 2: 서버에는 남았는데 공용 화면이
 //               멈춘 순간 "저장하지 못했습니다"를 띄우고, 늦은 성공 답이 와도 그대로 두던 것).
-//  - 'failed' : 공용 화면이 멈췄고 이 저장이 든 기록은 보내지도 못했다(또는 보낸 기록이 실패했다). 멈춘 공용 화면은 더 보내지 않으므로
-//               서버에 남지 않는다.
+//               또 하나: 보낸 뒤 연결이 끊겨 첫 답을 잃었고, 다시 붙어 다시 보낸 것은 거절된 경우(engine.unknownCommitNo()).
+//               첫 전송이 서버에 들어갔을 수도, 아닐 수도 있다. 이때는 답이 더 오지 않으므로 'unsure'에 머문다(다시 열면 서버에 남은 틀이
+//               보인다. GPT 검수 G-1214-152910 1: 예전에는 이 경우를 'failed'로 단정해, 들어간 틀을 다시 넣게 하거나 대기실 버튼이
+//               서버에 없는 인원을 보여 줬다).
+//  - 'failed' : 공용 화면이 멈췄고 이 저장이 든 기록은 보내지도 못했거나, 끊긴 적 없이 서버가 거절했다. 멈춘 공용 화면은 더 보내지
+//               않으므로 서버에 남지 않는다.
 //
-// w: { need } (저장을 기다리지 않으면 null), e: 공용 화면 엔진(HostEngine: savedN, halted, yielded, stopped, sendingCommitNo()).
+// w: { need } (저장을 기다리지 않으면 null), e: 공용 화면 엔진(HostEngine: savedN, halted, yielded, stopped, sendingCommitNo(), unknownCommitNo()).
 
 export function planSaveState(w, e) {
   if (!w || !e) return null;
   if (e.savedN >= w.need) return 'saved';
   if (!(e.halted || e.yielded || e.stopped)) return 'wait';
-  return e.sendingCommitNo() >= w.need ? 'unsure' : 'failed';
+  if (e.sendingCommitNo() >= w.need) return 'unsure';          // 이미 가는 중: 늦은 답을 기다린다
+  if (e.unknownCommitNo() >= w.need) return 'unsure';          // 보낸 뒤 끊겨 첫 답을 잃고 다시 보낸 것은 거절됨: 들어갔는지 모른다(답도 더 안 온다)
+  return 'failed';
 }
 
 /** 화면에 띄우는 문구(한곳에 모아 공용 화면과 시험이 같은 글을 본다). */
 export const PLAN_SAVE_TEXT = {
   saved: '오늘 게임 틀을 저장했습니다',
   savedLate: '확인해 보니 오늘 게임 틀은 서버에 저장되어 있습니다',
-  unsure: '공용 화면이 멈춰 오늘 게임 틀이 저장됐는지 아직 확인하지 못했습니다. 서버의 답이 오면 여기에 알려 드립니다. 끝내 알림이 없으면 다시 연 뒤 "오늘 게임 짜기"를 열어 확인해 주세요.',
+  unsure: '공용 화면이 멈춰 오늘 게임 틀이 저장됐는지 확인하지 못했습니다. 늦게라도 서버의 답이 오면 여기에 알려 드립니다. 다시 연 뒤 "오늘 게임 짜기"를 열면 서버에 남은 틀을 볼 수 있습니다.',
   failed: '오늘 게임 틀을 서버에 저장하지 못했습니다(공용 화면이 멈춤). 다시 연 뒤 저장해 주세요.',
+  // 멈춘 공용 화면의 위쪽 빨간 띠·다른 창 안내에 붙이는 짧은 줄(게임 고르기 등 다른 화면에 있어도 보이게, G-1214-152910 2)
+  unsureLine: '오늘 게임 틀: 저장됐는지 확인 못 함 · 다시 연 뒤 "오늘 게임 짜기"를 열어 확인해 주세요.',
+  failedLine: '오늘 게임 틀: 저장 못 함 · 다시 연 뒤 "오늘 게임 짜기"에서 다시 저장해 주세요.',
+  // 대기실 "오늘 게임 짜기" 버튼 아래 작은 글자(서버에 없을 수 있는 인원·라운드 대신)
+  savingBtn: '저장하는 중…',
+  unsureBtn: '저장 확인 못 함',
+  failedBtn: '저장 못 함',
 };

@@ -66,7 +66,11 @@ export class HostEngine {
     this.cancelRetry = null;
     this.grantUntil = null;                   // 공용 화면 허락이 끝나는 서버 시각. 폰에 알려 그때 "방이 닫혔습니다"를 띄우게 한다(잠금이 없으면 null)
     // 일시정지를 누른 때는 상태(s.pauseReq = { at, by })에 둔다. 기록에 함께 저장되므로 멈추기 전에 공용 화면을 새로 열어도 잃지 않는다(재검수 3차 ④)
-    this.inflight = null;                     // 지금 보내는 중인 기록 { n, pubText, priv, done }. 한 번에 하나만 보낸다(R3)
+    this.inflight = null;                     // 지금 보내는 중인 기록 { n, pubText, priv, done, dropped }. 한 번에 하나만 보낸다(R3)
+    // 보낸 뒤 연결이 끊겨 첫 답을 잃었고, 다시 보낸 것은 거절된 기록 가운데 가장 큰 번호(unknownCommitNo, GPT 검수 G-1214-152910 1).
+    // 첫 전송이 서버에 들어갔는지 알 수 없으므로 "들어가지 않았다"고 단정하지 않는다.
+    this.unknownN = 0;
+    this.offDrop = null;                      // 보내는 중에 연결이 끊겼는지 적는 듣개(멈춘 뒤에도 남는다. unsubs와 따로)
   }
 
   /**
@@ -96,6 +100,10 @@ export class HostEngine {
     }
     this.recent = new Set(this.s.recent);
     const denied = () => this.halt('denied');           // 읽던 것을 서버가 끊었다(이 방을 더 볼 수 없다)
+    // 보내는 중에 연결이 끊기면 그 기록에 표시한다. 통신 쪽(Firebase·시험 서버)은 끊긴 사이 답을 잃은 쓰기를 다시 붙을 때 저절로
+    // 다시 보내는데, 첫 전송이 이미 서버에 들어갔을 수 있다. 그 재전송이 거절되면(사용 기간이 그사이 끝남) 들어갔는지 알 수 없다.
+    // 멈춘 뒤(halt는 unsubs를 모두 끊는다)에도 늦게 오는 답을 바르게 읽어야 하므로 unsubs와 따로 둔다(GPT 검수 G-1214-152910 1).
+    if (!this.offDrop) this.offDrop = this.conn.onConnection((on) => { if (!on && this.inflight) this.inflight.dropped = true; });
     this.unsubs = [
       this.conn.onConnection((on) => this.onConnection(on)),
       this.conn.onValue(P.hostLock(this.code), (lock) => {
@@ -871,9 +879,12 @@ export class HostEngine {
       },
       (err) => {
         this.inflight = null;
+        // 보내는 중에 연결이 끊겼던 기록이면 첫 전송이 서버에 들어갔을 수 있다(답만 잃고, 다시 보낸 것이 거절됨). 알 수 없음으로 적어 둔다.
+        if (sent.dropped && n > this.unknownN) this.unknownN = n;
         this.lastCommitError = String(err && err.message ? err.message : err);
         this.log('기록 실패', err);
-        // 이 기록은 서버에 들어가지 않았다. 확정한 것(written)은 그대로라 다음 기록이 바뀐 것을 다시 보낸다.
+        // 이 기록은 (끊긴 적이 없으면) 서버에 들어가지 않았다. 확정한 것(written)은 그대로라 다음 기록이 바뀐 것을 다시 보낸다.
+        // 끊겼다가 거절된 기록이 실제로는 들어갔더라도, 다음 기록이 같은 것을 다시 보낼 뿐이라 서버 내용은 틀리지 않는다.
         // 지우려던 입력은 다시 지운다(같은 입력을 두 번 처리하지는 않는다: recent에 남아 있다).
         for (const key of sent.done) if (!this.done.includes(key)) this.done.push(key);
         this.dirty = true;
@@ -901,6 +912,13 @@ export class HostEngine {
    * 저장이 든 기록이 이미 가는 중이면(이 번호 ≥ 기다리는 번호) "확인하지 못했다"고 하고 답을 기다린다(GPT 검수 G-1214-144730 2).
    */
   sendingCommitNo() { return this.inflight ? this.inflight.n : 0; }
+
+  /**
+   * 서버에 들어갔는지 알 수 없는 기록의 가장 큰 번호(없으면 0). 보낸 뒤 연결이 끊겨 첫 답을 잃었고, 다시 붙어 다시 보낸 것은
+   * 거절된 기록이다(사용 기간이 그사이 끝난 경우 등). 공용 화면은 멈춘 뒤 이 번호가 저장 번호 이상이면 "저장하지 못했다"고
+   * 단정하지 않고 "확인하지 못했다"고 안내한다(GPT 검수 G-1214-152910 1). 끊긴 적 없이 거절된 기록은 여기에 들지 않는다(분명한 실패).
+   */
+  unknownCommitNo() { return this.unknownN; }
 
   /** 거절이 아닌 까닭으로 기록이 실패했으면 1초, 2초, 4초… (15초까지) 뒤에 다시 보낸다. */
   retryLater() {
