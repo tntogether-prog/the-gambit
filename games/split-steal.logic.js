@@ -24,30 +24,71 @@ export const SHARE = 'S';   // 나눠 갖기
 export const TAKE = 'T';    // 나만 갖기
 export const WORD = { S: '나눠 갖기', T: '나만 갖기' };
 
-/** 읽는 규칙 문구. 인원(2·3)과 3명판 안(trio)에 따라 다르다. 공용 화면이 소리 내어 읽는 것은 이것뿐이라 짧게(줄마다 80자 안). */
-export function rulesText(n, trio = 'odd') {
-  const first = '다 같이 이야기한 뒤 폰에서 "나눠 갖기"나 "나만 갖기"를 몰래 고르세요. 안 고르면 나눠 갖기로 칩니다.';
+// talkMs2·talkMs3: 이야기 시간(2명 60초, 3명 90초). pickMs: 몰래 고르기 20초. gapMs: 시작 전 3, 2, 1. openMs: 모두 고른 뒤 공개까지 3초.
+// share·take: 나눠 갖기 몫(5)과 혼자 살아남은 몫(10). firstShare: 3명판 출발점('first')에서 셋이 나눌 때의 몫(3).
+// trio: 3명판 규칙('odd' 추천 / 'mine' / 'first'. QUESTIONS 56-가).
+// (규칙 문구 rulesText·detailText가 meta를 만들 때 이 값을 쓰므로 meta보다 위에 둔다. 아래에 두면 모듈을 읽을 때 아직 없는 값이 된다)
+const DEFAULTS = { talkMs2: 60000, talkMs3: 90000, pickMs: 20000, gapMs: 3000, openMs: 3000, share: 5, take: 10, firstShare: 3, trio: 'odd' };
+const TRIOS = ['odd', 'mine', 'first'];
+
+/** 문구용 설정: config.js 값에 기본값을 채운다. 옛 호출(두 번째 인자로 trio 글자만)도 받는다. */
+function textCfg(cfg) {
+  const c = { ...DEFAULTS, ...(typeof cfg === 'string' ? { trio: cfg } : cfg || {}) };
+  if (!TRIOS.includes(c.trio)) c.trio = 'odd';
+  return c;
+}
+
+/**
+ * 읽는 규칙 문구. 인원(2·3)과 설정(3명판 안 trio, 몫 share·take·firstShare)에 따라 다르다.
+ * 공용 화면이 소리 내어 읽는 것은 이것뿐이라 짧게(줄마다 80자 안). 숫자는 설정에서 가져온다(판정 outcome과 같은 값).
+ */
+export function rulesText(n, cfg = {}) {
+  const c = textCfg(cfg);
+  const first = '다 같이 이야기한 뒤 폰에서 "나눠 갖기"나 "나만 갖기"를 몰래 고르세요. 시간 안에 확정하지 않으면 나눠 갖기로 칩니다.';
   if (n === 2) {
     return [
       first,
-      '둘 다 나눠 갖기면 둘 다 갬빗 5개씩 받고 돌아와요.',
-      '한 명만 나만 갖기면 그 사람만 10개를 받고 돌아와요. 둘 다 나만 갖기면 아무도 못 돌아와요.',
+      `둘 다 나눠 갖기면 둘 다 갬빗 ${c.share}개씩 받고 돌아와요.`,
+      `한 명만 나만 갖기면 그 사람만 ${c.take}개를 받고 돌아와요. 둘 다 나만 갖기면 아무도 못 돌아와요.`,
     ];
   }
-  if (trio === 'first') {
+  if (c.trio === 'first') {
     return [
       first,
-      '셋 다 나눠 갖기면 셋 다 갬빗 3개씩 받고 돌아와요.',
-      '한 명만 나만 갖기면 그 사람만 10개를 받고 돌아와요.',
+      `셋 다 나눠 갖기면 셋 다 갬빗 ${c.firstShare}개씩 받고 돌아와요.`,
+      `한 명만 나만 갖기면 그 사람만 ${c.take}개를 받고 돌아와요.`,
       '둘 이상이 나만 갖기면 아무도 못 돌아와요.',
     ];
   }
   return [
     first,
-    '셋 다 나눠 갖기면 셋 다 갬빗 5개씩 받고 돌아와요.',
-    '한 명만 다르게 고르면 그 사람만 돌아와요. 혼자 나만 갖기면 10개를 받아요.',
-    trio === 'mine' ? '둘이 나만 갖기면, 나눠 갖기를 고른 한 명만 5개를 받고 돌아와요.' : '둘이 나만 갖기면, 나눠 갖기를 고른 한 명만 10개를 받고 돌아와요.',
+    `셋 다 나눠 갖기면 셋 다 갬빗 ${c.share}개씩 받고 돌아와요.`,
+    `한 명만 다르게 고르면 그 사람만 돌아와요. 혼자 나만 갖기면 ${c.take}개를 받아요.`,
+    `둘이 나만 갖기면, 나눠 갖기를 고른 한 명만 ${c.trio === 'mine' ? c.share : c.take}개를 받고 돌아와요.`,
     '셋 다 나만 갖기면 아무도 못 돌아와요.',
+  ];
+}
+
+/**
+ * 자세한 규칙(폰의 "자세한 규칙 보기"를 눌렀을 때만 보이는 줄). 읽는 문구처럼 인원과 설정으로 만든다.
+ * ChatGPT 검수 G-1214-142945 A: 전에는 이 줄이 고정 글(3명판 'odd')이라, 설정을 'mine'·'first'로 바꾸면
+ * 위의 읽는 문구·표·판정과 다른 보상(예: 'mine'에서 나눈 한 명이 10개)을 말했다. 이제 같은 값에서 만든다.
+ *   n: 이번 참가 인원(2·3). 모르면(0 등) 2명판과 3명판 보상 줄을 둘 다 넣는다.
+ */
+export function detailText(n, cfg = {}) {
+  const c = textCfg(cfg);
+  const two = `2명: 둘 다 나눠 갖기면 둘 다 ${c.share}개씩 받고 부활, 한 명만 나만 갖기면 그 사람만 ${c.take}개를 받고 부활, 둘 다 나만 갖기면 아무도 부활하지 못합니다.`;
+  const three = c.trio === 'first'
+    ? `3명: 셋 다 나눠 갖기면 셋 다 ${c.firstShare}개씩 받고 부활합니다. 한 명만 나만 갖기면 그 사람만 ${c.take}개를 받고 부활합니다. 둘 이상이 나만 갖기면 아무도 부활하지 못합니다.`
+    : `3명: 셋 다 나눠 갖기면 셋 다 ${c.share}개씩 받고 부활합니다. 한 명만 다르게 고르면 그 사람만 부활합니다(혼자 나만 갖기면 ${c.take}개, 둘이 나만 갖기면 나눠 갖기를 고른 한 명이 ${c.trio === 'mine' ? c.share : c.take}개). 셋 다 나만 갖기면 아무도 부활하지 못합니다.`;
+  const talk = n === 2 ? '먼저 다 같이 1분 동안 이야기합니다.' : n === 3 ? '먼저 다 같이 1분 30초 동안 이야기합니다.' : '먼저 다 같이 이야기합니다(2명 1분, 3명 1분 30초).';
+  return [
+    '탈락한 사람 가운데 2명이나 3명이 다시 살아날 기회를 두고 하는 부활전입니다.',
+    `${talk} 모두 폰에서 "다 얘기했어요"를 누르면 바로 고르기로 넘어갑니다.`,
+    '20초 안에 폰에서 "나눠 갖기"나 "나만 갖기"를 고르고 확정하세요. 확정하기 전에는 바꿀 수 있고, 확정하면 못 바꿉니다. 시간 안에 확정하지 않으면 나눠 갖기로 칩니다.',
+    '고르는 동안에는 누가 확정했는지 아무에게도 보이지 않습니다. 모두 확정하거나 20초가 지나면 3초 뒤 모두의 선택을 한꺼번에 공개합니다.',
+    ...(n === 2 ? [two] : n === 3 ? [three] : [two, three]),
+    '갬빗은 부활할 때 새로 받습니다. 약속은 앱이 지켜 주지 않고, 부활하지 못한 사람에게 갬빗을 넘길 수도 없습니다(탈락하면 갬빗은 사라집니다).',
   ];
 }
 
@@ -56,25 +97,13 @@ export const meta = {
   minPlayers: 2, maxPlayers: 3, parity: 'any',
   away: true,                 // 자리 비움은 표시만 한다(고르기 마감까지 기다린 뒤 나눠 갖기로 친다)
   summary: '이야기한 뒤 "나눠 갖기"나 "나만 갖기"를 몰래 골라 갬빗을 들고 돌아오세요.',
-  // rules: 공용 화면이 읽는 문구. 인원에 따라 다르므로 rulesFor(n)을 쓰고, rulesFor가 없는 옛 화면을 위해 3명판 문구를 기본으로 둔다.
-  rules: rulesText(3, 'odd'),
-  rulesFor: (n, cfg) => rulesText(n, (cfg && cfg.trio) || 'odd'),
-  detail: [
-    '탈락한 사람 가운데 2명이나 3명이 다시 살아날 기회를 두고 하는 부활전입니다.',
-    '먼저 다 같이 이야기합니다(2명 1분, 3명 1분 30초). 모두 폰에서 "다 얘기했어요"를 누르면 바로 고르기로 넘어갑니다.',
-    '20초 안에 폰에서 "나눠 갖기"나 "나만 갖기"를 고르고 확정하세요. 확정하기 전에는 바꿀 수 있고, 확정하면 못 바꿉니다. 안 고르면 나눠 갖기로 칩니다.',
-    '고르는 동안에는 누가 확정했는지 아무에게도 보이지 않습니다. 모두 확정하거나 20초가 지나면 3초 뒤 모두의 선택을 한꺼번에 공개합니다.',
-    '2명: 둘 다 나눠 갖기면 둘 다 5개씩 받고 부활, 한 명만 나만 갖기면 그 사람만 10개를 받고 부활, 둘 다 나만 갖기면 아무도 부활하지 못합니다.',
-    '3명: 셋 다 나눠 갖기면 셋 다 5개씩 받고 부활합니다. 한 명만 다르게 고르면 그 사람만 부활합니다(혼자 나만 갖기면 10개, 둘이 나만 갖기면 나눠 갖기를 고른 한 명이 10개). 셋 다 나만 갖기면 아무도 부활하지 못합니다.',
-    '갬빗은 부활할 때 새로 받습니다. 약속은 앱이 지켜 주지 않고, 부활하지 못한 사람에게 갬빗을 넘길 수도 없습니다(탈락하면 갬빗은 사라집니다).',
-  ],
+  // rules: 공용 화면이 읽는 문구. 인원에 따라 다르므로 rulesFor(n, cfg)를 쓰고, rulesFor가 없는 옛 화면을 위해 3명판 문구를 기본으로 둔다.
+  rules: rulesText(3),
+  rulesFor: (n, cfg) => rulesText(n, cfg),
+  // detail: 자세한 규칙. 인원·설정에 따라 다르므로 detailFor(n, cfg)를 쓴다(core/registry.js detailOf). 기본은 2명판·3명판('odd') 모두.
+  detail: detailText(0),
+  detailFor: (n, cfg) => detailText(n, cfg),
 };
-
-// talkMs2·talkMs3: 이야기 시간(2명 60초, 3명 90초). pickMs: 몰래 고르기 20초. gapMs: 시작 전 3, 2, 1. openMs: 모두 고른 뒤 공개까지 3초.
-// share·take: 나눠 갖기 몫(5)과 혼자 살아남은 몫(10). firstShare: 3명판 출발점('first')에서 셋이 나눌 때의 몫(3).
-// trio: 3명판 규칙('odd' 추천 / 'mine' / 'first'. QUESTIONS 56-가).
-const DEFAULTS = { talkMs2: 60000, talkMs3: 90000, pickMs: 20000, gapMs: 3000, openMs: 3000, share: 5, take: 10, firstShare: 3, trio: 'odd' };
-const TRIOS = ['odd', 'mine', 'first'];
 
 const ok = (note) => ({ ok: true, note });
 const fail = (error) => ({ ok: false, error });
@@ -118,7 +147,7 @@ export function createState({ players, config = {}, now }) {
     until: now + cfg.gapMs,
     talked: {},                   // 이야기 중 "다 얘기했어요"를 누른 사람 {pid: true}
     picks: {},                    // 확정한 선택 {pid: 'S'|'T'}. 공개 전에는 본인 폰 말고는 어디에도 내보내지 않는다
-    auto: {},                     // 시간 안에 안 골라 나눠 갖기로 친 사람 {pid: true}
+    auto: {},                     // 시간 안에 확정하지 않아 나눠 갖기로 친 사람 {pid: true}(화면에는 "시간 초과")
     away: {},
     res: null,                    // 공개 뒤: outcome()의 결과
   };
@@ -265,7 +294,7 @@ export function getResult(st) {
   const g = st.res.gets;
   const back = st.pids.filter((id) => g[id] != null);
   const stay = st.pids.filter((id) => g[id] == null);
-  const choice = (id) => `${WORD[st.picks[id]]}${st.auto[id] ? '(안 골라서)' : ''}`;
+  const choice = (id) => `${WORD[st.picks[id]]}${st.auto[id] ? '(시간 초과)' : ''}`;
   // 받는 수가 같은 사람끼리 보상 한 줄로 묶는다(3명판 'mine'은 한 명만 사니 늘 한 줄)
   const amounts = [...new Set(back.map((id) => g[id]))];
   return {

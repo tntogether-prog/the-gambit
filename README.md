@@ -129,7 +129,7 @@ npm run e2e:lock    잠근 시험 서버에서 접속 잠금 흐름을 확인(�
 
 | 함수 | 역할 |
 | --- | --- |
-| `meta` | 이름, 인원, 요약, 규칙 안내문, 순서 판정 필요 여부(`needsOrder`). 인원·설정에 따라 문구가 다르면 `rulesFor(n, cfg)`(나눌까 가질까 참고, 화면은 `core/registry.js`의 `rulesOf`로 읽음). 부활전 게임은 `kind: 'revive'`(탈락 기록 중에는 탈락한 사람만 고를 수 있음) |
+| `meta` | 이름, 인원, 요약, 규칙 안내문, 순서 판정 필요 여부(`needsOrder`). 인원·설정에 따라 문구가 다르면 `rulesFor(n, cfg)`·`detailFor(n, cfg)`(나눌까 가질까 참고, 화면은 `core/registry.js`의 `rulesOf`·`detailOf`로 읽음). 부활전 게임은 `kind: 'revive'`(탈락 기록 중에는 탈락한 사람만 고를 수 있음) |
 | `createState({ players, config, seed, now })` | 시작 상태. 무작위는 씨앗으로만 |
 | `applyAction(state, playerId, action, ctx)` | 입력 하나 적용. 엔진이 넘긴 복사본만 고치고 `{ ok }` 또는 `{ ok: false, error }`를 돌려줌 |
 | `timers(state)` / `onTimer(state, id, ctx)` | 걸려 있는 마감 목록과 마감 처리 |

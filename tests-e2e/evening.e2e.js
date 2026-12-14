@@ -43,12 +43,13 @@ const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 6000, cou
   .replace("'two-thirds': { rounds: 8, pickMs: 100000, showMs: 20000, countMs: 3000, minPickMs: 0 }", "'two-thirds': { rounds: 3, pickMs: 100000, showMs: 2500, countMs: 700, minPickMs: 0 }")
   .replace("'lone-number': { rounds: 10, pickMs: 85000, showMs: 20000, countMs: 3000, minPickMs: 0, playMs: 45000, playShowMs: 15000, spread: 5 }", "'lone-number': { rounds: 3, pickMs: 85000, showMs: 2500, countMs: 700, minPickMs: 0, playMs: 45000, playShowMs: 2500, spread: 5 }")
   .replace("'trust-pairs': { rounds: 12, pickMs: 90000, showMs: 20000, countMs: 3000, minPickMs: 0, rest: 2 }", "'trust-pairs': { rounds: 3, pickMs: 90000, showMs: 2500, countMs: 700, minPickMs: 0, rest: 2 }")
-  .replace("'split-steal': { talkMs2: 60000, talkMs3: 90000, pickMs: 20000, gapMs: 3000, openMs: 3000,", "'split-steal': { talkMs2: 20000, talkMs3: 20000, pickMs: 20000, gapMs: 700, openMs: 700,");   // 협력과 배신도 12판을 3판으로, 공개를 2.5초로   // 혼자 숫자도 10판을 3판으로, 공개·다시 고르기 결과를 2.5초로   // 평균의 3분의 2는 8판을 3판으로, 공개를 보여 주는 20초를 2.5초로
+  .replace("'split-steal': { talkMs2: 60000, talkMs3: 90000, pickMs: 20000, gapMs: 3000, openMs: 3000,", "'split-steal': { talkMs2: 20000, talkMs3: 20000, pickMs: 20000, gapMs: 700, openMs: 700,")
+  .replace("firstShare: 3, trio: 'odd' }", "firstShare: 3, trio: 'mine' }");   // 3명판을 기본이 아닌 안('mine')으로: 규칙 안내·자세한 규칙이 설정을 따르는지 본다(ChatGPT G-1214-142945 A)   // 협력과 배신도 12판을 3판으로, 공개를 2.5초로   // 혼자 숫자도 10판을 3판으로, 공개·다시 고르기 결과를 2.5초로   // 평균의 3분의 2는 8판을 3판으로, 공개를 보여 주는 20초를 2.5초로
 assert.ok(config.includes('showMs: 800, maxHands: 5 }'), '힛스테이 설정을 줄이지 못했습니다');
 assert.ok(config.includes("'two-thirds': { rounds: 3,"), '평균의 3분의 2 설정을 줄이지 못했습니다');
 assert.ok(config.includes("'lone-number': { rounds: 3,"), '혼자 숫자 설정을 줄이지 못했습니다');
 assert.ok(config.includes("'trust-pairs': { rounds: 3,"), '협력과 배신 설정을 줄이지 못했습니다');
-assert.ok(config.includes("'split-steal': { talkMs2: 20000,"), '나눌까 가질까 설정을 줄이지 못했습니다');   // 부활전: 이야기 1분·1분 30초를 20초로, 시작 전·공개 전 3초를 0.7초로
+assert.ok(config.includes("'split-steal': { talkMs2: 20000,") && config.includes("trio: 'mine' }"), '나눌까 가질까 설정을 줄이지 못했습니다');   // 부활전: 이야기 1분·1분 30초를 20초로, 시작 전·공개 전 3초를 0.7초로
 assert.ok(config.includes('gapMs: 6000, countMs: 700') && config.includes('awayMs: 2500,') && config.includes('gapMs: 900 }') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes('doubtMs: 1500, maxTurns: 8 }') && config.includes("'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 800 }") && config.includes('placeMs: 90000, showMs: 800 }') && config.includes('showMs: 500, betweenMs: 800 }') && config.includes('showMs: 700, maxHands: 12 }') && config.includes('turnMs: 90000, showMs: 900 }') && config.includes('showMs: 700, maxHands: 8 }') && config.includes('showMs: 700, goal: 3, maxProblems: 6 }') && config.includes("'double-sided-poker': { betMs: 60000, showMs: 700, maxHands: 12 }"), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
 const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
 const base = `http://127.0.0.1:${relay.port}`;
@@ -269,8 +270,8 @@ async function uiStep() {
   if (g.id === 'split-steal') {
     // 부활전: 이야기 중에는 "다 얘기했어요", 고르기에서는 나눠 갖기·나만 갖기 버튼을 누른 뒤 "…로 확정". 절반쯤은 이번 걸음에 망설인다.
     if (Math.random() < 0.5) return null;
-    if (v.phase === 'talk' && !pv.talked) return click(byText('.btn', '다 얘기했어요')) ? '다 얘기했어요' : null;
-    if (v.phase !== 'pick' || pv.mine) return null;
+    if (v.phase === 'talk' && !pv.talked) return !window.__ssTalkHold && click(byText('.btn', '다 얘기했어요')) ? '다 얘기했어요' : null;   // __ssTalkHold: 게임 설명을 열어 보는 동안 이야기를 끝내지 않게
+    if (v.phase !== 'pick' || pv.mine || window.__ssHold) return null;        // __ssHold: 시험이 "한 명만 확정한 상태"를 보려고 잠시 붙잡아 둔 폰
     const word = Math.random() < 0.6 ? '나눠 갖기' : '나만 갖기';
     if (!click(all('.ss-choice').find((b) => b.textContent.trim() === word))) return null;
     return click(all('.ss-confirm').find((b) => b.textContent.includes(`${word}로 확정`))) ? word : null;
@@ -718,6 +719,25 @@ async function startGame(title, players) {
     assert.equal(await host.$$eval('.rule-list li', (els) => els.length), 2, '네모 세기 규칙은 두 줄이다');
     assert.ok((await host.$$eval('.sq-example .sq-grid .sq-c.zero', (els) => els.map((e) => e.textContent))).every((t) => t === '0'), '0인 칸에는 0이 적혀 있다');
   }
+  if (title === '나눌까 가질까') {
+    // 이 시험은 3명판을 'mine'(나만 2명이면 나눈 한 명이 5개)으로 바꿔 둔다. 공용 화면의 읽는 문구, 폰의 읽는 문구, 폰에서 펼친 자세한 규칙이
+    // 모두 같은 보상을 말해야 한다(ChatGPT G-1214-142945 A: 전에는 자세한 규칙만 처음 안의 "10개"를 말했다).
+    const p0 = players[0].page;
+    const hostRules = await host.$$eval('.rule-list li', (els) => els.map((e) => e.textContent).join('\n'));
+    assert.ok(hostRules.includes('나눠 갖기를 고른 한 명만 5개'), `공용 화면 규칙이 설정('mine')을 따라야 한다\n${hostRules}`);
+    await p0.waitForSelector('.rule-more button');
+    await p0.click('.rule-more button:has-text("자세한 규칙 보기")');
+    await p0.waitForSelector('.rule-detail li');
+    const ph = await p0.evaluate(() => ({
+      rules: [...document.querySelectorAll('.rule-list:not(.rule-detail) li')].map((e) => e.textContent).join('\n'),
+      detail: [...document.querySelectorAll('.rule-detail li')].map((e) => e.textContent).join('\n'),
+    }));
+    assert.ok(ph.rules.includes('나눠 갖기를 고른 한 명만 5개'), `폰 규칙이 설정을 따라야 한다\n${ph.rules}`);
+    assert.ok(ph.detail.includes('나눠 갖기를 고른 한 명이 5개') && !ph.detail.includes('한 명이 10개'), `폰의 자세한 규칙이 설정을 따라야 한다\n${ph.detail}`);
+    assert.ok(!ph.detail.includes('2명:'), '세 명 게임의 자세한 규칙에는 2명판 줄이 없다');
+    await shot(p0, 'phone-rules-나눌까 가질까-자세히');
+    log('  나눌까 가질까 규칙 안내: 3명판 설정(mine)대로 공용 화면·폰 규칙·폰의 자세한 규칙이 같은 보상(나눈 한 명 5개)');
+  }
   await shot(host, `host-rules-${title}`);
   if (title === '무거운 13') {                                                // 폰에서 "준비됐어요": 설명이 끝난 뒤 과반(7명 중 4명)이 되면 공용 화면을 누르지 않아도 시작한다
     await host.waitForFunction(() => window.__engine.s.rules && window.__engine.s.rules.read);   // 시험용 크롬은 소리 장치가 없어 읽기가 바로 끝난다
@@ -763,6 +783,22 @@ async function startGame(title, players) {
     await host.waitForSelector('.countdown', { state: 'detached' });
     log('  네모 세기: 예시 문제 → 3, 2, 1 → 3×3 판 순서 확인');
   }
+}
+
+/**
+ * 새로고침한 폰에 낸 선택(.tt-done .tt-big)이 다시 보이면 그 글자를, 그 전에 그 판의 고르기가 끝나면(다음 단계·다음 판) null을 돌려준다.
+ * 전에는 "아직 고르는 중인가"를 공용 화면에서 확인한 뒤 따로 글자를 읽어, 그 사이에 마지막 사람이 내서 판이 넘어가면
+ * 글자가 사라져 30초 시간 초과로 실패했다(12-14 부활전 작업의 실행에서 평균의 3분의 2·혼자 숫자 한 번씩).
+ * 폰이 받은 공용 정보로 단계를 먼저 보고, 아직 그 판의 고르기일 때만 글자를 읽는다(한 번의 확인 안에서).
+ */
+async function doneTextOrMoved(p, round) {
+  const h = await p.page.waitForFunction((r) => {
+    const v = window.__session && window.__session.pub && window.__session.pub.game && window.__session.pub.game.view;
+    if (v && (v.phase !== 'pick' || v.round !== r)) return { text: null };
+    const el = document.querySelector('.tt-done .tt-big');
+    return el ? { text: el.textContent } : false;
+  }, round, { timeout: 30000 });
+  return (await h.jsonValue()).text;
 }
 
 /** 게임 하나를 화면 조작으로 끝까지 진행한다. chaos(k)는 k번째 걸음마다 불려 끊김이나 새로고침을 넣는다. */
@@ -1711,9 +1747,9 @@ if (N >= 8) {
         const mine = await host.evaluate((uid) => window.__engine.s.game.st.picks[uid], p.uid);
         await reloadPhone(p);
         const still = await host.evaluate((r) => window.__engine.s.game.st.phase === 'pick' && window.__engine.s.game.st.round === r, st.round);
-        if (still) {
-          await p.page.waitForSelector('.tt-done .tt-big');
-          assert.equal(Number(await p.page.textContent('.tt-done .tt-big')), mine, '새로고침한 폰에 낸 숫자가 다시 보여야 한다');
+        const shown = still ? await doneTextOrMoved(p, st.round) : null;
+        if (shown != null) {
+          assert.equal(Number(shown), mine, '새로고침한 폰에 낸 숫자가 다시 보여야 한다');
           assert.equal(await p.page.$('.keypad'), null, '낸 폰에는 숫자판이 없다');
           seenTt.reload = true;
           log(`  낸 폰 새로고침 → 낸 숫자 ${mine}이(가) 다시 보임`);
@@ -1768,9 +1804,9 @@ if (N >= 8) {
         const mine = await host.evaluate((uid) => window.__engine.s.game.st.picks[uid], p.uid);
         await reloadPhone(p);
         const still = await host.evaluate((r) => window.__engine.s.game.st.phase === 'pick' && window.__engine.s.game.st.round === r, st.round);
-        if (still) {
-          await p.page.waitForSelector('.tt-done .tt-big');
-          assert.equal(Number(await p.page.textContent('.tt-done .tt-big')), mine, '새로고침한 폰에 낸 숫자가 다시 보여야 한다');
+        const shown = still ? await doneTextOrMoved(p, st.round) : null;
+        if (shown != null) {
+          assert.equal(Number(shown), mine, '새로고침한 폰에 낸 숫자가 다시 보여야 한다');
           assert.equal(await p.page.$('.ln-grid'), null, '낸 폰에는 숫자판이 없다');
           seenLn.reload = true;
           log(`  낸 폰 새로고침 → 낸 숫자 ${mine}이(가) 다시 보임`);
@@ -1823,9 +1859,9 @@ if (N >= 8) {
         const mine = await host.evaluate((uid) => window.__engine.s.game.st.picks[uid], p.uid);
         await reloadPhone(p);
         const still = await host.evaluate((r) => window.__engine.s.game.st.phase === 'pick' && window.__engine.s.game.st.round === r, st.round);
-        if (still) {
-          await p.page.waitForSelector('.tt-done .tt-big');
-          assert.equal((await p.page.textContent('.tt-done .tt-big')).trim(), mine === 'C' ? '협력' : '배신', '새로고침한 폰에 낸 선택이 다시 보여야 한다');
+        const shown = still ? await doneTextOrMoved(p, st.round) : null;
+        if (shown != null) {
+          assert.equal(shown.trim(), mine === 'C' ? '협력' : '배신', '새로고침한 폰에 낸 선택이 다시 보여야 한다');
           assert.equal(await p.page.$('.tp-choice'), null, '낸 폰에는 고르는 버튼이 없다');
           seenTp.reload = true;
           log(`  낸 폰 새로고침 → 낸 선택 "${mine === 'C' ? '협력' : '배신'}"이 다시 보임`);
@@ -1858,18 +1894,59 @@ if (N >= 8) {
 // 나눌까 가질까(부활전): 폰 셋이 화면 버튼으로 "다 얘기했어요" → 나눠 갖기·나만 갖기 → 확정한다(이야기 시간은 20초로 줄임).
 // 고르는 동안 공용 화면 정보(폰 모두가 받는 것)에 고른 것·확정 여부가 없는지, 부활한 사람마다 갬빗 보상 줄(rewards)이 있는지 본다.
 // 이 시험은 탈락 기록을 켜지 않으므로 누구나 나갈 수 있다(탈락한 사람만 고르는 것은 tests/split-steal.test.js에서 본다).
+// ChatGPT G-1214-142945 C: 전에는 고르는 순간을 놓치면 비밀 확인을 한 번도 안 하고도 통과할 수 있었다. 이제 둘째·셋째 폰을 잠시 붙잡아
+// (window.__ssHold) "첫째만 확정한" 상태를 반드시 만들고, 그때 공용 화면 정보·다른 폰이 받은 정보·다른 폰 화면을 본 뒤 놓아준다.
 if (N >= 3) {
   const trio = N >= 4 ? phones.slice(1, 4) : phones.slice(0, 3);
-  const seenSs = { hidden: 0, pickShot: false };
+  const seenSs = { hidden: 0, oneIn: false, pickShot: false, sheet: false };
+  for (const p of trio.slice(1)) await p.page.evaluate(() => { window.__ssHold = true; });
+  await trio[2].page.evaluate(() => { window.__ssTalkHold = true; });       // 셋째는 게임 설명을 열어 볼 때까지 "다 얘기했어요"를 누르지 않는다
   const r25 = await playThrough('나눌까 가질까', trio, { capSec: 180, shotAt: 4, chaos: async () => {
-    const st = await host.evaluate(() => { const g = window.__engine && window.__engine.s.game; return g && g.id === 'split-steal' ? { phase: g.st.phase, picked: Object.keys(g.st.picks).length } : null; }).catch(() => null);
+    const st = await host.evaluate(() => { const g = window.__engine && window.__engine.s.game; return g && g.id === 'split-steal' ? { phase: g.st.phase, picked: Object.keys(g.st.picks) } : null; }).catch(() => null);
     if (!st) return;
+    if (!seenSs.sheet && (st.phase === 'gap' || st.phase === 'talk')) {
+      // 게임 중 폰의 "게임 설명" → "자세한 규칙 보기"도 설정('mine')을 따른다(규칙 안내를 떠나면 자세한 규칙은 다시 접힌다)
+      const p = trio[2].page;
+      await p.click('.gamebar button:has-text("게임 설명")');
+      await p.click('.sheet button:has-text("자세한 규칙 보기")');
+      await p.waitForSelector('.sheet .rule-detail li');
+      const t = await p.$$eval('.sheet .rule-detail li', (els) => els.map((e) => e.textContent).join('\n'));
+      assert.ok(t.includes('나눠 갖기를 고른 한 명이 5개') && !t.includes('2명:'), `게임 중 자세한 규칙도 설정을 따라야 한다\n${t}`);
+      await p.click('.sheet button:has-text("닫고 게임으로")');
+      await p.waitForSelector('.sheet', { state: 'detached' });
+      seenSs.sheet = true;
+      await p.evaluate(() => { window.__ssTalkHold = false; });
+      log('  나눌까 가질까 게임 중: 폰의 게임 설명 → 자세한 규칙도 같은 보상');
+    }
     if (st.phase === 'pick' && !seenSs.pickShot) { seenSs.pickShot = true; await shot(host, 'host-나눌까 가질까-고르기'); await shot(trio[0].page, 'phone-나눌까 가질까-고르기'); }
-    if ((st.phase === 'pick' || st.phase === 'open') && st.picked) {
+    if (st.phase === 'pick' && st.picked.length === 1 && !seenSs.oneIn) {
+      // 첫째만 확정하고 둘째·셋째는 붙잡혀 있는 상태: 누가 확정했는지가 공용 화면 정보에도, 다른 폰이 받은 정보·화면에도 없어야 한다
+      assert.deepEqual(st.picked, [trio[0].uid], '붙잡지 않은 첫째만 확정했어야 한다');
+      const hostKeys = await host.evaluate(() => [...new Set(window.__engine.pub.game.view.players.flatMap((p) => Object.keys(p)))].sort().join(','));
+      assert.equal(hostKeys, 'away,id,name,talked', '한 명이 확정해도 공용 화면 정보의 사람 칸에는 고른 것·확정 여부가 없다');
+      const other = trio[1].page;
+      await other.waitForFunction(() => window.__session.pub.game.view.phase === 'pick');
+      const seen = await other.evaluate(() => ({
+        keys: [...new Set(window.__session.pub.game.view.players.flatMap((p) => Object.keys(p)))].sort().join(','),
+        priv: Object.keys((window.__session.priv && window.__session.priv.view) || {}).sort().join(','),
+        text: document.querySelector('main').innerText,
+      }));
+      assert.equal(seen.keys, 'away,id,name,talked', '다른 폰이 받은 공용 정보에도 없다');
+      assert.ok(!seen.text.includes(names[trio[0].i]), `다른 폰 화면에 확정한 사람의 이름이 나오면 안 된다\n${seen.text}`);
+      assert.ok(seen.text.includes('하나를 고르세요'), '다른 폰은 아직 고르는 화면');
+      await shot(other, 'phone-나눌까 가질까-한명만확정-다른폰');
+      seenSs.oneIn = true; seenSs.hidden++;
+      for (const p of trio.slice(1)) await p.page.evaluate(() => { window.__ssHold = false; });
+      log(`  나눌까 가질까: 첫째만 확정한 상태에서 공용 화면 정보·다른 폰 정보·다른 폰 화면 모두 확정 표시 없음 (다른 폰이 받은 내 정보 칸: ${seen.priv})`);
+    }
+    if ((st.phase === 'pick' || st.phase === 'open') && st.picked.length && seenSs.oneIn) {
       const keys = await host.evaluate(() => [...new Set(window.__engine.pub.game.view.players.flatMap((p) => Object.keys(p)))].sort().join(',')).catch(() => '');
-      if (keys) { assert.equal(keys, 'away,id,name,talked', '고르는 동안 공용 화면 정보의 사람 칸에는 고른 것이 없다'); seenSs.hidden++; }
+      if (keys) { assert.equal(keys, 'away,id,name,talked', '고르는 동안·공개 직전 공용 화면 정보의 사람 칸에는 고른 것이 없다'); seenSs.hidden++; }
     }
   } });
+  for (const p of trio.slice(1)) await p.page.evaluate(() => { window.__ssHold = false; window.__ssTalkHold = false; }).catch(() => {});
+  assert.ok(seenSs.oneIn, '"한 명만 확정한" 상태에서 비밀 확인을 한 번은 했어야 한다');
+  assert.ok(seenSs.sheet, '게임 중 자세한 규칙을 한 번은 열었어야 한다');
   assert.equal(r25.eliminated.length, 0, '부활전은 아무도 탈락시키지 않는다');
   assert.equal(r25.rankings.length + r25.unranked.length, 3);
   assert.deepEqual(r25.rewards.flatMap((x) => x.ids).sort(), r25.revived.slice().sort(), '부활한 사람마다 갬빗 보상 줄이 있다');

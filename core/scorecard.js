@@ -109,7 +109,10 @@ export function computeScorecard(card) {
   let count = firstAlive != null ? firstAlive + before.filter((m) => m.k === 'out').length - before.filter((m) => m.k === 'in').length : everyone.length;
   const rounds = [];
   let cur = null;
-  const openRound = (final) => { cur = { no: rounds.length + 1, final, alive: count, left: count, main: null, side: [], manual: [] }; rounds.push(cur); };
+  // handOut: 이 라운드에서 지금 손으로 탈락시킨 상태인 사람(시간순으로 따라간다). 끝에서 manualOut으로 바꾼다.
+  const openRound = (final) => { cur = { no: rounds.length + 1, final, alive: count, left: count, main: null, side: [], manual: [], handOut: new Set() }; rounds.push(cur); };
+  // 손으로 고친 것(탈락 처리 'out'·되살리기 'in')을 지금 라운드에 붙이고, 손 탈락 상태를 따라간다
+  const addManual = (list) => { for (const m of list) { cur.manual.push(m); if (m.k === 'out') cur.handOut.add(m.uid); else cur.handOut.delete(m.uid); } };
   for (const e of card.log) {
     if (e.k === 'game') {
       // 게임 기록의 alive가 센 값과 다르면 그 사이에 명단에서 내보내거나 새로 들어온 사람이 있었다(탈락 기록에는 없음).
@@ -119,8 +122,13 @@ export function computeScorecard(card) {
       // 지금 라운드에 붙인다(첫 게임이 부활전이면 메인 칸이 빈 라운드를 연다). 되살린 사람만큼 사람 수를 늘린다.
       if (Array.isArray(e.rv)) {
         const g = { ...e, role: 'revive' };
-        if (!cur || cur.final) { openRound(false); if (rounds.length === 1) cur.manual.push(...before); }
+        if (!cur || cur.final) { openRound(false); if (rounds.length === 1) addManual(before); }
         cur.side.push(g);
+        // 부활한 사람은 이 라운드의 손 탈락 상태에서 뺀다(ChatGPT G-1214-142945 B). 전에는 손 기록끼리만 마지막 상태를 봐서,
+        // 손으로 탈락시킨 뒤 같은 라운드의 부활전에서 돌아온 사람도 사람별 표에 "부활전" 다음 "탈락"(붉은 칸)이 나와,
+        // 부활한 뒤 다시 탈락한 사람과 구별할 수 없었다. 이 뒤에 다시 손으로 탈락시키면 addManual이 다시 넣는다.
+        // 앞 라운드의 탈락 기록(그 라운드의 manualOut)은 그대로 둔다(그때는 정말 탈락했다).
+        for (const id of e.rv) cur.handOut.delete(id);
         count += e.rv.length - e.out.length;
         cur.left = count;
         continue;
@@ -132,25 +140,21 @@ export function computeScorecard(card) {
       if (role === 'main' || role === 'final' || !cur || cur.final) {
         // 새 라운드. 메인 매치 없이 감옥동·데스매치가 먼저 오면(첫 게임이 일부만 한 게임 등) 메인 칸을 비운 라운드가 된다.
         openRound(role === 'final');
-        if (rounds.length === 1) cur.manual.push(...before);
+        if (rounds.length === 1) addManual(before);
         if (role === 'prison' || role === 'death') cur.side.push(g); else cur.main = g;
       } else cur.side.push(g);
       count -= e.out.length;
     } else {
       count += e.k === 'in' ? 1 : -1;
-      if (cur) cur.manual.push({ k: e.k, uid: e.uid });   // 첫 게임 전의 것은 위에서 모아 두었다가 첫 라운드에 붙인다
+      if (cur) addManual([{ k: e.k, uid: e.uid }]);   // 첫 게임 전의 것은 위에서 모아 두었다가 첫 라운드에 붙인다
     }
     if (cur) cur.left = count;
   }
-  if (!rounds.length && before.length) { openRound(false); cur.manual.push(...before); cur.left = count; }   // 게임 없이 손으로 고친 것만 있을 때
+  if (!rounds.length && before.length) { openRound(false); addManual(before); cur.left = count; }   // 게임 없이 손으로 고친 것만 있을 때
   // 마지막 라운드의 "남은 사람"은 지금 살아 있는 사람 수로 맞춘다(마지막 게임 뒤에 명단에서 내보낸 사람, C2)
   if (cur && Array.isArray(card.alive)) cur.left = card.alive.length;
-  // 라운드마다 손으로 탈락시킨 채 끝난 사람(같은 라운드 안에서 되살렸으면 빠진다, C5)
-  for (const r of rounds) {
-    const last = {};
-    for (const m of r.manual) last[m.uid] = m.k;
-    r.manualOut = Object.keys(last).filter((uid) => last[uid] === 'out');
-  }
+  // 라운드마다 손으로 탈락시킨 채 끝난 사람(같은 라운드 안에서 되살렸거나 부활전에서 돌아왔으면 빠진다, C5·G-1214-142945 B)
+  for (const r of rounds) { r.manualOut = [...r.handOut]; delete r.handOut; }
 
   // ----- 최종 순위 -----
   const place = {};
@@ -173,7 +177,12 @@ export function computeScorecard(card) {
   // 전에는 화면이 결승마다 "이 결승의 1위 = 우승자인가"만 봐서, 같은 사람이 결승을 두 번 이기면(결승 뒤 되살려 다시 결승)
   // 두 결승 모두 트로피가 붙고, 첫 결승에서 진 사람(최종 3위)도 준우승으로 보였다. 공용 1쪽·폰 1쪽·사람별 표가 이 번호 하나를 함께 본다.
   // 결승 뒤에 손으로 고쳐 우승자가 바뀌었거나, 결승이 아닌 게임으로 끝났으면 null(어느 결승에도 우승을 붙이지 않음).
-  const lastRound = rounds[rounds.length - 1];
+  // 결승 뒤에 부활전을 했지만 아무도 돌아오지 못했고 손으로 고친 것도 없으면, 그 부활전 칸은 아무것도 바꾸지 않았다.
+  // 그런 칸은 건너뛰고 그 앞 라운드(결승)를 마지막으로 본다(ChatGPT G-1214-142945: 전에는 이때 우승 표시가 사라졌다).
+  const nothing = (r) => !r.main && r.side.length && r.side.every((g) => g.role === 'revive' && !g.rv.length) && !r.manual.length;
+  let li = rounds.length - 1;
+  while (li > 0 && nothing(rounds[li])) li--;
+  const lastRound = rounds[li];
   const finalNo = champ && lastRound && lastRound.final && lastRound.main && soleWinner(lastRound.main) === champ ? lastRound.no : null;
 
   // ----- 사람마다 쌓는 숫자 -----
@@ -215,9 +224,17 @@ export function computeScorecard(card) {
     }
   }
   // 생활동 지킴이: 1라운드부터 감옥동·데스매치에 한 번도 안 가고 메인 매치를 이어서 버틴 라운드 수(결승 라운드는 세지 않음)
+  // 부활전만 있는 라운드(메인 매치 없이 부활전만. 예: 첫 게임이 부활전)는 거기 나가지 않고 손으로 탈락시키지도 않은 사람에게는
+  // 없는 라운드로 친다(세지도 끊지도 않음). 전에는 메인 칸이 비었다고 모두의 기록이 끊겨, 출전하지도 않은 생존자의 상이 사라졌다
+  // (ChatGPT G-1214-142945, QUESTIONS 48-아·56-차). 부활전에 나간 사람은 이미 탈락했던 사람이라 거기서 끊는다.
+  const reviveOnly = (r) => !r.main && r.side.length > 0 && r.side.every((g) => g.role === 'revive');
   for (const s of Object.values(st)) {
     let c = 0;
     for (const r of normal) {
+      if (reviveOnly(r)) {
+        if (r.side.some((g) => g.players.includes(s.id)) || r.manualOut.includes(s.id)) break;
+        continue;
+      }
       if (!r.main || !r.main.players.includes(s.id)) break;
       if (r.side.some((g) => g.players.includes(s.id))) break;
       if (r.main.out.includes(s.id)) break;
@@ -246,7 +263,9 @@ export function computeScorecard(card) {
   add('wins', '1등 제조기', '1위를 가장 많이 한 사람', (v) => `1위 ${v}번`);
   add('seconds', '은메달 수집가', '3명 이상 게임에서 2위를 가장 많이 한 사람', (v) => `2위 ${v}번`);
   add('podium', '시상대 단골', '메인 매치 1·2·3위에 가장 많이 든 사람', (v) => `${v}번 입상`);
-  add('clean', '생활동 지킴이', '감옥동·데스매치에 안 가고 가장 오래 버틴 사람', (v) => (v >= normal.length ? `${v}라운드 내내 한 번도 안 감` : `${v}라운드 연속 무사`));
+  // "내내"는 셀 수 있는 라운드를 모두 버텼을 때(부활전만 있는 라운드는 위에서 세지 않았으므로 여기서도 뺀다)
+  const cleanRounds = normal.filter((r) => !reviveOnly(r)).length;
+  add('clean', '생활동 지킴이', '감옥동·데스매치에 안 가고 가장 오래 버틴 사람', (v) => (v >= cleanRounds ? `${v}라운드 내내 한 번도 안 감` : `${v}라운드 연속 무사`));
   add('sideLive', '탈옥왕', '감옥동·데스매치에서 살아 돌아온 횟수가 가장 많은 사람', (v) => `${v}번 살아 돌아옴`);
   add('duelWins', '결투왕', '1:1 게임을 가장 많이 이긴 사람', (v) => `1:1 ${v}승`);
   add('close', '간당간당', '떨어지는 자리 바로 위로 살아남은 횟수가 가장 많은 사람', (v) => `${v}번 턱걸이`);
