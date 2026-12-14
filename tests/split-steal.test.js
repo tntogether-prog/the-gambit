@@ -103,7 +103,7 @@ test('나눌까 가질까: 진행 — 이야기는 모두 "다 얘기했어요"�
   assert.match(res.note, /나눠 갖기를 고른 사람1님만 10개/);
 });
 
-test('나눌까 가질까: 시간이 끝나면 확정하지 않은 사람은 나눠 갖기(시간 초과), 아무도 부활 못 하면 순위 없이', () => {
+test('나눌까 가질까: 시간이 끝나면 확정하지 않은 사람은 나눠 갖기(확정 안 함), 아무도 부활 못 하면 순위 없이', () => {
   const { st, act, fire } = game(2);
   fire(T0 + 3000);
   assert.equal(st.until, T0 + 3000 + 60000, '2명은 60초');
@@ -117,7 +117,7 @@ test('나눌까 가질까: 시간이 끝나면 확정하지 않은 사람은 나
   fire(st.until);
   const res = ss.getResult(st);
   assert.deepEqual(res.revived, ['P1'], '혼자 나만 갖기');
-  assert.equal(res.rankings.find((r) => r.ids[0] === 'P2').label, '부활 못 함 · 나눠 갖기(시간 초과)');
+  assert.equal(res.rankings.find((r) => r.ids[0] === 'P2').label, '부활 못 함 · 나눠 갖기(확정 안 함)');
   // 둘 다 나만 갖기
   const g2 = game(2);
   g2.fire(T0 + 3000);
@@ -128,6 +128,28 @@ test('나눌까 가질까: 시간이 끝나면 확정하지 않은 사람은 나
   assert.deepEqual([r2.revived, r2.rankings, r2.rewards], [[], [], []]);
   assert.equal(r2.unranked.length, 2);
   assert.equal(r2.note, '둘 다 나만 갖기를 골라 아무도 돌아오지 못합니다.');
+});
+
+// ChatGPT G-1214-151626 1: 공용 화면의 "지금 공개"로 20초 전에 닫으면 확정하지 않은 사람에게 "시간 초과"가 붙어 본인이 늦었다고 오해할 수 있었다.
+// 시간이 끝나 닫힐 때와 일찍 닫힐 때 모두 맞는 "확정 안 함"으로 쓴다.
+test('나눌까 가질까: 공용 화면이 일찍 공개해도 확정하지 않은 사람은 "확정 안 함"(시간 초과라고 하지 않는다)', () => {
+  for (const n of [2, 3]) {
+    const { st, act, fire } = game(n);
+    fire(T0 + 3000);
+    assert.equal(act(HOST, { t: 'force' }, T0 + 4000).ok, true);     // 이야기 끝내고 고르기
+    assert.equal(st.phase, 'pick');
+    assert.equal(act('P1', { t: 'pick', c: 'S' }, T0 + 5000).ok, true);
+    assert.equal(act(HOST, { t: 'force' }, T0 + 5000).ok, true);     // 19초 남았는데 지금 공개
+    assert.equal(st.phase, 'open');
+    fire(st.until);
+    const res = ss.getResult(st);
+    const labels = [...res.rankings, ...res.unranked].map((r) => r.label).join(' / ');
+    assert.ok(!labels.includes('시간 초과') && labels.includes('확정 안 함'), `${n}명: ${labels}`);
+    const html = view.publicHtml(ss.publicView(st), { me: null, now: st.until || T0 + 9000, name: (id) => id });
+    assert.ok(!html.includes('시간 초과') && html.includes('확정 안 함'), `${n}명 공용 화면`);
+    const phone = view.phoneHtml(ss.publicView(st), ss.playerView(st, 'P2'), { me: 'P2', now: T0 + 9000, name: (id) => id, local: {} });
+    assert.ok(!phone.includes('시간 초과') && phone.includes('확정 안 함'), `${n}명 폰`);
+  }
 });
 
 test('나눌까 가질까: 대신 진행과 자리 비움', () => {
@@ -250,6 +272,17 @@ test('나눌까 가질까: 자세한 규칙도 인원과 3명판 안에 맞고, 
   for (const trio of ['odd', 'mine', 'first']) for (const n of [2, 3]) assert.ok(detailOf(meta, n, { trio }).length >= rulesOf(meta, n, { trio }).length);
   // 다른 게임은 그대로 meta.detail
   assert.equal(detailOf({ detail: ['x'] }, 3, {}).length, 1);
+  // ChatGPT G-1214-151626 2: 인원을 모를 때(0)도 설정을 따른다. 움직이는 예시(인원을 모르면 3명판)·읽는 문구·자세한 규칙이 같은 수를 말한다
+  for (const trio of ['odd', 'mine', 'first']) {
+    const r = rulesOf(meta, 0, { trio }).join('\n'), d = detailOf(meta, 0, { trio }).join('\n'), ex = view.rulesHtml(0, { trio });
+    assert.deepEqual(rulesOf(meta, 0, { trio }), rulesOf(meta, 3, { trio }), `${trio}: 인원을 모르면 3명판 읽는 문구(설정대로)`);
+    assert.ok(d.includes('2명:') && d.includes('3명:'), `${trio}: 인원을 모르면 자세한 규칙은 두 판 다`);
+    if (trio !== 'first') {
+      const n = trio === 'mine' ? 5 : 10;
+      assert.ok(r.includes(`나눠 갖기를 고른 한 명만 ${n}개`) && d.includes(`나눠 갖기를 고른 한 명이 ${n}개`), `${trio}: 나만 2명일 때 ${n}개`);
+      assert.ok(ex.includes(`부활 · ${n}개`), `${trio}: 예시도 ${n}개`);
+    }
+  }
 });
 
 test('나눌까 가질까: 가상 참가자가 이야기·고르기를 하고, 이미 한 것은 다시 하지 않는다', () => {

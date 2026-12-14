@@ -36,10 +36,12 @@ export const GAMES = new Map(GAME_LIST.map((g) => [g.meta.id, g]));
 /**
  * 읽는 규칙 문구(공용 화면이 소리 내어 읽고, 규칙 안내와 폰의 게임 설명에 보이는 줄들).
  * 보통은 meta.rules 그대로다. 인원이나 설정에 따라 문구가 달라지는 게임(meta.rulesFor, 예: 나눌까 가질까는 2명판·3명판 규칙이 다르다)은
- * 이번 참가 인원 n과 그 게임의 설정 cfg(config.js games)로 만든다. n을 모르면(0 등) meta.rules.
+ * 이번 참가 인원 n과 그 게임의 설정 cfg(config.js games)로 만든다. n을 모르면(0 등) 그 게임이 인원 없이 만드는 문구(설정은 따름).
  */
 export function rulesOf(meta, n, cfg) {
-  return meta.rulesFor && n ? meta.rulesFor(n, cfg || {}) : meta.rules;
+  // 인원을 모를 때(0 등)도 설정은 따른다: 그 게임이 인원 없이 만드는 문구를 쓴다(나눌까 가질까는 3명판 문구를 설정대로.
+  // 움직이는 예시도 인원을 모르면 3명판이라 서로 맞는다). 전에는 meta.rules(기본 설정)로 돌아가 예시와 숫자가 어긋날 수 있었다(ChatGPT G-1214-151626 2).
+  return meta.rulesFor ? meta.rulesFor(n || 0, cfg || {}) : meta.rules;
 }
 
 /**
@@ -47,5 +49,6 @@ export function rulesOf(meta, n, cfg) {
  * 이번 참가 인원 n과 설정 cfg로 만든다. 읽는 문구와 자세한 규칙이 서로 다른 보상을 말하지 않게 하려는 것(ChatGPT G-1214-142945 A).
  */
 export function detailOf(meta, n, cfg) {
-  return meta.detailFor && n ? meta.detailFor(n, cfg || {}) : meta.detail;
+  // 인원을 모르면 그 게임이 정한 꼴로(나눌까 가질까는 2명판·3명판 줄을 둘 다, 숫자는 설정대로)
+  return meta.detailFor ? meta.detailFor(n || 0, cfg || {}) : meta.detail;
 }

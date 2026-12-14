@@ -147,7 +147,7 @@ export function createState({ players, config = {}, now }) {
     until: now + cfg.gapMs,
     talked: {},                   // 이야기 중 "다 얘기했어요"를 누른 사람 {pid: true}
     picks: {},                    // 확정한 선택 {pid: 'S'|'T'}. 공개 전에는 본인 폰 말고는 어디에도 내보내지 않는다
-    auto: {},                     // 시간 안에 확정하지 않아 나눠 갖기로 친 사람 {pid: true}(화면에는 "시간 초과")
+    auto: {},                     // 확정하지 않은 채 고르기가 닫혀 나눠 갖기로 친 사람 {pid: true}(화면에는 "확정 안 함")
     away: {},
     res: null,                    // 공개 뒤: outcome()의 결과
   };
@@ -168,7 +168,11 @@ function openPick(st, now) {
   st.until = now + st.cfg.pickMs;
 }
 
-/** 고르기를 닫는다: 안 고른 사람은 나눠 갖기로 치고, 3초 뒤 공개한다(공개 전까지 선택은 숨긴 채). */
+/**
+ * 고르기를 닫는다: 확정하지 않은 사람은 나눠 갖기로 치고(auto), 3초 뒤 공개한다(공개 전까지 선택은 숨긴 채).
+ * 20초가 지나서 닫히기도 하고, 공용 화면의 "지금 공개"(대신 진행)로 일찍 닫히기도 한다. 그래서 화면에는 "시간 초과"가 아니라
+ * 두 경우 모두 맞는 "확정 안 함"으로 쓴다(ChatGPT G-1214-151626 1: 19초가 남았는데 일찍 공개하면 "시간 초과"가 붙어 본인이 늦었다고 오해할 수 있었다).
+ */
 function closePick(st, now) {
   for (const id of st.pids) if (!(id in st.picks)) { st.picks[id] = SHARE; st.auto[id] = true; }
   st.phase = 'open';
@@ -294,7 +298,7 @@ export function getResult(st) {
   const g = st.res.gets;
   const back = st.pids.filter((id) => g[id] != null);
   const stay = st.pids.filter((id) => g[id] == null);
-  const choice = (id) => `${WORD[st.picks[id]]}${st.auto[id] ? '(시간 초과)' : ''}`;
+  const choice = (id) => `${WORD[st.picks[id]]}${st.auto[id] ? '(확정 안 함)' : ''}`;
   // 받는 수가 같은 사람끼리 보상 한 줄로 묶는다(3명판 'mine'은 한 명만 사니 늘 한 줄)
   const amounts = [...new Set(back.map((id) => g[id]))];
   return {
