@@ -41,3 +41,11 @@ export const GAMES = new Map(GAME_LIST.map((g) => [g.meta.id, g]));
 export function rulesOf(meta, n, cfg) {
   return meta.rulesFor && n ? meta.rulesFor(n, cfg || {}) : meta.rules;
 }
+
+/**
+ * 자세한 규칙(폰의 "자세한 규칙 보기"). 보통은 meta.detail 그대로다. 인원·설정에 따라 달라지는 게임(meta.detailFor)은 rulesOf와 같이
+ * 이번 참가 인원 n과 설정 cfg로 만든다. 읽는 문구와 자세한 규칙이 서로 다른 보상을 말하지 않게 하려는 것(ChatGPT G-1214-142945 A).
+ */
+export function detailOf(meta, n, cfg) {
+  return meta.detailFor && n ? meta.detailFor(n, cfg || {}) : meta.detail;
+}

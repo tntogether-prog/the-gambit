@@ -13,7 +13,7 @@ import { BOTS } from '../core/bots.js';
 import { World } from './helpers/world.js';
 import { cardOf, computeScorecard } from '../core/scorecard.js';
 import { scorecardHtml } from '../ui/scorecard-view.js';
-import { rulesOf } from '../core/registry.js';
+import { rulesOf, detailOf } from '../core/registry.js';
 
 const T0 = 1_800_000_000_000;
 const HOST = '@host';
@@ -103,7 +103,7 @@ test('나눌까 가질까: 진행 — 이야기는 모두 "다 얘기했어요"�
   assert.match(res.note, /나눠 갖기를 고른 사람1님만 10개/);
 });
 
-test('나눌까 가질까: 시간이 끝나면 안 고른 사람은 나눠 갖기(안 골라서), 아무도 부활 못 하면 순위 없이', () => {
+test('나눌까 가질까: 시간이 끝나면 확정하지 않은 사람은 나눠 갖기(시간 초과), 아무도 부활 못 하면 순위 없이', () => {
   const { st, act, fire } = game(2);
   fire(T0 + 3000);
   assert.equal(st.until, T0 + 3000 + 60000, '2명은 60초');
@@ -117,7 +117,7 @@ test('나눌까 가질까: 시간이 끝나면 안 고른 사람은 나눠 갖�
   fire(st.until);
   const res = ss.getResult(st);
   assert.deepEqual(res.revived, ['P1'], '혼자 나만 갖기');
-  assert.equal(res.rankings.find((r) => r.ids[0] === 'P2').label, '부활 못 함 · 나눠 갖기(안 골라서)');
+  assert.equal(res.rankings.find((r) => r.ids[0] === 'P2').label, '부활 못 함 · 나눠 갖기(시간 초과)');
   // 둘 다 나만 갖기
   const g2 = game(2);
   g2.fire(T0 + 3000);
@@ -215,6 +215,43 @@ test('나눌까 가질까: 규칙 문구가 인원과 3명판 안에 맞게 나�
   assert.deepEqual(rulesOf(meta, 0, {}), meta.rules, '인원을 모르면 기본 문구');
 });
 
+// ChatGPT G-1214-142945 A: 폰의 "자세한 규칙 보기"가 3명판 안을 바꿔도 처음 안('odd')의 보상을 말하던 것.
+// 자세한 규칙도 인원·설정으로 만들어, 판정(outcome)이 주는 갬빗 수와 같은 말을 하는지 본다.
+test('나눌까 가질까: 자세한 규칙도 인원과 3명판 안에 맞고, 판정과 같은 갬빗 수를 말한다', () => {
+  const { meta } = ss;
+  const text = (n, cfg) => detailOf(meta, n, cfg).join('\n');
+  // 2명판: 2명 줄만, 3명 줄은 없다
+  assert.ok(text(2, {}).includes('2명: 둘 다 나눠 갖기면 둘 다 5개씩'));
+  assert.ok(!text(2, {}).includes('3명:'));
+  assert.ok(text(2, {}).includes('1분 동안 이야기'));
+  // 3명판: 안마다 판정을 그대로 말한다
+  const say = {
+    odd: ['셋 다 5개씩', '혼자 나만 갖기면 10개', '나눠 갖기를 고른 한 명이 10개', '셋 다 나만 갖기면 아무도'],
+    mine: ['셋 다 5개씩', '혼자 나만 갖기면 10개', '나눠 갖기를 고른 한 명이 5개', '셋 다 나만 갖기면 아무도'],
+    first: ['셋 다 3개씩', '한 명만 나만 갖기면 그 사람만 10개', '둘 이상이 나만 갖기면 아무도'],
+  };
+  for (const [trio, parts] of Object.entries(say)) {
+    const t = text(3, { trio });
+    for (const x of parts) assert.ok(t.includes(x), `${trio}: "${x}"가 자세한 규칙에 있어야 한다\n${t}`);
+    assert.ok(!t.includes('2명:'), `${trio}: 3명 게임의 자세한 규칙에는 2명판 줄이 없다`);
+    // 판정과 대조: 나만 2명이면 나눈 한 명이 받는 수
+    const r = ss.outcome(['a', 'b', 'c'], { a: 'S', b: 'T', c: 'T' }, { trio });
+    if (trio === 'first') assert.deepEqual(r.gets, {});
+    else assert.ok(t.includes(`나눠 갖기를 고른 한 명이 ${r.gets.a}개`));
+    assert.equal(ss.outcome(['a', 'b', 'c'], { a: 'S', b: 'S', c: 'S' }, { trio }).gets.a, trio === 'first' ? 3 : 5);
+  }
+  assert.ok(!text(3, { trio: 'mine' }).includes('한 명이 10개'), 'mine에서 나눈 한 명이 10개라고 하면 안 된다(검수에서 찾은 것)');
+  // 몫을 설정에서 바꾸면 문구도 따라간다(읽는 문구와 자세한 규칙 모두)
+  assert.ok(text(3, { share: 4, take: 8 }).includes('셋 다 4개씩'));
+  assert.ok(rulesOf(meta, 3, { share: 4, take: 8 }).some((l) => l.includes('혼자 나만 갖기면 8개')));
+  // 인원을 모르면 기본 글(2명판·3명판 'odd' 줄 둘 다), 읽는 문구보다 짧지 않다
+  assert.deepEqual(detailOf(meta, 0, {}), meta.detail);
+  assert.ok(meta.detail.some((l) => l.startsWith('2명:')) && meta.detail.some((l) => l.startsWith('3명:')));
+  for (const trio of ['odd', 'mine', 'first']) for (const n of [2, 3]) assert.ok(detailOf(meta, n, { trio }).length >= rulesOf(meta, n, { trio }).length);
+  // 다른 게임은 그대로 meta.detail
+  assert.equal(detailOf({ detail: ['x'] }, 3, {}).length, 1);
+});
+
 test('나눌까 가질까: 가상 참가자가 이야기·고르기를 하고, 이미 한 것은 다시 하지 않는다', () => {
   const { st, fire } = game(3);
   fire(T0 + 3000);
@@ -307,6 +344,14 @@ test('나눌까 가질까 + 탈락 기록: 탈락한 사람만 고를 수 있고
     const html = scorecardHtml(sc, cardOf(w.s.eve, w.s.roster, ['U04', 'U05', 'U06', a]), { phone, page: 0 });
     assert.ok(html.includes('부활전'), '라운드 쪽에 부활전 줄');
   }
+  // ChatGPT G-1214-142945 B: 손으로 탈락시킨 뒤 같은 라운드의 부활전에서 돌아온 a는 그 라운드의 손 탈락(manualOut)에서 빠진다.
+  // 사람별 표에서 a의 칸은 "부활전"만(붉은 칸·"탈락" 없음), 못 돌아온 b·c는 지운 "부활전"과 "탈락"(붉은 칸)
+  assert.deepEqual(sc.rounds[0].manualOut.slice().sort(), [b, c]);
+  const people = scorecardHtml(sc, cardOf(w.s.eve, w.s.roster, ['U04', 'U05', 'U06', a]), { phone: false, page: 2 });
+  const rowOf = (uid) => people.split('<tr').find((x) => x.includes(`<td class="who">${w.s.roster[uid].name}</td>`));
+  assert.ok(rowOf(a).includes('<span class="k ok">부활전</span>'), '돌아온 사람은 초록 "부활전"');
+  assert.ok(!rowOf(a).includes('class="cut"') && !rowOf(a).includes('탈락'), `돌아온 사람 칸에 탈락 표시가 없어야 한다: ${rowOf(a)}`);
+  assert.ok(rowOf(b).includes('<span class="k no">부활전</span>') && rowOf(b).includes('class="cut"'), '못 돌아온 사람은 지운 "부활전"과 붉은 칸');
   assert.deepEqual(w.mismatches(), []);
 });
 
@@ -348,4 +393,75 @@ test('나눌까 가질까: 탈락 기록을 켜지 않으면 누구나 고를 �
   const res = await playToEnd(w, 'split-steal', ['U01', 'U02', 'U03']);
   assert.equal(w.s.eve, null);
   assert.ok(Array.isArray(res.revived));
+});
+
+// ───────────────────────── 스코어카드: 부활전이 낀 기록(합성) ─────────────────────────
+// 엔진의 recordResult와 같은 모양으로 탈락 기록 재료(card)를 직접 만든다. 이름 하나가 uid 하나다.
+//   g(players, ranks, out, rv): ranks는 1위부터 이름(같은 순위는 배열로 묶음), rv가 있으면 부활전 기록 줄
+function synth(names) {
+  let t = 0, n = 0;
+  const log = [], out = {};
+  const alive = () => names.filter((x) => !out[x]);
+  const b = {
+    g(players, ranks, outs = [], rv) {
+      t += 60000; n++;
+      const row = { k: 'game', n, id: rv ? 'split-steal' : 'heavy13', name: rv ? '나눌까 가질까' : '게임', at: t, players, ranks: ranks.map((x, i) => ({ r: i + 1, ids: [].concat(x) })), out: outs, alive: alive().length };
+      if (rv) row.rv = rv;
+      log.push(row);
+      for (const id of outs) out[id] = { at: t, n, by: 'game' };
+      for (const id of rv || []) delete out[id];
+      return b;
+    },
+    out(id) { t += 60000; out[id] = { at: t, n, by: 'host' }; log.push({ k: 'out', uid: id, at: t }); return b; },
+    sc() { return computeScorecard({ at: 0, names: Object.fromEntries(names.map((x) => [x, x])), alive: alive(), out: { ...out }, log: log.slice() }); },
+  };
+  return b;
+}
+
+test('스코어카드 + 부활전: 부활한 뒤 같은 라운드에서 다시 손으로 탈락시키면 다시 탈락 표시, 앞 라운드의 탈락은 그대로', () => {
+  const b = synth(['가', '나', '다', '라', '마']);
+  b.g(['가', '나', '다', '라', '마'], ['가', '나', '다', '라', '마'], ['마']);   // 1라운드: 마가 게임에서 탈락
+  b.out('라');                                                                // 1라운드 끝에 라를 손으로 탈락
+  b.g(['가', '나', '다'], ['가', '나', '다'], ['다']);                          // 2라운드 메인: 다 탈락
+  b.g(['라', '마'], [['라', '마']], [], ['라', '마']);                          // 2라운드 부활전: 라·마 돌아옴
+  b.out('마');                                                                // 돌아온 마를 같은 라운드에서 다시 손으로 탈락
+  const sc = b.sc();
+  assert.deepEqual(sc.rounds[0].manualOut, ['라'], '1라운드에 손으로 탈락시킨 기록은 남는다');
+  assert.deepEqual(sc.rounds[1].manualOut, ['마'], '2라운드: 라는 부활해서 빠지고, 다시 탈락시킨 마는 다시 들어간다');
+  assert.equal(sc.rounds[1].left, 3, '가·나·라');
+});
+
+test('스코어카드 + 부활전: 부활전만 있는 라운드는 나가지 않은 생존자의 생활동 지킴이를 끊지 않는다', () => {
+  const b = synth(['가', '나', '다', '라']);
+  b.out('다').out('라');                                                      // 첫 게임 전에 손으로 둘을 탈락
+  b.g(['다', '라'], [['다', '라']], [], ['다', '라']);                          // 첫 게임이 부활전: 둘 다 돌아옴(메인 칸이 빈 라운드)
+  b.g(['가', '나', '다', '라'], ['가', '나', '다', '라'], ['다', '라']);         // 메인: 다·라 탈락
+  b.g(['가', '나'], ['가', '나'], ['나']);                                     // 결승: 가 우승
+  const sc = b.sc();
+  assert.deepEqual(sc.rounds.map((r) => [r.main ? r.main.role : null, r.side.map((g) => g.role)]), [[null, ['revive']], ['main', []], ['final', []]]);
+  assert.deepEqual(sc.rounds[0].manualOut, [], '둘 다 부활해서 첫 라운드 손 탈락은 없다');
+  const clean = Object.fromEntries(sc.people.map((p) => [p.name, p.clean]));
+  assert.deepEqual(clean, { 가: 1, 나: 1, 다: 0, 라: 0 }, '부활전에 나가지 않은 가·나는 메인 한 라운드를 버텼다');
+  const a = sc.awards.find((x) => x.key === 'clean');
+  assert.deepEqual(a && a.ids.slice().sort(), ['가', '나']);
+  assert.ok(a.text.includes('내내'), '셀 수 있는 라운드(메인 한 번)를 모두 버텼다');
+  assert.equal(sc.finalNo, 3);
+});
+
+test('스코어카드 + 부활전: 결승 뒤 부활전에서 아무도 못 돌아오면 결승의 우승 표시를 그대로 둔다', () => {
+  const b = synth(['가', '나', '다']);
+  b.g(['가', '나', '다'], ['가', '나', '다'], ['다']);
+  b.g(['가', '나'], ['가', '나'], ['나']);                                     // 결승: 가 우승
+  b.g(['나', '다'], [], [], []);                                              // 결승 뒤 부활전: 아무도 못 돌아옴(순위 없음)
+  const sc = b.sc();
+  assert.equal(sc.champ, '가');
+  assert.equal(sc.rounds.length, 3, '부활전 칸은 남는다');
+  assert.equal(sc.finalNo, 2, '아무것도 바뀌지 않았으니 우승을 정한 결승은 그대로');
+  // 누가 돌아왔다면(그리고 손으로 다시 뺐다면) 결승 뒤에 고친 것이라 우승 표시를 붙이지 않는다(전과 같음)
+  const b2 = synth(['가', '나', '다']);
+  b2.g(['가', '나', '다'], ['가', '나', '다'], ['다']);
+  b2.g(['가', '나'], ['가', '나'], ['나']);
+  b2.g(['나', '다'], ['나', '다'], [], ['나']);
+  b2.out('나');
+  assert.equal(b2.sc().finalNo, null);
 });
