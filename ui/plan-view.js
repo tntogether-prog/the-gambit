@@ -48,7 +48,8 @@ const num = (v, cls = '') => `<b class="pl-n ${v ? cls : 'zero'}">${v}명</b>`;
 /**
  * plan: core/day-plan.js가 돌려준 말이 되는 틀(ok, entries, rounds, time, final 포함).
  * opts.msg: 막힌 까닭(빨강), opts.note: 함께 바뀐 것 알림(노랑). 둘 다 아래 안내 줄에 한 줄로 나온다(위쪽 설정 높이가 늘지 않게).
- * opts.actions: 참이면 "이 틀로 저장"·"대기실로" 버튼을 둔다. 시안 쪽(plan-preview.html)은 거짓: 눌러도 저장되지 않는다고 적는다.
+ * opts.actions: 참이면 "저장하고 대기실로"·"저장하지 않고 닫기" 버튼을 둔다(공용 화면 대기실, ui/host-app.js). 닫기만 누르면 바꾼 것을
+ *   버린다는 것이 버튼 글자로 보이게 했다. 시안 쪽(plan-preview.html)은 거짓: 눌러도 저장되지 않는다고 적는다.
  * 반환: 화면 전체 HTML. 버튼의 data-act: plan-players(d), plan-rounds(d), plan-entry(r, d), plan-kind(r; 감옥동 ↔ 데스매치),
  *       plan-revive(after; 0이면 없음), plan-revive-count(d), plan-final(단판 ↔ 3판 2선승), plan-save, plan-close
  */
@@ -134,7 +135,7 @@ export function planHtml(plan, { msg = '', note = '', actions = true } = {}) {
     : notes.length ? `<span class="pl-note">${notes.join(' ')}</span>`
     : '감옥동·데스매치 인원과 탈락 수는 딜러의 추천이고, 고른 게임에 따라 바뀔 수 있습니다. 시간은 어림입니다.';
   const buttons = actions
-    ? '<button class="btn primary" data-act="plan-save">이 틀로 저장</button><button class="btn" data-act="plan-close">대기실로</button>'
+    ? '<button class="btn" data-act="plan-close">저장하지 않고 닫기</button><button class="btn primary" data-act="plan-save">저장하고 대기실로</button>'
     : '<span class="pl-trial">시안이라 눌러 봐도 저장되지 않습니다</span>';
   const foot = `<footer class="sc-foot"><span class="hint">${line}</span>${buttons}</footer>`;
   return `<div class="sc pl">${head}${set}${card}${foot}</div>`;

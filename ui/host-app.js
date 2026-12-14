@@ -14,9 +14,12 @@ import { qrSvg } from './qr.js';
 import { noticeQueue } from './notice-queue.js';
 import { cardOf, computeScorecard, cardKey } from '../core/scorecard.js';
 import { scorecardHtml } from './scorecard-view.js';
+import { planHtml } from './plan-view.js';
+import { defaultPlan, check as checkPlan, savedOf as planSaved, setRounds, setRevive, adjustEntry, setKind, setPlayers, setFinal, MIN_PLAYERS, MAX_PLAYERS } from '../core/day-plan.js';
 
 const app = document.getElementById('app');
-const ui = { stage: 'boot', error: null, online: {}, confirm: null, toast: null, awake: false, saved: null, grant: null, openLog: null, card: null, cardSeen: null };
+const ui = { stage: 'boot', error: null, online: {}, confirm: null, toast: null, awake: false, saved: null, grant: null, openLog: null, card: null, cardSeen: null, plan: null };
+// plan: 오늘 게임 짜기 화면을 열어 두었으면 { plan: 바꾸는 중인 틀, msg: 막힌 까닭, note: 함께 바뀐 것 }, 아니면 null(아래 planScreen).
 // card: 오늘의 스코어카드를 보고 있으면 쪽 번호(0 라운드별, 1 특별상, 2 사람별), 아니면 null.
 // cardSeen: 우승자가 정해져 스코어카드를 저절로 띄운 때의 재료 열쇠(cardKey: 저녁 시작 시각 + 기록 줄 수). 닫은 뒤 다시 저절로 뜨지 않게 기억한다.
 //   게임을 더 하거나, 되살렸다가 다시 한 명만 남기거나, 새 저녁이면 열쇠가 바뀌어 다시 뜬다(예전에는 게임 수라서 게임 없이 다시 끝나면 안 떴다. ChatGPT 검수 C1).
@@ -343,6 +346,8 @@ function html() {
   const toastHtml = ui.toast ? `<div class="toast">${esc(ui.toast)}</div>` : '';
   const card = scorecardScreen(pub);
   if (card) return `${ended}${err}${card}${toastHtml}${overlay}`;      // 스코어카드는 위쪽 띠 없이 화면 전체에(스크린샷 한 장에 들어가게)
+  const plan = planScreen(pub);
+  if (plan) return `${ended}${err}${plan}${toastHtml}${overlay}`;      // 오늘 게임 짜기도 위쪽 띠 없이 화면 전체에(세로 80%가 빈 스코어카드)
   return `${bar}${ended}${err}${paused}<main class="stage phase-${pub.phase} ${engine.halted ? 'halted' : ''}">${phaseHtml(pub, x)}</main>${overlay}`;
 }
 
@@ -375,6 +380,72 @@ function scorecardScreen(pub) {
   const key = `${eve.at}|${eve.log.length}|${alive.join(',')}`;
   if (scMemo.key !== key) { const card = cardOf(eve, engine.s.roster, alive); scMemo = { key, card, sc: computeScorecard(card) }; }
   return scorecardHtml(scMemo.sc, scMemo.card, { page: ui.card, close: '대기실로' });
+}
+
+/**
+ * 오늘 게임 짜기(QUESTIONS 55, YS 12-14 03:22 "빈 스코어카드 위에서 틀만 정하기", 12:42 뒤 "고친 뒤 대기실에 붙이기").
+ * 대기실 명단 제목 옆의 "오늘 게임 짜기"를 누르면 공용 화면 전체에 뜬다(스코어카드처럼 위쪽 띠 없이). 대기실에서만 열린다.
+ *  - 바꾸는 동안은 이 화면 안에서만 바뀐다(ui.plan). "저장하고 대기실로"를 눌러야 방에 남고(엔진 plan.save), "저장하지 않고 닫기"는 버린다.
+ *  - 계산은 core/day-plan.js, 그리기는 ui/plan-view.js. 시안 쪽(plan-preview.html)과 같은 함수를 쓴다.
+ *  - 아직 진행은 이 틀을 쓰지 않는다. 라운드마다 게임을 고르는 딜러 진행이 다음 순서에서 쓴다.
+ * 보여 줄 것이 없으면 빈 글자.
+ */
+let planMemo = { key: null, html: '' };
+function planScreen(pub) {
+  if (pub.phase !== 'lobby') { ui.plan = null; return ''; }                 // 다른 화면으로 넘어가면 닫는다(저장하지 않은 것은 버림)
+  if (!ui.plan) return '';
+  // 공용 화면은 시계 때문에 자주 다시 그린다. 버튼마다 "눌러도 되는지" 계산을 하므로 틀이 바뀔 때만 다시 만든다(ui.plan은 조작마다 새 객체).
+  if (planMemo.key !== ui.plan) planMemo = { key: ui.plan, html: planHtml(ui.plan.plan, { msg: ui.plan.msg, note: ui.plan.note, actions: true }) };
+  return planMemo.html;
+}
+
+/**
+ * 오늘 게임 짜기를 연다. 저장한 틀이 있으면 그것을, 없으면 지금 인원(탈락 기록 중이면 생존자)의 추천 틀을 연다.
+ * 인원이 5~20명 밖이면(아직 다 안 들어왔거나 너무 많음) 가까운 값으로 열고 알린다. 아무도 안 들어왔으면 기본 17명.
+ */
+function openPlan(pub) {
+  const who = pub.eve ? '생존자' : '참가자';
+  const now = pub.roster.filter((r) => !r.out).length;
+  const saved = engine.s.plan ? checkPlan(engine.s.plan) : null;
+  if (saved && saved.ok) {
+    ui.plan = { plan: saved, msg: '', note: saved.n !== now ? `저장한 틀은 ${saved.n}명 기준입니다(지금 ${who} ${now}명). 총 인원 ±로 맞출 수 있습니다.` : '' };
+    return;
+  }
+  const n = now < MIN_PLAYERS ? 17 : Math.min(now, MAX_PLAYERS);
+  const why = saved ? '저장한 틀을 읽지 못해 추천 틀로 보여 드립니다. ' : '';
+  const off = n === now ? '' : now < MIN_PLAYERS ? `지금 ${who}가 ${now}명이라 기본 17명으로 보여 드립니다. 총 인원 ±로 맞추세요.` : `참가 인원은 ${MAX_PLAYERS}명까지라 ${MAX_PLAYERS}명으로 보여 드립니다.`;
+  ui.plan = { plan: defaultPlan(n), msg: '', note: why + off };
+}
+
+/**
+ * 오늘 게임 짜기 화면의 버튼(data-act가 plan-로 시작). 바꾸는 함수들은 늘 말이 되는 틀을 돌려주고, 막히면 앞의 틀 + 까닭(blocked)을,
+ * 함께 바뀐 것은 notice를 붙인다(core/day-plan.js). 말이 되는 틀만 들고 있는다(시안 쪽과 같은 방식).
+ */
+function planAct(b) {
+  const act = b.getAttribute('data-act');
+  if (act === 'plan-open') { if (engine.pub && engine.pub.phase === 'lobby') openPlan(engine.pub); return; }
+  if (!ui.plan) return;
+  if (act === 'plan-close') { ui.plan = null; return; }
+  if (act === 'plan-save') {
+    const r = engine.command('plan.save', { plan: planSaved(ui.plan.plan) });
+    if (!r.ok) { ui.plan = { ...ui.plan, msg: r.error || '저장하지 못했습니다', note: '' }; return; }
+    ui.plan = null;
+    toast('오늘 게임 틀을 저장했습니다');
+    return;
+  }
+  const p = ui.plan.plan;
+  const d = Number(b.getAttribute('data-d')), r = Number(b.getAttribute('data-r'));
+  let next = null;
+  if (act === 'plan-players') next = setPlayers(p, p.n + d);
+  else if (act === 'plan-rounds') next = setRounds(p, p.R + d);
+  else if (act === 'plan-entry') next = adjustEntry(p, r, d);
+  else if (act === 'plan-kind') next = setKind(p, r, p.kinds[r - 1] === 'prison' ? 'death' : 'prison');
+  else if (act === 'plan-final') next = setFinal(p, p.final === 'bo3' ? 'one' : 'bo3');
+  else if (act === 'plan-revive') { const a = Number(b.getAttribute('data-after')); next = setRevive(p, a ? { after: a, count: p.revive ? p.revive.count : 1 } : null); }
+  else if (act === 'plan-revive-count' && p.revive) next = setRevive(p, { ...p.revive, count: p.revive.count + d });
+  if (!next) return;
+  const good = next.ok && Array.isArray(next.entries);
+  ui.plan = { plan: good ? next : p, msg: next.blocked || (good ? '' : next.reason || '바꿀 수 없습니다.'), note: next.notice || '' };
 }
 
 /** 탈락한 사람 옆에 붙이는 말: 몇 번째 게임에서 탈락했는지. 공용 화면에서 손으로 처리했으면 "직접 처리". */
@@ -552,7 +623,10 @@ function phaseHtml(pub, x) {
       : `<button class="btn small" ${pub.roster.length ? '' : 'disabled'} ${cmd('eve.start', {})} title="켜 두면 게임이 끝날 때마다 탈락한 사람과 순위가 이 방에 남고, 탈락한 사람은 다음 게임의 참가자에서 빠집니다">탈락 기록 시작</button>`;
     // 게임을 하나라도 기록했으면 "오늘 결과 보기"로 스코어카드를 연다(공용 화면에서만. 폰에는 우승자가 정해졌을 때만 간다)
     const scBtn = eve && eve.n ? `<button class="btn small sc-open" data-act="sc-open" title="오늘 지금까지의 라운드별 결과, 특별상, 사람별 성적을 공용 화면에 띄웁니다">오늘 결과 보기</button>` : '';
-    const head = eve ? `<h2 class="roster-head">생존 ${alive}명 <small>(탈락 ${pub.roster.length - alive}명 · 접속 ${online}명)</small> ${scBtn}${eveBtn}</h2>` : `<h2 class="roster-head">참가자 ${pub.roster.length}명 <small>(접속 ${online}명)</small> ${eveBtn}</h2>`;
+    // 오늘 게임 짜기(QUESTIONS 55): 저장한 틀이 있으면 버튼 안에 "17명 · 8라운드"를 작게. 참가자가 없어도 열 수 있다(미리 짜 두기)
+    const sp = engine.s.plan;
+    const planBtn = `<button class="btn small plan-open" data-act="plan-open" title="총 인원, 총 라운드, 라운드별 입장 인원, 감옥동/데스매치, 패자부활전, 결승 방식을 빈 스코어카드 위에서 정합니다">오늘 게임 짜기${sp ? `<small>${sp.n}명 · ${sp.R}라운드</small>` : ''}</button>`;
+    const head = eve ? `<h2 class="roster-head">생존 ${alive}명 <small>(탈락 ${pub.roster.length - alive}명 · 접속 ${online}명)</small> ${planBtn}${scBtn}${eveBtn}</h2>` : `<h2 class="roster-head">참가자 ${pub.roster.length}명 <small>(접속 ${online}명)</small> ${planBtn}${eveBtn}</h2>`;
     const eveTip = eve ? '<p class="hint lobby-tip">게임이 끝나면 탈락한 사람이 아래 칸으로 내려가고 다음 게임의 참가자에서 빠집니다. 더 떨어뜨리거나 되돌릴 때는 이름 옆의 <b>탈락</b>, <b>되살리기</b>를 두 번 누르세요.</p>' : '';
     const body = `<section class="lobby"><div class="join-box ${qr ? 'has-qr' : ''} ${eve ? 'compact' : ''}">${qr ? `<div class="join-qr" data-url="${esc(joinUrl())}">${qr}</div>` : ''}<div class="join-text"><p>폰으로 들어오세요</p>${qr ? '<p class="hint">폰 카메라로 QR 코드를 찍거나, 방 코드를 넣으세요</p>' : ''}<p class="code xl">${esc(code)}</p><p class="url">${esc(joinUrl())}</p></div></div>
       ${head}${rosterHtml(pub, { kick: true })}${eveTip}
@@ -645,6 +719,8 @@ app.addEventListener('click', (ev) => {
     render();
     return;
   }
+  const pb = ev.target.closest('[data-act^="plan-"]');               // 오늘 게임 짜기: 열기, 설정 바꾸기, 저장, 닫기(planAct)
+  if (pb) { if (!pb.disabled) planAct(pb); render(); return; }
   const logBtn = ev.target.closest('[data-act="log"]');
   if (logBtn) { const n = Number(logBtn.getAttribute('data-n')); ui.openLog = ui.openLog === n ? null : n; render(); return; }   // 지난 게임의 순위 보기/접기
   const ask = ev.target.closest('[data-ask]');

@@ -23,6 +23,7 @@ import { SERVER_TS, clone, pushId, majorityOf } from './util.js';
 import { rngOf, seedFrom } from './rng.js';
 import { P, unpack, isDenied } from './room.js';
 import { cardOf } from './scorecard.js';
+import { check as checkPlan, savedOf as planSaved } from './day-plan.js';
 
 export const HOST = '@host';
 const ok = () => ({ ok: true });
@@ -670,6 +671,17 @@ export class HostEngine {
         s.eve.log.push({ k: type === 'eve.out' ? 'out' : 'in', uid: p.uid, n: s.eve.games, at: ctx.now });
         return ok();
       }
+      case 'plan.save': {
+        // 오늘 게임 짜기(QUESTIONS 55, YS 12-14 "고친 뒤 대기실에 붙이기"): 공용 화면에서 정한 틀(총 인원, 라운드 수, 라운드별 입장 인원,
+        // 감옥동/데스매치, 패자부활전, 결승 방식)을 이 방에 남긴다. 공용 화면을 껐다 켜거나 다른 기기에서 다시 열어도 남는다.
+        // 아직 진행은 이 틀을 쓰지 않는다(라운드마다 게임을 고르는 딜러 진행이 다음 순서에서 쓴다). 폰에는 보내지 않는다.
+        // 화면이 보낸 값을 그대로 믿지 않고 day-plan.js의 check로 다시 본 뒤 저장할 일곱 값만 남긴다(망가진 값이 방에 들어가지 않게).
+        if (s.phase !== 'lobby') return fail('대기실에서만 저장할 수 있습니다');
+        const plan = checkPlan(p.plan);
+        if (!plan.ok) return fail(plan.reason || '오늘 게임 틀이 맞지 않습니다');
+        s.plan = { ...planSaved(plan), at: ctx.now };
+        return ok();
+      }
       case 'setup.open': if (s.phase !== 'lobby') return fail('대기실에서만 열 수 있습니다'); s.phase = 'setup'; s.setup = { gameId: null, picked: [] }; return ok();
       case 'setup.close': if (s.phase !== 'setup') return fail('게임 선택 화면이 아닙니다'); s.phase = 'lobby'; s.setup = null; return ok();
       case 'setup.game': {
@@ -942,6 +954,7 @@ function freshState(code, salt) {
     roster: {}, joinSeq: 0,
     check: null, setup: null, rules: null, game: null, result: null, paused: null,
     eve: null,                                           // 탈락 기록(켜기 전에는 null)
+    plan: null,                                          // 오늘 게임 짜기에서 저장한 틀(core/day-plan.js의 일곱 값 + 저장 시각 at). 저장 전에는 null
     acks: {}, recent: [], lastAt: 0, lastError: null, pauseReq: null, hostQ: [],
     rng: seedFrom(code + ':' + salt),
   };
