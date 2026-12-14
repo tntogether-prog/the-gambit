@@ -15,12 +15,13 @@ import { noticeQueue } from './notice-queue.js';
 import { cardOf, computeScorecard, cardKey } from '../core/scorecard.js';
 import { scorecardHtml } from './scorecard-view.js';
 import { planHtml } from './plan-view.js';
+import { planSaveState, PLAN_SAVE_TEXT } from './plan-save.js';
 import { defaultPlan, check as checkPlan, savedOf as planSaved, setRounds, setRevive, adjustEntry, setKind, setPlayers, setFinal, MIN_PLAYERS, MAX_PLAYERS } from '../core/day-plan.js';
 
 const app = document.getElementById('app');
 const ui = { stage: 'boot', error: null, online: {}, confirm: null, toast: null, awake: false, saved: null, grant: null, openLog: null, card: null, cardSeen: null, plan: null, planSave: null };
 // plan: 오늘 게임 짜기 화면을 열어 두었으면 { plan: 바꾸는 중인 틀, msg: 막힌 까닭, note: 함께 바뀐 것 }, 아니면 null(아래 planScreen).
-// planSave: 저장을 보내고 서버가 받아 주기를 기다리는 중이면 { need: 그 저장이 들어 있는 첫 기록 번호 }, 아니면 null(planSaveCheck).
+// planSave: 저장을 보내고 서버가 받아 주기를 기다리는 중이면 { need: 그 저장이 들어 있는 첫 기록 번호, unsure: 멈춘 뒤 답을 기다리는 중이라 알렸으면 true }, 아니면 null(planSaveCheck).
 //   화면을 닫아도 남아, 서버가 받으면 "저장했습니다", 공용 화면이 멈추면 "저장하지 못했습니다"를 띄운다.
 // card: 오늘의 스코어카드를 보고 있으면 쪽 번호(0 라운드별, 1 특별상, 2 사람별), 아니면 null.
 // cardSeen: 우승자가 정해져 스코어카드를 저절로 띄운 때의 재료 열쇠(cardKey: 저녁 시작 시각 + 기록 줄 수). 닫은 뒤 다시 저절로 뜨지 않게 기억한다.
@@ -418,25 +419,33 @@ function planLocked() {
 }
 
 /**
- * 저장이 서버에 닿았는지 본다(화면을 그릴 때마다. 엔진은 기록이 서버에 닿으면 onChange로 다시 그리게 한다).
- * 닿았으면 "저장했습니다"를 띄우고 짜는 화면이 열려 있으면 닫는다. 그 전에 공용 화면이 멈추면(사용 기간 끝·다른 창·서버 거절)
- * 서버에 남지 않았으므로 "저장하지 못했습니다"를 띄우고 짜던 틀은 화면에 남긴다(GPT 검수 G-1214-140429 A·B).
+ * 저장이 서버에 닿았는지 본다(화면을 그릴 때마다. 엔진은 기록이 서버에 닿거나 실패하면 onChange로 다시 그리게 한다).
+ * 판단은 ui/plan-save.js의 planSaveState(시험 tests/plan-save.test.js).
+ *  - saved : "저장했습니다"를 띄우고 짜는 화면이 열려 있으면 닫는다. 앞에서 "확인하지 못했습니다"라고 했으면 바로잡는 문구로.
+ *  - unsure: 공용 화면이 멈췄는데 저장이 든 기록은 이미 가는 중이었다. 단정하지 않고 "확인하지 못했습니다"라고 한 번 알리고
+ *            늦게 오는 답을 계속 기다린다(GPT 검수 G-1214-144730 2). 멈춘 공용 화면이라 틀은 여전히 바꾸거나 다시 저장할 수 없다.
+ *  - failed: 서버에 남지 않았다. "저장하지 못했습니다"를 띄우고 짜던 틀은 화면에 남긴다(GPT 검수 G-1214-140429 A·B).
+ * 알림에는 'plan' 꼬리표를 단다. 저장을 새로 시작하면 앞 저장의 알림을 거두기 위해서다(planAct, G-1214-144730 1).
  */
 function planSaveCheck() {
   const w = ui.planSave;
-  if (!w || !engine) return;
-  if (engine.savedN >= w.need) {
+  const st = planSaveState(w, engine);
+  if (!st || st === 'wait') return;
+  const tell = (text) => { if (ui.plan) ui.plan = { ...ui.plan, msg: text, note: '' }; else notices.toast(text, 'plan'); };
+  if (st === 'saved') {
     ui.planSave = null;
     if (ui.plan) ui.plan = null;
-    notices.toast('오늘 게임 틀을 저장했습니다');
+    notices.toast(w.unsure ? PLAN_SAVE_TEXT.savedLate : PLAN_SAVE_TEXT.saved, 'plan');
     return;
   }
-  if (engine.halted || engine.yielded || engine.stopped) {
-    ui.planSave = null;
-    const why = '오늘 게임 틀을 서버에 저장하지 못했습니다(공용 화면이 멈춤). 다시 연 뒤 저장해 주세요.';
-    if (ui.plan) ui.plan = { ...ui.plan, msg: why, note: '' };
-    else notices.toast(why);
+  if (st === 'unsure') {
+    if (w.unsure) return;                             // 이미 알렸다. 답이 올 때까지 기다린다
+    ui.planSave = { ...w, unsure: true };
+    tell(PLAN_SAVE_TEXT.unsure);
+    return;
   }
+  ui.planSave = null;                                 // failed
+  tell(PLAN_SAVE_TEXT.failed);
 }
 
 /**
@@ -472,6 +481,9 @@ function planAct(b) {
   if (act === 'plan-save') {
     // "저장했습니다"는 서버가 받아 준 뒤에 띄운다(planSaveCheck). 그래서 이 저장이 들어갈 기록 번호를 명령 전에 적어 둔다.
     const need = engine.nextCommitNo();
+    // 앞 저장의 "저장했습니다"가 아직 떠 있으면 거둔다. 남겨 두면 이번 틀이 서버에 닿기 전인데도 저장된 것처럼 보인다(GPT 검수 G-1214-144730 1).
+    // 'plan' 꼬리표가 붙은 안내만 거두고, 다른 버튼의 안내나 공용 버튼의 까닭은 그대로 둔다.
+    notices.drop('plan');
     const r = engine.command('plan.save', { plan: planSaved(ui.plan.plan) });
     if (!r.ok) { ui.plan = { ...ui.plan, msg: r.error || '저장하지 못했습니다', note: '' }; return; }
     ui.planSave = { need };
@@ -670,7 +682,7 @@ function phaseHtml(pub, x) {
     const scBtn = eve && eve.n ? `<button class="btn small sc-open" data-act="sc-open" title="오늘 지금까지의 라운드별 결과, 특별상, 사람별 성적을 공용 화면에 띄웁니다">오늘 결과 보기</button>` : '';
     // 오늘 게임 짜기(QUESTIONS 55): 저장한 틀이 있으면 버튼 안에 "17명 · 8라운드"를 작게. 참가자가 없어도 열 수 있다(미리 짜 두기)
     const sp = engine.s.plan;
-    const planBtn = `<button class="btn small plan-open" data-act="plan-open" title="총 인원, 총 라운드, 라운드별 입장 인원, 감옥동/데스매치, 패자부활전, 결승 방식을 빈 스코어카드 위에서 정합니다">오늘 게임 짜기${ui.planSave ? '<small>저장하는 중…</small>' : sp ? `<small>${sp.n}명 · ${sp.R}라운드</small>` : ''}</button>`;
+    const planBtn = `<button class="btn small plan-open" data-act="plan-open" title="총 인원, 총 라운드, 라운드별 입장 인원, 감옥동/데스매치, 패자부활전, 결승 방식을 빈 스코어카드 위에서 정합니다">오늘 게임 짜기${ui.planSave ? `<small>${ui.planSave.unsure ? '저장 확인 못 함' : '저장하는 중…'}</small>` : sp ? `<small>${sp.n}명 · ${sp.R}라운드</small>` : ''}</button>`;
     const head = eve ? `<h2 class="roster-head">생존 ${alive}명 <small>(탈락 ${pub.roster.length - alive}명 · 접속 ${online}명)</small> ${planBtn}${scBtn}${eveBtn}</h2>` : `<h2 class="roster-head">참가자 ${pub.roster.length}명 <small>(접속 ${online}명)</small> ${planBtn}${eveBtn}</h2>`;
     const eveTip = eve ? '<p class="hint lobby-tip">게임이 끝나면 탈락한 사람이 아래 칸으로 내려가고 다음 게임의 참가자에서 빠집니다. 더 떨어뜨리거나 되돌릴 때는 이름 옆의 <b>탈락</b>, <b>되살리기</b>를 두 번 누르세요.</p>' : '';
     const body = `<section class="lobby"><div class="join-box ${qr ? 'has-qr' : ''} ${eve ? 'compact' : ''}">${qr ? `<div class="join-qr" data-url="${esc(joinUrl())}">${qr}</div>` : ''}<div class="join-text"><p>폰으로 들어오세요</p>${qr ? '<p class="hint">폰 카메라로 QR 코드를 찍거나, 방 코드를 넣으세요</p>' : ''}<p class="code xl">${esc(code)}</p><p class="url">${esc(joinUrl())}</p></div></div>

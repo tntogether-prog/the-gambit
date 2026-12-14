@@ -894,6 +894,14 @@ export class HostEngine {
    */
   nextCommitNo() { return this.s ? this.s.n + 1 : Infinity; }
 
+  /**
+   * 지금 서버로 보내 놓고 답을 기다리는 기록의 번호. 없으면 0.
+   * 멈춘 뒤(사용 기간 끝·다른 창에 넘어감)에도 이미 보낸 기록의 답은 늦게 올 수 있다. 서버가 그 기록을 받았으면 성공 답에서
+   * savedN이 올라간다(commit의 성공 처리는 멈췄어도 savedN을 적는다). 그래서 공용 화면은 멈춘 순간 "저장하지 못했다"고 단정하지 않고,
+   * 저장이 든 기록이 이미 가는 중이면(이 번호 ≥ 기다리는 번호) "확인하지 못했다"고 하고 답을 기다린다(GPT 검수 G-1214-144730 2).
+   */
+  sendingCommitNo() { return this.inflight ? this.inflight.n : 0; }
+
   /** 거절이 아닌 까닭으로 기록이 실패했으면 1초, 2초, 4초… (15초까지) 뒤에 다시 보낸다. */
   retryLater() {
     if (this.cancelRetry || this.stopped || this.halted) return;
