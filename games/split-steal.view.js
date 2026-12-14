@@ -43,7 +43,7 @@ function tableHtml(v, small = false) {
   const cfg = { share: v.share, take: v.take, firstShare: v.firstShare, trio: v.trio };
   const rows = tableRows(v.n, cfg).map((r) => `<tr class="${r.none ? 'none' : ''}"><th>${esc(r.pick)}</th><td>${esc(r.who)}</td><td class="ss-amt">${esc(r.amount)}</td></tr>`).join('');
   return `<table class="ss-table ${small ? 'small' : ''}"><thead><tr><th>고른 것</th><th>누가 부활하나</th><th>갬빗</th></tr></thead><tbody>${rows}</tbody></table>
-    <p class="hint ss-note">안 고르면 나눠 갖기로 칩니다 · 갬빗은 부활할 때 새로 받고, 다시 탈락하면 사라집니다</p>`;
+    <p class="hint ss-note">시간 안에 확정하지 않으면 나눠 갖기로 칩니다 · 갬빗은 부활할 때 새로 받고, 다시 탈락하면 사라집니다</p>`;
 }
 
 /** 이야기 중 사람 줄: 이름과 "다 얘기했어요" 표시. 고르기·공개 중에는 이름만(확정 여부를 숨긴다). */
@@ -58,7 +58,7 @@ function peopleHtml(v, x) {
 function revealHtml(v, x) {
   return `<ul class="ss-reveal">${v.players.map((p) => `<li class="${p.got != null ? 'back' : 'stay'} ${p.id === x.me ? 'me' : ''}">
       <span class="ss-name">${esc(p.name)}</span>
-      <span class="ss-pick ${cls(p.c)}">${WORD[p.c]}${p.auto ? '<small>안 골라서</small>' : ''}</span>
+      <span class="ss-pick ${cls(p.c)}">${WORD[p.c]}${p.auto ? '<small>시간 초과</small>' : ''}</span>
       <span class="ss-got">${p.got != null ? `부활 · 갬빗 <b>${p.got}</b>개` : '부활 못 함'}</span></li>`).join('')}</ul>`;
 }
 
@@ -79,7 +79,7 @@ export function publicHtml(v, x) {
       <p class="tt-clock">${timer(v.deadline, x.now, 'xl')}</p></div>${peopleHtml(v, x)}`;
   } else if (v.phase === 'pick') {
     stage = `<div class="panel center tt-stage ss-stage"><p class="big">폰에서 몰래 고르세요</p>
-      <p class="tt-clock">${timer(v.deadline, x.now, 'xl')}</p><p class="hint">누가 확정했는지는 공개할 때까지 아무에게도 보이지 않습니다 · 안 고르면 나눠 갖기</p></div>${peopleHtml(v, x)}`;
+      <p class="tt-clock">${timer(v.deadline, x.now, 'xl')}</p><p class="hint">누가 확정했는지는 공개할 때까지 아무에게도 보이지 않습니다 · 확정하지 않으면 나눠 갖기</p></div>${peopleHtml(v, x)}`;
   } else if (v.phase === 'open') {
     stage = `<div class="panel center tt-stage ss-stage"><p class="big">모두의 선택을 한꺼번에 공개합니다</p></div>${peopleHtml(v, x)}`;
   } else if (v.phase === 'over') {
@@ -139,14 +139,14 @@ export function phoneHtml(v, pv, x) {
     const btn = (k) => `<button class="ss-choice ${k === TAKE ? 'take' : 'share'} ${c === k ? 'on' : ''}" data-ui='${attr({ k: 'sel', c: k })}'>${WORD[k]}</button>`;
     return `${urgent(v.deadline)}${status}<div class="ss-choices">${btn(SHARE)}${btn(TAKE)}</div>
       <button class="btn primary ss-confirm" ${!c || x.busy ? 'disabled' : ''} data-send='${attr({ t: 'pick', c })}' data-clear="1">${c ? `${WORD[c]}로 확정` : '하나를 고르세요'}</button>
-      <p class="hint center">확정하면 못 바꿉니다 · 안 고르면 나눠 갖기로 칩니다</p>${tableHtml(v, true)}`;
+      <p class="hint center">확정하면 못 바꿉니다 · 시간 안에 확정하지 않으면 나눠 갖기로 칩니다</p>${tableHtml(v, true)}`;
   }
   if (v.phase === 'open') {
-    return `<div class="panel center tt-done"><p class="hint">내 선택</p><p class="tt-big ${cls(pv.mine)}">${WORD[pv.mine] || ''}</p>${pv.auto ? '<p class="hint">시간 안에 안 골라 나눠 갖기로 쳤습니다</p>' : ''}</div>${countdown(v.until, v.countMs, x.now, '공개')}`;
+    return `<div class="panel center tt-done"><p class="hint">내 선택</p><p class="tt-big ${cls(pv.mine)}">${WORD[pv.mine] || ''}</p>${pv.auto ? '<p class="hint">시간 안에 확정하지 않아 나눠 갖기로 쳤습니다</p>' : ''}</div>${countdown(v.until, v.countMs, x.now, '공개')}`;
   }
   if (v.phase === 'over' && me) {
     const mine = me.got != null ? `<p class="ss-me back">부활!</p><p class="big">갬빗 <b>${me.got}</b>개를 받고 돌아갑니다</p>` : '<p class="ss-me stay">부활하지 못했습니다</p>';
-    return `<div class="panel center ss-result">${mine}<p class="hint">내 선택 ${word(me.c)}${me.auto ? ' (안 골라서)' : ''}</p></div>
+    return `<div class="panel center ss-result">${mine}<p class="hint">내 선택 ${word(me.c)}${me.auto ? ' (시간 초과)' : ''}</p></div>
       <div class="panel center ss-result"><p class="hint">${whyLine(v)}</p>${revealHtml(v, x)}</div>`;
   }
   return `<div class="panel center"><p class="big">곧 이야기를 시작합니다</p><p class="hint">이야기 ${v.n >= 3 ? '1분 30초' : '1분'} → 폰에서 몰래 고르기 20초</p></div>${tableHtml(v, true)}${countdown(v.until, v.countMs, x.now, '이야기 시작')}`;

@@ -3,7 +3,7 @@
 import { CONFIG } from '../config.js';
 import { connect } from '../core/transport.js';
 import { PlayerSession } from '../core/client.js';
-import { GAMES, rulesOf } from '../core/registry.js';
+import { GAMES, rulesOf, detailOf } from '../core/registry.js';
 import { majorityOf } from '../core/util.js';
 import { normalizeCode } from '../core/util.js';
 import { morph, esc, attr, startTicker, keepAwake, browserSched, inAppBrowser, resultHtml, demoAlert, BUILD } from './dom.js';
@@ -164,14 +164,15 @@ function saveZoom(z) { try { localStorage.setItem(ZOOM_KEY, String(z)); } catch 
 
 /**
  * 게임 설명: 요약, 규칙 목록, 예시(있는 게임만). 규칙 안내 화면과 게임 중의 "게임 설명"이 같이 쓴다.
- * 맨 아래 "자세한 규칙 보기"를 누르면 읽어 주지 않는 전체 규칙(meta.detail: 동점, 시간 초과, 한도 등)이 펼쳐진다.
+ * 맨 아래 "자세한 규칙 보기"를 누르면 읽어 주지 않는 전체 규칙(meta.detail, 인원에 따라 다르면 detailFor: 동점, 시간 초과, 한도 등)이 펼쳐진다.
  */
 function rulesContent(meta, n) {
   // n: 이번 참가 인원. 인원에 따라 규칙이 다른 게임(나눌까 가질까 등)은 그 인원의 문구와 예시를 보인다(core/registry.js rulesOf)
   const gcfg = CONFIG.games[meta.id] || {};
   const example = VIEWS[meta.id].rulesHtml ? VIEWS[meta.id].rulesHtml(n, gcfg) : '';
-  const more = !(meta.detail && meta.detail.length) ? '' : `<div class="rule-more"><button class="btn small" data-act="more" aria-expanded="${ui.more ? 'true' : 'false'}">${ui.more ? '자세한 규칙 접기' : '자세한 규칙 보기 (동점, 시간 초과 등)'}</button>
-    ${ui.more ? `<ol class="rule-list rule-detail">${meta.detail.map((r) => `<li>${esc(r)}</li>`).join('')}</ol>` : ''}</div>`;
+  const detail = detailOf(meta, n, gcfg);                                     // 인원·설정에 따라 다른 게임은 읽는 문구와 같은 값으로 만든다
+  const more = !(detail && detail.length) ? '' : `<div class="rule-more"><button class="btn small" data-act="more" aria-expanded="${ui.more ? 'true' : 'false'}">${ui.more ? '자세한 규칙 접기' : '자세한 규칙 보기 (동점, 시간 초과 등)'}</button>
+    ${ui.more ? `<ol class="rule-list rule-detail">${detail.map((r) => `<li>${esc(r)}</li>`).join('')}</ol>` : ''}</div>`;
   return `<p>${esc(meta.summary)}</p><ol class="rule-list">${rulesOf(meta, n, gcfg).map((r) => `<li>${esc(r)}</li>`).join('')}</ol>${example}${more}`;
 }
 
