@@ -44,7 +44,7 @@ const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 6000, cou
   .replace("'lone-number': { rounds: 10, pickMs: 85000, showMs: 20000, countMs: 3000, minPickMs: 0, playMs: 45000, playShowMs: 15000, spread: 5 }", "'lone-number': { rounds: 3, pickMs: 85000, showMs: 2500, countMs: 700, minPickMs: 0, playMs: 45000, playShowMs: 2500, spread: 5 }")
   .replace("'trust-pairs': { rounds: 12, pickMs: 90000, showMs: 20000, countMs: 3000, minPickMs: 0, rest: 2 }", "'trust-pairs': { rounds: 3, pickMs: 90000, showMs: 2500, countMs: 700, minPickMs: 0, rest: 2 }")
   .replace("'split-steal': { talkMs2: 60000, talkMs3: 90000, pickMs: 20000, gapMs: 3000, openMs: 3000,", "'split-steal': { talkMs2: 20000, talkMs3: 20000, pickMs: 20000, gapMs: 700, openMs: 700,")
-  .replace("firstShare: 3, trio: 'odd' }", "firstShare: 3, trio: 'mine' }");   // 3명판을 기본이 아닌 안('mine')으로: 규칙 안내·자세한 규칙이 설정을 따르는지 본다(ChatGPT G-1214-142945 A)   // 협력과 배신도 12판을 3판으로, 공개를 2.5초로   // 혼자 숫자도 10판을 3판으로, 공개·다시 고르기 결과를 2.5초로   // 평균의 3분의 2는 8판을 3판으로, 공개를 보여 주는 20초를 2.5초로
+  .replace("firstShare: 3, trio: 'first' }", "firstShare: 3, trio: 'mine' }");   // 3명판을 기본이 아닌 안('mine')으로: 규칙 안내·자세한 규칙이 설정을 따르는지 본다(ChatGPT G-1214-142945 A)   // 협력과 배신도 12판을 3판으로, 공개를 2.5초로   // 혼자 숫자도 10판을 3판으로, 공개·다시 고르기 결과를 2.5초로   // 평균의 3분의 2는 8판을 3판으로, 공개를 보여 주는 20초를 2.5초로
 assert.ok(config.includes('showMs: 800, maxHands: 5 }'), '힛스테이 설정을 줄이지 못했습니다');
 assert.ok(config.includes("'two-thirds': { rounds: 3,"), '평균의 3분의 2 설정을 줄이지 못했습니다');
 assert.ok(config.includes("'lone-number': { rounds: 3,"), '혼자 숫자 설정을 줄이지 못했습니다');

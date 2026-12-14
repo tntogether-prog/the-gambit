@@ -82,8 +82,9 @@ export const CONFIG = {
     'trust-pairs': { rounds: 12, pickMs: 90000, showMs: 20000, countMs: 3000, minPickMs: 0, rest: 2 },
     // 나눌까 가질까(부활전, 탈락한 사람 2~3명): 이야기 2명 60초·3명 90초(모두 "다 얘기했어요"를 누르면 바로 넘어감), 몰래 고르기 20초,
     // 시작 전 3초, 모두 고른 뒤 공개까지 3초. 나눠 갖기 몫 5개, 혼자 살아남은 몫 10개(YS 12-14 2명판).
-    // trio: 3명판 규칙. 'odd' = 한 명만 다르게 고르면 그 사람만 산다(추천) / 'mine' = 같지만 나눔은 5개 / 'first' = 처음 생각하신 안(셋이 나누면 3개씩, 둘 이상 나만 갖기면 아무도). QUESTIONS 56-가
-    'split-steal': { talkMs2: 60000, talkMs3: 90000, pickMs: 20000, gapMs: 3000, openMs: 3000, share: 5, take: 10, firstShare: 3, trio: 'odd' },
+    // trio: 3명판 규칙. 'first' = YS가 정한 안(셋이 나누면 firstShare개씩, 혼자 나만 갖기면 그 사람만 take개, 둘 이상 나만 갖기면 아무도. 2026-12-14 18:11 KST) / 'odd' = 한 명만 다르게 고르면 그 사람만 산다 / 'mine' = 'odd'와 같지만 나눔은 share개. QUESTIONS 56-가
+    // firstShare: 3명이 모두 나눌 때 각자 받는 갬빗(YS "보상은 훨씬 작게", 처음 말씀하신 "3개 남짓")
+    'split-steal': { talkMs2: 60000, talkMs3: 90000, pickMs: 20000, gapMs: 3000, openMs: 3000, share: 5, take: 10, firstShare: 3, trio: 'first' },
     hexagon: { memoMs: 30000, nameMs: 10000, silenceMs: 90000, boardMs: 300000, gapMs: 6000 },   // 외우기 30초, 버저 뒤 10초, 버저 없이 90초면 닫음, 한 판 최장 5분
   },
 };

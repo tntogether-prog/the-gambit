@@ -72,7 +72,7 @@ test('나눌까 가질까: 3명판 세 안의 여덟 경우가 QUESTIONS 56-가�
 });
 
 test('나눌까 가질까: 진행 — 이야기는 모두 "다 얘기했어요"면 바로, 고르기는 모두 확정하면 3초 뒤 공개, 결과는 부활한 사람이 공동 1위', () => {
-  const { st, act, fire } = game(3);
+  const { st, act, fire } = game(3, { trio: 'odd' });   // "나만 2명이면 나눈 한 명" 칸을 보려고 'odd'로(기본은 YS가 정한 'first')
   assert.equal(st.phase, 'gap');
   assert.equal(act('P1', { t: 'pick', c: 'S' }, T0 + 100).ok, false, '이야기 전에는 고를 수 없다');
   fire(T0 + 3000);
@@ -166,7 +166,7 @@ test('나눌까 가질까: 대신 진행과 자리 비움', () => {
   assert.equal(act('P1', { t: 'pick', c: 'T' }, T0 + 600).ok, false, '고르기가 닫힌 뒤에는 받지 않는다');
   assert.equal(act(HOST, { t: 'force' }, T0 + 700).ok, true);
   assert.equal(ss.isOver(st), true);
-  assert.deepEqual(st.res.gets, { P1: 5, P2: 5, P3: 5 });
+  assert.deepEqual(st.res.gets, { P1: 3, P2: 3, P3: 3 }, '기본(YS가 정한 first): 셋이 모두 나누면 3개씩');
   assert.equal(act(HOST, { t: 'force' }, T0 + 800).ok, false);
 });
 
@@ -264,8 +264,9 @@ test('나눌까 가질까: 자세한 규칙도 인원과 3명판 안에 맞고, 
   }
   assert.ok(!text(3, { trio: 'mine' }).includes('한 명이 10개'), 'mine에서 나눈 한 명이 10개라고 하면 안 된다(검수에서 찾은 것)');
   // 몫을 설정에서 바꾸면 문구도 따라간다(읽는 문구와 자세한 규칙 모두)
-  assert.ok(text(3, { share: 4, take: 8 }).includes('셋 다 4개씩'));
-  assert.ok(rulesOf(meta, 3, { share: 4, take: 8 }).some((l) => l.includes('혼자 나만 갖기면 8개')));
+  assert.ok(text(3, { trio: 'odd', share: 4, take: 8 }).includes('셋 다 4개씩'));
+  assert.ok(rulesOf(meta, 3, { trio: 'odd', share: 4, take: 8 }).some((l) => l.includes('혼자 나만 갖기면 8개')));
+  assert.ok(text(3, { firstShare: 2, take: 8 }).includes('셋 다 2개씩') && text(3, { firstShare: 2, take: 8 }).includes('그 사람만 8개'), '기본(first)은 firstShare·take를 따른다');
   // 인원을 모르면 기본 글(2명판·3명판 'odd' 줄 둘 다), 읽는 문구보다 짧지 않다
   assert.deepEqual(detailOf(meta, 0, {}), meta.detail);
   assert.ok(meta.detail.some((l) => l.startsWith('2명:')) && meta.detail.some((l) => l.startsWith('3명:')));
@@ -497,4 +498,24 @@ test('스코어카드 + 부활전: 결승 뒤 부활전에서 아무도 못 돌�
   b2.g(['나', '다'], ['나', '다'], [], ['나']);
   b2.out('나');
   assert.equal(b2.sc().finalNo, null);
+});
+
+// YS 결정(2026-12-14 18:11 KST, QUESTIONS 56-가): 3명판은 처음 생각하신 안(죄수의 딜레마식). 설정 파일과 게임 기본값이 모두 'first'인지,
+// 그 규칙대로 판정·글이 나오는지 본다.
+test('나눌까 가질까: 3명판 기본은 YS가 정한 안 — 모두 나누면 3개씩, 혼자 나만 갖기면 그 사람만 10개, 둘 이상 나만 갖기면 모두 탈락', async () => {
+  const { CONFIG } = await import('../config.js');
+  assert.equal(CONFIG.games['split-steal'].trio, 'first');
+  const cfg = CONFIG.games['split-steal'];
+  const pids = ['a', 'b', 'c'];
+  const r = (x) => ss.outcome(pids, Object.fromEntries(pids.map((id, i) => [id, x[i]])), cfg);
+  assert.deepEqual(r('SSS').gets, { a: 3, b: 3, c: 3 });
+  assert.deepEqual(r('TSS').gets, { a: 10 });
+  assert.deepEqual(r('TTS').gets, {}, '둘이 나만 갖기면 나눈 사람도 못 산다');
+  assert.deepEqual(r('TTT').gets, {});
+  assert.deepEqual(ss.outcome(pids, { a: 'S', b: 'T', c: 'T' }).gets, {}, '설정 없이도 기본은 first');
+  const lines = rulesOf(ss.meta, 3, cfg).join('\n');
+  assert.ok(lines.includes('셋 다 갬빗 3개씩') && lines.includes('둘 이상이 나만 갖기면 아무도'), lines);
+  // 2명판은 그대로(둘 다 나눔 5개씩, 한 명만 나만 갖기면 10개)
+  assert.deepEqual(ss.outcome(['a', 'b'], { a: 'S', b: 'S' }, cfg).gets, { a: 5, b: 5 });
+  assert.deepEqual(ss.outcome(['a', 'b'], { a: 'T', b: 'S' }, cfg).gets, { a: 10 });
 });
