@@ -1117,6 +1117,9 @@ body.phone .sc-wide .sc-ptab th, body.phone .sc-wide .sc-ptab td, body.phone .sc
 body.phone .sc-foot { padding: .5em .7em; }
 /* 대기실의 "오늘 결과 보기"(명단 제목 옆, "탈락 기록 끝내기" 앞)와 폰 대기실의 "오늘의 스코어카드 보기" */
 .roster-head .sc-open + .btn { margin-left: 0; }
+/* 대기실 "오늘 게임 짜기"(명단 제목 오른쪽 맨 앞). 저장한 틀이 있으면 버튼 안에 "17명 · 8라운드"를 작게 */
+.roster-head .plan-open + .btn { margin-left: 0; }
+.roster-head .plan-open small { color: var(--dim); font-size: .9em; margin-left: .35em; font-weight: 600; }
 .panel .sc-open { margin-top: .2em; }
 @media (max-width: 760px) { body.host .sc-awards { grid-template-columns: repeat(2, minmax(0, 1fr)); } body.host .sc-foot .hint { display: none; } }
 
