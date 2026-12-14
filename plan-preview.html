@@ -19,12 +19,13 @@
     import { planHtml } from './ui/plan-view.js';
     const q = new URLSearchParams(location.search);
     let msg = '', note = '';
+    let rotated = false;                                   // 폰 세로 화면의 "가로로 보기"(YS 18:11)
     // 주소의 ?n=이 5~20 정수가 아니면 17명으로 보이고 알린다(GPT 검수 4번)
     let n = Number(q.get('n') || 17);
     if (!Number.isInteger(n) || n < MIN_PLAYERS || n > MAX_PLAYERS) { note = `참가 인원은 ${MIN_PLAYERS}~${MAX_PLAYERS}명입니다. 17명으로 보여 드립니다.`; n = 17; }
     let plan = defaultPlan(n);
     const app = document.getElementById('app');
-    const draw = () => { app.innerHTML = planHtml(plan, { msg, note, actions: false }); };
+    const draw = () => { app.innerHTML = planHtml(plan, { msg, note, actions: false, rotated }); };
     const take = (next) => {
       msg = next.blocked || '';
       note = next.notice || '';
@@ -38,6 +39,7 @@
       if (!b || b.disabled) return;
       const d = Number(b.dataset.d), r = Number(b.dataset.r);
       const act = b.dataset.act;
+      if (act === 'plan-rotate') { rotated = !rotated; draw(); return; }
       if (act === 'plan-players') take(setPlayers(plan, plan.n + d));
       if (act === 'plan-final') take(setFinal(plan, plan.final === 'bo3' ? 'one' : 'bo3'));
       if (act === 'plan-rounds') take(setRounds(plan, plan.R + d));
