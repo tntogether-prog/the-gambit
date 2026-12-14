@@ -1278,7 +1278,7 @@ body.host .tt-reveal .ln-bars:not(.small) .ln-barbox { height: 15em; }
 
 /* 오늘 게임 짜기(ui/plan-view.js): 위쪽 약 20%에 설정, 아래 약 80%에 빈 스코어카드(2026-12-14 YS 말씀) */
 .pl .pl-set { display: flex; flex-direction: column; gap: .45em; padding: .55em 1.1em .5em; background: var(--panel); border-bottom: 1px solid var(--line); }
-.pl-row { display: flex; flex-wrap: wrap; align-items: center; gap: .45em 1.6em; }
+.pl-row { display: flex; flex-wrap: wrap; align-items: center; gap: .45em 1.1em; }
 .pl-ctl { display: flex; align-items: center; gap: .35em; flex-wrap: wrap; }
 .pl-lbl { color: var(--dim); font-size: .85em; font-weight: 700; margin-right: .25em; white-space: nowrap; }
 .pl .btn.step { min-width: 2.2em; min-height: 2.2em; padding: .1em .45em; font-size: 1em; }
@@ -1291,6 +1291,8 @@ body.host .tt-reveal .ln-bars:not(.small) .ln-barbox { height: 15em; }
 /* 라운드가 많으면(10라운드 이상) 인원 칸을 작게 해서 위쪽 설정이 세로 20% 남짓에 머물게 */
 .pl-set.many .pl-ents { font-size: .72em; }
 .pl-set.many .btn.pl-spot { font-size: .72em; padding: .1em .55em; min-height: 2em; }
+/* 라운드가 많으면 총 인원·총 라운드 ±도 조금 작게(첫 줄에 패자부활전 자리까지 들어오게) */
+.pl-set.many .btn.step { min-width: 1.9em; min-height: 1.9em; } .pl-set.many .pl-val { min-width: 1.8em; font-size: 1.1em; }
 /* 16라운드 이상(부활전으로 21라운드까지): 인원 칸을 더 작게 */
 .pl-set.most .pl-ents { font-size: .64em; }
 .pl-set.most .btn.pl-spot { font-size: .64em; padding: .1em .45em; }
@@ -1316,7 +1318,7 @@ body.host .tt-reveal .ln-bars:not(.small) .ln-barbox { height: 15em; }
 /* 한 화면 안에 다 들어오게: 전체 높이를 화면에 맞추고, 아래 스코어카드(약 80%)가 남은 높이를 나눠 갖는다 */
 .sc.pl { height: 100dvh; min-height: 0; }
 .pl .sc-body.pl-card { flex: 1; min-height: 0; overflow: hidden; gap: .45em; padding-top: .55em; padding-bottom: .4em; }
-.pl-grid { flex: 1 1 0; min-height: 0; grid-template-rows: auto 1.15fr 1fr; }
+.pl-grid { flex: 1 1 0; min-height: 0; grid-template-rows: auto minmax(0, 1.35fr) minmax(0, 1fr) auto; }
 .pl-grid > div { overflow: hidden; }
 .pl-grid .rh.elim { line-height: 1.35; }
 /* 탈락 매치 칸: 감옥동은 노랑, 데스매치는 빨강 띠와 옅은 바탕(결과 스코어카드의 감옥동·데스매치 행 색과 같게) */
@@ -1326,20 +1328,42 @@ body.host .tt-reveal .ln-bars:not(.small) .ln-barbox { height: 15em; }
 .pl-safe { color: var(--mint); opacity: .85; }
 .pl-blank { display: inline-block; min-width: 3.5em; border-bottom: 1px dashed var(--line); color: transparent; line-height: 1.1; }
 .pl-blank.game { color: var(--dim); opacity: .55; border-bottom: none; font-weight: 700; }
-/* 빈칸 줄(①②③, 생존·탈락)은 한 줄에 두고 칸이 좁으면 밑줄 빈칸이 먼저 줄어든다(min-width까지).
-   GPT 2차 검수 G-1214-045810 3번: 17명 15라운드에서 "살아남음 __ 탈락 __"이 칸보다 넓어 "탈락"이 잘렸다 → 빈칸 최소 폭을 줄임. */
-.pl-top { display: flex; flex-wrap: nowrap; gap: .25em .4em; color: var(--dim); margin: .15em 0; overflow: hidden; }
-.pl-top > span { display: flex; align-items: flex-end; gap: .25em; white-space: nowrap; }
-.pl-top i { min-width: .9em; flex: 0 1 2.6em; border-bottom: 1px dashed var(--line); font-style: normal; color: transparent; }
-.pl-rule { display: block; color: var(--dim); font-size: .82em; margin-top: .2em; line-height: 1.3; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
-/* 16라운드 이상(tight): 칸이 아주 좁아(1366×768에서 글자 자리 약 86px) 빈칸 줄 글자를 조금 작게 한다.
-   규칙 글은 plan-view.js가 짧게 쓴다("아래 6명 → 감옥동" 대신 "6명 → 감옥동"). */
-.pl-grid.tight .pl-top { font-size: .86em; gap: .15em .3em; }
-.pl-grid.tight .pl-top > span { gap: .12em; min-width: 0; }
-/* 밑줄 빈칸 안의 전각 공백(　)이 1em 아래로 줄지 않게 막고 있어서, tight에서는 잘라 내고 더 줄어들게 한다 */
-.pl-grid.tight .pl-top i { min-width: .5em; overflow: hidden; }
+/* 칸 안 글: 늘 같은 줄 모양(이름 + 숫자). YS 12-14 12:42 "몇 명이 탈락인지가 한눈에" → 숫자를 굵고 크게, 0은 흐리게.
+   메인 매치: "바로 탈락 N명" / "감옥동 N명 · 데스매치 N명"(칸이 좁으면 둘째 줄의 두 짝이 위아래로 나뉜다).
+   탈락 매치: "감옥동 N명 중" / "탈락 N명". 맨 아래 "라운드 탈락 N명". */
+.pl-main, .pl-side { display: flex; flex-direction: column; justify-content: center; gap: .1em; }
+.pl-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .55em; line-height: 1.12; }
+.pl-line.two { gap: .1em .9em; }
+.pl-pair { display: inline-flex; align-items: baseline; gap: .35em; white-space: nowrap; }
+.pl-l { color: var(--dim); font-size: .82em; font-weight: 700; white-space: nowrap; }
+.pl-line .pl-l { min-width: 4.4em; }
+.pl-of { color: var(--ink); font-size: .9em; white-space: nowrap; } .pl-of small { color: var(--dim); font-size: .85em; }
+.pl-n { font-size: 1.06em; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pl-n.zero { color: var(--dim); opacity: .55; font-weight: 600; }
+.pl-n.cut, .pl-n.out { color: var(--red); } .pl-n.prison { color: var(--amber); } .pl-n.death { color: var(--red); }
+/* 라운드 탈락 줄: 가장 크게 */
+.pl-grid > div.pl-tot { display: flex; align-items: center; justify-content: center; padding-top: .2em; padding-bottom: .2em; }
+.pl-tot b { color: var(--red); font-size: 1.35em; font-weight: 900; font-variant-numeric: tabular-nums; }
+.pl-tot.rv b { color: var(--mint); font-size: 1.05em; }
+.pl-grid > div.pl-tot.rv { background: rgba(255, 90, 95, .13); box-shadow: inset 2px 0 0 var(--red), inset -2px 0 0 var(--red); }
+.pl-grid .rh.pl-tot-h { color: var(--red); font-weight: 800; }
+/* 준결승(마지막 라운드): 갬빗을 칩으로 바꿔 모두 쓰는 판 */
+.pl-semi { display: block; color: var(--blue); font-size: .78em; font-weight: 800; white-space: nowrap; line-height: 1.1; }
+.pl-grid > div.ch.pl-semi-h { box-shadow: inset 0 -2px 0 var(--blue); }
+.pl-semi-dot { color: var(--blue); }
+/* 결승 칸과 결승 방식 버튼 */
+.pl-final .pl-fin-t { color: var(--dim); font-size: .85em; } .pl-final .pl-fin-m { font-size: 1.15em; color: var(--amber); } .pl-final .pl-fin-s { color: var(--dim); font-size: .75em; }
+.pl .btn.pl-kind.pl-fin { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 55%, transparent); background: transparent; white-space: nowrap; }
+/* 예상 시간: 머리 줄 오른쪽에 크게(YS "예상 시간도 눈에 띄게") */
+.pl .sc-head .pl-time { margin-left: auto; color: var(--amber); font-size: 1.35em; font-weight: 900; white-space: nowrap; }
+.pl .sc-head .pl-time small { color: var(--dim); font-size: .6em; font-weight: 700; margin-right: .4em; }
+/* 16라운드 이상(tight): 칸이 아주 좁아(1366×768에서 글자 자리 약 86px) 이름 칸 최소 폭을 풀고 글자를 조금 줄인다 */
+.pl-grid.tight .pl-line .pl-l { min-width: 0; }
+.pl-grid.tight .pl-l { font-size: .74em; } .pl-grid.tight .pl-n { font-size: .95em; } .pl-grid.tight .pl-of { font-size: .78em; }
+.pl-grid.tight .pl-line.two { gap: 0 .5em; }
+.pl-grid.tight .pl-tot b { font-size: 1.1em; }
 .pl-grid > div.pl-rv { background: rgba(255, 90, 95, .13); color: var(--red); box-shadow: inset 2px 0 0 var(--red), inset -2px 0 0 var(--red); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .35em; text-align: center; font-size: .78em; }
 .pl-grid > div.ch.pl-rv { color: var(--red); font-weight: 800; }
-.pl-rv b { font-size: 1.05em; } .pl-rv .pl-blank { border-color: var(--red); min-width: 2.5em; }
-.pl-final { opacity: .9; } .pl-final .pl-q { font-size: 2em; filter: grayscale(.6); opacity: .6; } .pl-final .pl-blank.wide { min-width: min(7em, 85%); }
+.pl-rv b { font-size: 1.05em; }
+.pl-final { opacity: .95; } .pl-final .pl-q { font-size: 2em; filter: grayscale(.6); opacity: .6; }
 .pl-rv-dot { display: inline-block; width: .8em; height: .8em; background: var(--red); border-radius: 2px; }

@@ -8,13 +8,14 @@
   <link rel="stylesheet" href="ui/style.css">
 </head>
 <body class="host">
-  <!-- 시안 확인용 쪽. 서버 없이 화면만 돌린다(아무것도 저장하지 않음). 주소 끝에 ?n=17 처럼 참가 인원을 줄 수 있다.
+  <!-- 시안 확인용 쪽. 서버 없이 화면만 돌린다(아무것도 저장하지 않음). 참가 인원은 화면 위 "총 인원 ±"로 바꾼다
+       (YS 12-14 12:42 "주소 끝에 숫자를 칠 수가 없다"). 바꾼 인원은 주소 끝 ?n=에도 적어 두어 새로고침해도 남는다.
        공용 화면 대기실에 붙이면 이 쪽은 지운다. -->
   <div id="app"></div>
   <script type="module">
     // 시안 쪽: 계산(core/day-plan.js)이 돌려준 "말이 되는 틀"만 들고 있는다. 막히면 앞의 틀 그대로 + 까닭(blocked)을 아래 줄에,
     // 함께 바뀐 것(notice)은 노랑으로 보인다(GPT 검수 G-1214-044102 1번: 실패한 틀을 들고 있다가 화면이 멈추던 것).
-    import { defaultPlan, setRounds, setRevive, adjustEntry, setKind, MIN_PLAYERS, MAX_PLAYERS } from './core/day-plan.js';
+    import { defaultPlan, setRounds, setRevive, adjustEntry, setKind, setPlayers, setFinal, MIN_PLAYERS, MAX_PLAYERS } from './core/day-plan.js';
     import { planHtml } from './ui/plan-view.js';
     const q = new URLSearchParams(location.search);
     let msg = '', note = '';
@@ -29,12 +30,16 @@
       note = next.notice || '';
       if (next.ok && Array.isArray(next.entries)) plan = next;               // 말이 되는 틀만 들고 있는다
       else msg = next.reason || '바꿀 수 없습니다.';
+      // 지금 인원을 주소에 적어 둔다(새로고침해도 같은 인원으로 열리게). 주소를 직접 칠 일은 없다.
+      try { history.replaceState(null, '', `?n=${plan.n}`); } catch { /* 주소를 못 바꾸는 환경이면 그냥 둔다 */ }
     };
     app.addEventListener('click', (ev) => {
       const b = ev.target.closest('[data-act]');
       if (!b || b.disabled) return;
       const d = Number(b.dataset.d), r = Number(b.dataset.r);
       const act = b.dataset.act;
+      if (act === 'plan-players') take(setPlayers(plan, plan.n + d));
+      if (act === 'plan-final') take(setFinal(plan, plan.final === 'bo3' ? 'one' : 'bo3'));
       if (act === 'plan-rounds') take(setRounds(plan, plan.R + d));
       if (act === 'plan-revive') { const a = Number(b.dataset.after); take(setRevive(plan, a ? { after: a, count: plan.revive ? plan.revive.count : 1 } : null)); }
       if (act === 'plan-revive-count') take(setRevive(plan, { ...plan.revive, count: plan.revive.count + d }));
