@@ -10,6 +10,10 @@
 //  - toast가 note를 가리면 그 note를 차례 맨 앞에 다시 넣어, toast가 끝난 뒤 처음부터 다시 보여 준다(까닭을 놓치지 않게).
 //  - 타이머는 문구가 아니라 띄운 항목 자체로 확인해서, 같은 문구라도 앞 타이머가 뒤의 것을 지우지 않는다.
 // 화면 그리기와 시계는 밖에서 넣는다(after, onChange). 그래서 브라우저 없이 시험할 수 있다(tests/notice-queue.test.js).
+//
+// 꼬리표(tag, ChatGPT G-1214-144730 1): 안내에 꼬리표를 달아 두면 drop(tag)으로 그 안내만 일찍 거둘 수 있다. 오늘 게임 짜기에서
+// 17명 틀을 "저장했습니다"가 3.5초 떠 있는 사이 18명 틀을 다시 저장하면, 둘째가 서버에 닿기 전인데도 첫째의 "저장했습니다"가
+// 남아 둘째까지 저장된 것처럼 보였다. 저장을 새로 시작할 때 'plan' 꼬리표의 안내만 거두고, 다른 버튼의 안내·까닭은 그대로 둔다.
 
 export function noticeQueue({ after, onChange, noteMs = 5000, toastMs = 3500 }) {
   const waiting = [];
@@ -23,10 +27,20 @@ export function noticeQueue({ after, onChange, noteMs = 5000, toastMs = 3500 }) 
     /** 엔진이 알려 준 까닭들을 차례에 넣는다. 지금 띄운 것이 없으면 첫 건을 바로 띄운다. */
     notes(texts) { for (const text of texts) waiting.push({ text, ms: noteMs, kind: 'note' }); next(); },
     /** 방금 누른 버튼의 안내를 곧장 띄운다. 가려지는 note는 차례 맨 앞으로 돌려보낸다. */
-    toast(text) {
+    toast(text, tag = null) {
       if (shown && shown.kind === 'note') waiting.unshift({ ...shown });
       shown = null;
-      show({ text, ms: toastMs, kind: 'toast' });
+      show({ text, ms: toastMs, kind: 'toast', tag });
+    },
+    /**
+     * 꼬리표가 tag인 안내가 지금 떠 있으면 거둔다(가려 두었던 까닭이 있으면 그것이 다시 나온다). 거뒀으면 true.
+     * 꼬리표가 다른 안내나 까닭은 건드리지 않는다. 화면은 부른 쪽이 다시 그린다.
+     */
+    drop(tag) {
+      if (!shown || shown.tag !== tag || tag === null) return false;
+      shown = null;                                   // 앞 타이머는 항목 자체를 보므로 나중에 다른 것을 지우지 않는다
+      next();
+      return true;
     },
     /** 지금 띄울 문구(없으면 null). */
     get text() { return shown ? shown.text : null; },

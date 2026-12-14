@@ -50,3 +50,31 @@ test('안내끼리는 나중 것이 앞 것을 바꾸고(방금 누른 버튼이
   until(20000);
   assert.deepEqual(seen.map((s) => [s.at, s.text]), [[0, 'X'], [1000, 'Y'], [4500, 'A'], [9500, null]]);
 });
+
+// ----- ChatGPT G-1214-144730 1: 오늘 게임 짜기를 다시 저장할 때 앞 저장의 "저장했습니다"를 거둔다 -----
+test('꼬리표를 단 안내만 drop으로 일찍 거두고, 가려 두었던 까닭은 다시 나온다', () => {
+  const { q, seen, look, until } = rig();
+  q.toast('저장했습니다', 'plan'); look();           // 0ms: 17명 틀 저장 완료
+  until(1250);
+  assert.equal(q.drop('other'), false, '꼬리표가 다르면 거두지 않는다');
+  assert.equal(q.drop('plan'), true); look();        // 1250ms: 18명 틀 저장 시작 → 앞 알림을 거둠
+  assert.equal(q.text, null, '둘째가 서버에 닿기 전에는 "저장했습니다"가 보이지 않는다');
+  until(1650); q.toast('저장했습니다', 'plan'); look();   // 1650ms: 둘째가 서버에 닿음
+  until(20000);
+  assert.deepEqual(seen.map((s) => [s.at, s.text]), [[0, '저장했습니다'], [1250, null], [1650, '저장했습니다'], [5150, null]],
+    '첫 타이머(3500ms)가 둘째 알림을 일찍 지우지도 않는다');
+});
+
+test('drop은 다른 버튼의 안내나 공용 버튼의 까닭을 건드리지 않는다', () => {
+  const { q, seen, look, until } = rig();
+  q.notes(['A']); look();                            // 0ms: 까닭 A
+  until(100); q.toast('저장했습니다', 'plan'); look();  // 100ms: 알림이 A를 가림
+  until(200); assert.equal(q.drop('plan'), true); look();   // 200ms: 거두면 A가 처음부터 다시
+  assert.equal(q.text, 'A');
+  assert.equal(q.drop('plan'), false, '까닭(꼬리표 없음)은 거두지 않는다');
+  until(1000); q.toast('실행하지 못했습니다'); look();   // 꼬리표 없는 안내
+  assert.equal(q.drop('plan'), false);
+  assert.equal(q.drop(null), false, '꼬리표 없는 것끼리 묶어 거두지 않는다');
+  until(20000);
+  assert.deepEqual(seen.map((s) => [s.at, s.text]), [[0, 'A'], [100, '저장했습니다'], [200, 'A'], [1000, '실행하지 못했습니다'], [4500, 'A'], [9500, null]]);
+});
