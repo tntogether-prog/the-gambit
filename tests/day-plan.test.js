@@ -479,3 +479,26 @@ test('오늘 게임 틀(GPT 검수 G-1214-130447-3 2번): 직접 정한 라운�
   assert.equal(check({ ...defaultPlan(17), fixedR: undefined }).fixedR, false);
 });
 
+
+test('오늘 게임 틀(GPT 검수 G-1214-140429 C): 라운드 수보다 긴 종류 목록은 받지 않고, 라운드를 줄일 때는 먼저 자른다', () => {
+  const p = setRounds(defaultPlan(12), 4);
+  assert.equal(check({ ...p, picked: [null, null, null, null, 'death'] }).ok, false);
+  assert.equal(shapeError({ ...p, picked: [null, null, null, null, 'death'] }), '라운드 종류가 라운드 수보다 많습니다.');
+  assert.equal(check({ ...p, picked: [null, 'death'] }).ok, true);                  // 짧은 목록은 괜찮다
+  // 5라운드에서 5라운드 종류를 고른 뒤 4라운드로 줄이면 목록도 4칸으로(예전에는 5칸이 남아 다시 늘리면 되살아남)
+  let q = setKind(setRounds(defaultPlan(12), 5), 5, 'prison');
+  if (!q.blocked) {
+    q = setRounds(q, 4);
+    assert.equal(q.ok, true);
+    assert.ok(!q.picked || q.picked.length <= 4);
+    const back = setRounds(q, 5);
+    assert.ok(!back.picked || back.picked[4] == null, '줄였다 늘리면 지워진 칸의 종류가 되살아나지 않는다');
+  }
+  // 무작위 조작 뒤에도 늘 라운드 수 이하
+  let r = defaultPlan(17);
+  for (let i = 0; i < 300; i++) {
+    const op = i % 3;
+    r = op === 0 ? setRounds(r, r.R + (i % 7 < 3 ? 1 : -1)) : op === 1 ? setKind(r, 1 + (i % r.R), i % 2 ? 'prison' : 'death') : setPlayers(r, 5 + (i * 7) % 16);
+    assert.ok(!r.picked || r.picked.length <= r.R, `${i}번째`);
+  }
+});
