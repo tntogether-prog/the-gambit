@@ -336,7 +336,8 @@ function html() {
     ui.awake ? '' : `<span class="pill hot" title="화면 꺼짐 방지가 걸리지 않았습니다. 이 기기의 화면이 꺼지면 게임 진행이 멈추니, 기기 설정에서 화면 자동 꺼짐을 꺼 두세요.">화면 꺼짐 주의</span>`,
   ].join('');
   const bar = `<header class="topbar"><span class="brand">바보 중에 젤 똑똑이</span><span class="room">방 코드 <b class="code">${esc(code)}</b></span>${ui.toast ? `<span class="bar-note" role="status">${esc(ui.toast)}</span>` : `<span class="url">${esc(joinUrl())}</span>`}<span class="grow"></span>${status}</header>`;
-  const overlay = engine.yielded ? `<div class="overlay"><div class="panel center"><h2>이 창은 멈췄습니다</h2><p>같은 방의 공용 화면이 다른 창에서 열렸습니다.</p><a class="btn primary" href="?room=${esc(code)}">이 창에서 다시 맡기</a></div></div>` : '';
+  const saveLine = planSaveLine();
+  const overlay = engine.yielded ? `<div class="overlay"><div class="panel center"><h2>이 창은 멈췄습니다</h2><p>같은 방의 공용 화면이 다른 창에서 열렸습니다.</p>${saveLine ? `<p class="plan-save-line">${esc(saveLine)}</p>` : ''}<a class="btn primary" href="?room=${esc(code)}">이 창에서 다시 맡기</a></div></div>` : '';
   const err = pub.err ? `<div class="banner bad">${esc(pub.err)} ${btn('닫기', 'error.clear', {}, 'small')}</div>` : '';
   const resumeHint = '폰들이 다시 들어온 것을 확인한 뒤 아래 "재개"를 누르면 남은 시간부터 이어집니다.';
   const paused = !pub.paused ? ''
@@ -344,7 +345,7 @@ function html() {
     : pub.pausedBy === 'halt' ? `<div class="banner hot">공용 화면 사용 기간이 끝나 멈췄던 게임입니다. 시간이 멈춰 있습니다. ${resumeHint}</div>`
     : pub.pausedBy === 'lost' ? `<div class="banner hot">공용 화면이 꺼진 채로 사용 기간이 끝났던 게임이라, 마지막으로 켜져 있던 때에서 멈춰 두었습니다. ${resumeHint}</div>`
     : `<div class="banner hot">일시정지 중입니다. 시간이 멈춰 있습니다.</div>`;
-  const ended = haltBanner(left);
+  const ended = haltBanner(left, saveLine);
   // 알림은 위쪽 띠의 참가 주소 자리에 잠깐 바꿔 넣는다(연결·사용 기간 표시와 아래쪽 버튼, 게임판을 가리지 않게, G-1214-014811 3).
   // 위쪽 띠가 없는 스코어카드 화면에서만 아래쪽에 띄운다.
   const toastHtml = ui.toast ? `<div class="toast">${esc(ui.toast)}</div>` : '';
@@ -359,12 +360,14 @@ function html() {
  * 멈춘 공용 화면의 안내 띠. 엔진이 멈췄거나(허락이 끝남, 관리자가 끊음, 서버가 거절, 방이 지워짐) 허락 시각이 지났으면 보인다.
  * 멈춘 동안에는 아래 화면이 흐리게 보이고 버튼이 눌리지 않는다(눌러도 엔진이 받지 않는다).
  */
-function haltBanner(left) {
+function haltBanner(left, line = '') {
   const h = engine.halted;
   if (!h && left !== 0) return '';
-  if (h && h.reason === 'gone') return `<div class="banner bad">이 방은 관리자 화면에서 지워져 진행을 멈췄습니다. <a href="?new=1" style="color:inherit">새 방 만들기</a></div>`;
-  if (h && h.reason === 'denied' && ui.grant && ui.grant.state !== 'gone' && left !== 0) return `<div class="banner bad">서버가 이 공용 화면의 기록을 받아 주지 않아 진행을 멈췄습니다. 마지막으로 저장된 곳까지는 남아 있습니다. <a href="?room=${esc(code)}" style="color:inherit">다시 열기</a></div>`;
-  return `<div class="banner bad">공용 화면 사용 기간이 끝나 진행을 멈췄습니다. 게임과 남은 시간은 멈춘 그대로 저장되어 있습니다. 관리자에게 새 코드를 받아 <a href="index.html?code=1" style="color:inherit">첫 화면</a>에서 넣으면 이 방을 멈춘 곳에서 이어서 엽니다.</div>`;
+  // line: 오늘 게임 틀 저장을 확인 못 했거나 못 했을 때의 한 줄(planSaveLine). 어느 화면에 있든 이 띠에 남는다(G-1214-152910 2).
+  const sub = line ? `<div class="banner-sub">${esc(line)}</div>` : '';
+  if (h && h.reason === 'gone') return `<div class="banner bad">이 방은 관리자 화면에서 지워져 진행을 멈췄습니다. <a href="?new=1" style="color:inherit">새 방 만들기</a>${sub}</div>`;
+  if (h && h.reason === 'denied' && ui.grant && ui.grant.state !== 'gone' && left !== 0) return `<div class="banner bad">서버가 이 공용 화면의 기록을 받아 주지 않아 진행을 멈췄습니다. 마지막으로 저장된 곳까지는 남아 있습니다. <a href="?room=${esc(code)}" style="color:inherit">다시 열기</a>${sub}</div>`;
+  return `<div class="banner bad">공용 화면 사용 기간이 끝나 진행을 멈췄습니다. 게임과 남은 시간은 멈춘 그대로 저장되어 있습니다. 관리자에게 새 코드를 받아 <a href="index.html?code=1" style="color:inherit">첫 화면</a>에서 넣으면 이 방을 멈춘 곳에서 이어서 엽니다.${sub}</div>`;
 }
 
 /**
@@ -429,6 +432,7 @@ function planLocked() {
  */
 function planSaveCheck() {
   const w = ui.planSave;
+  if (w && w.failed) return;                          // 저장 못 함으로 끝났다(멈춘 공용 화면은 더 보내지 않는다). 다시 열 때까지 그대로 둔다
   const st = planSaveState(w, engine);
   if (!st || st === 'wait') return;
   const tell = (text) => { if (ui.plan) ui.plan = { ...ui.plan, msg: text, note: '' }; else notices.toast(text, 'plan'); };
@@ -444,8 +448,31 @@ function planSaveCheck() {
     tell(PLAN_SAVE_TEXT.unsure);
     return;
   }
-  ui.planSave = null;                                 // failed
+  // failed: 상태는 남겨 둔다. 대기실 버튼이 서버에 없는 인원·라운드(이 화면 속 틀) 대신 "저장 못 함"을 보이고,
+  // 멈춤 안내 띠에도 한 줄 남게 한다(GPT 검수 G-1214-152910 1·2).
+  ui.planSave = { ...w, failed: true };
   tell(PLAN_SAVE_TEXT.failed);
+}
+
+/**
+ * 대기실 "오늘 게임 짜기" 버튼 아래 작은 글자. 저장을 기다리거나 결과를 모를 때·못 했을 때는 그 상태를, 아니면 저장한 틀의 인원·라운드.
+ * 저장이 확인되지 않았는데 이 화면 속 틀(engine.s.plan)의 인원을 보이면 서버에 없는 틀을 저장본으로 오인한다(GPT 검수 G-1214-152910 1).
+ */
+function planBtnSmall(sp) {
+  const w = ui.planSave;
+  const text = w ? (w.failed ? PLAN_SAVE_TEXT.failedBtn : w.unsure ? PLAN_SAVE_TEXT.unsureBtn : PLAN_SAVE_TEXT.savingBtn)
+    : sp ? `${sp.n}명 · ${sp.R}라운드` : '';
+  return text ? `<small>${esc(text)}</small>` : '';
+}
+
+/**
+ * 멈춘 공용 화면의 위쪽 빨간 띠와 다른 창 안내에 붙이는 한 줄. 저장 결과를 모르거나 못 했을 때만.
+ * 짜는 화면을 연 채라면 그 화면 아래 안내에 이미 있으므로 붙이지 않는다. 게임 고르기 등 다른 화면으로 옮겨도 확인할 길이 남게(G-1214-152910 2).
+ */
+function planSaveLine() {
+  const w = ui.planSave;
+  if (!w || ui.plan) return '';
+  return w.failed ? PLAN_SAVE_TEXT.failedLine : w.unsure ? PLAN_SAVE_TEXT.unsureLine : '';
 }
 
 /**
@@ -458,8 +485,11 @@ function openPlan(pub) {
   // 저장한 틀의 종류 목록이 라운드 수보다 길면(이 검사가 생기기 전에 저장된 것) 넘치는 칸은 버리고 읽는다(GPT 검수 G-1214-140429 C)
   const sp = engine.s.plan;
   const saved = sp ? checkPlan(Array.isArray(sp.picked) && Number.isInteger(sp.R) ? { ...sp, picked: sp.picked.slice(0, sp.R) } : sp) : null;
+  // 저장 결과를 모르거나 못 한 채 멈췄으면(멈춘 화면에서도 열어 볼 수 있다) 이 화면 속 틀이 서버에 있다고 말하지 않는다(G-1214-152910 1)
+  const w = ui.planSave;
+  const lost = w && w.failed ? PLAN_SAVE_TEXT.failed : w && w.unsure ? PLAN_SAVE_TEXT.unsure : '';
   if (saved && saved.ok) {
-    ui.plan = { plan: saved, msg: '', note: saved.n !== now ? `저장한 틀은 ${saved.n}명 기준입니다(지금 ${who} ${now}명). 총 인원 ±로 맞출 수 있습니다.` : '' };
+    ui.plan = { plan: saved, msg: lost, note: saved.n !== now ? `저장한 틀은 ${saved.n}명 기준입니다(지금 ${who} ${now}명). 총 인원 ±로 맞출 수 있습니다.` : '' };
     return;
   }
   const n = now < MIN_PLAYERS ? 17 : Math.min(now, MAX_PLAYERS);
@@ -682,7 +712,7 @@ function phaseHtml(pub, x) {
     const scBtn = eve && eve.n ? `<button class="btn small sc-open" data-act="sc-open" title="오늘 지금까지의 라운드별 결과, 특별상, 사람별 성적을 공용 화면에 띄웁니다">오늘 결과 보기</button>` : '';
     // 오늘 게임 짜기(QUESTIONS 55): 저장한 틀이 있으면 버튼 안에 "17명 · 8라운드"를 작게. 참가자가 없어도 열 수 있다(미리 짜 두기)
     const sp = engine.s.plan;
-    const planBtn = `<button class="btn small plan-open" data-act="plan-open" title="총 인원, 총 라운드, 라운드별 입장 인원, 감옥동/데스매치, 패자부활전, 결승 방식을 빈 스코어카드 위에서 정합니다">오늘 게임 짜기${ui.planSave ? `<small>${ui.planSave.unsure ? '저장 확인 못 함' : '저장하는 중…'}</small>` : sp ? `<small>${sp.n}명 · ${sp.R}라운드</small>` : ''}</button>`;
+    const planBtn = `<button class="btn small plan-open" data-act="plan-open" title="총 인원, 총 라운드, 라운드별 입장 인원, 감옥동/데스매치, 패자부활전, 결승 방식을 빈 스코어카드 위에서 정합니다">오늘 게임 짜기${planBtnSmall(sp)}</button>`;
     const head = eve ? `<h2 class="roster-head">생존 ${alive}명 <small>(탈락 ${pub.roster.length - alive}명 · 접속 ${online}명)</small> ${planBtn}${scBtn}${eveBtn}</h2>` : `<h2 class="roster-head">참가자 ${pub.roster.length}명 <small>(접속 ${online}명)</small> ${planBtn}${eveBtn}</h2>`;
     const eveTip = eve ? '<p class="hint lobby-tip">게임이 끝나면 탈락한 사람이 아래 칸으로 내려가고 다음 게임의 참가자에서 빠집니다. 더 떨어뜨리거나 되돌릴 때는 이름 옆의 <b>탈락</b>, <b>되살리기</b>를 두 번 누르세요.</p>' : '';
     const body = `<section class="lobby"><div class="join-box ${qr ? 'has-qr' : ''} ${eve ? 'compact' : ''}">${qr ? `<div class="join-qr" data-url="${esc(joinUrl())}">${qr}</div>` : ''}<div class="join-text"><p>폰으로 들어오세요</p>${qr ? '<p class="hint">폰 카메라로 QR 코드를 찍거나, 방 코드를 넣으세요</p>' : ''}<p class="code xl">${esc(code)}</p><p class="url">${esc(joinUrl())}</p></div></div>

@@ -189,3 +189,49 @@ test('오늘 게임 짜기(GPT 2차 2): 멈춘 순간 저장이 든 기록을 �
   assert.equal(planSaveState({ need: need14 }, w.engine), 'failed', '멈춘 공용 화면은 더 보내지 않는다');
   assert.equal(serverPlan(w).n, 13);
 });
+
+// ----- GPT 검수 G-1214-152910 1: 보낸 뒤 연결이 끊겨 첫 답을 잃고, 다시 보낸 것이 거절되는 경우 -----
+/** 서버(시험 서버)가 쓰기를 거절하게 한다. 사용 기간이 끝난 뒤의 재전송을 흉내 낸다. 돌려주는 함수로 끈다. */
+function serverRejects(w) {
+  const real = w.hub.write.bind(w.hub);
+  w.hub.write = () => { throw Object.assign(new Error('PERMISSION_DENIED: 시험(사용 기간 끝)'), { code: 'PERMISSION_DENIED' }); };
+  return () => { w.hub.write = real; };
+}
+
+for (const [label, applied] of [['서버에 들어가기 전에 끊김', false], ['서버에 들어간 뒤 답이 오기 전에 끊김', true]]) {
+  test(`오늘 게임 짜기(GPT 마지막 1): ${label} → 멈춤 → 다시 붙어 재전송이 거절돼도 "저장 못 함"으로 단정하지 않는다`, async () => {
+    const w = await open(applied ? 81 : 80);
+    assert.equal(w.cmd('plan.save', { plan: defaultPlan(17) }).ok, true);
+    await w.idle(2000);
+    const need = w.engine.nextCommitNo();
+    assert.equal(w.cmd('plan.save', { plan: defaultPlan(18) }).ok, true);
+    if (applied) assert.ok(await untilServerHasButNoAnswer(w, 18, need));
+    w.hostConn.setOffline(true);                                   // 답을 잃음(보낸 쓰기는 다시 붙으면 저절로 다시 감)
+    assert.equal(serverPlan(w).n, applied ? 18 : 17);
+    w.engine.halt('grant');                                        // 그사이 사용 기간이 끝남
+    assert.equal(planSaveState({ need }, w.engine), 'unsure');
+    const undo = serverRejects(w);
+    w.hostConn.setOffline(false);
+    await w.idle(3000);                                            // 다시 보낸 것은 거절됨
+    assert.equal(w.engine.sendingCommitNo(), 0, '재전송의 답(거절)이 옴');
+    assert.ok(w.engine.unknownCommitNo() >= need);
+    assert.equal(planSaveState({ need }, w.engine), 'unsure', '예전: 여기서 failed로 바뀜(들어간 틀도 "저장 못 함")');
+    assert.equal(serverPlan(w).n, applied ? 18 : 17, '실제로는 경우에 따라 들어갔을 수도 아닐 수도 있다');
+    undo();
+  });
+}
+
+test('오늘 게임 짜기(GPT 마지막 1): 끊긴 적 없이 서버가 거절하면 분명한 실패("저장 못 함")', async () => {
+  const w = await open(82);
+  assert.equal(w.cmd('plan.save', { plan: defaultPlan(17) }).ok, true);
+  await w.idle(2000);
+  const undo = serverRejects(w);
+  const need = w.engine.nextCommitNo();
+  assert.equal(w.cmd('plan.save', { plan: defaultPlan(18) }).ok, true);
+  await w.idle(2000);
+  assert.ok(w.engine.halted, '거절되면 공용 화면이 멈춤');
+  assert.equal(w.engine.unknownCommitNo(), 0);
+  assert.equal(planSaveState({ need }, w.engine), 'failed');
+  assert.equal(serverPlan(w).n, 17);
+  undo();
+});
