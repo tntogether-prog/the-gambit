@@ -282,6 +282,23 @@ export function drops(plan) {
 }
 
 /**
+ * 저장할 값만 꺼낸다(n, R, entries, revive, picked, final, fixedR 일곱). 공용 화면의 "저장하고 대기실로"가 엔진에 넘기고
+ * (core/engine.js의 plan.save), 엔진은 check로 다시 본 뒤 이 값만 방에 남긴다. 계산 결과(rounds·time·kinds)와 한 번만 보일 알림은
+ * 저장하지 않는다(다시 열 때 check가 새로 만든다). 배열·객체는 복사해 화면 쪽 틀과 엮이지 않게 한다.
+ */
+export function savedOf(plan) {
+  const p = plan || {};
+  return {
+    n: p.n, R: p.R,
+    entries: Array.isArray(p.entries) ? p.entries.slice() : p.entries,
+    revive: p.revive ? { after: p.revive.after, count: p.revive.count } : null,
+    picked: Array.isArray(p.picked) ? p.picked.map((k) => (isKind(k) ? k : null)) : null,
+    final: p.final === 'bo3' ? 'bo3' : 'one',
+    fixedR: p.fixedR === true,
+  };
+}
+
+/**
  * 틀이 말이 되는지 보고, 라운드마다 딜러의 나눔과 예상 시간을 붙인다.
  * 라운드마다의 종류(kinds)는 늘 여기서 picked와 인원으로 다시 정한다(defaultKinds). 반환하는 plan에는 kinds가 들어 있다.
  * swapped: YS가 고른 종류가 지금 인원으로는 안 되어 다른 종류로 둔 라운드 번호(1부터). 화면이 알려 준다.
