@@ -1347,6 +1347,9 @@ body.host .tt-reveal .ln-bars:not(.small) .ln-barbox { height: 15em; }
 .pl-tot.rv b { color: var(--mint); font-size: 1.05em; }
 .pl-grid > div.pl-tot.rv { background: rgba(255, 90, 95, .13); box-shadow: inset 2px 0 0 var(--red), inset -2px 0 0 var(--red); }
 .pl-grid .rh.pl-tot-h { color: var(--red); font-weight: 800; }
+/* 4명 이상 떨어지는 라운드(권장 1~3명을 넘음): 노랗게 둘러 알린다. 막지는 않는다(QUESTIONS 55-거) */
+.pl-grid > div.pl-tot.over { background: rgba(255, 196, 0, .14); box-shadow: inset 0 0 0 2px var(--amber); }
+.pl-tot.over b { color: var(--amber); }
 /* 준결승(마지막 라운드): 갬빗을 칩으로 바꿔 모두 쓰는 판 */
 .pl-semi { display: block; color: var(--blue); font-size: .78em; font-weight: 800; white-space: nowrap; line-height: 1.1; }
 .pl-grid > div.ch.pl-semi-h { box-shadow: inset 0 -2px 0 var(--blue); }
