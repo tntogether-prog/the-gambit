@@ -86,13 +86,18 @@ const heads = () => host.$$eval('.cards-head', (els) => els.map((e) => e.textCon
 // 예전에는 25·1·24 같은 숫자를 직접 적어 두어, 게임이 하나 늘 때마다(12.13-8 평균의 3분의 2) 이 시험이 깨졌다.
 // 묶는 기준은 ui/host-app.js의 fitOf와 같다: 인원 조건(problemWith)에 맞으면 '모두 함께', 최소 인원은 되면 '몇 명만', 모자라면 '할 수 없는'.
 // 빈 묶음은 화면에 제목이 나오지 않으므로 여기서도 뺀다.
+// 부활전 게임(meta.kind 'revive', 12.14-12 나눌까 가질까)은 세 묶음에서 빼고 "부활전" 묶음 하나로 '몇 명만'과 '할 수 없는' 사이에 둔다.
+// 그 제목은 탈락 기록 중이면 탈락한 사람 수(전체 N − 생존 n)를, 아니면 안내 문구를 쓴다(ui/host-app.js).
 function expectedHeads(who, n) {
   const fitOf = (m) => (!problemWith(m, n) ? 'all' : n >= m.minPlayers ? 'some' : 'none');
   const count = { all: 0, some: 0, none: 0 };
-  for (const g of GAME_LIST) count[fitOf(g.meta)]++;
+  const revive = GAME_LIST.filter((g) => g.meta.kind === 'revive').length;
+  for (const g of GAME_LIST) if (g.meta.kind !== 'revive') count[fitOf(g.meta)]++;
+  const eve = who === '생존자';
   return [
     count.all && `${who} ${n}명이 모두 함께 하는 게임 ${count.all}개`,
     count.some && `${n}명 가운데 몇 명만 골라서 하는 게임 ${count.some}개`,
+    revive && `부활전 ${eve ? `탈락한 ${N - n}명 가운데 몇 명이 다시 살아날 기회를 두고 합니다` : '탈락 기록 중에는 탈락한 사람끼리 합니다'}`,
     count.none && `지금 인원으로는 할 수 없는 게임 ${count.none}개`,
   ].filter(Boolean);
 }

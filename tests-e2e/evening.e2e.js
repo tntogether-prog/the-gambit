@@ -1,5 +1,5 @@
 // 실제 브라우저 시험. 로컬 시험 서버를 띄우고 크롬에서 공용 화면 1개(iPad 크기)와 폰 화면 여러 개를 열어
-// 화면의 버튼을 실제로 눌러 가며 입장 → 점검 → 만든 게임 모두(지금 28개)를 끝까지 진행한다. 도중에 폰 끊김, 새로고침, 공용 화면 새로고침을 넣는다.
+// 화면의 버튼을 실제로 눌러 가며 입장 → 점검 → 만든 게임 모두(지금 29개)를 끝까지 진행한다. 도중에 폰 끊김, 새로고침, 공용 화면 새로고침을 넣는다.
 //   npm install            (playwright-core 설치)
 //   node tests-e2e/evening.e2e.js          PHONES=17 SHOTS=폴더 CHROME=크롬경로 HOST_VP=1366x768 로 바꿀 수 있다
 
@@ -42,11 +42,13 @@ const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 6000, cou
   .replace("'double-sided-poker': { betMs: 60000, showMs: 8000 }", "'double-sided-poker': { betMs: 60000, showMs: 700, maxHands: 12 }")   // 양면포커도 판 결과 8초를 0.7초로, 60판을 12판으로
   .replace("'two-thirds': { rounds: 8, pickMs: 100000, showMs: 20000, countMs: 3000, minPickMs: 0 }", "'two-thirds': { rounds: 3, pickMs: 100000, showMs: 2500, countMs: 700, minPickMs: 0 }")
   .replace("'lone-number': { rounds: 10, pickMs: 85000, showMs: 20000, countMs: 3000, minPickMs: 0, playMs: 45000, playShowMs: 15000, spread: 5 }", "'lone-number': { rounds: 3, pickMs: 85000, showMs: 2500, countMs: 700, minPickMs: 0, playMs: 45000, playShowMs: 2500, spread: 5 }")
-  .replace("'trust-pairs': { rounds: 12, pickMs: 90000, showMs: 20000, countMs: 3000, minPickMs: 0, rest: 2 }", "'trust-pairs': { rounds: 3, pickMs: 90000, showMs: 2500, countMs: 700, minPickMs: 0, rest: 2 }");   // 협력과 배신도 12판을 3판으로, 공개를 2.5초로   // 혼자 숫자도 10판을 3판으로, 공개·다시 고르기 결과를 2.5초로   // 평균의 3분의 2는 8판을 3판으로, 공개를 보여 주는 20초를 2.5초로
+  .replace("'trust-pairs': { rounds: 12, pickMs: 90000, showMs: 20000, countMs: 3000, minPickMs: 0, rest: 2 }", "'trust-pairs': { rounds: 3, pickMs: 90000, showMs: 2500, countMs: 700, minPickMs: 0, rest: 2 }")
+  .replace("'split-steal': { talkMs2: 60000, talkMs3: 90000, pickMs: 20000, gapMs: 3000, openMs: 3000,", "'split-steal': { talkMs2: 20000, talkMs3: 20000, pickMs: 20000, gapMs: 700, openMs: 700,");   // 협력과 배신도 12판을 3판으로, 공개를 2.5초로   // 혼자 숫자도 10판을 3판으로, 공개·다시 고르기 결과를 2.5초로   // 평균의 3분의 2는 8판을 3판으로, 공개를 보여 주는 20초를 2.5초로
 assert.ok(config.includes('showMs: 800, maxHands: 5 }'), '힛스테이 설정을 줄이지 못했습니다');
 assert.ok(config.includes("'two-thirds': { rounds: 3,"), '평균의 3분의 2 설정을 줄이지 못했습니다');
 assert.ok(config.includes("'lone-number': { rounds: 3,"), '혼자 숫자 설정을 줄이지 못했습니다');
 assert.ok(config.includes("'trust-pairs': { rounds: 3,"), '협력과 배신 설정을 줄이지 못했습니다');
+assert.ok(config.includes("'split-steal': { talkMs2: 20000,"), '나눌까 가질까 설정을 줄이지 못했습니다');   // 부활전: 이야기 1분·1분 30초를 20초로, 시작 전·공개 전 3초를 0.7초로
 assert.ok(config.includes('gapMs: 6000, countMs: 700') && config.includes('awayMs: 2500,') && config.includes('gapMs: 900 }') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes('doubtMs: 1500, maxTurns: 8 }') && config.includes("'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 800 }") && config.includes('placeMs: 90000, showMs: 800 }') && config.includes('showMs: 500, betweenMs: 800 }') && config.includes('showMs: 700, maxHands: 12 }') && config.includes('turnMs: 90000, showMs: 900 }') && config.includes('showMs: 700, maxHands: 8 }') && config.includes('showMs: 700, goal: 3, maxProblems: 6 }') && config.includes("'double-sided-poker': { betMs: 60000, showMs: 700, maxHands: 12 }"), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
 const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
 const base = `http://127.0.0.1:${relay.port}`;
@@ -263,6 +265,15 @@ async function uiStep() {
     const word = c === 'C' ? '협력' : '배신';
     if (!click(all('.tp-choice').find((b) => b.textContent.trim() === word))) return null;
     return click(all('.tp-confirm').find((b) => b.textContent.includes(`${word}으로 확정`))) ? word : null;
+  }
+  if (g.id === 'split-steal') {
+    // 부활전: 이야기 중에는 "다 얘기했어요", 고르기에서는 나눠 갖기·나만 갖기 버튼을 누른 뒤 "…로 확정". 절반쯤은 이번 걸음에 망설인다.
+    if (Math.random() < 0.5) return null;
+    if (v.phase === 'talk' && !pv.talked) return click(byText('.btn', '다 얘기했어요')) ? '다 얘기했어요' : null;
+    if (v.phase !== 'pick' || pv.mine) return null;
+    const word = Math.random() < 0.6 ? '나눠 갖기' : '나만 갖기';
+    if (!click(all('.ss-choice').find((b) => b.textContent.trim() === word))) return null;
+    return click(all('.ss-confirm').find((b) => b.textContent.includes(`${word}로 확정`))) ? word : null;
   }
   if (g.id === 'lone-number') {
     // 숫자판 칸을 누르고 "N 확정 · 혼자면 +점"을 누른다. 다시 고르기에서 범위가 20을 넘으면 숫자 키로 적는다. 절반쯤은 이번 걸음에 망설인다.
@@ -881,7 +892,7 @@ async function reloadHost() {
   assert.equal(await host.evaluate(() => window.__engine.recovered), true);
 }
 
-// ───── 게임 28개 ─────
+// ───── 게임 29개 ─────
 let pending = [];
 const bg = (promise) => pending.push(promise.catch((e) => errors.push(`끼워 넣은 상황 실패: ${e.message}`)));
 let skipped = false;
@@ -1693,7 +1704,9 @@ if (N >= 8) {
       if (dots >= 0 && same) { assert.equal(dots, st.n, '점 개수가 낸 사람 수와 같아야 한다'); seenTt.dots++; }
     }
     if (!seenTt.reload && st.phase === 'pick' && st.picked.length) {         // 낸 폰을 새로고침: 낸 숫자가 다시 보이고 숫자판은 없다
-      const p = phones.find((x) => st.picked.includes(x.uid) && x.i !== 0 && x.i !== N - 1);
+      // 공용 화면에서 뺀 사람(out)은 고르지 않는다: 빼기 전에 숫자를 냈으면 picked에 남아 있지만 폰에는 "이 게임에서 빠졌습니다"가 떠서
+      // 낸 숫자를 기다리다 30초 시간 초과가 났다(12-14 부활전 작업의 실행에서 한 번). 협력과 배신 쪽은 이미 같은 이유로 뺀다.
+      const p = phones.find((x) => st.picked.includes(x.uid) && x.i !== 0 && x.i !== N - 1 && x !== out);
       if (p) {
         const mine = await host.evaluate((uid) => window.__engine.s.game.st.picks[uid], p.uid);
         await reloadPhone(p);
@@ -1840,6 +1853,27 @@ if (N >= 8) {
   assert.equal(r24.eliminated.length, 0);
   assert.deepEqual(r24.rankings.map((r) => r.rank), Array.from({ length: N - 1 }, (_, i) => i + 1), '겹치지 않는 순위');
   log(`  협력과 배신: 1위 ${r24.rankings[0].name} (${r24.rankings[0].label}), 공개 수 확인 ${seenTp.sums}번, 낸 폰 새로고침 ${seenTp.reload ? '함' : '하기 전에 판이 닫힘'}`);
+}
+
+// 나눌까 가질까(부활전): 폰 셋이 화면 버튼으로 "다 얘기했어요" → 나눠 갖기·나만 갖기 → 확정한다(이야기 시간은 20초로 줄임).
+// 고르는 동안 공용 화면 정보(폰 모두가 받는 것)에 고른 것·확정 여부가 없는지, 부활한 사람마다 갬빗 보상 줄(rewards)이 있는지 본다.
+// 이 시험은 탈락 기록을 켜지 않으므로 누구나 나갈 수 있다(탈락한 사람만 고르는 것은 tests/split-steal.test.js에서 본다).
+if (N >= 3) {
+  const trio = N >= 4 ? phones.slice(1, 4) : phones.slice(0, 3);
+  const seenSs = { hidden: 0, pickShot: false };
+  const r25 = await playThrough('나눌까 가질까', trio, { capSec: 180, shotAt: 4, chaos: async () => {
+    const st = await host.evaluate(() => { const g = window.__engine && window.__engine.s.game; return g && g.id === 'split-steal' ? { phase: g.st.phase, picked: Object.keys(g.st.picks).length } : null; }).catch(() => null);
+    if (!st) return;
+    if (st.phase === 'pick' && !seenSs.pickShot) { seenSs.pickShot = true; await shot(host, 'host-나눌까 가질까-고르기'); await shot(trio[0].page, 'phone-나눌까 가질까-고르기'); }
+    if ((st.phase === 'pick' || st.phase === 'open') && st.picked) {
+      const keys = await host.evaluate(() => [...new Set(window.__engine.pub.game.view.players.flatMap((p) => Object.keys(p)))].sort().join(',')).catch(() => '');
+      if (keys) { assert.equal(keys, 'away,id,name,talked', '고르는 동안 공용 화면 정보의 사람 칸에는 고른 것이 없다'); seenSs.hidden++; }
+    }
+  } });
+  assert.equal(r25.eliminated.length, 0, '부활전은 아무도 탈락시키지 않는다');
+  assert.equal(r25.rankings.length + r25.unranked.length, 3);
+  assert.deepEqual(r25.rewards.flatMap((x) => x.ids).sort(), r25.revived.slice().sort(), '부활한 사람마다 갬빗 보상 줄이 있다');
+  log(`  나눌까 가질까: ${r25.note} · 고르는 동안 정보 확인 ${seenSs.hidden}번`);
 }
 await settle('마지막 확인');
 assert.deepEqual(errors, [], '브라우저 오류가 없어야 한다');

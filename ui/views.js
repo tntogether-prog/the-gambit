@@ -28,6 +28,7 @@ import * as colorLink from '../games/color-link.view.js';
 import * as twoThirds from '../games/two-thirds.view.js';
 import * as loneNumber from '../games/lone-number.view.js';
 import * as trustPairs from '../games/trust-pairs.view.js';
+import * as splitSteal from '../games/split-steal.view.js';   // 부활전 미니게임(12월 14일)
 
 export const VIEWS = {
   'square-count': squareCount,
@@ -58,4 +59,5 @@ export const VIEWS = {
   'two-thirds': twoThirds,
   'lone-number': loneNumber,
   'trust-pairs': trustPairs,
+  'split-steal': splitSteal,
 };

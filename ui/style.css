@@ -1377,3 +1377,45 @@ body.host .tt-reveal .ln-bars:not(.small) .ln-barbox { height: 15em; }
 .pl-rv b { font-size: 1.05em; }
 .pl-final { opacity: .95; } .pl-final .pl-q { font-size: 2em; filter: grayscale(.6); opacity: .6; }
 .pl-rv-dot { display: inline-block; width: .8em; height: .8em; background: var(--red); border-radius: 2px; }
+
+/* ----- 나눌까 가질까 (부활전 미니게임, 12월 14일) ----- */
+.ss-s { color: var(--mint); } .ss-t { color: var(--amber); }
+.ss-stage { min-height: 7em; }
+.ss-table { width: 100%; border-collapse: collapse; text-align: left; }
+.ss-table th, .ss-table td { padding: .35em .5em; border: 1px solid var(--line); }
+.ss-table thead th { color: var(--dim); font-weight: 600; font-size: .85em; }
+.ss-table tbody th { font-weight: 700; white-space: nowrap; }
+.ss-table .ss-amt { font-weight: 800; text-align: center; color: var(--amber); white-space: nowrap; }
+.ss-table tr.none td { color: var(--dim); } .ss-table tr.none .ss-amt { color: var(--dim); }
+.ss-table.small { font-size: .9em; }
+.ss-note { margin-top: .3em; }
+.ss-people { display: flex; flex-wrap: wrap; gap: .4em; margin-top: .6em; }
+.ss-people li { display: flex; align-items: center; gap: .4em; padding: .35em .7em; background: var(--panel); border-radius: .5em; font-size: 1.1em; }
+.ss-people li.me, .ss-reveal li.me .ss-name { color: var(--blue); font-weight: 700; }
+.ss-reveal { display: grid; grid-template-columns: repeat(auto-fit, minmax(7em, 1fr)); gap: .5em; width: 100%; }
+.final.g-split-steal .ss-why { font-size: 1.1em; }
+.ss-reveal li { display: flex; flex-direction: column; align-items: center; gap: .2em; padding: .6em .4em; border-radius: var(--r); background: var(--panel2); border: 2px solid var(--line); }
+.ss-reveal li.back { border-color: var(--mint); }
+.ss-reveal li.stay { opacity: .75; }
+.ss-reveal .ss-name { font-size: 1.2em; font-weight: 800; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss-reveal .ss-pick { font-size: 1.3em; font-weight: 800; display: flex; flex-direction: column; align-items: center; } .ss-reveal .ss-pick small { font-size: .55em; color: var(--dim); font-weight: 600; }
+.ss-reveal .ss-got { font-size: .95em; } .ss-reveal li.back .ss-got { color: var(--mint); font-weight: 700; } .ss-reveal .ss-got b { font-size: 1.3em; }
+.ss-why { font-size: 1.3em; font-weight: 700; }
+.ss-result { gap: .5em; }
+.ss-me { font-size: 2.4em; font-weight: 800; line-height: 1.1; } .ss-me.back { color: var(--mint); } .ss-me.stay { color: var(--dim); }
+.ss-talked { align-self: center; }
+.ss-choices { display: grid; grid-template-columns: 1fr 1fr; gap: .5em; width: 100%; }
+.ss-choice { font: inherit; font-size: 1.35em; font-weight: 800; min-height: 2.8em; border-radius: var(--r); border: 2px solid var(--line); background: var(--panel2); color: var(--ink); cursor: pointer; }
+.ss-choice.share.on { background: var(--mint); border-color: var(--mint); color: #04170f; }
+.ss-choice.take.on { background: var(--amber); border-color: var(--amber); color: #1d1204; }
+.ss-confirm { width: 100%; }
+@media (max-height: 700px) { .ss-choice { min-height: 2.2em; } }
+.ss-demo { display: flex; justify-content: center; gap: 1em; }
+.ss-demo-who { display: flex; flex-direction: column; align-items: center; gap: .3em; }
+.ss-demo-card { display: inline-grid; place-items: center; min-width: 5.2em; height: 2.6em; padding: 0 .3em; border-radius: .5em; background: var(--panel2); border: 1px solid var(--line); font-weight: 800; }
+.ss-demo .ss-back { color: var(--mint); } .ss-demo .ss-stay { color: var(--dim); }
+/* 게임 고르기의 부활전 참가자 칸, 스코어카드의 부활전 줄 */
+.roster.revive .pick { border-color: var(--blue); }
+.roster .pick.idle { background: none; border-style: dashed; opacity: .55; }
+.sc-grid .rh.revive { color: var(--blue); }
+.sc-rline.revive { border-left-color: var(--blue); background: color-mix(in srgb, var(--blue) 9%, transparent); } .sc-rline.revive .lb { color: var(--blue); }

@@ -3,7 +3,7 @@
 import { CONFIG } from '../config.js';
 import { connect, transportName } from '../core/transport.js';
 import { HostEngine, problemWith, majorityOf } from '../core/engine.js';
-import { GAMES, GAME_LIST } from '../core/registry.js';
+import { GAMES, GAME_LIST, rulesOf } from '../core/registry.js';
 import { createRoom, P, L, GRANT_HINT, readGrant, claimHost, takeRoom } from '../core/room.js';
 import { normalizeCode, SERVER_TS } from '../core/util.js';
 import { morph, esc, attr, timer, startTicker, keepAwake, browserSched, resultHtml, deviceLabel, leftText, BUILD } from './dom.js';
@@ -292,7 +292,7 @@ function readRules() {
   rulesKey = key;
   const meta = GAMES.get(pub.setup.gameId).meta;
   const done = () => setTimeout(() => { if (engine && engine.pub && engine.pub.rules && engine.pub.rules.n === r.n) { engine.command('rules.read', { n: r.n }); } }, 0);
-  const parts = [`${meta.name}. ${meta.summary}`, ...meta.rules, '설명을 마쳤습니다. 다 읽었으면 각자 폰에서 준비됐어요를 눌러 주세요.'];
+  const parts = [`${meta.name}. ${meta.summary}`, ...rulesOf(meta, pub.setup.picked.length, CONFIG.games[meta.id]), '설명을 마쳤습니다. 다 읽었으면 각자 폰에서 준비됐어요를 눌러 주세요.'];
   if (!sayAll(parts, () => { render(); done(); })) done();
 }
 
@@ -458,18 +458,26 @@ const twoTap = (key, type, uid, label, askLabel, title) => `<button class="x ${l
  * 탈락 기록 중에는 생존자를 위에, 탈락한 사람을 아래에 따로 보여 준다. 대기실에서는 이름 옆의 "탈락", "되살리기"로 손으로 고칠 수 있고,
  * 게임 고르기에서는 탈락한 사람을 고를 수 없다.
  */
-function rosterHtml(pub, { kick = false, pickable = null } = {}) {
+// revive: 부활전 게임(meta.kind 'revive')의 참가자 고르기. 거꾸로 탈락한 사람만 고를 수 있고, 탈락 칸을 위에 둔다(QUESTIONS 56-바).
+function rosterHtml(pub, { kick = false, pickable = null, revive = false } = {}) {
   if (!pub.roster.length) return `<p class="hint big">아직 아무도 들어오지 않았습니다. 폰에서 위 주소를 열거나 방 코드를 입력하세요.</p>`;
   const eve = pub.eve;
   const item = (r) => {
     const on = ui.online[r.id];
     const picked = pickable && pickable.includes(r.id);
     const inner = `<i class="dot ${on ? 'on' : ''}" title="${on ? '접속 중' : '끊김'}"></i><span class="who">${esc(r.name)}</span>${r.ready && !r.out ? '<span class="tag ok">준비</span>' : ''}${r.out ? `<span class="tag bad">${esc(outLabel(eve.out[r.id]))}</span>` : ''}`;
-    if (pickable) return `<li><button class="pick ${picked ? 'sel' : ''} ${r.out ? 'out' : ''}" ${r.out ? 'disabled' : ''} ${cmd('setup.toggle', { uid: r.id })}>${inner}</button></li>`;
+    // 고를 수 없는 사람: 보통 게임은 탈락한 사람, 부활전은 살아 있는 사람(탈락 기록 중일 때만. 기록이 꺼져 있으면 모두 고를 수 있다)
+    const off = revive ? !!eve && !r.out : r.out;
+    // 부활전에서 못 고르는 살아 있는 사람은 줄을 긋지 않고 흐리게만(줄 그음은 "탈락"으로 읽힌다)
+    if (pickable) return `<li><button class="pick ${picked ? 'sel' : ''} ${off ? (revive ? 'idle' : 'out') : ''}" ${off ? 'disabled' : ''} ${cmd('setup.toggle', { uid: r.id })}>${inner}</button></li>`;
     const mark = !eve || !kick ? '' : r.out ? twoTap(`in:${r.id}`, 'eve.in', r.id, '되살리기', '되살릴까요?', '탈락을 되돌립니다') : twoTap(`out:${r.id}`, 'eve.out', r.id, '탈락', '탈락 처리?', '이 참가자를 탈락으로 표시합니다');
     return `<li class="${r.out ? 'out' : ''}">${inner}${mark}${kick ? twoTap(`kick:${r.id}`, 'kick', r.id, '×', '내보내기?', '내보내기') : ''}</li>`;
   };
   const alive = pub.roster.filter((r) => !r.out), outs = pub.roster.filter((r) => r.out);
+  if (pickable && revive && eve) {
+    return `<h3 class="roster-sub">탈락 ${outs.length}명 <small>부활전에 나올 사람을 고르세요</small></h3><ul class="roster eve outs revive">${outs.map(item).join('')}</ul>`
+      + `<h3 class="roster-sub">생존 ${alive.length}명 <small>부활전에는 나오지 않습니다</small></h3><ul class="roster eve">${alive.map(item).join('')}</ul>`;
+  }
   return `<ul class="roster ${eve ? 'eve' : ''}">${alive.map(item).join('')}</ul>${outs.length ? `<h3 class="roster-sub">탈락 ${outs.length}명${pickable ? ' <small>고를 수 없습니다</small>' : ''}</h3><ul class="roster eve outs">${outs.map(item).join('')}</ul>` : ''}`;
 }
 
@@ -484,7 +492,8 @@ function eveLogHtml() {
   const rows = [...eve.log].reverse().map((e) => {
     if (e.k !== 'game') return `<li class="edit"><span class="tag quiet">직접</span><span>${e.k === 'out' ? '탈락 처리' : '되살림'}: <b>${esc(nameOf(e.uid))}</b></span><small>${e.n ? `${e.n}번째 게임 뒤` : '첫 게임 전'}</small></li>`;
     const open = ui.openLog === e.n;
-    const outs = e.out.length ? `<span class="tag bad">탈락</span><span>${esc(e.out.map(nameOf).join(', '))}</span>` : '<span class="tag quiet">탈락 없음</span>';
+    const outs = Array.isArray(e.rv) ? (e.rv.length ? `<span class="tag ok">부활</span><span>${esc(e.rv.map(nameOf).join(', '))}</span>` : '<span class="tag quiet">부활 없음</span>')   // 부활전
+      : e.out.length ? `<span class="tag bad">탈락</span><span>${esc(e.out.map(nameOf).join(', '))}</span>` : '<span class="tag quiet">탈락 없음</span>';
     const ranks = !open ? '' : `<ol class="ranks">${e.ranks.map((r) => `<li class="${r.ids.some((id) => e.out.includes(id)) ? 'out' : ''}"><span class="rank">${r.r === null ? '–' : r.r}</span><span class="who">${esc(r.name || r.ids.map(nameOf).join('·'))}</span><span class="note">${esc(r.l || '')}</span>${r.ids.some((id) => e.out.includes(id)) ? '<span class="tag bad">탈락</span>' : ''}</li>`).join('')}</ol>`;
     return `<li data-k="g${e.n}"><b class="no">${e.n}</b><b class="gname">${esc(e.name)}</b><small>${e.players.length}명</small>${outs}<button class="btn small" data-act="log" data-n="${e.n}">${open ? '순위 접기' : '순위 보기'}</button>${ranks}</li>`;
   }).join('');
@@ -597,7 +606,10 @@ function eveNoteHtml() {
   if (!last) return '';
   // 한 명만 남았으면(우승자가 정해졌으면) 대기실로 가는 순간 스코어카드가 공용 화면과 모든 폰에 뜬다는 것을 미리 알린다
   const fin = engine.aliveIds().length === 1 ? ' <b>대기실로를 누르면 오늘의 스코어카드가 공용 화면과 모든 폰에 뜹니다.</b>' : ' 더 떨어뜨리거나 되돌릴 사람은 대기실 명단에서 고칩니다.';
-  return `<p class="hint left eve-note"><b>${last.n}번째 게임으로 기록했습니다.</b> ${last.out.length ? `탈락 ${last.out.length}명: ${esc(last.out.map(nameOf).join(', '))}.` : '이 게임은 탈락이 없습니다.'}${fin}</p>`;
+  // 부활전(기록 줄에 rv가 있음)은 탈락 대신 누가 돌아왔는지를 쓴다
+  const what = Array.isArray(last.rv) ? (last.rv.length ? `부활 ${last.rv.length}명: ${esc(last.rv.map(nameOf).join(', '))}. 대기실 명단의 생존 칸으로 돌아갔습니다.` : '아무도 부활하지 못했습니다.')
+    : last.out.length ? `탈락 ${last.out.length}명: ${esc(last.out.map(nameOf).join(', '))}.` : '이 게임은 탈락이 없습니다.';
+  return `<p class="hint left eve-note"><b>${last.n}번째 게임으로 기록했습니다.</b> ${what}${fin}</p>`;
 }
 
 function phaseHtml(pub, x) {
@@ -649,23 +661,36 @@ function phaseHtml(pub, x) {
     const who = eve ? '생존자' : '참가자';
     const played = {};
     if (eve) for (const e of engine.s.eve.log) if (e.k === 'game') played[e.id] = (played[e.id] || 0) + 1;
-    const fitOf = (m) => (!problemWith(m, n) ? 'all' : n >= m.minPlayers ? 'some' : 'none');
+    // 부활전 게임(meta.kind 'revive')은 탈락한 사람끼리 하므로 탈락한 사람 수로 따지고, 따로 "부활전" 묶음에 둔다(QUESTIONS 56-바).
+    // 탈락 기록이 꺼져 있으면 탈락한 사람이 없으니 참가자 전원으로 따진다(연습·시험용).
+    const nOut = pub.roster.length - n;
+    const isRevive = (m) => m.kind === 'revive';
+    const fitOf = (m) => {
+      const k = isRevive(m) && eve ? nOut : n;
+      return !problemWith(m, k) ? 'all' : k >= m.minPlayers ? 'some' : 'none';
+    };
     const card = (g, fit) => `<button class="game-card ${meta && meta.id === g.meta.id ? 'sel' : ''} ${fit === 'none' ? 'off' : ''}" ${fit === 'none' ? 'disabled' : ''} ${cmd('setup.game', { id: g.meta.id })}>
-      <h3>${esc(g.meta.name)}</h3><p>${esc(g.meta.summary)}</p><span class="tags"><span class="tag">${g.meta.minPlayers === g.meta.maxPlayers ? `${g.meta.minPlayers}명` : `${g.meta.minPlayers}~${g.meta.maxPlayers}명`}</span><span class="tag quiet">${esc(g.meta.source)}</span>${fit === 'none' ? `<span class="tag bad">${g.meta.minPlayers - n}명 모자람</span>` : ''}${played[g.meta.id] ? `<span class="tag ok">오늘 ${played[g.meta.id]}번 함</span>` : ''}</span></button>`;
+      <h3>${esc(g.meta.name)}</h3><p>${esc(g.meta.summary)}</p><span class="tags"><span class="tag">${g.meta.minPlayers === g.meta.maxPlayers ? `${g.meta.minPlayers}명` : `${g.meta.minPlayers}~${g.meta.maxPlayers}명`}</span><span class="tag quiet">${esc(g.meta.source)}</span>${fit === 'none' ? `<span class="tag bad">${isRevive(g.meta) && eve ? `탈락한 사람 ${g.meta.minPlayers - nOut}명 모자람` : `${g.meta.minPlayers - n}명 모자람`}</span>` : ''}${played[g.meta.id] ? `<span class="tag ok">오늘 ${played[g.meta.id]}번 함</span>` : ''}</span></button>`;
     const group = (fit, title) => {
-      const list = GAME_LIST.filter((g) => fitOf(g.meta) === fit);
+      const list = GAME_LIST.filter((g) => !isRevive(g.meta) && fitOf(g.meta) === fit);
       return list.length ? `<h3 class="cards-head">${title} <small>${list.length}개</small></h3><div class="game-cards">${list.map((g) => card(g, fit)).join('')}</div>` : '';
     };
-    const cards = group('all', `${who} ${n}명이 모두 함께 하는 게임`) + group('some', `${n}명 가운데 몇 명만 골라서 하는 게임`) + group('none', '지금 인원으로는 할 수 없는 게임');
+    // 부활전 묶음: 할 수 없으면(탈락한 사람이 모자라면) 카드를 누를 수 없게 같은 묶음 안에 둔다
+    const revives = GAME_LIST.filter((g) => isRevive(g.meta));
+    const reviveGroup = revives.length ? `<h3 class="cards-head">부활전 <small>${eve ? `탈락한 ${nOut}명 가운데 몇 명이 다시 살아날 기회를 두고 합니다` : '탈락 기록 중에는 탈락한 사람끼리 합니다'}</small></h3><div class="game-cards">${revives.map((g) => card(g, fitOf(g.meta))).join('')}</div>` : '';
+    const cards = group('all', `${who} ${n}명이 모두 함께 하는 게임`) + group('some', `${n}명 가운데 몇 명만 골라서 하는 게임`) + reviveGroup + group('none', '지금 인원으로는 할 수 없는 게임');
+    const revivePick = !!meta && isRevive(meta);
     return `<section class="setup"><h2>게임 고르기</h2>${cards}
-      ${meta ? `<h2>참가자 고르기 <small>${picked.length}명 선택</small> ${btn(eve ? '생존자 전원' : '전원', 'setup.all', {}, 'small')}${btn('비우기', 'setup.none', {}, 'small')}</h2>${rosterHtml(pub, { pickable: picked })}` : ''}
+      ${meta ? `<h2>참가자 고르기 <small>${picked.length}명 선택</small> ${btn(eve ? (revivePick ? '탈락자 전원' : '생존자 전원') : '전원', 'setup.all', {}, 'small')}${btn('비우기', 'setup.none', {}, 'small')}</h2>${rosterHtml(pub, { pickable: picked, revive: revivePick })}` : ''}
       ${problem ? `<p class="hint bad">${esc(problem)}</p>` : ''}</section>
       <footer class="controls">${btn('취소', 'setup.close', {})}${btn('규칙 안내로', 'setup.rules', {}, 'primary', !!problem)}</footer>`;
   }
   if (pub.phase === 'rules') {
     const meta = GAMES.get(pub.setup.gameId).meta;
-    const example = VIEWS[meta.id].rulesHtml ? VIEWS[meta.id].rulesHtml() : '';
-    const list = `<ol class="rule-list">${meta.rules.map((r) => `<li>${esc(r)}</li>`).join('')}</ol>`;
+    // 인원에 따라 규칙이 다른 게임(나눌까 가질까 등)은 이번 참가 인원과 설정으로 문구와 예시를 만든다(core/registry.js rulesOf)
+    const n = pub.setup.picked.length, gcfg = CONFIG.games[meta.id] || {};
+    const example = VIEWS[meta.id].rulesHtml ? VIEWS[meta.id].rulesHtml(n, gcfg) : '';
+    const list = `<ol class="rule-list">${rulesOf(meta, n, gcfg).map((r) => `<li>${esc(r)}</li>`).join('')}</ol>`;
     // 예시가 있는 게임은 규칙을 왼쪽에, 예시를 오른쪽에 둔다. 준비한 사람 칸은 위쪽 오른편에 둔다(노트북 화면에서 규칙이 길어도 가려지지 않게)
     const body = example ? `<div class="rules-body split"><div class="rules-left">${list}</div>${example}</div>` : `<div class="rules-body">${list}</div>`;
     return `<section class="rules"><div class="rules-top"><div class="rules-title"><div class="g-head"><h2>${esc(meta.name)}</h2>${voiceState(pub)}</div><p class="big">${esc(meta.summary)}</p></div>${readyHtml(pub)}</div>${body}</section>
