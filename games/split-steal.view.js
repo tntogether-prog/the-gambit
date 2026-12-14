@@ -58,7 +58,7 @@ function peopleHtml(v, x) {
 function revealHtml(v, x) {
   return `<ul class="ss-reveal">${v.players.map((p) => `<li class="${p.got != null ? 'back' : 'stay'} ${p.id === x.me ? 'me' : ''}">
       <span class="ss-name">${esc(p.name)}</span>
-      <span class="ss-pick ${cls(p.c)}">${WORD[p.c]}${p.auto ? '<small>시간 초과</small>' : ''}</span>
+      <span class="ss-pick ${cls(p.c)}">${WORD[p.c]}${p.auto ? '<small>확정 안 함</small>' : ''}</span>
       <span class="ss-got">${p.got != null ? `부활 · 갬빗 <b>${p.got}</b>개` : '부활 못 함'}</span></li>`).join('')}</ul>`;
 }
 
@@ -142,11 +142,11 @@ export function phoneHtml(v, pv, x) {
       <p class="hint center">확정하면 못 바꿉니다 · 시간 안에 확정하지 않으면 나눠 갖기로 칩니다</p>${tableHtml(v, true)}`;
   }
   if (v.phase === 'open') {
-    return `<div class="panel center tt-done"><p class="hint">내 선택</p><p class="tt-big ${cls(pv.mine)}">${WORD[pv.mine] || ''}</p>${pv.auto ? '<p class="hint">시간 안에 확정하지 않아 나눠 갖기로 쳤습니다</p>' : ''}</div>${countdown(v.until, v.countMs, x.now, '공개')}`;
+    return `<div class="panel center tt-done"><p class="hint">내 선택</p><p class="tt-big ${cls(pv.mine)}">${WORD[pv.mine] || ''}</p>${pv.auto ? '<p class="hint">확정하지 않아 나눠 갖기로 쳤습니다</p>' : ''}</div>${countdown(v.until, v.countMs, x.now, '공개')}`;
   }
   if (v.phase === 'over' && me) {
     const mine = me.got != null ? `<p class="ss-me back">부활!</p><p class="big">갬빗 <b>${me.got}</b>개를 받고 돌아갑니다</p>` : '<p class="ss-me stay">부활하지 못했습니다</p>';
-    return `<div class="panel center ss-result">${mine}<p class="hint">내 선택 ${word(me.c)}${me.auto ? ' (시간 초과)' : ''}</p></div>
+    return `<div class="panel center ss-result">${mine}<p class="hint">내 선택 ${word(me.c)}${me.auto ? ' (확정 안 함)' : ''}</p></div>
       <div class="panel center ss-result"><p class="hint">${whyLine(v)}</p>${revealHtml(v, x)}</div>`;
   }
   return `<div class="panel center"><p class="big">곧 이야기를 시작합니다</p><p class="hint">이야기 ${v.n >= 3 ? '1분 30초' : '1분'} → 폰에서 몰래 고르기 20초</p></div>${tableHtml(v, true)}${countdown(v.until, v.countMs, x.now, '이야기 시작')}`;

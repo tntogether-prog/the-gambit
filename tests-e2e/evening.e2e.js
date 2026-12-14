@@ -794,7 +794,8 @@ async function startGame(title, players) {
 async function doneTextOrMoved(p, round) {
   const h = await p.page.waitForFunction((r) => {
     const v = window.__session && window.__session.pub && window.__session.pub.game && window.__session.pub.game.view;
-    if (v && (v.phase !== 'pick' || v.round !== r)) return { text: null };
+    if (!v) return false;                                                    // 새로고침 직후 아직 공용 정보를 못 받았으면 남은 화면을 읽지 않고 기다린다(G-1214-151626)
+    if (v.phase !== 'pick' || v.round !== r) return { text: null };
     const el = document.querySelector('.tt-done .tt-big');
     return el ? { text: el.textContent } : false;
   }, round, { timeout: 30000 });
@@ -1929,9 +1930,14 @@ if (N >= 3) {
       const seen = await other.evaluate(() => ({
         keys: [...new Set(window.__session.pub.game.view.players.flatMap((p) => Object.keys(p)))].sort().join(','),
         priv: Object.keys((window.__session.priv && window.__session.priv.view) || {}).sort().join(','),
+        mine: window.__session.priv && window.__session.priv.view ? window.__session.priv.view.mine : 'none',
+        auto: window.__session.priv && window.__session.priv.view ? window.__session.priv.view.auto : 'none',
         text: document.querySelector('main').innerText,
       }));
       assert.equal(seen.keys, 'away,id,name,talked', '다른 폰이 받은 공용 정보에도 없다');
+      // 다른 폰이 받은 "내 정보"는 자기 것뿐이고 아직 비어 있다(첫째의 확정이 새지 않음. G-1214-151626 제안으로 단언)
+      assert.equal(seen.priv, 'auto,mine,talked', '다른 폰이 받은 내 정보 칸');
+      assert.deepEqual([seen.mine, seen.auto], [null, false], '다른 폰은 아직 확정 전');
       assert.ok(!seen.text.includes(names[trio[0].i]), `다른 폰 화면에 확정한 사람의 이름이 나오면 안 된다\n${seen.text}`);
       assert.ok(seen.text.includes('하나를 고르세요'), '다른 폰은 아직 고르는 화면');
       await shot(other, 'phone-나눌까 가질까-한명만확정-다른폰');
