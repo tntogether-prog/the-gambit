@@ -677,6 +677,9 @@ export class HostEngine {
         // 아직 진행은 이 틀을 쓰지 않는다(라운드마다 게임을 고르는 딜러 진행이 다음 순서에서 쓴다). 폰에는 보내지 않는다.
         // 화면이 보낸 값을 그대로 믿지 않고 day-plan.js의 check로 다시 본 뒤 저장할 일곱 값만 남긴다(망가진 값이 방에 들어가지 않게).
         if (s.phase !== 'lobby') return fail('대기실에서만 저장할 수 있습니다');
+        // 사용 기간이 이미 끝났으면 바꾸지 않는다(GPT 검수 G-1214-140429 B: 노트북이 잠들었다 깨어 끝 시각 처리보다 저장을 먼저 누르면,
+        // 메모리의 틀만 바뀌고 바로 뒤 pump가 멈춰 서버에는 남지 않았다). 멈추는 것은 command 뒤의 pump가 한다.
+        if (this.grantUntil !== null && this.conn.serverNow() >= this.grantUntil) return fail('공용 화면 사용 기간이 끝나 저장할 수 없습니다');
         const plan = checkPlan(p.plan);
         if (!plan.ok) return fail(plan.reason || '오늘 게임 틀이 맞지 않습니다');
         s.plan = { ...planSaved(plan), at: ctx.now };
@@ -881,6 +884,15 @@ export class HostEngine {
     );
     this.onChange();
   }
+
+  /**
+   * 지금부터 바꾸는 것이 들어갈 첫 기록 번호. 명령을 부르기 **전에** 읽는다. savedN(서버가 받아 준 마지막 번호)이 이 값 이상이 되면
+   * 그 명령으로 바뀐 것이 서버에 있다(GPT 검수 G-1214-140429 A: 오늘 게임 틀 "저장했습니다"를 서버가 받기 전에 띄우던 것).
+   * 왜 s.n + 1인가: commit은 보낼 때 s.n을 하나 올리고 그때의 s 전체를 보낸다. 보내는 중인 기록(번호 s.n)은 명령 전의 s라 바뀐 것이
+   * 없고, 명령 뒤 처음 보내는 기록이 s.n + 1이며 바뀐 것이 들어 있다. 실패하면 번호를 올려 다시 보내므로(늘 지금 s 전체) 그 뒤 번호도 들어 있다.
+   * 연달아 두 번 저장하면 둘째는 더 큰 번호를 기다린다(첫째 기록이 보내지는 중이었으면 둘째는 그다음 기록에 들어감).
+   */
+  nextCommitNo() { return this.s ? this.s.n + 1 : Infinity; }
 
   /** 거절이 아닌 까닭으로 기록이 실패했으면 1초, 2초, 4초… (15초까지) 뒤에 다시 보낸다. */
   retryLater() {

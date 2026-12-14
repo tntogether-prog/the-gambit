@@ -50,10 +50,13 @@ const num = (v, cls = '') => `<b class="pl-n ${v ? cls : 'zero'}">${v}명</b>`;
  * opts.msg: 막힌 까닭(빨강), opts.note: 함께 바뀐 것 알림(노랑). 둘 다 아래 안내 줄에 한 줄로 나온다(위쪽 설정 높이가 늘지 않게).
  * opts.actions: 참이면 "저장하고 대기실로"·"저장하지 않고 닫기" 버튼을 둔다(공용 화면 대기실, ui/host-app.js). 닫기만 누르면 바꾼 것을
  *   버린다는 것이 버튼 글자로 보이게 했다. 시안 쪽(plan-preview.html)은 거짓: 눌러도 저장되지 않는다고 적는다.
+ * opts.saving: 저장을 보내고 서버가 받아 주기를 기다리는 중이면 그 안내(노랑). 그동안 위쪽 설정은 흐리게 막고 저장 버튼은 "저장하는 중…"으로,
+ *   닫기는 "닫기"(닫아도 저장은 이어짐)로 둔다(GPT 검수 G-1214-140429 A).
+ * opts.locked: 공용 화면이 멈췄거나 다른 창에 넘어가 바꾸거나 저장할 수 없으면 그 까닭(빨강). 닫기만 남긴다(같은 검수 B).
  * 반환: 화면 전체 HTML. 버튼의 data-act: plan-players(d), plan-rounds(d), plan-entry(r, d), plan-kind(r; 감옥동 ↔ 데스매치),
  *       plan-revive(after; 0이면 없음), plan-revive-count(d), plan-final(단판 ↔ 3판 2선승), plan-save, plan-close
  */
-export function planHtml(plan, { msg = '', note = '', actions = true } = {}) {
+export function planHtml(plan, { msg = '', note = '', actions = true, saving = '', locked = '' } = {}) {
   // 말이 안 되는 틀이 들어오면 그리다 멈추지 않고 까닭만 보인다(GPT 검수 G-1214-044102 1번. 바꾸는 함수들은 이런 틀을 돌려주지 않는다)
   if (!plan || !plan.ok || !Array.isArray(plan.entries) || !Array.isArray(plan.rounds)) {
     return `<div class="sc pl"><header class="sc-head"><span class="brand">바보 중에 젤 똑똑이</span><span class="ttl">오늘 게임 짜기</span></header>`
@@ -132,13 +135,19 @@ export function planHtml(plan, { msg = '', note = '', actions = true } = {}) {
   const notes = [note && esc(note), swappedText, heavyText].filter(Boolean);
   // 평소 안내: 감옥동·데스매치 인원과 탈락 수는 딜러의 추천일 뿐 고정이 아니다(YS 12:42 "추천이지 하드코딩이 아니야")
   const line = msg ? `<span class="bad">${esc(msg)}</span>`
+    : locked ? `<span class="bad">${esc(locked)}</span>`
+    : saving ? `<span class="pl-note">${esc(saving)}</span>`
     : notes.length ? `<span class="pl-note">${notes.join(' ')}</span>`
     : '감옥동·데스매치 인원과 탈락 수는 딜러의 추천이고, 고른 게임에 따라 바뀔 수 있습니다. 시간은 어림입니다.';
-  const buttons = actions
-    ? '<button class="btn" data-act="plan-close">저장하지 않고 닫기</button><button class="btn primary" data-act="plan-save">저장하고 대기실로</button>'
+  const buttons = !actions ? null
+    : locked ? '<button class="btn" data-act="plan-close">닫기</button>'
+    : saving ? '<button class="btn" data-act="plan-close">닫기</button><button class="btn primary" disabled>저장하는 중…</button>'
+    : '<button class="btn" data-act="plan-close">저장하지 않고 닫기</button><button class="btn primary" data-act="plan-save">저장하고 대기실로</button>';
+  const buttonsHtml = buttons !== null ? buttons
     : '<span class="pl-trial">시안이라 눌러 봐도 저장되지 않습니다</span>';
-  const foot = `<footer class="sc-foot"><span class="hint">${line}</span>${buttons}</footer>`;
-  return `<div class="sc pl">${head}${set}${card}${foot}</div>`;
+  const foot = `<footer class="sc-foot"><span class="hint">${line}</span>${buttonsHtml}</footer>`;
+  // 저장을 기다리는 중이거나 멈췄으면 위쪽 설정을 흐리게 막는다(.pl.busy). 공용 화면의 버튼 처리도 이때 닫기만 받는다.
+  return `<div class="sc pl${saving || locked ? ' busy' : ''}">${head}${set}${card}${foot}</div>`;
 }
 
 /**

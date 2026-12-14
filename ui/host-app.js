@@ -18,8 +18,10 @@ import { planHtml } from './plan-view.js';
 import { defaultPlan, check as checkPlan, savedOf as planSaved, setRounds, setRevive, adjustEntry, setKind, setPlayers, setFinal, MIN_PLAYERS, MAX_PLAYERS } from '../core/day-plan.js';
 
 const app = document.getElementById('app');
-const ui = { stage: 'boot', error: null, online: {}, confirm: null, toast: null, awake: false, saved: null, grant: null, openLog: null, card: null, cardSeen: null, plan: null };
+const ui = { stage: 'boot', error: null, online: {}, confirm: null, toast: null, awake: false, saved: null, grant: null, openLog: null, card: null, cardSeen: null, plan: null, planSave: null };
 // plan: 오늘 게임 짜기 화면을 열어 두었으면 { plan: 바꾸는 중인 틀, msg: 막힌 까닭, note: 함께 바뀐 것 }, 아니면 null(아래 planScreen).
+// planSave: 저장을 보내고 서버가 받아 주기를 기다리는 중이면 { need: 그 저장이 들어 있는 첫 기록 번호 }, 아니면 null(planSaveCheck).
+//   화면을 닫아도 남아, 서버가 받으면 "저장했습니다", 공용 화면이 멈추면 "저장하지 못했습니다"를 띄운다.
 // card: 오늘의 스코어카드를 보고 있으면 쪽 번호(0 라운드별, 1 특별상, 2 사람별), 아니면 null.
 // cardSeen: 우승자가 정해져 스코어카드를 저절로 띄운 때의 재료 열쇠(cardKey: 저녁 시작 시각 + 기록 줄 수). 닫은 뒤 다시 저절로 뜨지 않게 기억한다.
 //   게임을 더 하거나, 되살렸다가 다시 한 명만 남기거나, 새 저녁이면 열쇠가 바뀌어 다시 뜬다(예전에는 게임 수라서 게임 없이 다시 끝나면 안 떴다. ChatGPT 검수 C1).
@@ -274,6 +276,7 @@ function render() {
   const notes = engine && engine.takeNotices ? engine.takeNotices() : [];
   // 여러 건이면 한 건씩 5초 동안 차례로 띄운다(한 줄에 이어 붙이면 띠를 넘쳐 아래를 가렸다, G-1214-014811 3).
   if (notes.length) notices.notes(notes);
+  planSaveCheck();                                    // 오늘 게임 틀 저장이 서버에 닿았는지(닿았으면 알림을 띄우고 화면을 닫음)
   ui.toast = notices.text;
   morph(app, html()); announce(); readRules(); beat();
 }
@@ -379,7 +382,8 @@ function scorecardScreen(pub) {
   const alive = engine.aliveIds();
   const key = `${eve.at}|${eve.log.length}|${alive.join(',')}`;
   if (scMemo.key !== key) { const card = cardOf(eve, engine.s.roster, alive); scMemo = { key, card, sc: computeScorecard(card) }; }
-  return scorecardHtml(scMemo.sc, scMemo.card, { page: ui.card, close: '대기실로' });
+  // 오늘 게임 짜기를 열어 둔 채 스코어카드가 저절로 뜨면(우승자가 정해짐) 닫을 때 짜던 화면으로 돌아간다(GPT 검수 G-1214-140429)
+  return scorecardHtml(scMemo.sc, scMemo.card, { page: ui.card, close: ui.plan ? '오늘 게임 짜기로' : '대기실로' });
 }
 
 /**
@@ -390,13 +394,49 @@ function scorecardScreen(pub) {
  *  - 아직 진행은 이 틀을 쓰지 않는다. 라운드마다 게임을 고르는 딜러 진행이 다음 순서에서 쓴다.
  * 보여 줄 것이 없으면 빈 글자.
  */
-let planMemo = { key: null, html: '' };
+let planMemo = { key: null, extra: '', html: '' };
 function planScreen(pub) {
   if (pub.phase !== 'lobby') { ui.plan = null; return ''; }                 // 다른 화면으로 넘어가면 닫는다(저장하지 않은 것은 버림)
   if (!ui.plan) return '';
-  // 공용 화면은 시계 때문에 자주 다시 그린다. 버튼마다 "눌러도 되는지" 계산을 하므로 틀이 바뀔 때만 다시 만든다(ui.plan은 조작마다 새 객체).
-  if (planMemo.key !== ui.plan) planMemo = { key: ui.plan, html: planHtml(ui.plan.plan, { msg: ui.plan.msg, note: ui.plan.note, actions: true }) };
+  const locked = planLocked();
+  // 저장을 기다리는 동안의 안내: 서버에 닿지 않으면 다시 보내는 중이라고(엔진이 1·2·4…15초 뒤 다시 보낸다), 닫아도 이어진다고 알린다
+  const saving = !ui.planSave ? ''
+    : engine.lastCommitError || !engine.connected ? '서버에 닿지 않아 다시 보내는 중입니다. 연결되면 저절로 저장되고, 닫아도 저장은 이어집니다.'
+    : '저장하는 중입니다…';
+  // 공용 화면은 시계 때문에 자주 다시 그린다. 버튼마다 "눌러도 되는지" 계산을 하므로 틀이나 안내가 바뀔 때만 다시 만든다(ui.plan은 조작마다 새 객체).
+  const extra = `${locked}|${saving}`;
+  if (planMemo.key !== ui.plan || planMemo.extra !== extra) planMemo = { key: ui.plan, extra, html: planHtml(ui.plan.plan, { msg: ui.plan.msg, note: ui.plan.note, actions: true, saving, locked }) };
   return planMemo.html;
+}
+
+/** 지금 틀을 바꾸거나 저장할 수 없는 까닭(공용 화면이 멈춤·다른 창에 넘어감). 없으면 빈 글자(GPT 검수 G-1214-140429 B). */
+function planLocked() {
+  if (!engine) return '공용 화면이 준비되지 않았습니다.';
+  if (engine.yielded) return '같은 방의 공용 화면이 다른 창에서 열려 여기서는 바꾸거나 저장할 수 없습니다.';
+  if (engine.halted) return '공용 화면이 멈춰 바꾸거나 저장할 수 없습니다. 다시 연 뒤 짜 주세요.';
+  return '';
+}
+
+/**
+ * 저장이 서버에 닿았는지 본다(화면을 그릴 때마다. 엔진은 기록이 서버에 닿으면 onChange로 다시 그리게 한다).
+ * 닿았으면 "저장했습니다"를 띄우고 짜는 화면이 열려 있으면 닫는다. 그 전에 공용 화면이 멈추면(사용 기간 끝·다른 창·서버 거절)
+ * 서버에 남지 않았으므로 "저장하지 못했습니다"를 띄우고 짜던 틀은 화면에 남긴다(GPT 검수 G-1214-140429 A·B).
+ */
+function planSaveCheck() {
+  const w = ui.planSave;
+  if (!w || !engine) return;
+  if (engine.savedN >= w.need) {
+    ui.planSave = null;
+    if (ui.plan) ui.plan = null;
+    notices.toast('오늘 게임 틀을 저장했습니다');
+    return;
+  }
+  if (engine.halted || engine.yielded || engine.stopped) {
+    ui.planSave = null;
+    const why = '오늘 게임 틀을 서버에 저장하지 못했습니다(공용 화면이 멈춤). 다시 연 뒤 저장해 주세요.';
+    if (ui.plan) ui.plan = { ...ui.plan, msg: why, note: '' };
+    else notices.toast(why);
+  }
 }
 
 /**
@@ -406,7 +446,9 @@ function planScreen(pub) {
 function openPlan(pub) {
   const who = pub.eve ? '생존자' : '참가자';
   const now = pub.roster.filter((r) => !r.out).length;
-  const saved = engine.s.plan ? checkPlan(engine.s.plan) : null;
+  // 저장한 틀의 종류 목록이 라운드 수보다 길면(이 검사가 생기기 전에 저장된 것) 넘치는 칸은 버리고 읽는다(GPT 검수 G-1214-140429 C)
+  const sp = engine.s.plan;
+  const saved = sp ? checkPlan(Array.isArray(sp.picked) && Number.isInteger(sp.R) ? { ...sp, picked: sp.picked.slice(0, sp.R) } : sp) : null;
   if (saved && saved.ok) {
     ui.plan = { plan: saved, msg: '', note: saved.n !== now ? `저장한 틀은 ${saved.n}명 기준입니다(지금 ${who} ${now}명). 총 인원 ±로 맞출 수 있습니다.` : '' };
     return;
@@ -425,12 +467,15 @@ function planAct(b) {
   const act = b.getAttribute('data-act');
   if (act === 'plan-open') { if (engine.pub && engine.pub.phase === 'lobby') openPlan(engine.pub); return; }
   if (!ui.plan) return;
-  if (act === 'plan-close') { ui.plan = null; return; }
+  if (act === 'plan-close') { ui.plan = null; return; }                    // 저장을 기다리는 중이면 저장은 이어진다(ui.planSave)
+  if (ui.planSave || planLocked()) return;                                // 저장을 기다리는 중이거나 멈췄으면 닫기만 받는다
   if (act === 'plan-save') {
+    // "저장했습니다"는 서버가 받아 준 뒤에 띄운다(planSaveCheck). 그래서 이 저장이 들어갈 기록 번호를 명령 전에 적어 둔다.
+    const need = engine.nextCommitNo();
     const r = engine.command('plan.save', { plan: planSaved(ui.plan.plan) });
     if (!r.ok) { ui.plan = { ...ui.plan, msg: r.error || '저장하지 못했습니다', note: '' }; return; }
-    ui.plan = null;
-    toast('오늘 게임 틀을 저장했습니다');
+    ui.planSave = { need };
+    ui.plan = { ...ui.plan, msg: '', note: '' };
     return;
   }
   const p = ui.plan.plan;
@@ -625,7 +670,7 @@ function phaseHtml(pub, x) {
     const scBtn = eve && eve.n ? `<button class="btn small sc-open" data-act="sc-open" title="오늘 지금까지의 라운드별 결과, 특별상, 사람별 성적을 공용 화면에 띄웁니다">오늘 결과 보기</button>` : '';
     // 오늘 게임 짜기(QUESTIONS 55): 저장한 틀이 있으면 버튼 안에 "17명 · 8라운드"를 작게. 참가자가 없어도 열 수 있다(미리 짜 두기)
     const sp = engine.s.plan;
-    const planBtn = `<button class="btn small plan-open" data-act="plan-open" title="총 인원, 총 라운드, 라운드별 입장 인원, 감옥동/데스매치, 패자부활전, 결승 방식을 빈 스코어카드 위에서 정합니다">오늘 게임 짜기${sp ? `<small>${sp.n}명 · ${sp.R}라운드</small>` : ''}</button>`;
+    const planBtn = `<button class="btn small plan-open" data-act="plan-open" title="총 인원, 총 라운드, 라운드별 입장 인원, 감옥동/데스매치, 패자부활전, 결승 방식을 빈 스코어카드 위에서 정합니다">오늘 게임 짜기${ui.planSave ? '<small>저장하는 중…</small>' : sp ? `<small>${sp.n}명 · ${sp.R}라운드</small>` : ''}</button>`;
     const head = eve ? `<h2 class="roster-head">생존 ${alive}명 <small>(탈락 ${pub.roster.length - alive}명 · 접속 ${online}명)</small> ${planBtn}${scBtn}${eveBtn}</h2>` : `<h2 class="roster-head">참가자 ${pub.roster.length}명 <small>(접속 ${online}명)</small> ${planBtn}${eveBtn}</h2>`;
     const eveTip = eve ? '<p class="hint lobby-tip">게임이 끝나면 탈락한 사람이 아래 칸으로 내려가고 다음 게임의 참가자에서 빠집니다. 더 떨어뜨리거나 되돌릴 때는 이름 옆의 <b>탈락</b>, <b>되살리기</b>를 두 번 누르세요.</p>' : '';
     const body = `<section class="lobby"><div class="join-box ${qr ? 'has-qr' : ''} ${eve ? 'compact' : ''}">${qr ? `<div class="join-qr" data-url="${esc(joinUrl())}">${qr}</div>` : ''}<div class="join-text"><p>폰으로 들어오세요</p>${qr ? '<p class="hint">폰 카메라로 QR 코드를 찍거나, 방 코드를 넣으세요</p>' : ''}<p class="code xl">${esc(code)}</p><p class="url">${esc(joinUrl())}</p></div></div>

@@ -785,6 +785,22 @@ async function startGame(title, players) {
   }
 }
 
+/**
+ * 새로고침한 폰에 낸 선택(.tt-done .tt-big)이 다시 보이면 그 글자를, 그 전에 그 판의 고르기가 끝나면(다음 단계·다음 판) null을 돌려준다.
+ * 전에는 "아직 고르는 중인가"를 공용 화면에서 확인한 뒤 따로 글자를 읽어, 그 사이에 마지막 사람이 내서 판이 넘어가면
+ * 글자가 사라져 30초 시간 초과로 실패했다(12-14 부활전 작업의 실행에서 평균의 3분의 2·혼자 숫자 한 번씩).
+ * 폰이 받은 공용 정보로 단계를 먼저 보고, 아직 그 판의 고르기일 때만 글자를 읽는다(한 번의 확인 안에서).
+ */
+async function doneTextOrMoved(p, round) {
+  const h = await p.page.waitForFunction((r) => {
+    const v = window.__session && window.__session.pub && window.__session.pub.game && window.__session.pub.game.view;
+    if (v && (v.phase !== 'pick' || v.round !== r)) return { text: null };
+    const el = document.querySelector('.tt-done .tt-big');
+    return el ? { text: el.textContent } : false;
+  }, round, { timeout: 30000 });
+  return (await h.jsonValue()).text;
+}
+
 /** 게임 하나를 화면 조작으로 끝까지 진행한다. chaos(k)는 k번째 걸음마다 불려 끊김이나 새로고침을 넣는다. */
 async function playThrough(title, players, { chaos = async () => {}, capSec = 240, shotAt = 12 } = {}) {
   await startGame(title, players);
@@ -1731,9 +1747,9 @@ if (N >= 8) {
         const mine = await host.evaluate((uid) => window.__engine.s.game.st.picks[uid], p.uid);
         await reloadPhone(p);
         const still = await host.evaluate((r) => window.__engine.s.game.st.phase === 'pick' && window.__engine.s.game.st.round === r, st.round);
-        if (still) {
-          await p.page.waitForSelector('.tt-done .tt-big');
-          assert.equal(Number(await p.page.textContent('.tt-done .tt-big')), mine, '새로고침한 폰에 낸 숫자가 다시 보여야 한다');
+        const shown = still ? await doneTextOrMoved(p, st.round) : null;
+        if (shown != null) {
+          assert.equal(Number(shown), mine, '새로고침한 폰에 낸 숫자가 다시 보여야 한다');
           assert.equal(await p.page.$('.keypad'), null, '낸 폰에는 숫자판이 없다');
           seenTt.reload = true;
           log(`  낸 폰 새로고침 → 낸 숫자 ${mine}이(가) 다시 보임`);
@@ -1788,9 +1804,9 @@ if (N >= 8) {
         const mine = await host.evaluate((uid) => window.__engine.s.game.st.picks[uid], p.uid);
         await reloadPhone(p);
         const still = await host.evaluate((r) => window.__engine.s.game.st.phase === 'pick' && window.__engine.s.game.st.round === r, st.round);
-        if (still) {
-          await p.page.waitForSelector('.tt-done .tt-big');
-          assert.equal(Number(await p.page.textContent('.tt-done .tt-big')), mine, '새로고침한 폰에 낸 숫자가 다시 보여야 한다');
+        const shown = still ? await doneTextOrMoved(p, st.round) : null;
+        if (shown != null) {
+          assert.equal(Number(shown), mine, '새로고침한 폰에 낸 숫자가 다시 보여야 한다');
           assert.equal(await p.page.$('.ln-grid'), null, '낸 폰에는 숫자판이 없다');
           seenLn.reload = true;
           log(`  낸 폰 새로고침 → 낸 숫자 ${mine}이(가) 다시 보임`);
@@ -1843,9 +1859,9 @@ if (N >= 8) {
         const mine = await host.evaluate((uid) => window.__engine.s.game.st.picks[uid], p.uid);
         await reloadPhone(p);
         const still = await host.evaluate((r) => window.__engine.s.game.st.phase === 'pick' && window.__engine.s.game.st.round === r, st.round);
-        if (still) {
-          await p.page.waitForSelector('.tt-done .tt-big');
-          assert.equal((await p.page.textContent('.tt-done .tt-big')).trim(), mine === 'C' ? '협력' : '배신', '새로고침한 폰에 낸 선택이 다시 보여야 한다');
+        const shown = still ? await doneTextOrMoved(p, st.round) : null;
+        if (shown != null) {
+          assert.equal(shown.trim(), mine === 'C' ? '협력' : '배신', '새로고침한 폰에 낸 선택이 다시 보여야 한다');
           assert.equal(await p.page.$('.tp-choice'), null, '낸 폰에는 고르는 버튼이 없다');
           seenTp.reload = true;
           log(`  낸 폰 새로고침 → 낸 선택 "${mine === 'C' ? '협력' : '배신'}"이 다시 보임`);
