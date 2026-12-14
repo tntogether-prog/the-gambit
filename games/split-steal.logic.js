@@ -3,7 +3,8 @@
 //
 // 근거와 결정: docs/QUESTIONS.md 56번, ChatGPT 답 docs/ai/gpt/G-1214-130447-2-부활전-나눠갖기.md(요청 C-1214-124930), 계산 tools/revive-split.mjs.
 //   - 2명판(YS 2026-12-14 12:42 정함): 둘 다 나눠 갖기 → 둘 다 부활, 5개씩. 한 명만 나만 갖기 → 그 사람만 부활, 10개. 둘 다 나만 갖기 → 아무도.
-//   - 3명판(QUESTIONS 56-가, YS 답 기다림. 설정 trio로 세 안을 고른다. 기본은 추천인 'odd'):
+//   - 3명판(QUESTIONS 56-가. 설정 trio로 세 안을 고른다. YS가 2026-12-14 18:11 KST에 'first'(처음 생각하신 안, 죄수의 딜레마식)로 정함.
+//     "혼자 다르게 고르면 생존"('odd')은 아니라고 하심. 모두 나누면 셋 다 살되 보상은 훨씬 작게, 둘 이상 나만 갖기면 모두 탈락):
 //       'odd'   모두 나눔 → 셋 다 5개씩 / 나만 1명 → 그 사람만 10개 / 나만 2명 → 나눔 고른 한 명만 10개 / 나만 3명 → 아무도
 //               ("모두 나누면 모두 살고, 한 명만 다르게 고르면 그 사람만 10개, 모두 나만 갖기면 아무도")
 //       'mine'  누가 사는지는 'odd'와 같고 받는 수만 고른 쪽대로(나눔 5개, 나만 갖기 10개). 나만 2명이면 나눔 한 명이 5개
@@ -26,15 +27,15 @@ export const WORD = { S: '나눠 갖기', T: '나만 갖기' };
 
 // talkMs2·talkMs3: 이야기 시간(2명 60초, 3명 90초). pickMs: 몰래 고르기 20초. gapMs: 시작 전 3, 2, 1. openMs: 모두 고른 뒤 공개까지 3초.
 // share·take: 나눠 갖기 몫(5)과 혼자 살아남은 몫(10). firstShare: 3명판 출발점('first')에서 셋이 나눌 때의 몫(3).
-// trio: 3명판 규칙('odd' 추천 / 'mine' / 'first'. QUESTIONS 56-가).
+// trio: 3명판 규칙('first' YS 결정 / 'odd' / 'mine'. QUESTIONS 56-가). 설정이 없거나 잘못되면 'first'.
 // (규칙 문구 rulesText·detailText가 meta를 만들 때 이 값을 쓰므로 meta보다 위에 둔다. 아래에 두면 모듈을 읽을 때 아직 없는 값이 된다)
-const DEFAULTS = { talkMs2: 60000, talkMs3: 90000, pickMs: 20000, gapMs: 3000, openMs: 3000, share: 5, take: 10, firstShare: 3, trio: 'odd' };
+const DEFAULTS = { talkMs2: 60000, talkMs3: 90000, pickMs: 20000, gapMs: 3000, openMs: 3000, share: 5, take: 10, firstShare: 3, trio: 'first' };
 const TRIOS = ['odd', 'mine', 'first'];
 
 /** 문구용 설정: config.js 값에 기본값을 채운다. 옛 호출(두 번째 인자로 trio 글자만)도 받는다. */
 function textCfg(cfg) {
   const c = { ...DEFAULTS, ...(typeof cfg === 'string' ? { trio: cfg } : cfg || {}) };
-  if (!TRIOS.includes(c.trio)) c.trio = 'odd';
+  if (!TRIOS.includes(c.trio)) c.trio = 'first';
   return c;
 }
 
@@ -100,7 +101,7 @@ export const meta = {
   // rules: 공용 화면이 읽는 문구. 인원에 따라 다르므로 rulesFor(n, cfg)를 쓰고, rulesFor가 없는 옛 화면을 위해 3명판 문구를 기본으로 둔다.
   rules: rulesText(3),
   rulesFor: (n, cfg) => rulesText(n, cfg),
-  // detail: 자세한 규칙. 인원·설정에 따라 다르므로 detailFor(n, cfg)를 쓴다(core/registry.js detailOf). 기본은 2명판·3명판('odd') 모두.
+  // detail: 자세한 규칙. 인원·설정에 따라 다르므로 detailFor(n, cfg)를 쓴다(core/registry.js detailOf). 기본은 2명판·3명판(기본 설정 'first') 모두.
   detail: detailText(0),
   detailFor: (n, cfg) => detailText(n, cfg),
 };
@@ -138,7 +139,7 @@ export function outcome(pids, picks, cfg = DEFAULTS) {
 
 export function createState({ players, config = {}, now }) {
   const cfg = { ...DEFAULTS, ...config };
-  if (!TRIOS.includes(cfg.trio)) cfg.trio = 'odd';
+  if (!TRIOS.includes(cfg.trio)) cfg.trio = 'first';
   const pids = players.map((p) => p.id);
   return {
     cfg,
