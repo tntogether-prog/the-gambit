@@ -1307,6 +1307,8 @@ body.host .tt-reveal .ln-bars:not(.small) .ln-barbox { height: 15em; }
    "4명 이상 떨어집니다", "패자부활전을 뺐습니다" 같은 알림과 막힌 까닭이 나오는 자리라 숨기지 않는다. 버튼은 다음 줄로 내려
    안내가 줄바꿈되며 넓게 쓴다(GPT 재검수 G-1214-132038 1번). 결과 스코어카드는 그대로. */
 @media (max-width: 760px) { body.host .pl .sc-foot .hint { display: block; flex: 1 1 100%; } }
+/* 저장을 기다리는 중이거나 공용 화면이 멈췄을 때: 위쪽 설정을 흐리게 하고 누를 수 없게(GPT 검수 G-1214-140429 A·B) */
+.pl.busy .pl-set { opacity: .45; pointer-events: none; }
 .pl-row.ents { flex-wrap: nowrap; align-items: flex-start; }
 .pl-ent { display: inline-flex; flex-direction: column; align-items: stretch; gap: .2em; background: var(--panel2); border: 1px solid var(--line); border-radius: var(--r); padding: .12em .3em .25em; }
 .pl-ent-n { display: flex; align-items: center; gap: .15em; }

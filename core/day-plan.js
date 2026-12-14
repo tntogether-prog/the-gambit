@@ -179,6 +179,9 @@ export function shapeError(plan, { full = false } = {}) {
   // 바꾸는 바람에 ['prison']이 'prison'으로 통과하거나 toString을 바꾼 객체에서 예외가 났다(GPT 2차 검수 2번).
   if (picked != null) {
     if (!Array.isArray(picked)) return '라운드 종류는 감옥동 또는 데스매치입니다.';
+    // 라운드 수보다 긴 목록은 받지 않는다(GPT 검수 G-1214-140429 C: 저장한 틀에 쓸모없는 긴 목록이 통째로 남고, 나중에 라운드를
+    // 늘리면 지워졌던 칸의 종류가 되살아났다). 짧은 목록은 괜찮다(5라운드에서 고른 뒤 6라운드로 늘리면 길이 5). 순회 전에 본다.
+    if (Number.isInteger(R) && picked.length > R) return '라운드 종류가 라운드 수보다 많습니다.';
     for (let i = 0; i < picked.length; i++) {
       const k = picked[i];
       if (k != null && !isKind(k)) return '라운드 종류는 감옥동 또는 데스매치입니다.';
@@ -257,13 +260,15 @@ export function bestDrops(n, R, revive = null) {
  */
 export function defaultPlan(n, R = null, revive = null, picked = null, final = 'one', fixedR = false) {
   if (R == null && Number.isInteger(n)) R = recommendedRounds(n, revive && Number.isInteger(revive.count) ? revive : null);
+  // 라운드를 줄일 때 앞의 틀이 고른 종류 목록은 새 라운드 수만큼만 쓴다. 모양 검사(라운드 수보다 긴 목록은 거절)보다 먼저 자른다.
+  if (Array.isArray(picked) && Number.isInteger(R)) picked = picked.slice(0, R);
   const bad = shapeError({ n, R, revive, picked, final });
   if (bad) return { n, R, revive, ok: false, reason: bad };
   const ks = bestDrops(n, R, revive);
   if (!ks) return { n, R, revive, ok: false, reason: `${n}명 ${R}라운드${revive ? `, ${revive.after}·${revive.after + 1} 사이 ${revive.count}명 부활` : ''}로는 틀을 만들 수 없습니다.` };
   const entries = [n];
   for (let i = 0; i < R - 1; i++) entries.push(entries[i] - ks[i] + (revive && revive.after === i + 1 ? revive.count : 0));
-  return check({ n, R, entries, revive, picked: picked ? picked.slice(0, R) : null, final, fixedR });
+  return check({ n, R, entries, revive, picked: picked || null, final, fixedR });
 }
 
 /** 기본 라운드 수: 한 라운드에 많아야 2명(SOFT_MAX_DROP)이 떨어지는 가장 적은 라운드 수 */
