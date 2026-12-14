@@ -125,3 +125,67 @@ test('오늘 게임 짜기(GPT C): 라운드 수보다 긴 종류 목록은 저�
   assert.equal(w.cmd('plan.save', { plan: { ...savedOf(p), picked: [null, 'prison'] } }).ok, true);
   assert.deepEqual(w.s.plan.picked, [null, 'prison']);
 });
+
+// ----- GPT 검수 G-1214-144730 2: 서버가 받은 뒤, 답이 오기 전에 공용 화면이 멈추는 경우 -----
+// 공용 화면의 판단(ui/plan-save.js planSaveState)을 엔진 그대로 시험한다. 화면 문구는 PLAN_SAVE_TEXT 한곳에 있다.
+import { planSaveState } from '../ui/plan-save.js';
+
+/** 서버 기록에는 들어갔는데 답(savedN)은 아직인 순간까지 1ms씩 시계를 민다. 그런 순간이 없으면 false. */
+async function untilServerHasButNoAnswer(w, n, need) {
+  for (let t = 0; t < 2000; t++) {
+    const sp = serverPlan(w);
+    if (sp && sp.n === n && w.engine.savedN < need) return true;
+    if (w.engine.savedN >= need) return false;
+    await w.sim.advance(1);
+  }
+  return false;
+}
+
+test('오늘 게임 짜기(GPT 2차 2): 사용 기간 끝으로 멈춰도, 저장이 든 기록이 이미 갔으면 "확인 못 함" → 늦은 성공 답에 "저장됨"', async () => {
+  const w = await open(77);
+  assert.equal(w.cmd('plan.save', { plan: defaultPlan(17) }).ok, true);
+  await w.idle(2000);
+  const need = w.engine.nextCommitNo();
+  assert.equal(w.cmd('plan.save', { plan: defaultPlan(18) }).ok, true);
+  const save = { need };
+  assert.equal(planSaveState(save, w.engine), 'wait');
+  assert.ok(await untilServerHasButNoAnswer(w, 18, need), '서버에 18명이 들어갔는데 답이 오기 전인 순간');
+  assert.ok(w.engine.sendingCommitNo() >= need);
+  w.engine.halt('grant');                                         // 이 순간 사용 기간이 끝남
+  assert.equal(planSaveState(save, w.engine), 'unsure', '예전: 여기서 "저장하지 못했습니다"로 단정');
+  await w.idle(2000);                                             // 늦게 성공 답이 온다
+  assert.ok(w.engine.savedN >= need);
+  assert.equal(planSaveState(save, w.engine), 'saved', '늦은 성공 답 뒤에는 저장됨으로 바로잡는다');
+  assert.equal(serverPlan(w).n, 18);
+});
+
+test('오늘 게임 짜기(GPT 2차 2): 다른 창에 넘어가도 같은 판단(이미 간 기록은 답을 기다림)', async () => {
+  const w = await open(78);
+  const need = w.engine.nextCommitNo();
+  assert.equal(w.cmd('plan.save', { plan: defaultPlan(15) }).ok, true);
+  assert.ok(await untilServerHasButNoAnswer(w, 15, need));
+  w.engine.giveUp();
+  assert.equal(planSaveState({ need }, w.engine), 'unsure');
+  await w.idle(2000);
+  assert.equal(planSaveState({ need }, w.engine), 'saved');
+});
+
+test('오늘 게임 짜기(GPT 2차 2): 멈춘 순간 저장이 든 기록을 아직 보내지 못했으면 "저장하지 못함"이고 서버에도 없다', async () => {
+  const w = await open(79);
+  assert.equal(w.cmd('plan.save', { plan: defaultPlan(12) }).ok, true);
+  await w.idle(2000);
+  // 앞 기록(13명)이 가는 중일 때 14명을 저장 → 14명은 다음 기록을 기다리는 사이 멈춤
+  const need13 = w.engine.nextCommitNo();
+  assert.equal(w.cmd('plan.save', { plan: defaultPlan(13) }).ok, true);
+  const need14 = w.engine.nextCommitNo();
+  assert.equal(w.cmd('plan.save', { plan: defaultPlan(14) }).ok, true);
+  assert.ok(need14 > need13, '둘째는 뒤 기록을 기다린다');
+  assert.ok(w.engine.sendingCommitNo() >= need13 && w.engine.sendingCommitNo() < need14);
+  w.engine.halt('grant');
+  assert.equal(planSaveState({ need: need14 }, w.engine), 'failed');
+  assert.equal(planSaveState({ need: need13 }, w.engine), 'unsure');
+  await w.idle(3000);
+  assert.equal(planSaveState({ need: need13 }, w.engine), 'saved');
+  assert.equal(planSaveState({ need: need14 }, w.engine), 'failed', '멈춘 공용 화면은 더 보내지 않는다');
+  assert.equal(serverPlan(w).n, 13);
+});
