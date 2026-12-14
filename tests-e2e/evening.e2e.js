@@ -1704,7 +1704,9 @@ if (N >= 8) {
       if (dots >= 0 && same) { assert.equal(dots, st.n, '점 개수가 낸 사람 수와 같아야 한다'); seenTt.dots++; }
     }
     if (!seenTt.reload && st.phase === 'pick' && st.picked.length) {         // 낸 폰을 새로고침: 낸 숫자가 다시 보이고 숫자판은 없다
-      const p = phones.find((x) => st.picked.includes(x.uid) && x.i !== 0 && x.i !== N - 1);
+      // 공용 화면에서 뺀 사람(out)은 고르지 않는다: 빼기 전에 숫자를 냈으면 picked에 남아 있지만 폰에는 "이 게임에서 빠졌습니다"가 떠서
+      // 낸 숫자를 기다리다 30초 시간 초과가 났다(12-14 부활전 작업의 실행에서 한 번). 협력과 배신 쪽은 이미 같은 이유로 뺀다.
+      const p = phones.find((x) => st.picked.includes(x.uid) && x.i !== 0 && x.i !== N - 1 && x !== out);
       if (p) {
         const mine = await host.evaluate((uid) => window.__engine.s.game.st.picks[uid], p.uid);
         await reloadPhone(p);
