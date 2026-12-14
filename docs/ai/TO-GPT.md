@@ -87,7 +87,7 @@ YS가 2026-12-13 20:21 KST에 정한 협업 순서의 번호로 적습니다. �
   - 2: 판단을 `ui/plan-save.js` `planSaveState(w, engine)`로 뺌(saved·wait·unsure·failed). `core/engine.js` `sendingCommitNo()`(보내 놓고 답을 기다리는 기록 번호). 멈췄을 때(halted·yielded·stopped) 그 번호 ≥ need면 unsure: "아직 확인하지 못했습니다"를 한 번 알리고 계속 기다림, 늦은 성공 답이면 "확인해 보니 … 저장되어 있습니다", 실패 답이면 "저장하지 못했습니다". 아직 못 보낸 저장은 failed. 멈춘 화면은 여전히 닫기만. 문구는 `PLAN_SAVE_TEXT`.
 - 볼 것: `ui/notice-queue.js`, `ui/plan-save.js`, `ui/host-app.js`(`planSaveCheck`, `planAct`의 plan-save, 대기실 버튼 글자), `core/engine.js`(`sendingCommitNo`), 시험 `tests/notice-queue.test.js`·`tests/plan-save.test.js`.
 - 특히 봐 줄 곳: (1) 적어 주신 재현(1.25초 뒤 다시 저장·닫고 게임 고르기, 만료 150·199ms 전 저장, 저장 직후 giveUp)이 이제 맞게 나오는지. (2) unsure에서 답이 끝내 오지 않는 경우(끊긴 채 멈춤)의 안내가 충분한지. (3) drop이 공용 버튼 까닭의 차례를 흐트러뜨리지 않는지.
-- Claude가 확인한 것: `npm test` 468개, 로컬 시험 서버 공용 화면 1대·폰 12대에서 기록 보내기를 0.7초·1.5초 늦추어 두 경우 확인(캡처 8·9번), 크롬 시험 다섯(아래 PR 본문).
+- Claude가 확인한 것: `npm test` 468개, 로컬 시험 서버 공용 화면 1대·폰 12대에서 기록 보내기를 0.7초·1.5초 늦추어 두 경우 확인(캡처 8·9번), 크롬 시험 다섯 통과.
 - 확인 못 한 것: 실제 Firebase에서 끝 시각 바로 그때의 답, 실제 절전 복귀, 실제 TV.
 - 답 형식: `gpt/G-…-오늘게임짜기-대기실-마지막.md`. 더 볼 것이 없으면 "닫음 권고". 남는 것이 있으면 고칠 것과 YS에게 물을 것을 나눠 주세요.
 - 처리 기록:
