@@ -28,6 +28,16 @@ import * as colorLink from '../games/color-link.logic.js';
 import * as twoThirds from '../games/two-thirds.logic.js';   // 8명 이상이 함께 하는 새 게임(12월 13일)
 import * as loneNumber from '../games/lone-number.logic.js';   // 8명 이상이 함께 하는 새 게임 둘째(12월 13일)
 import * as trustPairs from '../games/trust-pairs.logic.js';   // 8명 이상이 함께 하는 새 게임 셋째(12월 13일)
+import * as splitSteal from '../games/split-steal.logic.js';   // 부활전 미니게임(12월 14일, 새 카테고리 kind 'revive')
 
-export const GAME_LIST = [squareCount, heavy13, blackWhite, gyeolHap, twelveJanggi, hexagon, blackWhite2, formulaSignal, timeAuction, russianRoulette, piggyBank, wallBaduk, gradation, indianPoker, nineMensMorris, hitStay, sniperHoldem, formulaTower, wallBaduk2, laserJanggi, doubleSidedPoker, monorail, pointOmok, cardJanggi, colorLink, twoThirds, loneNumber, trustPairs];
+export const GAME_LIST = [squareCount, heavy13, blackWhite, gyeolHap, twelveJanggi, hexagon, blackWhite2, formulaSignal, timeAuction, russianRoulette, piggyBank, wallBaduk, gradation, indianPoker, nineMensMorris, hitStay, sniperHoldem, formulaTower, wallBaduk2, laserJanggi, doubleSidedPoker, monorail, pointOmok, cardJanggi, colorLink, twoThirds, loneNumber, trustPairs, splitSteal];
 export const GAMES = new Map(GAME_LIST.map((g) => [g.meta.id, g]));
+
+/**
+ * 읽는 규칙 문구(공용 화면이 소리 내어 읽고, 규칙 안내와 폰의 게임 설명에 보이는 줄들).
+ * 보통은 meta.rules 그대로다. 인원이나 설정에 따라 문구가 달라지는 게임(meta.rulesFor, 예: 나눌까 가질까는 2명판·3명판 규칙이 다르다)은
+ * 이번 참가 인원 n과 그 게임의 설정 cfg(config.js games)로 만든다. n을 모르면(0 등) meta.rules.
+ */
+export function rulesOf(meta, n, cfg) {
+  return meta.rulesFor && n ? meta.rulesFor(n, cfg || {}) : meta.rules;
+}

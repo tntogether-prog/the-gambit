@@ -3,7 +3,7 @@
 import { CONFIG } from '../config.js';
 import { connect } from '../core/transport.js';
 import { PlayerSession } from '../core/client.js';
-import { GAMES } from '../core/registry.js';
+import { GAMES, rulesOf } from '../core/registry.js';
 import { majorityOf } from '../core/util.js';
 import { normalizeCode } from '../core/util.js';
 import { morph, esc, attr, startTicker, keepAwake, browserSched, inAppBrowser, resultHtml, demoAlert, BUILD } from './dom.js';
@@ -138,7 +138,7 @@ function runHtml() {
   const meta = pub.game && (pub.phase === 'play' || pub.phase === 'result') ? GAMES.get(pub.game.id).meta : null;
   const gameBar = meta ? `<div class="gamebar"><b class="gname">${esc(meta.name)}</b><button class="btn small" data-act="sheet">게임 설명</button></div>` : '';
   const sheet = meta && ui.sheet ? `<div class="sheet" role="dialog" aria-label="${esc(meta.name)} 게임 설명"><div class="sheet-head"><b>${esc(meta.name)} 설명</b><button class="btn small" data-act="sheet-close">닫기</button></div>
-    ${rulesContent(meta)}<button class="btn primary wide" data-act="sheet-close">닫고 게임으로</button></div>` : '';
+    ${rulesContent(meta, pub.game.players.length)}<button class="btn primary wide" data-act="sheet-close">닫고 게임으로</button></div>` : '';
   return `${bar}${gameBar}${paused}<main class="phone phase-${pub.phase}">${phaseHtml(pub, priv, x, mine)}</main>${sheet}${toast}`;
 }
 
@@ -166,11 +166,13 @@ function saveZoom(z) { try { localStorage.setItem(ZOOM_KEY, String(z)); } catch 
  * 게임 설명: 요약, 규칙 목록, 예시(있는 게임만). 규칙 안내 화면과 게임 중의 "게임 설명"이 같이 쓴다.
  * 맨 아래 "자세한 규칙 보기"를 누르면 읽어 주지 않는 전체 규칙(meta.detail: 동점, 시간 초과, 한도 등)이 펼쳐진다.
  */
-function rulesContent(meta) {
-  const example = VIEWS[meta.id].rulesHtml ? VIEWS[meta.id].rulesHtml() : '';
+function rulesContent(meta, n) {
+  // n: 이번 참가 인원. 인원에 따라 규칙이 다른 게임(나눌까 가질까 등)은 그 인원의 문구와 예시를 보인다(core/registry.js rulesOf)
+  const gcfg = CONFIG.games[meta.id] || {};
+  const example = VIEWS[meta.id].rulesHtml ? VIEWS[meta.id].rulesHtml(n, gcfg) : '';
   const more = !(meta.detail && meta.detail.length) ? '' : `<div class="rule-more"><button class="btn small" data-act="more" aria-expanded="${ui.more ? 'true' : 'false'}">${ui.more ? '자세한 규칙 접기' : '자세한 규칙 보기 (동점, 시간 초과 등)'}</button>
     ${ui.more ? `<ol class="rule-list rule-detail">${meta.detail.map((r) => `<li>${esc(r)}</li>`).join('')}</ol>` : ''}</div>`;
-  return `<p>${esc(meta.summary)}</p><ol class="rule-list">${meta.rules.map((r) => `<li>${esc(r)}</li>`).join('')}</ol>${example}${more}`;
+  return `<p>${esc(meta.summary)}</p><ol class="rule-list">${rulesOf(meta, n, gcfg).map((r) => `<li>${esc(r)}</li>`).join('')}</ol>${example}${more}`;
 }
 
 /** 규칙 안내의 "준비됐어요" 줄. 이번 게임 참가자에게만 버튼이 있고, 관전하는 사람은 명수만 본다. */
@@ -211,7 +213,7 @@ function phaseHtml(pub, priv, x, mine) {
     const inGame = pub.setup.picked.includes(x.me);
     if (pub.phase !== 'rules') return `<div class="panel"><p class="big">${esc(meta.name)}</p><p>${esc(meta.summary)}</p><p class="tag ${inGame ? 'ok' : ''}">${inGame ? '이번 게임 참가자입니다' : '이번 게임은 관전합니다'}</p></div>`;
     return `<div class="panel"><p class="big">${esc(meta.name)}</p><p class="tag ${inGame ? 'ok' : ''}">${inGame ? '이번 게임 참가자입니다' : '이번 게임은 관전합니다'}</p>
-      ${rulesContent(meta)}</div>${readyBar(pub, x, inGame)}`;
+      ${rulesContent(meta, pub.setup.picked.length)}</div>${readyBar(pub, x, inGame)}`;
   }
   if (pub.phase === 'play' || pub.phase === 'result') {
     const game = pub.game;

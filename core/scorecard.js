@@ -51,7 +51,7 @@ export function cardOf(eve, roster, alive) {
     // n: 몇 번째 게임 뒤에 떨어졌나, by: 'game'(게임 결과) | 'host'(공용 화면에서 손으로). 같은 순위로 묶을지 가르는 데 쓴다(C3).
     out: Object.fromEntries(Object.entries(eve.out).map(([id, o]) => [id, { at: o.at, ...(o.n != null ? { n: o.n } : {}), ...(o.by ? { by: o.by } : {}) }])),
     log: eve.log.map((e) => (e.k === 'game'
-      ? { k: 'game', n: e.n, id: e.id, name: e.name, at: e.at, players: e.players, ranks: e.ranks.map((r) => ({ r: r.r, ids: r.ids })), out: e.out, ...(e.alive != null ? { alive: e.alive } : {}) }
+      ? { k: 'game', n: e.n, id: e.id, name: e.name, at: e.at, players: e.players, ranks: e.ranks.map((r) => ({ r: r.r, ids: r.ids })), out: e.out, ...(e.alive != null ? { alive: e.alive } : {}), ...(Array.isArray(e.rv) ? { rv: e.rv } : {}) }   // rv: 부활전 게임이 되살린 사람
       : { k: e.k, uid: e.uid, at: e.at })),
   };
 }
@@ -86,7 +86,9 @@ const rankedOf = (g) => g.ranks.filter((x) => x.r != null);
  * 돌려주는 것
  *   rounds: [{ no, final, alive, left, main, side: [게임], manual: [{ k: 'out'|'in', uid }], manualOut: [uid] }]
  *           manualOut: 그 라운드에서 손으로 탈락시키고 라운드가 끝날 때까지 되살리지 않은 사람(C5).
- *           게임마다 role('main' | 'prison' | 'death' | 'final')이 붙는다.
+ *           게임마다 role('main' | 'prison' | 'death' | 'final' | 'revive')이 붙는다.
+ *           'revive'(부활전, 예: 나눌까 가질까)는 게임 기록 줄에 rv(되살린 사람)가 있는 게임이다. 지금 라운드의 곁 게임(side)으로 붙고,
+ *           되살린 사람만큼 살아 있는 사람 수가 늘어난다(core/engine.js recordResult, QUESTIONS 56-바).
  *   people: 사람마다 쌓은 숫자(최종 순위 순). place가 없으면(내보낸 사람) 맨 뒤.
  *   awards: 특별상 [{ key, title, what, text, ids }]
  *   champ: 우승자 uid(한 명이 남았을 때만), finalNo: 우승을 정한 결승의 라운드 번호(없으면 null), games: 게임 수, minutes: 탈락 기록을 켠 때부터 마지막 게임까지 분
@@ -113,6 +115,16 @@ export function computeScorecard(card) {
       // 게임 기록의 alive가 센 값과 다르면 그 사이에 명단에서 내보내거나 새로 들어온 사람이 있었다(탈락 기록에는 없음).
       // 앞 라운드의 "남은 사람"도 그 값으로 맞춘다(C2). 이 게임이 새 라운드를 열면 앞 라운드가, 아니면 지금 라운드가 맞춰진다.
       if (e.alive != null) { count = e.alive; if (cur) cur.left = count; }
+      // 부활전: 탈락한 사람끼리 하는 게임이라 인원으로 역할을 짐작하면 안 된다(2명이면 결승으로 잘못 읽힌다). 라운드를 새로 열지 않고
+      // 지금 라운드에 붙인다(첫 게임이 부활전이면 메인 칸이 빈 라운드를 연다). 되살린 사람만큼 사람 수를 늘린다.
+      if (Array.isArray(e.rv)) {
+        const g = { ...e, role: 'revive' };
+        if (!cur || cur.final) { openRound(false); if (rounds.length === 1) cur.manual.push(...before); }
+        cur.side.push(g);
+        count += e.rv.length - e.out.length;
+        cur.left = count;
+        continue;
+      }
       const role = count === 2 && e.players.length === 2 ? 'final'
         : e.players.length >= count ? 'main'
           : e.players.length === 2 ? 'death' : 'prison';
@@ -170,6 +182,8 @@ export function computeScorecard(card) {
   const normal = rounds.filter((r) => !r.final);
   for (const r of rounds) {
     for (const g of [r.main, ...r.side].filter(Boolean)) {
+      // 부활전은 나간 게임 수(철인)만 센다. 부활한 사람의 "1위"는 이긴 게임이 아니므로 1위·2위·결투·턱걸이·탈옥에 넣지 않는다.
+      if (g.role === 'revive') { for (const id of g.players) if (st[id]) st[id].played++; continue; }
       const ranked = rankedOf(g);
       const many = g.players.length >= 3;
       for (const id of g.players) if (st[id]) st[id].played++;
