@@ -19,7 +19,7 @@ import { planSaveState, PLAN_SAVE_TEXT } from './plan-save.js';
 import { defaultPlan, check as checkPlan, savedOf as planSaved, setRounds, setRevive, adjustEntry, setKind, setPlayers, setFinal, MIN_PLAYERS, MAX_PLAYERS } from '../core/day-plan.js';
 
 const app = document.getElementById('app');
-const ui = { stage: 'boot', error: null, online: {}, confirm: null, toast: null, awake: false, saved: null, grant: null, openLog: null, card: null, cardSeen: null, plan: null, planSave: null };
+const ui = { stage: 'boot', error: null, online: {}, confirm: null, toast: null, awake: false, saved: null, grant: null, openLog: null, card: null, cardSeen: null, plan: null, planSave: null, planRot: false };
 // plan: 오늘 게임 짜기 화면을 열어 두었으면 { plan: 바꾸는 중인 틀, msg: 막힌 까닭, note: 함께 바뀐 것 }, 아니면 null(아래 planScreen).
 // planSave: 저장을 보내고 서버가 받아 주기를 기다리는 중이면 { need: 그 저장이 들어 있는 첫 기록 번호, unsure: 멈춘 뒤 답을 기다리는 중이라 알렸으면 true }, 아니면 null(planSaveCheck).
 //   화면을 닫아도 남아, 서버가 받으면 "저장했습니다", 공용 화면이 멈추면 "저장하지 못했습니다"를 띄운다.
@@ -408,8 +408,9 @@ function planScreen(pub) {
     : engine.lastCommitError || !engine.connected ? '서버에 닿지 않아 다시 보내는 중입니다. 연결되면 저절로 저장되고, 닫아도 저장은 이어집니다.'
     : '저장하는 중입니다…';
   // 공용 화면은 시계 때문에 자주 다시 그린다. 버튼마다 "눌러도 되는지" 계산을 하므로 틀이나 안내가 바뀔 때만 다시 만든다(ui.plan은 조작마다 새 객체).
-  const extra = `${locked}|${saving}`;
-  if (planMemo.key !== ui.plan || planMemo.extra !== extra) planMemo = { key: ui.plan, extra, html: planHtml(ui.plan.plan, { msg: ui.plan.msg, note: ui.plan.note, actions: true, saving, locked }) };
+  const extra = `${locked}|${saving}|${ui.planRot}`;
+  // planRot: 폰 세로 화면의 "가로로 보기"(YS 12-14 18:11). 보기만 바꾸므로 저장·멈춤과 상관없이 누를 수 있다.
+  if (planMemo.key !== ui.plan || planMemo.extra !== extra) planMemo = { key: ui.plan, extra, html: planHtml(ui.plan.plan, { msg: ui.plan.msg, note: ui.plan.note, actions: true, saving, locked, rotated: ui.planRot }) };
   return planMemo.html;
 }
 
@@ -507,6 +508,7 @@ function planAct(b) {
   if (act === 'plan-open') { if (engine.pub && engine.pub.phase === 'lobby') openPlan(engine.pub); return; }
   if (!ui.plan) return;
   if (act === 'plan-close') { ui.plan = null; return; }                    // 저장을 기다리는 중이면 저장은 이어진다(ui.planSave)
+  if (act === 'plan-rotate') { ui.planRot = !ui.planRot; return; }        // 보기만 돌린다(틀은 그대로). 저장 중·멈춤에도 된다
   if (ui.planSave || planLocked()) return;                                // 저장을 기다리는 중이거나 멈췄으면 닫기만 받는다
   if (act === 'plan-save') {
     // "저장했습니다"는 서버가 받아 준 뒤에 띄운다(planSaveCheck). 그래서 이 저장이 들어갈 기록 번호를 명령 전에 적어 둔다.

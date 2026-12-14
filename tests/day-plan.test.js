@@ -6,43 +6,58 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultPlan, drops, check, adjustEntry, canAdjust, setRounds, canSetRounds, setRevive, canSetRevive, setKind, canToggleKind, roundRange, reviveSpots, bestDrops, shapeError, split, roundOk, recommendedRounds, setPlayers, canSetPlayers, setFinal, timeOf, PRISON_MIN, PRISON_MAX, REVIVE_MAX } from '../core/day-plan.js';
 
-test('오늘 게임 틀: 17명 기본은 8라운드, 라운드마다 많아야 2명(17 → 15 → 13 → 11 → 9 → 7 → 5 → 3 → 결승 2)', () => {
+// 아래 시험 여럿은 "17명 8라운드(17 → 15 → 13 → 11 → 9 → 7 → 5 → 3)" 틀을 바탕으로 짠 것이다. 12-14 18:11 YS 말씀으로 17명의
+// 추천 라운드 수가 7로 바뀌었으므로(recommendedRounds), 그 시험들은 8라운드 틀을 직접 만들어 쓴다(fixedR은 거짓 그대로).
+const P17 = () => defaultPlan(17, 8);
+
+test('오늘 게임 틀: 17명 기본은 7라운드, 10명까지 3명씩 빨리 줄이고 그 뒤는 2명씩(17 → 14 → 12 → 10 → 8 → 6 → 4 → 결승 2)', () => {
+  // 12-14 18:11 KST YS: "5명에서 10명이 시작할 때의 시나리오를 잘 만들어 놓자. 20명이 시작해도 3라운드쯤 해서 10명 정도로 줄이면."
+  // (전에는 인원과 상관없이 2명씩이라 17명 8라운드였다)
   const p = defaultPlan(17);
   assert.equal(p.ok, true);
-  assert.equal(p.R, 8);
-  assert.deepEqual(p.entries, [17, 15, 13, 11, 9, 7, 5, 3]);
-  assert.deepEqual(drops(p), [2, 2, 2, 2, 2, 2, 2, 1]);
-  // 기본은 1라운드 감옥동부터 번갈아. 감옥동: 메인 매치 탈락 없이 6명(17의 3분의 1)이 가서 2명 탈락
-  assert.deepEqual(p.kinds, ['prison', 'death', 'prison', 'death', 'prison', 'death', 'prison', 'death']);
-  assert.deepEqual(p.rounds[0], { no: 1, x: 17, k: 2, kind: 'prison', d: 0, m: 6, e: 2 });
+  assert.equal(p.R, 7);
+  assert.deepEqual(p.entries, [17, 14, 12, 10, 8, 6, 4]);
+  assert.deepEqual(drops(p), [3, 2, 2, 2, 2, 2, 2]);
+  // 기본은 1라운드 감옥동부터 번갈아. 3명 떨어지는 감옥동 라운드: 메인 매치 꼴찌 1명 + 감옥동 6명 중 2명(12:42 "3명이면 메인 1+탈락 매치 2")
+  assert.deepEqual(p.kinds, ['prison', 'death', 'prison', 'death', 'prison', 'death', 'prison']);
+  assert.deepEqual(p.rounds[0], { no: 1, x: 17, k: 3, kind: 'prison', d: 1, m: 6, e: 2 });
   // 데스매치: 꼴찌 1명 바로 탈락 + 그 위 2명 1:1에서 1명
-  assert.deepEqual(p.rounds[1], { no: 2, x: 15, k: 2, kind: 'death', d: 1, m: 2, e: 1 });
-  // 마지막 3명 → 결승 2명(준결승): 1등 결승 직행, 2·3등 1:1(바로 탈락 없음)
-  assert.deepEqual(p.rounds[7], { no: 8, x: 3, k: 1, kind: 'death', d: 0, m: 2, e: 1, semi: true });
+  assert.deepEqual(p.rounds[1], { no: 2, x: 14, k: 2, kind: 'death', d: 1, m: 2, e: 1 });
+  // 마지막 4명 → 결승 2명(준결승): 1등 결승 직행, 나머지 3명은 감옥동에서 1명만 살아 결승(바로 탈락 없음)
+  assert.deepEqual(p.rounds[6], { no: 7, x: 4, k: 2, kind: 'prison', d: 0, m: 3, e: 2, semi: true });
   assert.ok(p.time[0] < p.time[1] && p.time[1] < p.time[2]);
+  // 10명 뒤로는 10명으로 시작한 하루와 같은 모양이다
+  assert.deepEqual(p.entries.slice(3), defaultPlan(10).entries);
 });
 
-test('오늘 게임 틀: 5~20명 모두 기본 틀이 말이 되고, 떨어진 사람 합이 참가 − 2, 한 라운드에 많아야 2명', () => {
+test('오늘 게임 틀: 5~20명 모두 기본 틀이 말이 되고, 떨어진 사람 합이 참가 − 2, 10명 넘는 동안만 3명까지', () => {
   for (let n = 5; n <= 20; n++) {
     const p = defaultPlan(n);
     assert.equal(p.ok, true, `${n}명`);
     assert.equal(p.R, recommendedRounds(n));
     const ks = drops(p);
     assert.equal(ks.reduce((a, b) => a + b, 0), n - 2, `${n}명 합`);
-    assert.ok(ks.every((k) => k >= 1 && k <= 2), `${n}명 ${ks}`);
+    // 한 라운드에 1~3명(12:42 권장 범위, 노란 알림 없음). 3명은 그 라운드에 들어가는 인원이 10명보다 많을 때만
+    assert.ok(ks.every((k) => k >= 1 && k <= 3), `${n}명 ${ks}`);
+    ks.forEach((k, i) => { if (k === 3) assert.ok(p.entries[i] > 10, `${n}명 ${i + 1}라운드 ${p.entries[i]}명인데 3명`); });
+    if (n <= 10) assert.ok(ks.every((k) => k <= 2), `${n}명 ${ks}`);
+    // 10명이 넘게 시작하면 전보다(2명씩) 라운드가 적거나 같다
+    assert.ok(p.R <= Math.ceil((n - 2) / 2), `${n}명 ${p.R}라운드`);
     // 처음에 조금 많이, 갈수록 조금씩(늘지 않는다)
     for (let i = 1; i < ks.length; i++) assert.ok(ks[i] <= ks[i - 1], `${n}명 ${ks}`);
     // 감옥동과 데스매치가 둘 다 나온다(YS: 거의 다 데스매치면 감옥동을 버린 것 같다)
     assert.ok(p.kinds.includes('prison') && p.kinds.includes('death'), `${n}명 ${p.kinds}`);
-    // 감옥동은 3~7명, 1명 이상 살아 돌아오고, 메인 매치에서 아무도 안 떨어진다
+    // 감옥동은 3~7명, 1명 이상 살아 돌아온다. 감옥동에서 떨어지는 2명 말고 더 떨어지면 메인 매치 꼴찌(바로 탈락)로
     for (const r of p.rounds.filter((q) => q.kind === 'prison')) {
-      assert.ok(r.m >= PRISON_MIN && r.m <= PRISON_MAX && r.m - r.e >= 1 && r.d === 0 && r.x - r.m >= 1, `${n}명 ${JSON.stringify(r)}`);
+      assert.ok(r.m >= PRISON_MIN && r.m <= PRISON_MAX && r.m - r.e >= 1 && r.d === r.k - r.e && r.x - r.m >= 1, `${n}명 ${JSON.stringify(r)}`);
     }
   }
+  // 20명은 8라운드(전에는 9): 20 → 17 → 14 → 12 → 10 → 8 → 6 → 4 → 결승 2
+  assert.deepEqual(defaultPlan(20).entries, [20, 17, 14, 12, 10, 8, 6, 4]);
 });
 
 test('오늘 게임 틀: 라운드마다 감옥동/데스매치를 바꿀 수 있고, 안 되는 인원이면 막는다', () => {
-  const p = defaultPlan(17);
+  const p = P17();
   const q = setKind(p, 2, 'prison');                    // 2라운드 15명: 데스매치 → 감옥동(5명 중 2명)
   assert.equal(q.ok, true);
   assert.equal(q.kinds[1], 'prison');
@@ -65,7 +80,7 @@ test('오늘 게임 틀: 라운드마다 감옥동/데스매치를 바꿀 수 �
 });
 
 test('오늘 게임 틀: 패자부활전은 라운드 사이 한 번, 돌아오는 만큼 더 떨어뜨리고 부활전에는 그때까지 떨어진 사람이 모두 나온다', () => {
-  const p = setRevive(defaultPlan(17), { after: 5, count: 2 });
+  const p = setRevive(P17(), { after: 5, count: 2 });
   assert.equal(p.ok, true);
   const ks = drops(p);
   assert.equal(ks.reduce((a, b) => a + b, 0), 17 - 2 + 2);
@@ -81,7 +96,7 @@ test('오늘 게임 틀: 패자부활전은 라운드 사이 한 번, 돌아오�
 });
 
 test('오늘 게임 틀: 라운드 수를 바꾸면 기본 틀로 다시 나누고, 범위 밖은 말이 안 된다', () => {
-  const p = defaultPlan(17);
+  const p = P17();
   const [least, most] = roundRange(17);
   assert.equal(most, 15, '1명씩 떨어지면 15라운드');
   assert.ok(least < 8);
@@ -99,7 +114,7 @@ test('오늘 게임 틀: 라운드 수를 바꾸면 기본 틀로 다시 나누�
 });
 
 test('오늘 게임 틀: 라운드별 입장 인원 ±는 앞뒤 라운드의 떨어지는 수를 함께 바꾸고, 말이 안 되면 막는다', () => {
-  const p = defaultPlan(17);
+  const p = P17();
   const up = adjustEntry(p, 3, 1);                       // 3라운드 13 → 14: 2라운드는 1명, 3라운드는 3명이 떨어짐
   assert.equal(up.ok, true);
   assert.deepEqual(up.entries, [17, 15, 14, 11, 9, 7, 5, 3]);
@@ -157,7 +172,7 @@ test('오늘 게임 틀(GPT 1번): 부활전을 빼서 라운드가 너무 많�
   assert.deepEqual(q.entries, [5, 4, 3]);
   assert.match(q.notice, /3라운드로 줄였습니다/);
   // 부활 인원을 줄일 때도 같다: 17명 3명 부활로 18라운드 → 1명이면 많아야 16라운드
-  let r = setRevive(defaultPlan(17), { after: 4, count: 3 });
+  let r = setRevive(P17(), { after: 4, count: 3 });
   for (let i = 0; i < 10; i++) r = setRounds(r, r.R + 1);
   assert.equal(r.R, 18);
   const s = setRevive(r, { ...r.revive, count: 1 });
@@ -180,20 +195,20 @@ test('오늘 게임 틀(GPT 2번): 부활전 자리는 화면과 계산이 같�
   assert.deepEqual(reviveSpots(10), [5, 9]);
   assert.equal(reviveSpots(1), null);
   // 17명 8라운드 4·5 사이 1명 → 10라운드: 4·5 사이는 범위 밖이라 5·6 사이로
-  const p = setRounds(setRevive(defaultPlan(17), { after: 4, count: 1 }), 10);
+  const p = setRounds(setRevive(P17(), { after: 4, count: 1 }), 10);
   assert.equal(p.ok, true);
   assert.equal(p.revive.after, 5);
   assert.match(p.notice, /5·6 사이로 옮겼습니다/);
   // 범위 밖 자리는 계산에서도 막는다
   assert.equal(check({ ...p, revive: { after: 4, count: 1 } }).ok, false);
-  const no = setRevive(defaultPlan(17), { after: 2, count: 1 });
+  const no = setRevive(P17(), { after: 2, count: 1 });
   assert.ok(no.blocked);
   assert.equal(no.revive, null);
 });
 
 test('오늘 게임 틀(GPT 3번): 고르게 나눈 안이 안 되면 다른 안을 찾고, 정말 길이 없을 때만 막는다', () => {
   // 17명 9라운드, 8·9 사이 2명 부활: 고르게 나누면 끝이 5·3·3이 되어 8라운드에서 3명 중 2명 → 2·2·2·2·2·2·2·1·2로
-  const p = setRevive(setRounds(defaultPlan(17), 9), { after: 8, count: 2 });
+  const p = setRevive(setRounds(P17(), 9), { after: 8, count: 2 });
   assert.equal(p.ok, true);
   assert.ok(!p.blocked);
   assert.deepEqual(drops(p), [2, 2, 2, 2, 2, 2, 2, 1, 2]);
@@ -207,8 +222,8 @@ test('오늘 게임 틀(GPT 3번): 고르게 나눈 안이 안 되면 다른 안
   assert.equal(canSetRevive(defaultPlan(5), { after: 1, count: 3 }), false);
   assert.equal(canSetRevive(defaultPlan(5), { after: 1, count: 1 }), true);
   // 라운드 ±는 실제 다음 틀이 되는지로 판단
-  assert.equal(canSetRounds(defaultPlan(17), 16), false);
-  assert.equal(canSetRounds(defaultPlan(17), 15), true);
+  assert.equal(canSetRounds(P17(), 16), false);
+  assert.equal(canSetRounds(P17(), 15), true);
 });
 
 test('오늘 게임 틀(GPT 4번): 모양이 틀린 값은 check와 defaultPlan에서 막는다', () => {
@@ -305,7 +320,7 @@ test('오늘 게임 틀(GPT 2차 1번): 앞 조작의 알림·막힌 까닭이 �
   assert.equal(p.notice, undefined);
   assert.equal(p.blocked, undefined);
   // 막힌 결과를 다시 넣어도 되돌리기 버튼은 살아 있다(예전에는 blocked가 남아 canAdjust가 모두 거짓)
-  let q = adjustEntry(defaultPlan(17), 2, 1);
+  let q = adjustEntry(P17(), 2, 1);
   const stuck = adjustEntry(q, 2, 1);
   assert.ok(stuck.blocked);
   assert.equal(canAdjust(stuck, 2, -1), true);
@@ -313,7 +328,7 @@ test('오늘 게임 틀(GPT 2차 1번): 앞 조작의 알림·막힌 까닭이 �
   assert.equal(back.blocked, undefined);
   assert.equal(back.entries[1], 15);
   // 막히면 이번 까닭 하나만(앞의 알림은 없음)
-  const moved = setRounds(setRevive(defaultPlan(17), { after: 4, count: 1 }), 10);
+  const moved = setRounds(setRevive(P17(), { after: 4, count: 1 }), 10);
   assert.ok(moved.notice);
   const blockedAfterMove = setKind(moved, 1, 'nope');
   assert.ok(blockedAfterMove.blocked);
@@ -351,20 +366,20 @@ test('오늘 게임 틀(GPT 2차 2번): 빠지거나 망가진 값은 예외 없
 
 test('오늘 게임 틀(12-14 12:42 YS): 총 인원은 화면에서 바꾼다(라운드 수·부활전·결승 방식 처리)', () => {
   // 손대지 않은 라운드 수는 새 인원의 기본값으로
-  const p = setPlayers(defaultPlan(17), 12);
+  const p = setPlayers(P17(), 12);
   assert.equal(p.ok, true);
   assert.deepEqual([p.n, p.R], [12, recommendedRounds(12)]);
   assert.equal(p.notice, undefined);
   // 직접 바꾼 라운드 수는 되는 데까지 그대로
-  const five = setPlayers(setRounds(defaultPlan(17), 5), 16);
+  const five = setPlayers(setRounds(P17(), 5), 16);
   assert.deepEqual([five.n, five.R], [16, 5]);
   // 직접 바꾼 라운드 수가 새 인원에서 안 되면 맞추고 알림
-  const tooMany = setPlayers(setRounds(defaultPlan(17), 15), 6);
+  const tooMany = setPlayers(setRounds(P17(), 15), 6);
   assert.equal(tooMany.ok, true);
   assert.ok(tooMany.R <= 4);
   assert.match(tooMany.notice, /라운드로 맞췄습니다/);
   // 부활전은 남기되 자리를 범위 안으로, 결승 방식은 그대로, 직접 고른 종류는 지움
-  const withRv = setFinal(setKind(setRevive(defaultPlan(17), { after: 6, count: 2 }), 2, 'prison'), 'bo3');
+  const withRv = setFinal(setKind(setRevive(P17(), { after: 6, count: 2 }), 2, 'prison'), 'bo3');
   const six = setPlayers(withRv, 6);
   assert.equal(six.ok, true);
   assert.ok(six.revive && six.revive.count === 2);
@@ -385,7 +400,7 @@ test('오늘 게임 틀(12-14 12:42 YS): 총 인원은 화면에서 바꾼다(�
 });
 
 test('오늘 게임 틀(12-14 12:42 YS): 결승은 갬빗 없이 단판 또는 3판 2선승, 준결승은 마지막 라운드', () => {
-  const one = defaultPlan(17);
+  const one = P17();
   assert.equal(one.final, 'one');
   const bo3 = setFinal(one, 'bo3');
   assert.equal(bo3.final, 'bo3');
@@ -427,11 +442,11 @@ test('오늘 게임 틀(12-14 12:42 YS): 결승은 갬빗 없이 단판 또는 3
 
 test('오늘 게임 틀(GPT 검수 G-1214-130447-3 1번): 17명 5·6라운드 준결승은 1등 직행, 나머지 모두 탈락 매치', () => {
   // GPT 재현: 17명 5라운드면 마지막 5명 중 5등이 바로 떨어지고 2~4등만 감옥동이었다. 이제 2~5등 4명이 감옥동에서 1명만 산다.
-  const five = setRounds(defaultPlan(17), 5);
+  const five = setRounds(P17(), 5);
   const last5 = five.rounds.at(-1);
   assert.deepEqual([last5.x, last5.kind, last5.d, last5.m, last5.e], [5, 'prison', 0, 4, 3]);
   // 6라운드면 마지막 4명 중 꼴찌가 바로 떨어지고 둘만 1:1이었다. 이제 2~4등 3명이 1:1을 이어서 1명만 산다
-  const six = setRounds(defaultPlan(17), 6);
+  const six = setRounds(P17(), 6);
   const last6 = six.rounds.at(-1);
   assert.deepEqual([last6.x, last6.kind, last6.d, last6.m, last6.e], [4, 'death', 0, 3, 2]);
   // 4명 준결승은 감옥동(3명 중 1명 생존)으로도 바꿀 수 있다
@@ -439,27 +454,28 @@ test('오늘 게임 틀(GPT 검수 G-1214-130447-3 1번): 17명 5·6라운드 �
   const p6 = setKind(six, 6, 'prison');
   assert.deepEqual([p6.rounds.at(-1).kind, p6.rounds.at(-1).m, p6.rounds.at(-1).e], ['prison', 3, 2]);
   // 3명 준결승(17명 기본 8라운드)은 1:1만 된다
-  assert.equal(canToggleKind(defaultPlan(17), 8), false);
+  assert.equal(canToggleKind(P17(), 8), false);
 });
 
 test('오늘 게임 틀(GPT 검수 G-1214-130447-3 2번): 직접 정한 라운드 수는 총 인원을 바꾸는 도중에도 남는다', () => {
-  // GPT 재현 1: 17명 → 라운드 8에서 7로 → 5·6 사이 2명 부활 → 16명 → 15명. 예전에는 15명에서 8라운드로 돌아갔다(알림 없음).
-  let p = setRounds(defaultPlan(17), 7);
+  // GPT 재현 1(17명 추천이 7라운드가 된 12-14 18:11 뒤로 숫자만 옮김): 17명 → 라운드를 추천 7에서 6으로 → 4·5 사이 2명 부활
+  // → 16명 → 15명. 예전에는 인원을 바꾸면 추천 라운드 수로 돌아갔다(알림 없음).
+  let p = setRounds(defaultPlan(17), 6);
   assert.equal(p.fixedR, true);
-  p = setRevive(p, { after: 5, count: 2 });
-  assert.deepEqual([p.R, p.fixedR], [7, true]);
+  p = setRevive(p, { after: 4, count: 2 });
+  assert.deepEqual([p.R, p.fixedR], [6, true]);
   p = setPlayers(p, 16);
-  assert.deepEqual([p.n, p.R, p.fixedR], [16, 7, true]);
+  assert.deepEqual([p.n, p.R, p.fixedR], [16, 6, true]);
   p = setPlayers(p, 15);
-  assert.deepEqual([p.n, p.R, p.fixedR], [15, 7, true]);
+  assert.deepEqual([p.n, p.R, p.fixedR], [15, 6, true]);
   assert.equal(p.notice, undefined);
-  // GPT 재현 2: 부활 없이 17명 7라운드 → 16 → 15 → 14. 예전에는 14명에서 6라운드로 바뀌었다.
-  let q = setRounds(defaultPlan(17), 7);
-  for (const n of [16, 15, 14]) { q = setPlayers(q, n); assert.deepEqual([q.n, q.R], [n, 7]); }
+  // GPT 재현 2: 부활 없이 17명 6라운드 → 16 → 15 → 14 → 13. 추천 수가 바뀌어도(16명 6, 13명 5) 직접 정한 6을 지킨다.
+  let q = setRounds(defaultPlan(17), 6);
+  for (const n of [16, 15, 14, 13]) { q = setPlayers(q, n); assert.deepEqual([q.n, q.R], [n, 6]); }
   // 거꾸로 올려도 그대로
-  for (const n of [15, 16, 17, 18]) { q = setPlayers(q, n); assert.deepEqual([q.n, q.R], [n, 7]); }
-  // 추천 라운드 수로 되돌리면 다시 추천을 따른다(17명 추천 8 → 12명이면 추천 5)
-  let r = setRounds(setRounds(defaultPlan(17), 7), 8);
+  for (const n of [15, 16, 17, 18]) { q = setPlayers(q, n); assert.deepEqual([q.n, q.R], [n, 6]); }
+  // 추천 라운드 수로 되돌리면 다시 추천을 따른다(17명 추천 7 → 12명이면 추천 5)
+  let r = setRounds(setRounds(defaultPlan(17), 6), 7);
   assert.equal(r.fixedR, false);
   r = setPlayers(r, 12);
   assert.deepEqual([r.R, r.fixedR], [recommendedRounds(12), false]);
@@ -468,15 +484,15 @@ test('오늘 게임 틀(GPT 검수 G-1214-130447-3 2번): 직접 정한 라운�
   assert.deepEqual([cut.R, cut.fixedR], [7, true]);
   assert.match(cut.notice, /9명이면 7라운드로 맞췄습니다/);
   // 손대지 않았으면 인원을 바꿀 때 추천 수를 따른다(알림 없음)
-  const auto = setPlayers(setPlayers(defaultPlan(17), 16), 15);
+  const auto = setPlayers(setPlayers(P17(), 16), 15);
   assert.deepEqual([auto.R, auto.fixedR, auto.notice], [recommendedRounds(15), false, undefined]);
   // 종류·입장 인원·결승 방식을 바꿔도 "직접 정함"은 그대로
-  let s = setRounds(defaultPlan(17), 6);
+  let s = setRounds(P17(), 6);
   s = setFinal(setKind(adjustEntry(s, 2, 1), 1, 'death'), 'bo3');
   assert.equal(s.fixedR, true);
   // 저장 값 모양: 참·거짓·없음만
-  assert.equal(check({ ...defaultPlan(17), fixedR: 'yes' }).ok, false);
-  assert.equal(check({ ...defaultPlan(17), fixedR: undefined }).fixedR, false);
+  assert.equal(check({ ...P17(), fixedR: 'yes' }).ok, false);
+  assert.equal(check({ ...P17(), fixedR: undefined }).fixedR, false);
 });
 
 
@@ -495,7 +511,7 @@ test('오늘 게임 틀(GPT 검수 G-1214-140429 C): 라운드 수보다 긴 종
     assert.ok(!back.picked || back.picked[4] == null, '줄였다 늘리면 지워진 칸의 종류가 되살아나지 않는다');
   }
   // 무작위 조작 뒤에도 늘 라운드 수 이하
-  let r = defaultPlan(17);
+  let r = P17();
   for (let i = 0; i < 300; i++) {
     const op = i % 3;
     r = op === 0 ? setRounds(r, r.R + (i % 7 < 3 ? 1 : -1)) : op === 1 ? setKind(r, 1 + (i % r.R), i % 2 ? 'prison' : 'death') : setPlayers(r, 5 + (i * 7) % 16);
