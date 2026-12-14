@@ -87,6 +87,8 @@ export function publicHtml(v, x) {
   } else {
     stage = `<div class="panel center tt-stage ss-stage"><p class="big">곧 이야기를 시작합니다</p><p class="hint">이야기 ${v.n >= 3 ? '1분 30초' : '1분'} · 고르기 20초</p></div>${peopleHtml(v, x)}`;
   }
+  // 공개 뒤에는 표를 빼고 사람 카드를 넓게(결과 화면에서는 이 화면이 절반 너비로 들어가 표까지 두면 글자가 세로로 쪼개졌다)
+  if (v.phase === 'over') return `${head}${stage}`;
   const count = v.phase === 'gap' ? countdown(v.until, v.countMs, x.now, '이야기 시작') : v.phase === 'open' ? countdown(v.until, v.countMs, x.now, '공개') : '';
   return `${head}<div class="g-cols"><div>${stage}</div><aside>${tableHtml(v)}</aside></div>${count}`;
 }

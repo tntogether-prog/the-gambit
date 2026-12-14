@@ -397,7 +397,8 @@ function rosterHtml(pub, { kick = false, pickable = null, revive = false } = {})
     const inner = `<i class="dot ${on ? 'on' : ''}" title="${on ? '접속 중' : '끊김'}"></i><span class="who">${esc(r.name)}</span>${r.ready && !r.out ? '<span class="tag ok">준비</span>' : ''}${r.out ? `<span class="tag bad">${esc(outLabel(eve.out[r.id]))}</span>` : ''}`;
     // 고를 수 없는 사람: 보통 게임은 탈락한 사람, 부활전은 살아 있는 사람(탈락 기록 중일 때만. 기록이 꺼져 있으면 모두 고를 수 있다)
     const off = revive ? !!eve && !r.out : r.out;
-    if (pickable) return `<li><button class="pick ${picked ? 'sel' : ''} ${off ? 'out' : ''}" ${off ? 'disabled' : ''} ${cmd('setup.toggle', { uid: r.id })}>${inner}</button></li>`;
+    // 부활전에서 못 고르는 살아 있는 사람은 줄을 긋지 않고 흐리게만(줄 그음은 "탈락"으로 읽힌다)
+    if (pickable) return `<li><button class="pick ${picked ? 'sel' : ''} ${off ? (revive ? 'idle' : 'out') : ''}" ${off ? 'disabled' : ''} ${cmd('setup.toggle', { uid: r.id })}>${inner}</button></li>`;
     const mark = !eve || !kick ? '' : r.out ? twoTap(`in:${r.id}`, 'eve.in', r.id, '되살리기', '되살릴까요?', '탈락을 되돌립니다') : twoTap(`out:${r.id}`, 'eve.out', r.id, '탈락', '탈락 처리?', '이 참가자를 탈락으로 표시합니다');
     return `<li class="${r.out ? 'out' : ''}">${inner}${mark}${kick ? twoTap(`kick:${r.id}`, 'kick', r.id, '×', '내보내기?', '내보내기') : ''}</li>`;
   };

@@ -74,6 +74,66 @@ async function snap(tag, name, { host, phones }, which = [0, 1]) {
 }
 
 const SCENES = {
+  // 나눌까 가질까(부활전): 6명 중 3명을 탈락시킨 뒤 → 게임 고르기(부활전 묶음, 탈락한 사람만 고르는 칸) → 규칙 안내 → 이야기(둘이 "다 얘기했어요")
+  //   → 몰래 고르기(한 명은 고르기만, 한 명은 확정) → 공개 → 결과 → 대기실(부활한 사람이 생존 칸으로). 폰 1·2·3이 탈락한 사람이다.
+  async 'split-steal'() {
+    const host = await (await browser.newContext({ viewport: { width: HW, height: HH }, deviceScaleFactor: 2 })).newPage();
+    watch(host, '공용');
+    await host.goto(`${base}/host.html?new=1`);
+    await host.waitForSelector('.code.xl');
+    const code = (await host.textContent('.code.xl')).trim();
+    const phones = [];
+    for (let i = 0; i < 6; i++) {
+      const vp = i === 0 ? { width: 390, height: 844 } : { width: 360, height: 640 };
+      const page = await (await browser.newContext({ viewport: vp, isMobile: true, hasTouch: true, deviceScaleFactor: 2 })).newPage();
+      watch(page, `폰${i + 1}`);
+      await page.goto(`${base}/play.html?room=${code}`);
+      await page.fill('input[name=name]', NAMES[i]);
+      await page.click('button:has-text("참가하기")');
+      await page.waitForSelector('text=대기실');
+      phones.push(page);
+    }
+    const room = { host, phones };
+    const tag = 'split-steal';
+    const uids = await Promise.all(phones.map((p) => p.evaluate(() => window.__session.uid)));
+    await host.evaluate((ids) => { const e = window.__engine; e.command('eve.start', {}); for (const uid of ids) e.command('eve.out', { uid }); }, uids.slice(0, 3));
+    await sleep(500);
+    await host.click('button:has-text("게임 고르기")');
+    await host.click('.game-card:has(h3:text-is("나눌까 가질까"))');
+    await sleep(300);
+    await host.evaluate(() => { const el = document.querySelector('.cards-head:has(+ .game-cards .game-card.sel)'); if (el) el.scrollIntoView(); });
+    await snap(tag, '0-setup', room, [0, 3]);
+    // 참가자 고르기 칸(탈락한 사람만 고를 수 있음)이 보이게 내려서 한 장 더
+    await host.evaluate(() => { const h = [...document.querySelectorAll('.setup h2')].find((e) => e.textContent.includes('참가자 고르기')); if (h) h.scrollIntoView(); });
+    await snap(tag, '0-setup-roster', room, []);
+    await host.click('button:has-text("규칙 안내로")');
+    await host.waitForSelector('.rule-list');
+    await snap(tag, '1-rules', room, [0]);
+    await host.click('button:has-text("지금 시작")');
+    await until(host, () => window.__engine.s.game && window.__engine.s.game.st.phase === 'talk');
+    await phones[1].click('button:has-text("다 얘기했어요")');
+    await phones[2].click('button:has-text("다 얘기했어요")');
+    await until(host, () => Object.keys(window.__engine.s.game.st.talked).length === 2);
+    await snap(tag, '2-talk', room, [0, 1]);
+    await phones[0].click('button:has-text("다 얘기했어요")');
+    await until(host, () => window.__engine.s.game.st.phase === 'pick');
+    await phones[1].click('.ss-choice:text-is("나눠 갖기")');
+    await phones[1].click('.ss-confirm');
+    await phones[0].click('.ss-choice:text-is("나만 갖기")');
+    await until(host, () => Object.keys(window.__engine.s.game.st.picks).length === 1);
+    await snap(tag, '3-pick', room, [0, 1]);
+    await phones[0].click('.ss-confirm');
+    await phones[2].click('.ss-choice:text-is("나눠 갖기")');
+    await phones[2].click('.ss-confirm');
+    await until(host, () => window.__engine.s.game.st.phase === 'open');
+    await snap(tag, '4-open', room, [0]);
+    await host.waitForSelector('.result');
+    await snap(tag, '5-result', room, [0, 1]);
+    await host.click('button:has-text("대기실로")');
+    await host.waitForFunction(() => window.__engine.s.phase === 'lobby');
+    await snap(tag, '6-lobby', room, [0]);
+  },
+
   async hexagon() {
     const room = await open('헥사곤', 2);
     const { host, phones } = room;

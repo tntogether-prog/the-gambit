@@ -1389,7 +1389,8 @@ body.host .tt-reveal .ln-bars:not(.small) .ln-barbox { height: 15em; }
 .ss-people { display: flex; flex-wrap: wrap; gap: .4em; margin-top: .6em; }
 .ss-people li { display: flex; align-items: center; gap: .4em; padding: .35em .7em; background: var(--panel); border-radius: .5em; font-size: 1.1em; }
 .ss-people li.me, .ss-reveal li.me .ss-name { color: var(--blue); font-weight: 700; }
-.ss-reveal { display: grid; grid-template-columns: repeat(auto-fit, minmax(9em, 1fr)); gap: .5em; width: 100%; }
+.ss-reveal { display: grid; grid-template-columns: repeat(auto-fit, minmax(7em, 1fr)); gap: .5em; width: 100%; }
+.final.g-split-steal .ss-why { font-size: 1.1em; }
 .ss-reveal li { display: flex; flex-direction: column; align-items: center; gap: .2em; padding: .6em .4em; border-radius: var(--r); background: var(--panel2); border: 2px solid var(--line); }
 .ss-reveal li.back { border-color: var(--mint); }
 .ss-reveal li.stay { opacity: .75; }
@@ -1411,6 +1412,7 @@ body.host .tt-reveal .ln-bars:not(.small) .ln-barbox { height: 15em; }
 .ss-demo-card { display: inline-grid; place-items: center; min-width: 5.2em; height: 2.6em; padding: 0 .3em; border-radius: .5em; background: var(--panel2); border: 1px solid var(--line); font-weight: 800; }
 .ss-demo .ss-back { color: var(--mint); } .ss-demo .ss-stay { color: var(--dim); }
 /* 게임 고르기의 부활전 참가자 칸, 스코어카드의 부활전 줄 */
-.roster.revive .pick:not(.out) { border-color: var(--blue); }
+.roster.revive .pick { border-color: var(--blue); }
+.roster .pick.idle { background: none; border-style: dashed; opacity: .55; }
 .sc-grid .rh.revive { color: var(--blue); }
 .sc-rline.revive { border-left-color: var(--blue); background: color-mix(in srgb, var(--blue) 9%, transparent); } .sc-rline.revive .lb { color: var(--blue); }

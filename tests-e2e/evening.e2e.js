@@ -42,8 +42,8 @@ const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 6000, cou
   .replace("'double-sided-poker': { betMs: 60000, showMs: 8000 }", "'double-sided-poker': { betMs: 60000, showMs: 700, maxHands: 12 }")   // 양면포커도 판 결과 8초를 0.7초로, 60판을 12판으로
   .replace("'two-thirds': { rounds: 8, pickMs: 100000, showMs: 20000, countMs: 3000, minPickMs: 0 }", "'two-thirds': { rounds: 3, pickMs: 100000, showMs: 2500, countMs: 700, minPickMs: 0 }")
   .replace("'lone-number': { rounds: 10, pickMs: 85000, showMs: 20000, countMs: 3000, minPickMs: 0, playMs: 45000, playShowMs: 15000, spread: 5 }", "'lone-number': { rounds: 3, pickMs: 85000, showMs: 2500, countMs: 700, minPickMs: 0, playMs: 45000, playShowMs: 2500, spread: 5 }")
-  .replace("'trust-pairs': { rounds: 12, pickMs: 90000, showMs: 20000, countMs: 3000, minPickMs: 0, rest: 2 }", "'trust-pairs': { rounds: 3, pickMs: 90000, showMs: 2500, countMs: 700, minPickMs: 0, rest: 2 }"
-  .replace("'split-steal': { talkMs2: 60000, talkMs3: 90000, pickMs: 20000, gapMs: 3000, openMs: 3000,", "'split-steal': { talkMs2: 20000, talkMs3: 20000, pickMs: 20000, gapMs: 700, openMs: 700,"));   // 협력과 배신도 12판을 3판으로, 공개를 2.5초로   // 혼자 숫자도 10판을 3판으로, 공개·다시 고르기 결과를 2.5초로   // 평균의 3분의 2는 8판을 3판으로, 공개를 보여 주는 20초를 2.5초로
+  .replace("'trust-pairs': { rounds: 12, pickMs: 90000, showMs: 20000, countMs: 3000, minPickMs: 0, rest: 2 }", "'trust-pairs': { rounds: 3, pickMs: 90000, showMs: 2500, countMs: 700, minPickMs: 0, rest: 2 }")
+  .replace("'split-steal': { talkMs2: 60000, talkMs3: 90000, pickMs: 20000, gapMs: 3000, openMs: 3000,", "'split-steal': { talkMs2: 20000, talkMs3: 20000, pickMs: 20000, gapMs: 700, openMs: 700,");   // 협력과 배신도 12판을 3판으로, 공개를 2.5초로   // 혼자 숫자도 10판을 3판으로, 공개·다시 고르기 결과를 2.5초로   // 평균의 3분의 2는 8판을 3판으로, 공개를 보여 주는 20초를 2.5초로
 assert.ok(config.includes('showMs: 800, maxHands: 5 }'), '힛스테이 설정을 줄이지 못했습니다');
 assert.ok(config.includes("'two-thirds': { rounds: 3,"), '평균의 3분의 2 설정을 줄이지 못했습니다');
 assert.ok(config.includes("'lone-number': { rounds: 3,"), '혼자 숫자 설정을 줄이지 못했습니다');
