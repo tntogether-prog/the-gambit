@@ -26,8 +26,12 @@
 //    고를 때 그 게임의 인원에 맞춰 딜러가 바꿀 수 있다(QUESTIONS 55-나).
 //    2026-12-14 12:42 KST YS: "내가 한 거는 예시였어. 하드코딩이 아니고 추천이지." 라운드마다 1~3명이 떨어질 수 있고(초반엔 3명도),
 //    후반에는 많이 떨어뜨리지 않는다. 감옥동에서 2명을 떨어뜨릴 때는 한 게임으로 2명이든, 두 게임 연달아 꼴찌 1명씩이든 딜러가 고른다.
-//  - 준결승과 결승(같은 말씀): 마지막 라운드가 준결승이고, 그 메인 매치에서 갬빗을 칩으로 바꿔 모두 쓴다. 결승은 갬빗 없이 1:1,
-//    단판 또는 3판 2선승(판마다 다른 게임). 결승 방식은 YS가 고른다(final: 'one' | 'bo3').
+//  - 준결승과 결승(같은 말씀): 마지막 라운드가 준결승이고, 그 메인 매치에서 갬빗을 칩으로 바꿔 모두 쓴다. 1등은 결승 직행,
+//    나머지는 모두 탈락 매치에 가서 1명만 살아 결승("1등은 결승 직행, 나머지 3명은 탈락 매치에서 생존 1명이 결승"). 그래서
+//    준결승에는 메인 매치 바로 탈락이 없다(GPT 검수 G-1214-130447-3 1번: 예전 나눔은 5명 준결승에서 꼴찌를 바로 떨어뜨렸다).
+//    결승은 갬빗 없이 1:1, 단판 또는 3판 2선승(판마다 다른 게임). 결승 방식은 YS가 고른다(final: 'one' | 'bo3').
+//  - 라운드마다 떨어지는 수는 1~3명을 권한다(12:42). 라운드 수를 많이 줄여 4명 이상 떨어지는 라운드가 생기면 막지는 않고
+//    화면이 알린다(DROP_WARN, QUESTIONS 55-거). 준결승은 x명 중 x−2명이 떨어지므로 준결승 인원 5명까지가 이 범위다.
 
 import { gameSeconds, OVERHEAD } from './round-plan.js';
 
@@ -35,6 +39,11 @@ export const MIN_PLAYERS = 5;
 export const MAX_PLAYERS = 20;
 /** 한 라운드에 떨어지는 기본 최대 수(YS: 4~5명씩 떨어지는 판이 없게). 라운드 수를 줄이면 이보다 많아질 수 있다. */
 export const SOFT_MAX_DROP = 2;
+/**
+ * 한 라운드에 떨어지는 수의 권장 상한(YS 12-14 12:42: "1명씩 떨어질 수도 있고 초반에는 3명씩, 근데 후반에 많이 떨어뜨리지는 마").
+ * 이보다 많이 떨어지는 라운드가 있으면 화면이 알리기만 하고 막지는 않는다("하드코딩이 아니고 추천이지", QUESTIONS 55-거).
+ */
+export const DROP_WARN = 3;
 /** 부활 인원 범위(YS: 1명일 수도, 2~3명일 수도) */
 export const REVIVE_MIN = 1, REVIVE_MAX = 3;
 
@@ -70,11 +79,15 @@ export const PRISON_MIN = 3, PRISON_MAX = 7, PRISON_SOFT_MAX = 6;
  *    메인 매치에서 바로 탈락도 감옥동도 아닌 사람이 1명은 남게 x−d−1명을 넘지 않게 한다. 그래도 e+1명(살아 돌아올 사람 1명)이
  *    안 되면 그 라운드는 감옥동이 안 된다(roundOk).
  *  - 감옥동에서 2명을 떨어뜨리는 방법(한 게임으로 2명, 또는 두 게임 연달아 꼴찌 1명씩)은 딜러가 게임에 맞춰 고른다(12:42).
- *  - 마지막 라운드(준결승)는 늘 x명 → 결승 2명이라 k = x−2이고, 위 나눔에서 탈락 매치에 안 가는 사람이 정확히 1명이다
- *    (감옥동: d=0이면 m=x−1, d=1이면 m=x−2 / 데스매치: x=3이면 1:1 둘, x=4면 꼴찌 1 + 1:1 둘). 그 1명이 결승 직행.
+ *  - 마지막 라운드(준결승, semi가 참)는 위 나눔을 쓰지 않는다. 늘 x명 → 결승 2명이라 k = x−2이고, 12:42 말씀대로 메인 매치
+ *    1등만 결승 직행, 나머지 x−1명이 모두 탈락 매치에 가서 1명만 산다: d = 0, m = x−1, e = x−2.
+ *    감옥동이면 x−1명이 한 게임(또는 여러 게임을 이어서)에서 1명만 남고, 데스매치면 1:1을 이긴 사람끼리 이어서 x−2판 한다
+ *    (3명 준결승은 2·3등 1:1 한 판, 4명이면 1:1 두 판을 연달아). 바로 탈락이 없으므로 "직행 1명"만 보는 시험으로는
+ *    이 조건을 놓친다(GPT 검수 G-1214-130447-3 1번). 시험은 d = 0과 m = x−1을 함께 본다.
  *  - 이 나눔은 딜러의 추천일 뿐이다(12:42 "하드코딩이 아니고 추천이지"). 실제 게임을 고를 때 그 게임에 맞춰 바뀔 수 있다.
  */
-export function split(x, k, kind = 'death') {
+export function split(x, k, kind = 'death', semi = false) {
+  if (semi) return { kind: kind === 'prison' ? 'prison' : 'death', d: 0, m: x - 1, e: x - 2, semi: true };
   if (kind === 'prison') {
     const d = k >= 3 ? 1 : 0;                                                    // 3명 이상: 메인 꼴찌 1명 + 감옥동 k−1명
     const e = k - d;
@@ -90,10 +103,16 @@ export function split(x, k, kind = 'death') {
 /**
  * 한 라운드가 말이 되는가: 1명 이상 떨어지고, 다음에 2명 이상 남고, 메인 매치에서 탈락 매치에 안 가는 사람(생존 확정)이 1명 이상.
  * 감옥동은 인원이 3~7명이고 그 안에서 1명 이상 살아 돌아와야 한다.
+ * semi: 마지막 라운드(준결승). 결승 2명이 남아야 하므로 k = x−2만 되고, 감옥동은 x−1명이 3~7명이어야 한다(4~8명 준결승).
+ * 데스매치(1:1을 이어서)는 3명 이상이면 늘 된다.
  */
-export function roundOk(x, k, kind = 'death') {
+export function roundOk(x, k, kind = 'death', semi = false) {
   if (!Number.isInteger(x) || !Number.isInteger(k) || k < 1 || x - k < 2) return false;
   if (!isKind(kind)) return false;
+  if (semi) {
+    if (k !== x - 2) return false;
+    return kind === 'prison' ? x - 1 >= PRISON_MIN && x - 1 <= PRISON_MAX : true;
+  }
   const s = split(x, k, kind);
   if (kind === 'prison' && (s.m > PRISON_MAX || s.m - s.e < 1)) return false;
   return x - s.d - s.m >= 1;
@@ -106,18 +125,19 @@ export function roundOk(x, k, kind = 'death') {
  * 대신 넣은 종류가 굳지 않고, 새 인원에서 다시 번갈아 나눈다.
  */
 export function defaultKinds(entries, ks, picked = null) {
+  const last = entries.length - 1;                                             // 마지막 라운드 = 준결승
   return entries.map((x, i) => {
     const mine = picked && isKind(picked[i]) ? picked[i] : null;
     const want = mine || (i % 2 === 0 ? 'prison' : 'death');
-    if (roundOk(x, ks[i], want)) return want;
+    if (roundOk(x, ks[i], want, i === last)) return want;
     const other = want === 'prison' ? 'death' : 'prison';
-    return roundOk(x, ks[i], other) ? other : want;
+    return roundOk(x, ks[i], other, i === last) ? other : want;
   });
 }
 
-/** 이 라운드를 감옥동이든 데스매치든 한 가지로라도 만들 수 있는가(라운드마다 떨어질 수를 나눌 때 씀) */
-function roundAny(x, k) {
-  return roundOk(x, k, 'death') || roundOk(x, k, 'prison');
+/** 이 라운드를 감옥동이든 데스매치든 한 가지로라도 만들 수 있는가(라운드마다 떨어질 수를 나눌 때 씀). semi: 준결승 */
+function roundAny(x, k, semi = false) {
+  return roundOk(x, k, 'death', semi) || roundOk(x, k, 'prison', semi);
 }
 
 /**
@@ -140,9 +160,10 @@ export function reviveSpots(R) {
  */
 export function shapeError(plan, { full = false } = {}) {
   if (!plan || typeof plan !== 'object') return '틀이 없습니다.';
-  const { n, R, entries, revive, picked, final } = plan;
+  const { n, R, entries, revive, picked, final, fixedR } = plan;
   if (!Number.isInteger(n) || n < MIN_PLAYERS || n > MAX_PLAYERS) return `참가 인원은 ${MIN_PLAYERS}~${MAX_PLAYERS}명입니다.`;
   if (final != null && final !== 'one' && final !== 'bo3') return '결승은 단판 또는 3판 2선승입니다.';
+  if (fixedR != null && typeof fixedR !== 'boolean') return '라운드 수를 직접 정했는지 값이 잘못되었습니다.';
   if (!Number.isInteger(R) || R < 1) return '라운드 수는 1 이상의 정수입니다.';
   const rvErr = reviveError(revive, R);
   if (rvErr) return rvErr;
@@ -198,7 +219,7 @@ export function bestDrops(n, R, revive = null) {
     // i: 0부터 센 라운드, S: 그 앞까지 떨어진 수. 이 라운드에 들어가는 인원 x = n − S (+ 이미 지난 부활전 인원)
     const xOf = (i, S) => n - S + (revive && revive.after <= i ? add : 0);
     const ok = (i, S, k) => {
-      if (S + k > total || !roundAny(xOf(i, S), k)) return false;
+      if (S + k > total || !roundAny(xOf(i, S), k, i === R - 1)) return false;   // 마지막 라운드는 준결승 나눔으로 본다
       if (revive && revive.after === i + 1 && (S + k) - add < 1) return false;   // 부활전에서 돌아올 사람보다 탈락자가 많아야
       return true;
     };
@@ -230,10 +251,11 @@ export function bestDrops(n, R, revive = null) {
  * 기본 틀. 떨어질 사람(참가 − 2 + 부활 인원)을 라운드마다 나눈다(bestDrops).
  * revive: null 또는 { after: r(1부터, r라운드 뒤), count }. picked: YS가 고른 라운드별 종류(되는 데까지 그대로 씀).
  * final: 결승 방식 'one'(단판, 기본) | 'bo3'(3판 2선승).
- * 반환: { n, R, entries: [x1..xR], revive, picked, final, kinds: ['prison' | 'death', …], ok, reason? }
+ * fixedR: YS가 라운드 수를 직접 정했는가(총 인원을 바꿀 때 라운드 수를 지킬지 정함, setPlayers). 기본은 거짓(추천 라운드 수를 따름).
+ * 반환: { n, R, entries: [x1..xR], revive, picked, final, fixedR, kinds: ['prison' | 'death', …], ok, reason? }
  * 실패하면 { n, R, revive, ok: false, reason }만 돌려준다(entries 없음). 화면은 실패한 틀을 들고 있지 말고 앞의 틀을 쓴다.
  */
-export function defaultPlan(n, R = null, revive = null, picked = null, final = 'one') {
+export function defaultPlan(n, R = null, revive = null, picked = null, final = 'one', fixedR = false) {
   if (R == null && Number.isInteger(n)) R = recommendedRounds(n, revive && Number.isInteger(revive.count) ? revive : null);
   const bad = shapeError({ n, R, revive, picked, final });
   if (bad) return { n, R, revive, ok: false, reason: bad };
@@ -241,7 +263,7 @@ export function defaultPlan(n, R = null, revive = null, picked = null, final = '
   if (!ks) return { n, R, revive, ok: false, reason: `${n}명 ${R}라운드${revive ? `, ${revive.after}·${revive.after + 1} 사이 ${revive.count}명 부활` : ''}로는 틀을 만들 수 없습니다.` };
   const entries = [n];
   for (let i = 0; i < R - 1; i++) entries.push(entries[i] - ks[i] + (revive && revive.after === i + 1 ? revive.count : 0));
-  return check({ n, R, entries, revive, picked: picked ? picked.slice(0, R) : null, final });
+  return check({ n, R, entries, revive, picked: picked ? picked.slice(0, R) : null, final, fixedR });
 }
 
 /** 기본 라운드 수: 한 라운드에 많아야 2명(SOFT_MAX_DROP)이 떨어지는 가장 적은 라운드 수 */
@@ -264,14 +286,15 @@ export function drops(plan) {
  * 라운드마다의 종류(kinds)는 늘 여기서 picked와 인원으로 다시 정한다(defaultKinds). 반환하는 plan에는 kinds가 들어 있다.
  * swapped: YS가 고른 종류가 지금 인원으로는 안 되어 다른 종류로 둔 라운드 번호(1부터). 화면이 알려 준다.
  *
- * 들어온 값에서 쓰는 것은 n, R, entries, revive, picked, final(없으면 단판)뿐이다(저장도 이 여섯이면 된다). 앞 결과에 붙어 있던 것(notice·blocked 같은 한 번만 보일 알림,
+ * 들어온 값에서 쓰는 것은 n, R, entries, revive, picked, final(없으면 단판), fixedR(없으면 거짓)뿐이다(저장도 이 일곱이면 된다.
+ * fixedR은 GPT 검수 G-1214-130447-3 2번으로 더함). 앞 결과에 붙어 있던 것(notice·blocked 같은 한 번만 보일 알림,
  * kinds·swapped·rounds·time·ok·reason 같은 계산 결과)은 버리고 새로 만든다.
  * GPT 2차 검수 G-1214-045810 1번: 앞 조작의 notice("패자부활전을 1·2 사이로 옮겼습니다")가 다음 조작에도 따라와서 새로 바뀐 것
  * (고른 종류를 인원 때문에 바꿔 둔 라운드)을 가렸고, 앞의 blocked가 남아 canAdjust가 되돌리기 버튼까지 막았다.
  */
 export function check(plan) {
   const base = plan && typeof plan === 'object'
-    ? { n: plan.n, R: plan.R, entries: plan.entries, revive: plan.revive ?? null, picked: plan.picked ?? null, final: plan.final ?? 'one' }
+    ? { n: plan.n, R: plan.R, entries: plan.entries, revive: plan.revive ?? null, picked: plan.picked ?? null, final: plan.final ?? 'one', fixedR: plan.fixedR ?? false }
     : plan;
   const bad = shapeError(base, { full: true });
   if (bad) return { ...(base || {}), ok: false, reason: bad };
@@ -284,13 +307,13 @@ export function check(plan) {
   const rounds = [];
   let out = 0;
   for (let i = 0; i < R; i++) {
-    const x = entries[i], k = ks[i], kind = kinds[i];
-    if (!roundOk(x, k, kind)) {
+    const x = entries[i], k = ks[i], kind = kinds[i], semi = i === R - 1;   // 마지막 라운드 = 준결승
+    if (!roundOk(x, k, kind, semi)) {
       // 감옥동이 안 되는 까닭을 말로: 사람이 적어서 감옥동에 3명이 못 가거나, 떨어질 사람이 많아 살아 돌아올 사람이 없을 때
       const why = kind === 'prison' && k >= 1 && x - k >= 2 ? `${i + 1}라운드: ${x}명에서 ${k}명이 떨어지는 감옥동은 만들 수 없습니다.` : `${i + 1}라운드: ${x}명에서 ${k}명을 떨어뜨릴 수 없습니다.`;
       return { ...plan, ok: false, reason: why };
     }
-    rounds.push({ no: i + 1, x, k, ...split(x, k, kind) });
+    rounds.push({ no: i + 1, x, k, ...split(x, k, kind, semi) });
     out += k;
     if (revive && revive.after === i + 1) {
       if (out - revive.count < 1) return { ...plan, ok: false, reason: '부활전에서 돌아올 사람보다 그때까지 떨어진 사람이 많아야 합니다.' };
@@ -303,7 +326,10 @@ export function check(plan) {
 
 /**
  * 예상 시간(초, [빠름, 기준, 느림]): 메인 매치 + 탈락 매치 + 부활전 + 결승. round-plan.js의 가정 시간을 쓴다.
- * 감옥동은 m명 한 판, 데스매치는 1:1을 m/2판 차례로 한다고 본다(동시에 하면 더 짧다. 어림이므로 길게 잡음).
+ * 감옥동은 m명 한 판, 데스매치는 1:1을 e판(떨어지는 수만큼) 차례로 한다고 본다(동시에 하면 더 짧다. 어림이므로 길게 잡음).
+ * 보통 데스매치는 m = 2e라 예전 "m/2판"과 같고, 준결승 데스매치(m = x−1명이 1:1을 이어서)는 x−2판이다.
+ * 감옥동에서 2명을 두 게임 연달아 떨어뜨리면 실제로는 더 길다(GPT 검수 G-1214-130447-3 3번). 어느 쪽인지는 게임을 고를 때
+ * 정해지므로 지금은 한 판으로 센다(QUESTIONS 55-사).
  */
 export function timeOf(rounds, final = 'one') {
   const one = (p) => gameSeconds(p).map((s) => s + OVERHEAD);
@@ -313,7 +339,7 @@ export function timeOf(rounds, final = 'one') {
     if (r.revive) { add(one(r.p)); continue; }
     add(one(r.x));
     if (r.kind === 'prison') add(one(r.m));
-    else for (let j = 0; j < r.m / 2; j++) add(one(2));
+    else for (let j = 0; j < r.e; j++) add(one(2));
   }
   // 결승: 단판 1판, 3판 2선승은 빠르면 2판·기준 2.5판·느리면 3판
   const g = FINAL_GAMES[final] || FINAL_GAMES.one, f = one(2);
@@ -360,6 +386,8 @@ export function canAdjust(plan, r, delta) {
 /**
  * 총 라운드 수를 바꾼다. 인원은 기본 틀로 다시 나눈다.
  * 부활전 자리가 새 라운드 수의 범위(reviveSpots) 밖이면 가장 가까운 자리로 옮기고 알린다. 라운드가 1개가 되면 부활전을 뺀다.
+ * 바꾼 라운드 수가 지금 인원·부활전의 추천 라운드 수와 다르면 "직접 정함"(fixedR)으로 남긴다. 그러면 총 인원을 바꿔도 되는
+ * 데까지 이 라운드 수를 지킨다(55-파). 추천 라운드 수로 되돌리면 다시 추천을 따른다(따로 "추천으로" 버튼을 두지 않음, 55-파).
  */
 export function setRounds(plan, R) {
   const cur = check(plan);
@@ -374,7 +402,7 @@ export function setRounds(plan, R) {
       notice = `패자부활전을 ${a}·${a + 1} 사이로 옮겼습니다.`;
     }
   }
-  const next = defaultPlan(cur.n, R, rv, cur.picked, cur.final);
+  const next = defaultPlan(cur.n, R, rv, cur.picked, cur.final, R !== recommendedRounds(cur.n, rv));
   if (!next.ok) return keep(plan, next.reason);
   return notice ? { ...next, notice } : next;
 }
@@ -409,7 +437,7 @@ export function setRevive(plan, revive) {
       notice += ` 패자부활전은 ${a}·${a + 1} 사이로 옮겼습니다.`;
     }
   }
-  const next = defaultPlan(cur.n, R, rv, cur.picked, cur.final);
+  const next = defaultPlan(cur.n, R, rv, cur.picked, cur.final, cur.fixedR);    // 라운드 수를 직접 정했는지는 그대로
   if (!next.ok) return keep(plan, next.reason);
   return notice ? { ...next, notice } : next;
 }
@@ -430,7 +458,7 @@ export function setKind(plan, r, kind) {
   if (!Number.isInteger(r) || r < 1 || r > cur.R) return keep(plan, '없는 라운드입니다.');
   if (!isKind(kind)) return keep(plan, '감옥동 또는 데스매치만 고를 수 있습니다.');
   const k = drops(cur)[r - 1], x = cur.entries[r - 1];
-  if (!roundOk(x, k, kind)) return keep(plan, `${r}라운드: ${x}명에서 ${k}명이 떨어지는 ${KINDS[kind]}${kind === 'prison' ? '은' : '는'} 만들 수 없습니다.`);
+  if (!roundOk(x, k, kind, r === cur.R)) return keep(plan, `${r}라운드: ${x}명에서 ${k}명이 떨어지는 ${KINDS[kind]}${kind === 'prison' ? '은' : '는'} 만들 수 없습니다.`);
   const picked = Array.from({ length: cur.R }, (_, i) => (cur.picked && cur.picked[i]) || null);
   picked[r - 1] = kind;
   return check({ ...cur, picked });
@@ -441,7 +469,7 @@ export function canToggleKind(plan, r) {
   const p = check(plan);
   if (!p.ok || !Number.isInteger(r) || r < 1 || r > p.R) return false;
   const other = p.kinds[r - 1] === 'prison' ? 'death' : 'prison';
-  return roundOk(p.entries[r - 1], drops(p)[r - 1], other);
+  return roundOk(p.entries[r - 1], drops(p)[r - 1], other, r === p.R);
 }
 
 /**
@@ -461,7 +489,11 @@ export function roundRange(n, revive = null) {
 
 /**
  * 총 인원을 바꾼다(YS 12-14 12:42: 주소 끝에 ?n=을 칠 수 없으니 화면에서 "총 라운드 앞에 총 인원").
- * 라운드 수: 지금 라운드 수가 이전 인원의 기본값이면(손대지 않았으면) 새 인원의 기본값으로, 직접 바꾼 수면 되는 데까지 그대로 둔다.
+ * 라운드 수: YS가 직접 정한 수(fixedR)면 되는 데까지 그대로 두고, 아니면 새 인원의 추천 라운드 수로.
+ *   예전에는 "지금 라운드 수가 이전 인원의 추천 수와 같은가"로 짐작했는데, 인원을 바꾸는 도중에 직접 정한 수가 그 인원의 추천 수와
+ *   우연히 같아지면 다음 번에 추천 수로 덮였다(GPT 검수 G-1214-130447-3 2번: 17명 7라운드 → 16명(추천 7) → 15명에서 8라운드로).
+ *   그래서 직접 정했는지를 따로 남긴다(setRounds가 정함). 직접 정한 수가 새 인원에서 안 되면 추천 수로 맞추고 알리며,
+ *   그때부터는 다시 추천을 따른다. 인원이 줄어 라운드가 많아야 몇 개로 줄면(참가 − 2 + 부활 인원) 그 수까지 줄여 지킨다.
  * 부활전은 그대로 두되 자리가 범위 밖이면 가장 가까운 자리로 옮기고, 그래도 안 되면 빼고 알린다.
  * 인원이 바뀌면 라운드마다 들어가는 인원이 모두 바뀌므로 직접 고른 종류(picked)는 지운다. 결승 방식은 그대로.
  */
@@ -474,20 +506,20 @@ export function setPlayers(plan, n) {
     const sp = reviveSpots(R);
     return sp ? { ...rv, after: Math.min(sp[1], Math.max(sp[0], rv.after)) } : null;
   };
-  // 손대지 않은 라운드 수: 부활전이 있든 없든 그 인원의 기본값(부활전을 넣고 라운드를 그대로 둔 경우도 기본값으로 본다)
-  const touched = cur.R !== recommendedRounds(cur.n, cur.revive) && cur.R !== recommendedRounds(cur.n, null);
+  // 해 볼 차례: [라운드 수, 부활전, 직접 정함으로 남길지]. 직접 정한 수 → 새 인원의 추천 수(부활전 그대로) → 부활전 없이 추천 수
+  const fixed = cur.fixedR === true;
   const tries = [];
-  if (touched) tries.push([cur.R, cur.revive]);
-  tries.push([recommendedRounds(n, cur.revive), cur.revive]);
-  tries.push([recommendedRounds(n, null), null]);
-  for (const [R0, rv0] of tries) {
+  if (fixed) tries.push([cur.R, cur.revive, true]);
+  tries.push([recommendedRounds(n, cur.revive), cur.revive, false]);
+  tries.push([recommendedRounds(n, null), null, false]);
+  for (const [R0, rv0, keepFixed] of tries) {
     const most = (n - 2) + (rv0 ? rv0.count : 0);
     const R = Math.min(R0, most);
     const rv = clampRv(rv0, R);
-    const next = defaultPlan(n, R, rv, null, cur.final);
+    const next = defaultPlan(n, R, rv, null, cur.final, keepFixed);
     if (!next.ok) continue;
     const notes = [];
-    if (touched && R !== cur.R) notes.push(`${n}명이면 ${R}라운드로 맞췄습니다.`);
+    if (fixed && R !== cur.R) notes.push(`${n}명이면 ${R}라운드로 맞췄습니다.`);
     if (cur.revive && !rv) notes.push('패자부활전을 넣을 수 없어 뺐습니다.');
     else if (cur.revive && rv.after !== cur.revive.after) notes.push(`패자부활전을 ${rv.after}·${rv.after + 1} 사이로 옮겼습니다.`);
     return notes.length ? { ...next, notice: notes.join(' ') } : next;

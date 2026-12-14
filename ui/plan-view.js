@@ -17,6 +17,10 @@
 //  - "주소 끝에 숫자를 칠 수가 없다. 총 라운드 앞에 총 인원" → 위쪽 첫 칸에 총 인원 ±. "예상 시간도 눈에 띄게" → 머리 줄 오른쪽에 크게.
 //  - "준결승에서 갬빗을 칩으로 바꿔 다 쓰고, 결승은 갬빗 없이 진검승부. 단판 또는 3판 2선승(판마다 다른 게임)"
 //    → 마지막 라운드에 "준결승" 표시, 결승 칸에 방식, 입장 인원 줄 끝의 결승 칸 버튼으로 단판 ↔ 3판 2선승.
+//    준결승은 1등만 결승 직행이고 나머지는 모두 탈락 매치에서 1명만 산다(바로 탈락 0명). 데스매치면 1:1을 이어서 하므로
+//    "(1:1 연달아 n판)"으로 적는다(GPT 검수 G-1214-130447-3 1번).
+//  - "초반에는 3명씩, 후반에 많이 떨어뜨리지는 마" → 4명 이상 떨어지는 라운드는 라운드 탈락 칸을 노랗게 두르고 아래 안내 줄에
+//    알린다. 막지는 않는다("하드코딩이 아니고 추천이지", QUESTIONS 55-거).
 //
 // 칸의 모양은 오늘의 스코어카드 공용 1쪽(ui/scorecard-view.js의 bandHost)과 같게 둔다: 라운드가 열, 메인 매치와 탈락 매치가 행,
 // 결승은 여러 행을 합친 칸. 라운드가 많으면(열이 8개 이상) 두 줄로 나눈다. 칸에 이름 빈칸은 두지 않는다(12:42 말씀).
@@ -24,7 +28,7 @@
 // 데스매치 빨강)과 글자로 나눈다(두 행으로 나누면 1366×768 화면에서 칸 글자가 잘렸다).
 
 import { esc } from './dom.js';
-import { canAdjust, canToggleKind, canSetRounds, canSetRevive, canSetPlayers, reviveSpots, KINDS, FINALS, REVIVE_MIN, REVIVE_MAX, MIN_PLAYERS, MAX_PLAYERS } from '../core/day-plan.js';
+import { canAdjust, canToggleKind, canSetRounds, canSetRevive, canSetPlayers, reviveSpots, KINDS, FINALS, REVIVE_MIN, REVIVE_MAX, MIN_PLAYERS, MAX_PLAYERS, DROP_WARN } from '../core/day-plan.js';
 
 /** 초 → "약 2시간 5분" */
 export function spanText(sec) {
@@ -111,7 +115,7 @@ export function planHtml(plan, { msg = '', note = '', actions = true } = {}) {
   const units = (b) => b.reduce((t, c) => t + (c.kind === 'revive' ? REVIVE_FR : 1), 0);
   const full = Math.max(...bands.map(units));                                  // 가장 넓은 줄을 100%로
   const card = `<main class="sc-body pl-card">${bands.map((b) => bandHtml(b, { small: bands.length > 1, fill: units(b) / full, tight: R >= 16, R, final })).join('')}
-    <p class="sc-legend"><span><b class="sc-cut">바로 탈락</b> 메인 매치 꼴찌</span><span>감옥동·데스매치는 바로 탈락한 사람 빼고 아래 순위부터</span><span><b class="pl-semi-dot">준결승</b> 갬빗을 칩으로 바꿔 모두 씀, 1등은 결승 직행</span><span><b class="pl-rv-dot"></b> 패자부활전</span></p></main>`;
+    <p class="sc-legend"><span><b class="sc-cut">바로 탈락</b> 메인 매치 꼴찌</span><span>감옥동·데스매치는 바로 탈락한 사람 빼고 아래 순위부터</span><span><b class="pl-semi-dot">준결승</b> 갬빗을 칩으로 바꿔 모두 씀, 1등은 결승 직행, 나머지는 탈락 매치에서 1명만 결승</span><span><b class="pl-rv-dot"></b> 패자부활전</span></p></main>`;
 
   // 아래 안내 줄: 막힌 까닭(빨강)이 있으면 그것만. 없으면 이번에 함께 바뀐 것(note)과 YS가 고른 종류를 인원 때문에 바꿔 둔 라운드를
   // 둘 다 한 줄에 잇는다(GPT 2차 검수 G-1214-045810 1번: 한쪽 알림이 다른 쪽 변경을 가리던 것). 둘 다 없으면 평소 안내.
@@ -121,7 +125,10 @@ export function planHtml(plan, { msg = '', note = '', actions = true } = {}) {
   for (const r of plan.swapped || []) if (swappedBy[kinds[r - 1]]) swappedBy[kinds[r - 1]].push(r);
   const swappedText = Object.entries(swappedBy).filter(([, rs]) => rs.length)
     .map(([k, rs]) => `${rs.join('·')}라운드는 인원에 맞춰 ${KINDS[k]}${k === 'prison' ? '으로' : '로'} 바꿨습니다.`).join(' ');
-  const notes = [note && esc(note), swappedText].filter(Boolean);
+  // 4명 이상 떨어지는 라운드(YS 12:42 "라운드마다 1~3명, 후반에 많이 떨어뜨리지 마"). 막지 않고 알리기만 한다(55-거).
+  const heavy = plan.rounds.filter((r) => !r.revive && r.k > DROP_WARN).map((r) => r.no);
+  const heavyText = heavy.length ? `${heavy.join('·')}라운드에서 ${DROP_WARN + 1}명 이상 떨어집니다(라운드마다 1~${DROP_WARN}명 권장).` : '';
+  const notes = [note && esc(note), swappedText, heavyText].filter(Boolean);
   // 평소 안내: 감옥동·데스매치 인원과 탈락 수는 딜러의 추천일 뿐 고정이 아니다(YS 12:42 "추천이지 하드코딩이 아니야")
   const line = msg ? `<span class="bad">${esc(msg)}</span>`
     : notes.length ? `<span class="pl-note">${notes.join(' ')}</span>`
@@ -146,8 +153,7 @@ function bandHtml(cols, { small = false, fill = 1, tight = false, R = 0, final =
     if (col.kind === 'final') c.push('<div class="ch fin">결승<small>2명</small></div>');
     else if (col.kind === 'revive') c.push('<div class="ch pl-rv">부활전</div>');
     // 마지막 라운드 = 준결승(메인 매치에서 갬빗을 칩으로 바꿔 모두 쓰고, 1등은 결승 직행). 머리 칸에 둘째 줄로 적는다.
-    // 마지막 라운드는 늘 x명 → 결승 2명이라 딜러의 나눔에서 탈락 매치에 안 가는 사람이 정확히 1명이다(감옥동 m = x−1,
-    // 데스매치 x=3이면 1:1 둘, x=4면 꼴찌 1 + 1:1 둘). 그 1명이 결승 직행.
+    // 준결승은 바로 탈락 없이 1등을 뺀 x−1명이 모두 탈락 매치에 가서 1명만 산다(core/day-plan.js split의 semi).
     else if (col.r.no === R) c.push(`<div class="ch pl-semi-h">${col.r.no}라운드<small>${col.r.x}명</small><span class="pl-semi">준결승</span></div>`);
     else c.push(`<div class="ch">${col.r.no}라운드<small>${col.r.x}명</small></div>`);
   }
@@ -170,12 +176,13 @@ function bandHtml(cols, { small = false, fill = 1, tight = false, R = 0, final =
       + `<span class="pl-line two"><span class="pl-pair"><span class="pl-l pl-k prison">감옥동</span>${num(toPrison, 'prison')}</span>`
       + `<span class="pl-pair"><span class="pl-l pl-k death">데스매치</span>${num(toDeath, 'death')}</span></span></div>`);
   }
-  // 탈락 매치: "감옥동 6명 중 / 탈락 2명". 데스매치가 여러 판이면 1:1 몇 판인지도
+  // 탈락 매치: "감옥동 6명 중 / 탈락 2명". 데스매치가 여러 판이면 1:1 몇 판인지도(떨어지는 수 e만큼).
+  // 보통 라운드는 따로따로 1:1(4명이면 두 쌍), 준결승은 이긴 사람끼리 이어서 하므로 "연달아"를 붙인다.
   c.push(`<div class="rh elim"><span><b class="pl-k prison">${KINDS.prison}</b><br><b class="pl-k death">${KINDS.death}</b></span></div>`);
   for (const col of cols) {
     if (col.kind !== 'round') continue;                                        // 결승·부활전 칸이 이 행까지 차지한다
     const r = col.r;
-    const many = r.kind === 'death' && r.m > 2 ? ` <small>(1:1 ${r.m / 2}판)</small>` : '';
+    const many = r.kind === 'death' && r.e > 1 ? ` <small>(1:1 ${r.semi ? '연달아 ' : ''}${r.e}판)</small>` : '';
     c.push(`<div class="pl-side ${r.kind}"><span class="pl-line"><span class="pl-l pl-k ${r.kind}">${KINDS[r.kind]}</span><span class="pl-of">${r.m}명 중${many}</span></span>`
       + `<span class="pl-line"><span class="pl-l">탈락</span>${num(r.e, 'out')}</span></div>`);
   }
@@ -184,7 +191,7 @@ function bandHtml(cols, { small = false, fill = 1, tight = false, R = 0, final =
   for (const col of cols) {
     if (col.kind === 'final') continue;
     if (col.kind === 'revive') { c.push(`<div class="pl-tot rv"><b>+${col.r.count}명</b></div>`); continue; }
-    c.push(`<div class="pl-tot"><b>${col.r.k}명</b></div>`);
+    c.push(`<div class="pl-tot${col.r.k > DROP_WARN ? ' over' : ''}"><b>${col.r.k}명</b></div>`);   // 4명 이상이면 노랗게 두름
   }
   return `<div class="sc-grid pl-grid${small ? ' small' : ''}${tight ? ' tight' : ''}" style="grid-template-columns:${tmpl};width:calc(6.2em + (100% - 6.2em) * ${fill.toFixed(4)})">${c.join('')}</div>`;
 }
