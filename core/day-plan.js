@@ -152,6 +152,13 @@ export function reviveSpots(R) {
   return [Math.max(1, Math.floor(R / 2)), R - 1];
 }
 
+/** 라운드 수가 달라져도 고른 자리를 먼저 지킨다. 범위 밖이면 가까운 끝으로, 사이가 없으면 부활전 없이. */
+function clampRevive(revive, R) {
+  const sp = reviveSpots(R);
+  if (!revive || !sp) return null;
+  return { ...revive, after: Math.min(sp[1], Math.max(sp[0], revive.after)) };
+}
+
 /**
  * 틀의 모양 검사. 화면에서 만든 값뿐 아니라 주소·저장에서 되살린 값도 이걸 거친다(GPT 검수 4번: n=4·n=21이 통과하던 것).
  * full: 참이면 "다 만든 틀"로 보고 entries(라운드마다 입장 인원)가 꼭 있어야 한다(check가 씀).
@@ -283,6 +290,8 @@ export function defaultPlan(n, R = null, revive = null, picked = null, final = '
  *    고르게 나누고 남는 것을 앞에 얹으므로, 앞 라운드에 3명씩이 몰리고 10명 아래로는 2명씩이 된다.
  *    (전에는 인원과 상관없이 2명씩이라 17명 8라운드 약 2시간 25분, 20명 9라운드였다. YS "꽤 긴데?")
  *  - 부활 인원은 10명 아래 쪽(2명씩 떨어지는 쪽)에 더한다. 부활전은 하루의 중간쯤 이후라서다.
+ *    단, 첫 판 뒤 2명 부활은 먼저 3명 이상을 떨어뜨려야 하고, 준결승 직전 3명 부활은 준결승이 최소 5명이다.
+ *    이때는 10명 이하에서도 3명이 떨어질 수 있다. 고른 자리는 지키고 옆 자리 대안을 안내한다(reviveAlternative).
  */
 export const CORE_PLAYERS = 10;
 export const FAST_DROP = 3;
@@ -290,6 +299,22 @@ export function recommendedRounds(n, revive = null) {
   const add = revive ? revive.count : 0;
   if (n <= CORE_PLAYERS) return Math.ceil(((n - 2) + add) / SOFT_MAX_DROP);
   return Math.ceil((n - CORE_PLAYERS) / FAST_DROP) + Math.ceil(((CORE_PLAYERS - 2) + add) / SOFT_MAX_DROP);
+}
+
+/** 추천 틀에서 10명 이하일 때 3명 이상 떨어지면, 같은 라운드 수·부활 인원으로 피할 수 있는 이웃 자리를 찾는다. */
+export function reviveAlternative(plan) {
+  const { n, R, revive } = plan;
+  if (!plan.ok || !revive || plan.fixedR || R !== recommendedRounds(n, revive)) return null;
+  const over = (r) => !r.revive && r.x <= CORE_PLAYERS && r.k > SOFT_MAX_DROP;
+  const round = plan.rounds.find(over);
+  if (!round) return null;
+  const [lo, hi] = reviveSpots(R);
+  for (const after of [revive.after - 1, revive.after + 1]) {
+    if (after < lo || after > hi) continue;
+    const alt = defaultPlan(n, R, { ...revive, after }, plan.picked, plan.final);
+    if (alt.ok && !alt.rounds.some(over)) return { round, after };
+  }
+  return null;
 }
 
 /** 라운드마다 떨어지는 수 k[r]. 마지막 라운드는 결승 2명까지. 부활전이 r라운드 뒤에 있으면 그만큼 다음 라운드 인원에서 뺀다. */
@@ -423,23 +448,21 @@ export function canAdjust(plan, r, delta) {
 /**
  * 총 라운드 수를 바꾼다. 인원은 기본 틀로 다시 나눈다.
  * 부활전 자리가 새 라운드 수의 범위(reviveSpots) 밖이면 가장 가까운 자리로 옮기고 알린다. 라운드가 1개가 되면 부활전을 뺀다.
- * 바꾼 라운드 수가 지금 인원·부활전의 추천 라운드 수와 다르면 "직접 정함"(fixedR)으로 남긴다. 그러면 총 인원을 바꿔도 되는
- * 데까지 이 라운드 수를 지킨다(55-파). 추천 라운드 수로 되돌리면 다시 추천을 따른다(따로 "추천으로" 버튼을 두지 않음, 55-파).
+ * 숫자를 직접 정하면 추천 수와 같아도 고정한다(55-파). '추천'을 따로 누른 경우(R = null)에만 다시 자동으로 맞춘다.
  */
 export function setRounds(plan, R) {
   const cur = check(plan);
   if (!cur.ok) return cur;
-  let rv = cur.revive, notice = '';
-  if (rv) {
-    const sp = reviveSpots(R);
-    if (!sp) { rv = null; notice = '라운드가 1개라 패자부활전을 뺐습니다.'; }
-    else if (rv.after < sp[0] || rv.after > sp[1]) {
-      const a = Math.min(sp[1], Math.max(sp[0], rv.after));
-      rv = { ...rv, after: a };
-      notice = `패자부활전을 ${a}·${a + 1} 사이로 옮겼습니다.`;
-    }
-  }
-  const next = defaultPlan(cur.n, R, rv, cur.picked, cur.final, R !== recommendedRounds(cur.n, rv));
+  const fixedR = R !== null;
+  if (!fixedR) R = recommendedRounds(cur.n, cur.revive);
+  if (!Number.isInteger(R) || R < 1) return keep(plan, '라운드 수는 1 이상의 정수입니다.');
+  // 고정 여부만 바꿀 때는 각 라운드에서 손으로 맞춘 입장 인원을 다시 나누지 않는다.
+  if (R === cur.R) return { ...cur, fixedR };
+  const rv = clampRevive(cur.revive, R);
+  let notice = '';
+  if (cur.revive && !rv) notice = '라운드가 1개라 패자부활전을 뺐습니다.';
+  else if (rv && rv.after !== cur.revive.after) notice = `패자부활전을 ${rv.after}·${rv.after + 1} 사이로 옮겼습니다.`;
+  const next = defaultPlan(cur.n, R, rv, cur.picked, cur.final, fixedR);
   if (!next.ok) return keep(plan, next.reason);
   return notice ? { ...next, notice } : next;
 }
@@ -452,7 +475,8 @@ export function canSetRounds(plan, R) {
 
 /**
  * 패자부활전 자리·인원을 바꾸거나 뺀다(revive = null). 인원은 기본 틀로 다시 나눈다(돌아오는 만큼 떨어뜨릴 사람이 늘어나므로).
- * 부활전을 빼거나 부활 인원을 줄여 떨어질 사람이 라운드 수보다 적어지면(예: 5명 4라운드에서 부활전을 빼면 많아야 3라운드)
+ * 추천을 따를 때는 부활 인원을 포함해 다시 추천한다. 직접 정한 경우는 부활전을 빼거나 부활 인원을 줄여
+ * 떨어질 사람이 라운드 수보다 적어지면(예: 5명 4라운드에서 부활전을 빼면 많아야 3라운드)
  * 라운드 수를 되는 데까지 줄이고 알린다. 그래도 안 되면 바꾸지 않고 까닭을 돌려준다.
  */
 export function setRevive(plan, revive) {
@@ -460,23 +484,18 @@ export function setRevive(plan, revive) {
   if (!cur.ok) return cur;
   const bad = reviveError(revive, cur.R);
   if (bad) return keep(plan, bad);
-  let R = cur.R, notice = '';
   const most = (cur.n - 2) + (revive ? revive.count : 0);
-  if (R > most) { R = most; notice = `${revive ? `부활 ${revive.count}명이면` : '패자부활전이 없으면'} 라운드는 많아야 ${most}개라 ${most}라운드로 줄였습니다.`; }
-  // 라운드를 줄여 부활전 자리가 범위를 벗어나면 가장 가까운 자리로 옮긴다(setRounds와 같게)
-  let rv = revive;
-  if (rv && R !== cur.R) {
-    const sp = reviveSpots(R);
-    if (!sp) return keep(plan, '라운드가 1개가 되어 패자부활전을 넣을 자리가 없습니다.');
-    if (rv.after < sp[0] || rv.after > sp[1]) {
-      const a = Math.min(sp[1], Math.max(sp[0], rv.after));
-      rv = { ...rv, after: a };
-      notice += ` 패자부활전은 ${a}·${a + 1} 사이로 옮겼습니다.`;
-    }
+  const R = cur.fixedR ? Math.min(cur.R, most) : recommendedRounds(cur.n, revive);
+  const rv = clampRevive(revive, R);
+  const notes = [];
+  if (R !== cur.R) {
+    notes.push(cur.fixedR ? `${revive ? `부활 ${revive.count}명이면` : '패자부활전이 없으면'} 라운드는 많아야 ${most}개라 ${most}라운드로 줄였습니다.`
+      : `추천 ${R}라운드로 맞췄습니다.`);
   }
-  const next = defaultPlan(cur.n, R, rv, cur.picked, cur.final, cur.fixedR);    // 라운드 수를 직접 정했는지는 그대로
+  if (rv && rv.after !== revive.after) notes.push(`패자부활전을 ${rv.after}·${rv.after + 1} 사이로 옮겼습니다.`);
+  const next = defaultPlan(cur.n, R, rv, cur.picked, cur.final, cur.fixedR);
   if (!next.ok) return keep(plan, next.reason);
-  return notice ? { ...next, notice } : next;
+  return notes.length ? { ...next, notice: notes.join(' ') } : next;
 }
 
 /** 이 부활전 설정으로 바꿀 수 있는가 */
@@ -517,8 +536,7 @@ export function roundRange(n, revive = null) {
   const most = (n - 2) + (revive ? revive.count : 0);
   const okR = [];
   for (let R = 1; R <= most; R++) {
-    let rv = revive;
-    if (rv) { const sp = reviveSpots(R); rv = sp ? { ...rv, after: Math.min(sp[1], Math.max(sp[0], rv.after)) } : null; }
+    const rv = clampRevive(revive, R);
     if (defaultPlan(n, R, rv).ok) okR.push(R);
   }
   return okR.length ? [okR[0], okR[okR.length - 1]] : null;
@@ -538,11 +556,6 @@ export function setPlayers(plan, n) {
   const cur = check(plan);
   if (!cur.ok) return cur;
   if (!Number.isInteger(n) || n < MIN_PLAYERS || n > MAX_PLAYERS) return keep(plan, `참가 인원은 ${MIN_PLAYERS}~${MAX_PLAYERS}명입니다.`);
-  const clampRv = (rv, R) => {
-    if (!rv) return null;
-    const sp = reviveSpots(R);
-    return sp ? { ...rv, after: Math.min(sp[1], Math.max(sp[0], rv.after)) } : null;
-  };
   // 해 볼 차례: [라운드 수, 부활전, 직접 정함으로 남길지]. 직접 정한 수 → 새 인원의 추천 수(부활전 그대로) → 부활전 없이 추천 수
   const fixed = cur.fixedR === true;
   const tries = [];
@@ -552,7 +565,7 @@ export function setPlayers(plan, n) {
   for (const [R0, rv0, keepFixed] of tries) {
     const most = (n - 2) + (rv0 ? rv0.count : 0);
     const R = Math.min(R0, most);
-    const rv = clampRv(rv0, R);
+    const rv = clampRevive(rv0, R);
     const next = defaultPlan(n, R, rv, null, cur.final, keepFixed);
     if (!next.ok) continue;
     const notes = [];

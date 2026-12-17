@@ -43,6 +43,7 @@
       if (act === 'plan-players') take(setPlayers(plan, plan.n + d));
       if (act === 'plan-final') take(setFinal(plan, plan.final === 'bo3' ? 'one' : 'bo3'));
       if (act === 'plan-rounds') take(setRounds(plan, plan.R + d));
+      if (act === 'plan-auto') take(setRounds(plan, plan.fixedR ? null : plan.R));
       if (act === 'plan-revive') { const a = Number(b.dataset.after); take(setRevive(plan, a ? { after: a, count: plan.revive ? plan.revive.count : 1 } : null)); }
       if (act === 'plan-revive-count') take(setRevive(plan, { ...plan.revive, count: plan.revive.count + d }));
       if (act === 'plan-entry') take(adjustEntry(plan, r, d));

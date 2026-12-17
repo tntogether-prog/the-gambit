@@ -202,6 +202,8 @@ export function applyAction(st, pid, a, ctx) {
   return ok("확정했습니다");
 }
 
+export const gbBreak = (st) => st.phase === 'show';
+
 export function timers(st) {
   if (st.phase === 'gap') return [{ id: 'go', at: st.until }];
   if (st.phase === 'pick') return [{ id: 'p' + st.round, at: st.until }];

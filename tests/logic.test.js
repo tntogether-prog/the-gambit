@@ -2075,7 +2075,7 @@ test('시간 경매: 예고 중에 떼면 불참, 신호 뒤에는 못 누름, �
   assert.ok(!JSON.stringify(ta.publicView(g.box.st)).includes('held'));                // 누가 누르고 있는지는 공개 정보에 없다
   tick(ta, g.box, 'go1', start);
   assert.deepEqual([g.box.st.phase, g.box.st.in], ['run', ['P1']]);
-  assert.equal(ta.publicView(g.box.st).startAt, start);                                // 공통 시계
+  assert.equal(ta.publicView(g.box.st).startAt, null);                                 // 입찰 중 흐른 시간을 공개하지 않는다
   assert.equal(act(ta, g.box, 'P3', { t: 'down', r: 1 }, start + 500).ok, false);      // 신호 뒤에는 못 낀다
   // 일시정지 20초: 멈춘 시간은 누른 시간에 넣지 않는다
   ta.shiftTime(g.box.st, 20000);

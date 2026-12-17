@@ -4,7 +4,8 @@
 // 감옥동과 데스매치를 섞어 쓴다(기본 번갈아, 라운드마다 바꿀 수 있음).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultPlan, drops, check, adjustEntry, canAdjust, setRounds, canSetRounds, setRevive, canSetRevive, setKind, canToggleKind, roundRange, reviveSpots, bestDrops, shapeError, split, roundOk, recommendedRounds, setPlayers, canSetPlayers, setFinal, timeOf, PRISON_MIN, PRISON_MAX, REVIVE_MAX } from '../core/day-plan.js';
+import { defaultPlan, drops, check, adjustEntry, canAdjust, setRounds, canSetRounds, setRevive, canSetRevive, setKind, canToggleKind, roundRange, reviveSpots, bestDrops, shapeError, split, roundOk, recommendedRounds, setPlayers, canSetPlayers, setFinal, timeOf, savedOf, reviveAlternative, PRISON_MIN, PRISON_MAX, REVIVE_MAX } from '../core/day-plan.js';
+import { planHtml } from '../ui/plan-view.js';
 
 // 아래 시험 여럿은 "17명 8라운드(17 → 15 → 13 → 11 → 9 → 7 → 5 → 3)" 틀을 바탕으로 짠 것이다. 12-14 18:11 YS 말씀으로 17명의
 // 추천 라운드 수가 7로 바뀌었으므로(recommendedRounds), 그 시험들은 8라운드 틀을 직접 만들어 쓴다(fixedR은 거짓 그대로).
@@ -474,8 +475,11 @@ test('오늘 게임 틀(GPT 검수 G-1214-130447-3 2번): 직접 정한 라운�
   for (const n of [16, 15, 14, 13]) { q = setPlayers(q, n); assert.deepEqual([q.n, q.R], [n, 6]); }
   // 거꾸로 올려도 그대로
   for (const n of [15, 16, 17, 18]) { q = setPlayers(q, n); assert.deepEqual([q.n, q.R], [n, 6]); }
-  // 추천 라운드 수로 되돌리면 다시 추천을 따른다(17명 추천 7 → 12명이면 추천 5)
+  // 숫자를 추천 수로 되돌려도 수동이다. '추천'을 켜야 다시 자동으로 맞춘다(17명 추천 7 → 12명이면 추천 5).
   let r = setRounds(setRounds(defaultPlan(17), 6), 7);
+  assert.equal(r.fixedR, true);
+  assert.equal(setPlayers(r, 12).R, 7);
+  r = setRounds(r, null);
   assert.equal(r.fixedR, false);
   r = setPlayers(r, 12);
   assert.deepEqual([r.R, r.fixedR], [recommendedRounds(12), false]);
@@ -493,6 +497,97 @@ test('오늘 게임 틀(GPT 검수 G-1214-130447-3 2번): 직접 정한 라운�
   // 저장 값 모양: 참·거짓·없음만
   assert.equal(check({ ...P17(), fixedR: 'yes' }).ok, false);
   assert.equal(check({ ...P17(), fixedR: undefined }).fixedR, false);
+});
+
+test('오늘 게임 틀(G-1214-191727): 직접 8라운드를 정한 순서와 무관하게 고정, 추천만 부활전과 총 인원을 따라간다', () => {
+  const rv = { after: 4, count: 1 };
+  const p = defaultPlan(17);
+  const auto = setRevive(p, rv);
+  assert.deepEqual([auto.R, auto.fixedR], [8, false]);
+  assert.equal(setPlayers(auto, 16).R, 7);
+  assert.equal(setRevive(auto, null).R, 7);
+  assert.match(planHtml(auto), /data-act="plan-auto" aria-pressed="true"/);
+  const first = setRevive(setRounds(p, 8), rv);
+  const last = setRounds(setRounds(auto, 7), 8);
+  assert.deepEqual(savedOf(first), savedOf(last));
+  for (const manual of [first, last, setRounds(auto, 8)]) {
+    const restored = check(JSON.parse(JSON.stringify(savedOf(manual))));
+    assert.deepEqual([restored.R, restored.fixedR], [8, true]);
+    assert.equal(setPlayers(restored, 16).R, 8);
+    assert.equal(setRevive(restored, null).R, 8);
+    assert.match(planHtml(restored), /data-act="plan-auto" aria-pressed="false"/);
+    assert.equal(setPlayers(setRounds(restored, null), 16).R, 7);
+  }
+  const adjusted = adjustEntry(p, 2, 1);
+  assert.notEqual(adjusted.entries[1], p.entries[1]);
+  assert.deepEqual(setRounds(setRounds(adjusted, p.R), null).entries, adjusted.entries);
+  // 옛 저장본은 열 때 그대로, 인원·부활전 변경 시에만 새 추천을 적용한다.
+  const old = check(savedOf(P17()));
+  assert.deepEqual([old.R, old.fixedR], [8, false]);
+  assert.equal(setPlayers(old, 16).R, 6);
+  assert.equal(setRevive(old, { after: 4, count: 3 }).R, 9);
+});
+
+test('오늘 게임 틀(G-1214-191727): 부활전 1→2→3명과 해제 때마다 자동 추천을 따르고 범위 밖 자리를 옮긴다', () => {
+  for (let n = 5; n <= 20; n++) {
+    const p = defaultPlan(n);
+    const [lo, hi] = reviveSpots(p.R);
+    for (let a = lo; a <= hi; a++) {
+      let cur = p;
+      for (const count of [1, 2, 3, 2, 1]) {
+        const after = cur.revive ? cur.revive.after : a;
+        const next = setRevive(cur, { after, count });
+        if (n === 5 && count === 3) {
+          assert.ok(next.blocked);
+          assert.deepEqual(savedOf(next), savedOf(cur));
+          continue;
+        }
+        assert.equal(next.blocked, undefined);
+        assert.deepEqual([next.R, next.fixedR], [recommendedRounds(n, { count }), false]);
+        const [min, max] = reviveSpots(next.R);
+        assert.equal(next.revive.after, Math.min(max, Math.max(min, after)));
+        if (next.revive.after !== after) assert.match(next.notice, /옮겼습니다/);
+        assert.ok(drops(next).every((k) => k <= 3));
+        cur = next;
+      }
+      assert.deepEqual(savedOf(setRevive(cur, null)), savedOf(p));
+    }
+  }
+});
+
+test('오늘 게임 틀(G-1214-191727): 부활전 유무와 자리 177가지 중 175가지 성립, 10명 이하에서 3명 탈락하는 17가지에 이웃 자리 안내', () => {
+  let checked = 0, valid = 0, exceptions = 0;
+  for (let n = 5; n <= 20; n++) {
+    checked++;
+    const plain = defaultPlan(n);
+    assert.ok(plain.ok && plain.entries.at(-1) <= 5);
+    assert.equal(reviveAlternative(plain), null);
+    valid++;
+  }
+  for (let n = 5; n <= 20; n++) for (let count = 1; count <= 3; count++) {
+    const R = recommendedRounds(n, { count });
+    const [lo, hi] = reviveSpots(R);
+    for (let after = lo; after <= hi; after++) {
+      checked++;
+      const p = defaultPlan(n, R, { after, count });
+      assert.equal(p.ok, !(n === 5 && count === 3));
+      if (!p.ok) continue;
+      valid++;
+      assert.ok(p.entries.at(-1) <= 5);
+      const over = (r) => !r.revive && r.x <= 10 && r.k > 2;
+      const alt = reviveAlternative(p);
+      if (!p.rounds.some(over)) { assert.equal(alt, null); continue; }
+      exceptions++;
+      assert.equal(alt.round.k, 3);
+      assert.equal(Math.abs(alt.after - after), 1);
+      const other = setRevive(p, { after: alt.after, count });
+      assert.equal(other.blocked, undefined);
+      assert.equal(other.R, R);
+      assert.equal(other.rounds.some(over), false);
+      assert.ok(planHtml(check(savedOf(p))).includes(`부활전을 ${alt.after}·${alt.after + 1} 사이에 넣으면`));
+    }
+  }
+  assert.deepEqual([checked, valid, exceptions], [177, 175, 17]);
 });
 
 

@@ -5,21 +5,33 @@
 
 import { rngOf } from '../core/rng.js';
 
-export const meta = {
-  id: 'hit-stay', name: '힛스테이', kind: 'main', source: '매뉴얼 08',
-  minPlayers: 2, maxPlayers: 5, parity: 'any', needsOrder: false,
-  summary: '카드 합이 한계 숫자를 넘지 않으면서 가장 큰 사람이 판돈을 가져갑니다.',
-  rules: [
+// chips: 시작 칩. ante: 첫 기본금. anteEvery: 이만큼의 판마다 기본금이 anteStep씩 오른다. maxHands: 판 수 한도.
+// openMs: 공개할 한 장을 고르는 시간(매뉴얼에 없어 정한 값). turnMs: 한 차례(매뉴얼 45초). showMs: 판 결과를 보여 주는 시간.
+const DEFAULTS = { chips: 30, ante: 1, anteEvery: 10, anteStep: 1, maxHands: 80, openMs: 45000, turnMs: 45000, showMs: 10000 };
+
+// 같은 5명이라도 매뉴얼 기본판과 하루 진행의 준결승은 다르다. 인원으로 역할을 짐작하지 않는다(QUESTIONS 55-하).
+const semiChips = (cfg) => `준결승에서는 기본 칩 ${cfg.chips ?? DEFAULTS.chips}개에 가진 갬빗을 모두 칩으로 바꿔 더합니다. 갬빗 1개는 칩 1개입니다.`;
+const semiResult = '1위만 결승에 직행합니다. 나머지는 모두 탈락 매치에 나가 한 명만 결승에 진출합니다.';
+function rulesFor(n, cfg = {}) {
+  const semi = cfg.role === 'semi';
+  return [
+    ...(semi ? [semiChips(cfg)] : []),
     '판마다 기본금을 내고 한계 숫자가 정해집니다. 카드 세 장을 받아 한 장만 공개합니다. 카드는 −1과 1~7입니다.',
     '첫 번째 베팅을 한 뒤, 차례대로 한 장 더 받거나 멈춥니다. 더 받은 카드는 모두에게 보입니다.',
     '두 번째 베팅을 하고, 포기하지 않은 사람끼리 카드를 모두 엽니다.',
     '합이 한계 숫자를 넘으면 집니다. 넘지 않은 사람 가운데 합이 가장 큰 사람이 판돈을 가져갑니다.',
-    '칩을 모두 잃으면 빠집니다. 마지막까지 남은 사람이 1위입니다.',
-  ],
-  // detail: 읽어 주지 않는 전체 규칙(동점, 시간 초과, 한도까지). 폰 "게임 설명"의 "자세한 규칙 보기"를 눌렀을 때만 보인다.
-  detail: [
+    semi ? `칩을 모두 잃으면 힛스테이에서 빠집니다. 마지막까지 남거나 ${cfg.maxHands ?? DEFAULTS.maxHands}판 뒤 칩이 가장 많은 사람이 1위입니다.`
+      : '칩을 모두 잃으면 빠집니다. 마지막까지 남은 사람이 1위입니다.',
+    ...(semi ? [semiResult] : []),
+  ];
+}
+
+function detailFor(n, cfg = {}) {
+  const semi = cfg.role === 'semi';
+  const max = cfg.maxHands ?? DEFAULTS.maxHands;
+  return [
     '카드 35장: −1과 1이 일곱 장씩, 2가 여섯 장, 3이 다섯 장, 4가 네 장, 5가 세 장, 6이 두 장, 7이 한 장. 판마다 새로 섞습니다.',
-    '칩 30개씩으로 시작합니다. 판마다 모두 기본금을 냅니다(1개에서 시작해 10판마다 1개씩 오름).',
+    `${semi ? semiChips(cfg) : `칩 ${cfg.chips ?? DEFAULTS.chips}개씩으로 시작합니다.`} 판마다 모두 기본금을 냅니다(1개에서 시작해 10판마다 1개씩 오름).`,
     '판마다 한계 숫자(5~12)를 뽑고 세 장씩 받습니다. 한 장만 골라 공개하고 나머지 두 장은 나만 봅니다.',
     '베팅은 두 번입니다. 선부터 넘기기, 더 걸기, 맞추기, 포기 가운데 고릅니다. 칩이 가장 적은 사람도 따라올 수 있는 만큼까지만 걸 수 있습니다.',
     '두 베팅 사이에 선부터 한 바퀴씩, 한 장 더 받거나 멈춥니다. 더 받은 카드는 모두에게 보이고, 멈추면 그 판에는 더 받지 못합니다.',
@@ -27,14 +39,20 @@ export const meta = {
     '모두 한계를 넘었으면 남은 사람끼리 나눕니다. 한 사람만 남고 모두 포기하면 그 사람이 가져가고 카드는 열지 않습니다.',
     '차례는 45초입니다. 넘기면 베팅은 포기, 카드 받기는 멈춤입니다. 공개할 카드를 고르지 않으면 처음 받은 카드가 공개됩니다.',
     '칩을 모두 잃으면 빠지고, 마지막 한 사람이 1위입니다. 한 판에 여럿이 함께 잃으면 그 판을 시작할 때 칩이 적었던 사람이 더 아래입니다(같으면 자리 순).',
-    '80판이 지나면 남은 사람은 칩이 많은 순서입니다(같으면 마지막 판을 시작할 때 칩이 많았던 사람, 그것도 같으면 자리 순).',
-    '다섯 명일 때만 맨 아래 한 사람이 탈락합니다. 80판까지 아무도 칩을 다 잃지 않았으면 칩이 가장 적은 사람이 탈락입니다. 2~4명은 연습판이라 탈락이 없습니다.',
-  ],
+    `${max}판이 지나면 남은 사람은 칩이 많은 순서입니다(같으면 마지막 판을 시작할 때 칩이 많았던 사람, 그것도 같으면 자리 순).`,
+    semi ? `칩을 다 잃어도 바로 탈락하지 않습니다. ${semiResult}`
+      : `다섯 명일 때만 맨 아래 한 사람이 탈락합니다. ${max}판까지 아무도 칩을 다 잃지 않았으면 칩이 가장 적은 사람이 탈락입니다. 2~4명은 연습판이라 탈락이 없습니다.`,
+  ];
+}
+
+export const meta = {
+  id: 'hit-stay', name: '힛스테이', kind: 'main', source: '매뉴얼 08',
+  minPlayers: 2, maxPlayers: 5, parity: 'any', needsOrder: false,
+  summary: '카드 합이 한계 숫자를 넘지 않으면서 가장 큰 사람이 판돈을 가져갑니다.',
+  rules: rulesFor(), rulesFor,
+  detail: detailFor(), detailFor,
 };
 
-// chips: 시작 칩. ante: 첫 기본금. anteEvery: 이만큼의 판마다 기본금이 anteStep씩 오른다. maxHands: 판 수 한도.
-// openMs: 공개할 한 장을 고르는 시간(매뉴얼에 없어 정한 값). turnMs: 한 차례(매뉴얼 45초). showMs: 판 결과를 보여 주는 시간.
-const DEFAULTS = { chips: 30, ante: 1, anteEvery: 10, anteStep: 1, maxHands: 80, openMs: 45000, turnMs: 45000, showMs: 10000 };
 export const LIMITS = [5, 6, 7, 8, 9, 10, 11, 12];
 const DECK_SPEC = [[-1, 7], [1, 7], [2, 6], [3, 5], [4, 4], [5, 3], [6, 2], [7, 1]];
 export const freshDeck = () => DECK_SPEC.flatMap(([v, n]) => Array(n).fill(v));
@@ -44,12 +62,26 @@ const fail = (error) => ({ ok: false, error });
 
 export function createState({ players, config = {}, seed = 1, now }) {
   const cfg = { ...DEFAULTS, ...config };
+  const semi = cfg.role === 'semi';
+  if (semi && (players.length < 3 || players.length > 5)) throw new RangeError('힛스테이 준결승은 3~5명이 시작합니다.');
   const st = { rng: seed >>> 0 };
   const seats = rngOf(st).shuffle(players.map((p) => p.id));           // 좌석 추첨. seats[0]이 자리 1이고 첫 판의 선이다
+  if (semi && new Set(seats).size !== seats.length) throw new Error('준결승 참가자가 중복됩니다.');
+  // 잔액은 엔진에서 한 번만 전환한다. 자리 순서가 바뀌어도 본인 몫만 더하고 원본 잔액표는 상태·화면에 남기지 않는다.
+  const stack = Object.fromEntries(seats.map((id) => {
+    if (!semi) return [id, cfg.chips];
+    const bonus = Object.prototype.hasOwnProperty.call(cfg.chipBonus || {}, id) ? cfg.chipBonus[id] : 0;
+    if (!Number.isSafeInteger(bonus) || bonus < 0) throw new RangeError('준결승 추가 칩은 0 이상의 정수여야 합니다.');
+    return [id, cfg.chips + bonus];
+  }));
+  if (semi && (!Number.isSafeInteger(cfg.chips) || cfg.chips < 1 || !Number.isSafeInteger(Object.values(stack).reduce((t, c) => t + c, 0)))) {
+    throw new RangeError('준결승 시작 칩 수가 올바르지 않습니다.');
+  }
   Object.assign(st, {
+    ...(semi ? { semi: true } : {}),
     cfg: { chips: cfg.chips, ante: cfg.ante, anteEvery: cfg.anteEvery, anteStep: cfg.anteStep, maxHands: cfg.maxHands, openMs: cfg.openMs, turnMs: cfg.turnMs, showMs: cfg.showMs },
     seats, names: Object.fromEntries(players.map((p) => [p.id, p.name])),
-    stack: Object.fromEntries(seats.map((id) => [id, cfg.chips])),
+    stack,
     outs: [], outAt: {},                                               // 칩을 모두 잃은 사람(잃은 순서)과 그 판 번호
     hand: 0, dealer: 0, limit: null, ante: 0, anteFull: 0, deck: [],
     start: {},                                                         // 이번 판을 시작할 때의 칩(같이 파산했을 때와 80판 뒤의 순위에 쓴다)
@@ -221,13 +253,20 @@ function endHand(st, res, now) {
   });
 }
 
-/** 판 결과를 보여 준 뒤: 끝났는지 보고, 아니면 다음 판을 연다. */
-function advance(st, now) {
+/** 마지막 판이 정산되면 순위가 확정된다. 마지막 판의 음성 안내와 결과가 같은 동점 처리를 쓴다. */
+function finalOrder(st) {
   const left = alive(st);
-  if (left.length > 1 && st.hand < st.cfg.maxHands) return startHand(st, now);
+  if (left.length > 1 && st.hand < st.cfg.maxHands) return null;
   // 80판 뒤에 여럿이 남았으면 칩이 많은 순, 마지막 판을 시작할 때 칩이 많았던 순, 자리 번호 순
   const order = left.slice().sort((a, b) => st.stack[b] - st.stack[a] || st.start[b] - st.start[a] || st.seats.indexOf(a) - st.seats.indexOf(b));
-  Object.assign(st, { final: [...order, ...st.outs.slice().reverse()], how: left.length > 1 ? 'cap' : 'last', phase: 'over', cur: null, need: [], deadline: null });
+  return [...order, ...st.outs.slice().reverse()];
+}
+
+/** 판 결과를 보여 준 뒤: 끝났는지 보고, 아니면 다음 판을 연다. */
+function advance(st, now) {
+  const final = finalOrder(st);
+  if (!final) return startHand(st, now);
+  Object.assign(st, { final, how: alive(st).length > 1 ? 'cap' : 'last', phase: 'over', cur: null, need: [], deadline: null });
 }
 
 export function applyAction(st, pid, a, ctx) {
@@ -264,6 +303,8 @@ export function applyAction(st, pid, a, ctx) {
 
 const timerId = (st) => (st.phase === 'show' ? `s${st.seq}` : `${st.phase[0]}${st.hand}.${st.k}`);
 
+export const gbBreak = (st) => st.phase === 'show' && st.hand < st.cfg.maxHands && alive(st).length > 1;
+
 export function timers(st) { return st.phase === 'over' ? [] : [{ id: timerId(st), at: st.deadline }]; }
 
 export function onTimer(st, id, ctx) {
@@ -284,6 +325,8 @@ export function publicView(st) {
   const opened = st.phase !== 'open';
   const inHand = live(st).length > 0;
   return {
+    // 공용 화면은 게임 중에만 읽는다. 마지막 판 결과를 보여 줄 때 이미 정해진 직행자만 함께 알린다.
+    ...(st.semi ? { semi: true, finalist: (st.phase === 'show' ? finalOrder(st) : st.final)?.[0] ?? null } : {}),
     phase: st.phase, hand: st.hand, maxHands: st.cfg.maxHands, limit: st.limit, ante: st.ante, anteFull: st.anteFull,
     dealer: st.seats[st.dealer], cur: st.cur, k: st.k, betNo: st.betNo, lap: st.lap, deadline: st.deadline, seq: st.seq,
     pot: potOf(st), top: inHand ? topOf(st) : 0, cap: inHand ? capOf(st) : 0, deckLeft: st.deck.length,
@@ -315,15 +358,17 @@ export const isOver = (st) => st.phase === 'over';
 
 export function getResult(st) {
   const n = st.seats.length;
-  const five = n === 5;                                                // 매뉴얼의 탈락 1·감옥 3·결승 직행 1은 다섯 명일 때의 자리 수다
+  const five = !st.semi && n === 5;                                    // 매뉴얼 기본판에서만 한 사람이 바로 탈락한다.
   const rankings = st.final.map((id, i) => {
     const out = st.outs.includes(id);
     const what = out ? `${st.outAt[id]}번째 판에서 칩을 모두 잃음` : st.how === 'cap' ? `${st.cfg.maxHands}판 뒤 칩 ${st.stack[id]}개` : `마지막까지 칩을 가짐 · ${st.stack[id]}개`;
-    const seat = !five ? '' : i === 0 ? '결승 직행 · ' : i === n - 1 ? '탈락 · ' : '감옥 · ';
+    const seat = st.semi ? (i === 0 ? '결승 직행 · ' : '탈락 매치 · ')
+      : !five ? '' : i === 0 ? '결승 직행 · ' : i === n - 1 ? '탈락 · ' : '감옥 · ';
     return { ids: [id], name: st.names[id], rank: i + 1, label: `${seat}${what}` };
   });
   return {
     rankings, unranked: [], eliminated: five ? [st.final[n - 1]] : [], rewards: [],
-    note: five ? `${st.hand}판 · 매뉴얼 기준: 1위 결승 직행, 2~4위 감옥, 5위 탈락` : `${st.hand}판 · ${n}명 연습판이라 탈락과 감옥 자리는 정하지 않습니다`,
+    note: st.semi ? `준결승 ${st.hand}판 · ${semiResult}`
+      : five ? `${st.hand}판 · 매뉴얼 기준: 1위 결승 직행, 2~4위 감옥, 5위 탈락` : `${st.hand}판 · ${n}명 연습판이라 탈락과 감옥 자리는 정하지 않습니다`,
   };
 }
