@@ -87,6 +87,13 @@ export class HostEngine {
     const saved = unpack(await this.conn.get(P.hostSnap(this.code)));
     this.s = saved || freshState(this.code, this.sid);
     if (this.s.eve === undefined) this.s.eve = null;      // 탈락 기록이 생기기 전 판에서 저장한 방
+    // 규칙 안내 번호(rulesSeq)가 생기기 전 판(12.18-1 이전)에서 저장한 방: 지금 안내의 번호부터 이어 세고, 진행 중인 안내에는
+    // 안내 번호 g를 새로 준다(ChatGPT 검수 G-1218-102409 셋째). 그러지 않으면 뒤로 갔다 다시 열 때 번호가 다시 1이 되어,
+    // 늦게 닿은 지난 안내의 "다 읽음"·"준비"가 새 안내에 붙을 수 있었다(12.18-2가 막으려던 것).
+    const r0 = this.s.rules;
+    this.s.rulesSeq = Math.max(this.s.rulesSeq || 0, (r0 && r0.n) || 0, (r0 && r0.g) || 0);
+    if (r0 && r0.g == null) r0.g = ++this.s.rulesSeq;
+    this.noteWinner();                                    // 끝난 결과 화면·대기실에서 다시 열었으면 새 참가자를 받기 전에 우승자를 붙잡는다
     this.recovered = !!saved;
     this.savedN = saved ? this.s.n : 0;
     if (saved && resume && typeof resume.at === 'number' && this.s.phase === 'play' && this.s.game && !this.s.paused) {
@@ -212,13 +219,16 @@ export class HostEngine {
    *  - C: 결승 전에 공용 화면이 내보낸 사람(집에 감 = 탈주, 48-거)이 폰에서 "다시 참가"를 누르면
    * 살아 있는 사람이 둘이 되어 우승이 풀리고, 사진으로 남기려던 스코어카드가 공용 화면과 모든 폰에서 사라졌다.
    * 그래서 한 명이 남는 순간의 우승자를 s.eve.won에 남기고, 그 뒤 명단에 사람이 들어오거나 돌아와도 우승은 그대로 둔다.
-   * 공용 화면에서 일부러 고치는 것(손으로 탈락·되살리기 = 기록 줄이 늘어남, 새 게임 = 게임 수가 늘어남, 우승자를 내보냄)은
+   * 공용 화면에서 일부러 고치는 것(손으로 되살리기, 새 게임 = 게임 수가 늘어남, 우승자를 내보내거나 탈락시킴)은
    * 지금처럼 결과를 바꾼다(scorecard.js wonOf가 그때 붙잡은 것을 무효로 봄). 우승 전(하루 도중)의 늦은 참가·다시 참가는 그대로다(QUESTIONS 59-다).
-   * commit 때마다 부른다(기록을 보내기 직전, 바뀐 것이 있을 때만).
+   * 붙잡는 때: 대기실뿐 아니라 결과 화면에서도(ChatGPT 검수 G-1218-102409 둘째, 12.18-4). 마지막 게임이 끝나 한 명이 남은 결과 화면에서
+   * "대기실로"를 누르기 전에 새 사람이 들어오면, 대기실에 왔을 때 이미 생존 2명이라 우승이 안 떴다. 결과 화면에서 붙잡아 두고
+   * 보여 주는 것만 대기실로 미룬다(48-다, finished()가 대기실만 봄).
+   * 부르는 곳: commit 때마다(기록을 보내기 직전), 그리고 공용 화면을 다시 열어 방의 기록을 읽은 직후(start, 새 참가자를 받기 전).
    */
   noteWinner() {
     const s = this.s, eve = s.eve;
-    if (!eve || !(eve.games > 0) || s.phase !== 'lobby') return;
+    if (!eve || !(eve.games > 0) || (s.phase !== 'lobby' && s.phase !== 'result')) return;
     if (wonOf(eve, s.roster)) return;                               // 붙잡아 둔 우승자가 그대로 맞음
     const alive = this.aliveIds();
     if (alive.length === 1) eve.won = { uid: alive[0], games: eve.games, log: eve.log.length };

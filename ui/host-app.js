@@ -393,8 +393,10 @@ function scorecardScreen(pub) {
   if (pub.phase !== 'lobby' || !eve || !eve.games) { ui.card = null; return ''; }
   if (pub.eve && pub.eve.card && ui.cardSeen !== cardKey(pub.eve.card)) { ui.cardSeen = cardKey(pub.eve.card); ui.card = 0; }   // 우승자가 정해지면 그 결과마다 한 번 저절로 연다
   if (ui.card === null) return '';
-  // 계산은 기록이 바뀔 때만 다시 한다(화면은 시계 때문에 자주 다시 그린다)
-  const alive = engine.aliveIds();
+  // 계산은 기록이 바뀔 때만 다시 한다(화면은 시계 때문에 자주 다시 그린다).
+  // 살아 있는 사람은 폰·관리자 화면과 같은 것을 쓴다: 붙잡아 둔 우승자가 있으면 그 한 사람(engine.cardAlive). 지금 명단으로 다시 세면
+  // 우승 뒤 새 사람이 들어왔을 때 공용 화면만 "아직 진행 중 · 생존 2명"이 되었다(ChatGPT 검수 G-1218-102409 첫째)
+  const alive = engine.cardAlive();
   const key = `${eve.at}|${eve.log.length}|${alive.join(',')}`;
   if (scMemo.key !== key) { const card = cardOf(eve, engine.s.roster, alive); scMemo = { key, card, sc: computeScorecard(card) }; }
   // 오늘 게임 짜기를 열어 둔 채 스코어카드가 저절로 뜨면(우승자가 정해짐) 닫을 때 짜던 화면으로 돌아간다(GPT 검수 G-1214-140429)
@@ -708,7 +710,7 @@ function eveNoteHtml() {
   const last = eve ? eve.log.filter((e) => e.k === 'game').pop() : null;
   if (!last) return '';
   // 한 명만 남았으면(우승자가 정해졌으면) 대기실로 가는 순간 스코어카드가 공용 화면과 모든 폰에 뜬다는 것을 미리 알린다
-  const fin = engine.aliveIds().length === 1 ? ' <b>대기실로를 누르면 오늘의 스코어카드가 공용 화면과 모든 폰에 뜹니다.</b>' : ' 더 떨어뜨리거나 되돌릴 사람은 대기실 명단에서 고칩니다.';
+  const fin = engine.cardAlive().length === 1 ? ' <b>대기실로를 누르면 오늘의 스코어카드가 공용 화면과 모든 폰에 뜹니다.</b>' : ' 더 떨어뜨리거나 되돌릴 사람은 대기실 명단에서 고칩니다.';
   // 부활전(기록 줄에 rv가 있음)은 탈락 대신 누가 돌아왔는지를 쓴다
   const what = Array.isArray(last.rv) ? (last.rv.length ? `부활 ${last.rv.length}명: ${esc(last.rv.map(nameOf).join(', '))}. 대기실 명단의 생존 칸으로 돌아갔습니다.` : '아무도 부활하지 못했습니다.')
     : last.out.length ? `탈락 ${last.out.length}명: ${esc(last.out.map(nameOf).join(', '))}.` : '이 게임은 탈락이 없습니다.';

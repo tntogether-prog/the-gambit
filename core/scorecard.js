@@ -58,14 +58,19 @@ export function cardOf(eve, roster, alive) {
 
 /**
  * 붙잡아 둔 우승자(엔진 noteWinner가 남긴 eve.won)가 지금도 맞으면 그 uid, 아니면 null(ChatGPT 검수 G-1218-013400 B·C, 12-18).
- * 우승이 정해진 뒤 게임을 더 했거나(games가 다름), 공용 화면에서 손으로 탈락·되살리기를 했거나(기록 줄 수가 다름),
- * 우승자가 명단에서 빠졌거나 탈락으로 바뀌었으면 맞지 않는 것으로 본다(그때는 지금 살아 있는 사람으로 다시 센다).
- * 새 사람이 들어오거나 내보낸 사람이 다시 들어온 것만으로는 바뀌지 않는다.
+ * 맞지 않는 것으로 보는 때(그때는 지금 살아 있는 사람으로 다시 센다):
+ *  - 우승이 정해진 뒤 게임을 더 했다(games가 다름).
+ *  - 그 뒤 공용 화면에서 누군가를 손으로 되살렸다(won.log 뒤의 기록 줄에 'in'이 있음. 48-거의 "다시 할 길은 되살리기로").
+ *  - 우승자가 명단에서 빠졌거나 탈락으로 바뀌었다.
+ * 새 사람이 들어오거나 내보낸 사람이 다시 들어온 것, 우승자가 아닌 사람을 손으로 탈락시킨 것으로는 바뀌지 않는다.
+ * (12.18-2에서는 기록 줄 수가 달라지면 무효로 보아, 우승 뒤 새로 온 두 사람 중 한 명만 손으로 탈락시키면 남은 새 사람과
+ *  우승자가 "생존 2명"이 되어 우승이 사라졌다. ChatGPT 검수 G-1218-102409 넷째)
  */
 export function wonOf(eve, roster) {
   const w = eve && eve.won;
-  if (!w || typeof w !== 'object' || typeof w.uid !== 'string') return null;
-  if (w.games !== eve.games || !Array.isArray(eve.log) || w.log !== eve.log.length) return null;
+  if (!w || typeof w !== 'object' || typeof w.uid !== 'string' || !Number.isInteger(w.log)) return null;
+  if (w.games !== eve.games || !Array.isArray(eve.log) || w.log > eve.log.length) return null;
+  if (eve.log.slice(w.log).some((e) => e && e.k === 'in')) return null;
   const r = roster && roster[w.uid];
   if (!r || r.gone || (eve.out && eve.out[w.uid])) return null;
   return w.uid;
