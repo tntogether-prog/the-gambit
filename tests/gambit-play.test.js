@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from './helpers/world.js';
 import { replay } from './helpers/replay.js';
-import { useNotice } from '../ui/gambit-view.js';
+import { useNotice, walletAction, walletHtml, announcement } from '../ui/gambit-view.js';
 
 const [A, B, C] = ['U01', 'U02', 'U03'];
 test('갬빗 사용 알림은 동시 사용자 이름을 5초 안에 모두 표시하고 사라진다', () => {
@@ -194,4 +194,36 @@ test('메인 전용 인원과 감옥동 역할을 분리하고, 10회 직후에�
   assert.ok(w.rawPrivate(C).view.gbHint == null);
   assert.ok(!JSON.stringify(w.rawPublic()).includes('gbHint'));
   assert.deepEqual(w.mismatches(), []);
+});
+
+
+test('송금 확인 0.5초 동안 두 번째 탭을 막고, 창이 바뀌면 보내지 않는다', () => {
+  const ui = {};
+  const gb = { window: 3, status: 'alive', bal: 2 };
+  const s = { uid: A, online: true, inRoster: true, pub: { phase: 'rules', eve: {}, roster: [{ id: B }] },
+    priv: { gb }, send() { assert.fail('확인 대기 중 발송'); } };
+  const tap = (op, now) => walletAction(ui, s, { op, window: 3, to: B, n: 1 }, now);
+  tap('open', 0);
+  tap('choose', 20);
+  tap('confirm', 100);
+  tap('send', 599);
+  assert.match(walletHtml(ui, s, id => id, 599), /disabled>확인하고 보내기/);
+  assert.doesNotMatch(walletHtml(ui, s, id => id, 600), /disabled>확인하고 보내기/);
+  gb.window++;
+  tap('send', 601);
+  assert.equal(ui.wallet, null);
+});
+
+test('발표는 5명 3행, 17명 9행에 두 열로 배치하고 숫자만 바꾼다', () => {
+  for (const n of [5, 17]) {
+    const order = Array.from({ length: n }, (_, i) => 'P' + i);
+    const show = { order, at: 0, before: { P0: 1 }, after: { P0: 3 } };
+    const html = now => announcement({ show }, id => id, now, () => '');
+    const first = html(0);
+    assert.equal(first.includes('gb-dense'), n === 17);
+    assert.ok(first.includes('--gb-rows:' + Math.ceil(n / 2)));
+    assert.equal(first.split('<li>').length - 1, n);
+    assert.match(first, /P0<\/span><b>1<\/b>/);
+    assert.match(html(2000), /P0<\/span><b>3<\/b>/);
+  }
 });

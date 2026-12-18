@@ -69,7 +69,8 @@ try {
   const sendOne = async (sender, receiver) => {
     await button(sender, receiver).tap();
     await button(sender, '보낼 내용 확인').tap();
-    await button(sender, '확인하고 보내기').tap();
+    const send = button(sender, '확인하고 보내기');
+    await send.tap(); // Playwright가 0.5초 잠금 뒤 활성화될 때까지 기다린다.
   };
   await info(a);
   await sendOne(a, names[1]);
@@ -121,6 +122,31 @@ try {
   assert.deepEqual(await board.locator('li span').allTextContents(), order);
   assert.notDeepEqual(await board.locator('li b').allTextContents(), before);
   await check(host, 'settlement');
+  // 실제 화면과 같은 스타일로 5명·17명 발표를 재어 본다. 방의 장부와 기록은 건드리지 않는다.
+  const size = host.viewportSize();
+  for (const [width, height] of [[1366, 768], [1920, 1080]]) {
+    await host.setViewportSize({ width, height });
+    for (const n of [5, 17]) {
+      const fits = await host.evaluate(async count => {
+        const { announcement } = await import('/ui/gambit-view.js');
+        const order = Array.from({ length: count }, (_, i) => 'P' + i);
+        const show = { order, at: 0, after: Object.fromEntries(order.map(id => [id, 123])) };
+        const stage = document.querySelector('main.stage');
+        const orig = stage.firstElementChild;
+        const tmp = document.createElement('div');
+        tmp.innerHTML = announcement({ show }, () => '가나다라마바사아', 3000, () => '<button class="btn small">대기실로</button>');
+        const panel = tmp.firstElementChild;
+        orig.replaceWith(panel);
+        try {
+          const list = panel.querySelector('ul');
+          return list.scrollHeight <= list.clientHeight + 1 && list.getBoundingClientRect().bottom <= innerHeight + 1 &&
+            [...list.querySelectorAll('li span')].every(el => el.scrollWidth <= el.clientWidth + 1);
+        } finally { panel.replaceWith(orig); }
+      }, n);
+      assert.ok(fits, width + '×' + height + ' · ' + n + '명 발표');
+    }
+  }
+  await host.setViewportSize(size);
   await click('대기실로');
   const book = await host.evaluate(() => window.__engine.s.gb.bal);
   await click('게임 고르기');

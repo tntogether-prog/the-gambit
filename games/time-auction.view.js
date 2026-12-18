@@ -58,7 +58,9 @@ export function publicHtml(v, x) {
   } else {
     const head = v.playoff ? `<p class="big">꼴찌 결정 단판</p><p>표식과 남은 시간이 같은 ${v.playoff.ids.map((id) => `<b>${esc(nameIn(v, id))}</b>`).join(', ')} 님이 새 ${v.playoff.sec}초로 한 번 더 겨룹니다.</p>`
       : last ? `<p class="hint">${last.round}번째 경매 결과</p><p class="big">${histText(v, last)}</p>` : '<p class="big">곧 첫 경매를 시작합니다</p><p>예고가 나오면 폰의 버튼을 누르고 계세요.</p>';
-    stage = `<div class="panel center ta-stage">${head}<p class="hint">${v.playoff ? '단판' : `${v.round}번째 경매`} 예고까지 ${timer(v.until, x.now)}</p></div>`;
+    stage = `<div class="panel center ta-stage">${head}
+      ${v.hintOpen && x.now < v.until ? '<p class="hot">지금 갬빗 2개로 내 시간이 절반 이상 남았는지 확인할 수 있습니다.</p>' : ''}
+      <p class="hint">${v.playoff ? '단판' : `${v.round}번째 경매`} 예고까지 ${timer(v.until, x.now)}</p></div>`;
   }
   return `<header class="g-head"><h2>시간 경매</h2>${roleTag(v)}<span class="pill">${roundText(v)}</span><span class="pill quiet">남은 시간은 본인에게도 보이지 않습니다</span></header>
     <div class="g-cols"><div>${stage}${histHtml(v)}</div><aside>${tokensHtml(v, x)}</aside></div>`;

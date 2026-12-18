@@ -27,7 +27,7 @@ export function syncWallet(ui, s) {
   if (w.to && (!member(s, w.to) || w.bal !== gb.bal)) ui.wallet = { ...w, to: null, confirm: false };
 }
 
-export function walletAction(ui, s, a) {
+export function walletAction(ui, s, a, now = performance.now()) {
   syncWallet(ui, s);
   if (a.op === 'close') { ui.wallet = null; return; }
   const gb = s?.priv?.gb;
@@ -54,8 +54,11 @@ export function walletAction(ui, s, a) {
   }
   if (!w.to || !member(s, w.to) || w.to !== a.to || w.n !== a.n || w.bal !== gb.bal) return;
   if (a.op === 'adjust' && !w.confirm) w.n = Math.min(gb.bal, Math.max(1, w.n + a.delta));
-  if (a.op === 'confirm') w.confirm = true;
-  if (a.op === 'send' && w.confirm && w.n >= 1 && w.n <= gb.bal) {
+  if (a.op === 'confirm' && !w.confirm) {
+    w.confirm = true;
+    w.sendAt = now + 500;
+  }
+  if (a.op === 'send' && w.confirm && now >= w.sendAt && w.n >= 1 && w.n <= gb.bal) {
     ui.wallet = home();
     s.send('gb.send', { window: gb.window, tx: nonce(), to: w.to, n: w.n });
   }
@@ -66,7 +69,7 @@ function nonce() {
   return Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join('');
 }
 
-export function walletHtml(ui, s, name) {
+export function walletHtml(ui, s, name, now = performance.now()) {
   const w = ui.wallet;
   if (!w) return '';
   const gb = s.priv.gb, off = !enabled(s) || !gb.window || gb.status !== 'alive';
@@ -89,7 +92,7 @@ export function walletHtml(ui, s, name) {
     const person = `${esc(name(w.to))} 님`;
     body = `<section class="panel stack gb-transfer">
       ${w.confirm ? `<h2>${person}에게 갬빗 ${w.n}개를 보낼까요?</h2><p>보낸 뒤 잔액은 ${gb.bal - w.n}개입니다. 상대가 받기 전까지는 거둘 수 있습니다.</p>
-      ${b('확인하고 보내기', 'send', data, false, 'primary wide')}` :
+      ${b('확인하고 보내기', 'send', data, now < w.sendAt, 'primary wide')}` :
       `<h2>${person}에게 보내기</h2><div class="gb-step">${b('−', 'adjust', { ...data, delta: -1 }, w.n <= 1)}<strong>${w.n}개</strong>${b('+', 'adjust', { ...data, delta: 1 }, w.n >= gb.bal)}</div>
       ${b('보낼 내용 확인', 'confirm', data, false, 'primary wide')}`}
       ${actionButton('취소', { op: 'open' }, false, 'wide ghost')}</section>`;
@@ -150,7 +153,7 @@ export function announcement(gb, name, now, btn) {
   if (!show) return '';
   const at = show.at + 2000, after = now >= at, values = after ? show.after : show.before;
   const rows = show.order.map((id) => `<li><span>${esc(name(id))}</span><b>${values[id] ?? 0}</b></li>`).join('');
-  return `<section class="gb-board" aria-label="갬빗 변동 발표">
+  return `<section class="gb-board${show.order.length > 12 ? ' gb-dense' : ''}" aria-label="갬빗 변동 발표">
     <header><h1>갬빗 변동 발표</h1>${btn('대기실로', 'gb.hide', {}, 'small')}</header>
     ${after ? '' : `<span hidden data-until="${at}"></span>`}
     <ul class="${after ? 'gb-changed' : ''}" style="--gb-rows:${Math.max(1, Math.ceil(show.order.length / 2))}">${rows}</ul>

@@ -1,6 +1,7 @@
 // 59-다 ②. 접속 표식의 추가·삭제부터 복구 기록·폰 수신까지 가상 서버로 확인한다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { replay } from './helpers/replay.js';
 import { World, drive } from './helpers/world.js';
 import { P } from '../core/room.js';
 import { BOTS } from '../core/bots.js';
@@ -13,8 +14,8 @@ const must = (r) => assert.equal(r.ok, true, r.error);
 const shifts = (w) => w.journal.filter((e) => e.k === 'shift');
 const cut = (w, uid, offline = true) => w.phone(uid).conn.setOffline(offline);
 const mover = (w) => w.s.game.st.pids[w.s.game.st.turn];
-async function room({ rules = false, detectMs = 0, id = 'twelve-janggi', count = 3 } = {}) {
-  const w = new World({ seed: 176, latency: [20, 20], hostLatency: [20, 20], skewMs: 0, detectMs });
+async function room({ rules = false, detectMs = 0, id = 'twelve-janggi', count = 3, cfg = {} } = {}) {
+  const w = new World({ seed: 176, latency: [20, 20], hostLatency: [20, 20], skewMs: 0, detectMs, cfg });
   await w.openRoom();
   for (let n = 1; n <= count; n++) await w.addPhone('참가' + n);
   await w.idle(1500);
@@ -261,4 +262,108 @@ test('대기 이름은 공용 화면에만 안전하게 표시하고 폰은 인�
   assert.doesNotMatch(phone, /나래|U01|참가1/);
   assert.match(phone, /1명/);
   assert.match(phone, /시간이 끝나면 기다리지 않고 이어서 진행해요/);
+});
+
+
+// 59-다 ③. 테스트에서는 실사용 설정(300초)과 기본 규칙(600초)을 모두 확인한다.
+const bidders = ['U01', 'U02'];
+const press = (w, uid, t = 'down') => w.phone(uid).session.sendGame({ t, r: w.s.game.st.round });
+function confirmHold(w, uid, on = true, goAt = w.pub.wait.goAt) {
+  const { gid, inputNo, view } = w.pub.game;
+  w.phone(uid).session.send('g', { gid, inputNo, a: { t: 'rehold', r: view.round, goAt, on } });
+}
+async function auctionRoom(config = {}) {
+  const w = await room({ id: 'time-auction', cfg: { games: { 'time-auction': config } } });
+  for (const uid of bidders) press(w, uid);
+  await w.idle(12000);
+  assert.equal(w.s.game.st.phase, 'run');
+  return w;
+}
+
+test('시간 경매 · 미복귀와 손 뗌 유실은 정지까지만 차감하고 유찰을 한 번 기록', async () => {
+  for (const budgetMs of [300000, 600000]) {
+    const w = await auctionRoom({ budgetMs });
+    const start = w.s.game.st.startAt;
+    cut(w, 'U01');
+    await w.idle(900);
+    const used = Math.floor((w.s.paused.at - start) / 100);
+    await w.idle(120000);
+    const st = w.s.game.st;
+    assert.equal(st.log.length, 1);
+    assert.equal(st.log[0].kind, 'tie');
+    assert.ok(used > 0 && used < 20);
+    for (const uid of bidders) assert.equal(st.bal[uid], budgetMs / 100 - used);
+    assert.deepEqual(st, replay(w.journal));
+  }
+});
+
+test('시간 경매 · 빠른 복귀에도 예고. 기존 참가자만 계속 누르고 묵은 손 뗌은 거절', async () => {
+  const w = await auctionRoom();
+  const { gid, inputNo } = w.pub.game;
+  press(w, 'U02', 'up');
+  await w.idle(550);
+  cut(w, 'U01');
+  await w.idle(700);
+  await w.bootPhone(w.phone('U01'));
+  await w.idle(500);
+  const end = w.pub.wait.goAt;
+  assert.ok(end > w.sim.now);
+  for (const uid of [...bidders, 'U03']) confirmHold(w, uid);
+  await w.idle(600);
+  assert.deepEqual(w.s.paused.keep, { U01: true });
+  assert.doesNotMatch(JSON.stringify(w.rawPublic()), /"keep"|"held"|"bids"/);
+  await w.idle(end - w.sim.now + 200);
+  w.phone('U01').session.send('g', { gid, inputNo, a: { t: 'up', r: 1 } });
+  await w.idle(700);
+  assert.ok(w.s.game.st.held.U01);
+  const cost = Math.floor((w.sim.now + 20 - w.s.game.st.startAt) / 100);
+  press(w, 'U01', 'up');
+  await w.idle(600);
+  assert.equal(w.s.game.st.log[0].bids.U01, cost);
+  assert.deepEqual(w.s.game.st, replay(w.journal));
+});
+
+test('시간 경매 · 재단절 시 앞 예고 무효, 새 확인 직후 마감 직전 취소와 공용 화면 재시작', async () => {
+  const w = await auctionRoom();
+  cut(w, 'U01');
+  await w.idle(800);
+  cut(w, 'U01', false);
+  await w.idle(450);
+  const old = w.pub.wait.goAt;
+  confirmHold(w, 'U01');
+  await w.idle(600);
+  cut(w, 'U02');
+  await w.idle(600);
+  await w.bootHost({ freshConn: true });
+  await w.idle(1400);
+  cut(w, 'U02', false);
+  await w.idle(500);
+  const end = w.pub.wait.goAt;
+  assert.ok(end > old);
+  confirmHold(w, 'U01', true, old);
+  confirmHold(w, 'U02');
+  await w.idle(end - w.sim.now - 100);
+  assert.deepEqual(w.s.paused.keep, { U02: true });
+  confirmHold(w, 'U02', false);
+  await w.idle(800);
+  assert.equal(w.s.game.st.log[0].kind, 'tie');
+  assert.equal(w.s.game.inputNo, 1);
+});
+
+test('시간 경매 · 꼴찌 단판에서 연결이 끊겨도 본 경기 잔액과 단판 결과를 중복 처리하지 않는다', async () => {
+  const w = await auctionRoom({ rounds: 1 });
+  for (const uid of bidders) press(w, uid, 'up');
+  await w.idle(700);
+  const bal = structuredClone(w.s.game.st.bal);
+  assert.ok(w.s.game.st.playoff);
+  for (const uid of bidders) press(w, uid);
+  await w.idle(12000);
+  cut(w, 'U01');
+  await w.idle(800);
+  cut(w, 'U01', false);
+  await w.idle(4000);
+  assert.equal(w.s.phase, 'result');
+  assert.equal(w.s.game.st.log.length, 2);
+  assert.deepEqual(w.s.game.st.bal, bal);
+  assert.deepEqual(w.s.game.st, replay(w.journal));
 });

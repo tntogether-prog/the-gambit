@@ -19,8 +19,8 @@ export function missingPlayers(game, online) {
 
 // 전원이 빨리 돌아오면 바로 잇는다. 긴 끊김에서는 재개 예고 도중 한 명만
 // 다시 끊겨도 예고만 취소한다. 겹친 대기 및 예고도 판당 하나의 시계로 센다.
-export function updateWait(wait, missing, now) {
-  const goAt = missing.length ? null : wait.goAt ?? (now - wait.at <= 2000 ? now : now + 3000);
+export function updateWait(wait, missing, now, countdown = false) {
+  const goAt = missing.length ? null : wait.goAt ?? (!countdown && now - wait.at <= 2000 ? now : now + 3000);
   if (now >= wait.until || (goAt !== null && now >= goAt)) return 'end';
   if (wait.goAt === goAt && wait.missing.length === missing.length &&
       wait.missing.every((uid, i) => uid === missing[i])) return 'same';
