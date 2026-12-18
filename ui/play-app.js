@@ -9,6 +9,7 @@ import { majorityOf } from '../core/util.js';
 import { normalizeCode } from '../core/util.js';
 import { connectionBanner, morph, esc, attr, startTicker, keepAwake, browserSched, inAppBrowser, resultHtml, demoAlert, BUILD } from './dom.js';
 import { sound, primeSound } from './sound.js';
+import { walletButton, walletHtml, walletAction, syncWallet } from './gambit-view.js';
 import { VIEWS } from './views.js';
 import { computeScorecard, cardKey } from '../core/scorecard.js';
 import { scorecardHtml, ZOOMS, ZOOM_DEFAULT } from './scorecard-view.js';
@@ -56,7 +57,10 @@ function render() {
   document.body.classList.toggle('is-holding', !!hold);
   if (ui.sheet && (!session?.online || session.pub?.wait)) ui.sheet = false;
   if (ui.sheet && !(session && session.pub && session.pub.game && (session.pub.phase === 'play' || session.pub.phase === 'result'))) ui.sheet = false;   // 게임이 끝나 대기실로 가면 설명 창을 닫는다
-  document.body.classList.toggle('sheet-open', ui.sheet);
+  syncWallet(ui, session);
+  const card = session?.pub?.eve?.card;
+  if (card && ui.scHide !== cardKey(card)) ui.wallet = null;
+  document.body.classList.toggle('sheet-open', ui.sheet || !!ui.wallet);
   if (ui.more && !ui.sheet && !(session && session.pub && session.pub.phase === 'rules')) ui.more = false;   // 설명을 닫거나 규칙 안내를 떠나면 자세한 규칙은 다시 접는다
   morph(app, html());
   settleHold();
@@ -132,7 +136,7 @@ function runHtml() {
   const nameOf = (id) => { const r = pub.roster.find((p) => p.id === id); return r ? r.name : '?'; };
   const net = !session.online ? `<span class="pill bad">연결 끊김 · 다시 붙는 중</span>` : session.slow ? `<span class="pill hot">전송 지연</span>` : session.busy ? `<span class="pill quiet">전송 중</span>` : `<span class="pill ok">연결됨</span>`;
   const awake = ui.awake ? '' : `<span class="pill quiet" title="화면 꺼짐 방지가 걸리지 않았습니다. 화면이 꺼지면 다시 켜 주세요.">화면 꺼짐 주의</span>`;
-  const bar = `<header class="topbar"><span class="who">${esc(mine ? mine.name : session.name)}</span>${mine && mine.out ? '<span class="tag bad">탈락</span>' : ''}<span class="room">방 <b class="code">${esc(code)}</b></span><span class="grow"></span>${awake}${net}</header>`;
+  const bar = `<header class="topbar"><span class="who">${esc(mine ? mine.name : session.name)}</span>${mine && mine.out ? '<span class="tag bad">탈락</span>' : ''}<span class="room">방 <b class="code">${esc(code)}</b></span><span class="grow"></span>${awake}${net}${mine && pub.eve && session.online && pub.pausedBy !== 'connection' ? walletButton(priv?.gb) : ''}</header>`;
   if (!mine) return `${bar}<main class="center-page"><h2>명단에 없습니다</h2><p>공용 화면에서 내보냈거나 아직 등록되지 않았습니다.</p><button class="btn primary" data-act="rejoin">다시 참가</button></main>`;
   const toastEarly = ui.toast ? `<div class="toast ${ui.toast.ok ? 'ok' : 'bad'}">${esc(ui.toast.msg)}</div>` : '';
   const card = scorecardScreen(pub, me);
@@ -141,7 +145,7 @@ function runHtml() {
   // 끊긴 폰은 정지 통지도 받을 수 없다. 마지막 문제와 입력 버튼부터 숨긴다.
   if ((pub.phase === 'play' && pub.pausedBy === 'connection') || (!session.online && ['rules', 'play'].includes(pub.phase))) {
     const message = session.online ? connectionBanner(pub, conn.serverNow()) : '<div class="banner hot">연결이 끊겼어요. 이 화면을 열어 두세요.</div>';
-    return `${bar}${message}<main class="phone center-page"><h2>${pub.phase === 'play' ? '게임 진행 대기 중' : '시작 준비 중'}</h2></main>`;
+    return `${bar}${message}<main class="phone center-page"><h2>${pub.phase === 'play' ? '게임을 잠시 멈췄어요' : '시작 준비 중'}</h2></main>`;
   }
   const paused = pub.wait ? connectionBanner(pub, conn.serverNow()) : pub.paused ? `<div class="banner hot">일시정지 중입니다</div>` : '';
   const toast = ui.toast ? `<div class="toast ${ui.toast.ok ? 'ok' : 'bad'}">${esc(ui.toast.msg)}</div>` : '';
@@ -150,7 +154,7 @@ function runHtml() {
   const gameBar = meta ? `<div class="gamebar"><b class="gname">${esc(meta.name)}</b><button class="btn small" data-act="sheet">게임 설명</button></div>` : '';
   const sheet = meta && ui.sheet ? `<div class="sheet" role="dialog" aria-label="${esc(meta.name)} 게임 설명"><div class="sheet-head"><b>${esc(meta.name)} 설명</b><button class="btn small" data-act="sheet-close">닫기</button></div>
     ${rulesContent(meta, pub.game.players.length)}<button class="btn primary wide" data-act="sheet-close">닫고 게임으로</button></div>` : '';
-  return `${bar}${gameBar}${paused}<main class="phone phase-${pub.phase}">${phaseHtml(pub, priv, x, mine)}</main>${sheet}${toast}`;
+  return `${bar}${gameBar}${paused}<main class="phone phase-${pub.phase}">${phaseHtml(pub, priv, x, mine)}</main>${sheet}${walletHtml(ui, session, nameOf)}${toast}`;
 }
 
 /**
@@ -179,7 +183,8 @@ function saveZoom(z) { try { localStorage.setItem(ZOOM_KEY, String(z)); } catch 
  */
 function rulesContent(meta, n) {
   // n: 이번 참가 인원. 인원에 따라 규칙이 다른 게임(나눌까 가질까 등)은 그 인원의 문구와 예시를 보인다(core/registry.js rulesOf)
-  const gcfg = CONFIG.games[meta.id] || {};
+  const setup = session.pub.setup;
+  const gcfg = { ...CONFIG.games[meta.id], role: setup?.role, gbEnabled: setup?.gbEnabled };
   const example = VIEWS[meta.id].rulesHtml ? VIEWS[meta.id].rulesHtml(n, gcfg) : '';
   const detail = detailOf(meta, n, gcfg);                                     // 인원·설정에 따라 다른 게임은 읽는 문구와 같은 값으로 만든다
   const more = !(detail && detail.length) ? '' : `<div class="rule-more"><button class="btn small" data-act="more" aria-expanded="${ui.more ? 'true' : 'false'}">${ui.more ? '자세한 규칙 접기' : '자세한 규칙 보기 (동점, 시간 초과 등)'}</button>
@@ -242,7 +247,8 @@ function phaseHtml(pub, priv, x, mine) {
       return `${result}${pub.phase === 'play' ? '<p class="tag">관전 중</p>' : ''}<div class="spectate g-${game.id}">${safe(() => view.publicHtml(game.view, x))}</div>`;
     }
     if (!priv || priv.gid !== game.gid || !priv.view) return `<div class="panel center"><p class="hint">내 화면을 받는 중…</p></div>`;
-    const key = view.localKey(game.view);
+    x.gb = priv.gbAvailable ?? undefined;
+    const key = game.gid + ':' + view.localKey(game.view);
     if (key !== ui.localKey) { ui.localKey = key; ui.local = {}; x.local = ui.local; }
     return `<div class="g-${game.id}">${safe(() => view.phoneHtml(game.view, priv.view, x))}</div>`;
   }
@@ -296,6 +302,13 @@ function showAck() {
 
 app.addEventListener('click', (ev) => {
   primeSound();                                                       // 브라우저는 화면을 누른 뒤에만 소리를 내게 한다
+  const wallet = ev.target.closest('[data-wallet]');
+  if (wallet) {
+    if (wallet.disabled || !session) return;
+    walletAction(ui, session, JSON.parse(wallet.dataset.wallet));
+    return render();
+  }
+  if (ui.wallet) return;
   const send = ev.target.closest('[data-send]');
   if (send) {
     if (send.disabled || session.busy || !session.online || session.pub?.paused || session.pub?.pausing) return;

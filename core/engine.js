@@ -26,6 +26,8 @@ import { currentWait, missingPlayers, updateWait, waitView } from './connection-
 import { activeIds, isActive, leaveRoster } from './roster.js';
 import { finalCardOf, wonOf } from './scorecard.js';
 import { check as checkPlan, savedOf as planSaved } from './day-plan.js';
+import { newWallet, privateWallet, tradeWindow, walletInput, loseWallet, reviveWallet, walletResult, walletCommand, autoSettle } from './gambit.js';
+import { roleProblem, canBuy, spendable, charge, revealUses, chipBonus, convert, undoExchange } from './gambit-play.js';
 
 export const HOST = '@host';
 const ok = () => ({ ok: true });
@@ -100,6 +102,7 @@ export class HostEngine {
     this.s.rulesSeq = Math.max(this.s.rulesSeq || 0, (r0 && r0.n) || 0, (r0 && r0.g) || 0);
     if (r0 && r0.g == null) r0.g = ++this.s.rulesSeq;
     this.noteWinner();                                    // 끝난 결과 화면·대기실에서 다시 열었으면 새 참가자를 받기 전에 우승자를 붙잡는다
+    if (!this.s.eve || !this.s.gb) this.s.gb = null;     // 옛 방을 복구하는 것만으로 갬빗을 새로 지급하지 않는다
     this.recovered = !!saved;
     this.savedN = saved ? this.s.n : 0;
     if (saved && resume && typeof resume.at === 'number' && this.s.phase === 'play' && this.s.game) {
@@ -402,6 +405,7 @@ export class HostEngine {
 
   needsOrder() {
     const s = this.s;
+    if (s.gb?.window) return true;                        // 동시 발송·수령·회수와 안내 종료도 서버 시각과 입력 키 순으로
     if (s.phase === 'check') return !!(s.check && s.check.order && s.check.order.open);
     if (s.phase === 'play' && s.game) return !!this.logic().meta.needsOrder;
     return false;
@@ -499,6 +503,7 @@ export class HostEngine {
         delete r.wait;
         if (missing.length) {
           // 선수를 대신 정하거나 탈락시키지 않는다. 새 조합은 새 안내를 거친다.
+          tradeWindow(s, false);
           s.phase = 'setup';
           s.rules = null;
           s.setup.picked = [];
@@ -609,6 +614,9 @@ export class HostEngine {
       me.ready = !!payload?.on;
       return ok();
     }
+    if (type === 'gb.send' || type === 'gb.take' || type === 'gb.back') {
+      return walletInput(s, uid, type, payload, ctx.at, pausedAt(s, ctx.at));
+    }
     if (type === 'rulesOk') {                                       // 규칙 안내: "설명 확인, 준비됐어요"
       if (s.phase !== 'rules' || !s.rules) return fail('규칙 안내 중이 아닙니다');
       if (!s.setup.picked.includes(uid)) return fail('이번 게임 참가자가 아닙니다');
@@ -624,6 +632,7 @@ export class HostEngine {
     if (type === 'leave') {                                         // 대기실에서만. 확정 뒤에는 당일 탈주
       if (s.phase !== 'lobby') return fail('대기실에서만 나갈 수 있습니다');
       leaveRoster(s, uid, ctx.now, 'leave');
+      loseWallet(s, uid, ctx.now);
       return ok();
     }
     if (type === 'tap') {
@@ -693,6 +702,7 @@ export class HostEngine {
   /** 줄 선 공용 화면 버튼 가운데 가장 먼저 누른 것. 게임이 바뀌었거나 끝났으면 버린다. */
   nextHostAction() {
     const s = this.s;
+    if (s.phase === 'rules' && s.gb?.closing) return s.gb.closing;
     if (!s.hostQ || !s.hostQ.length) return null;
     const gid = s.phase === 'play' && s.game ? s.game.gid : null;
     if (s.hostQ.some((q) => q.gid !== gid)) { s.hostQ = s.hostQ.filter((q) => q.gid === gid); this.dirty = true; }
@@ -703,6 +713,13 @@ export class HostEngine {
 
   applyHostAction(q) {
     const s = this.s;
+    if (q === s.gb?.closing) {
+      s.gb.closing = q.after || null;
+      s.lastAt = Math.max(s.lastAt, q.at);
+      this.dirty = true;
+      try { this.hostCommand(q.type, q.payload, { now: s.lastAt }); } catch (err) { this.crash(err); }
+      return;
+    }
     s.hostQ = s.hostQ.filter((x) => x !== q);
     this.dirty = true;
     let result;
@@ -739,8 +756,12 @@ export class HostEngine {
     }
     if (uid !== HOST && !g.players.includes(uid)) return fail('이 게임의 참가자가 아닙니다');
     const draft = clone(g.st);
-    const result = this.logic().applyAction(draft, uid, payload.a || {}, ctx);
-    this.note({ k: 'a', uid, a: clone(payload.a || {}), now: ctx.now, ok: !!(result && result.ok), key: ctx.key || null, at: ctx.at || null });
+    const allowance = spendable(s, uid);
+    const result = this.logic().applyAction(draft, uid, payload.a || {}, { ...ctx, gb: allowance });
+    if (result?.ok && result.gbCost !== undefined && !charge(s, uid, result.gbCost, ctx.now)) {
+      return fail('이 게임에서 더는 갬빗을 쓸 수 없습니다');
+    }
+    this.note({ k: 'a', uid, ...(allowance === undefined ? {} : { gb: allowance }), a: clone(payload.a || {}), now: ctx.now, ok: !!(result && result.ok), key: ctx.key || null, at: ctx.at || null });
     if (!result || !result.ok) return result || fail('처리하지 못했습니다');
     g.st = draft;
     this.afterStep(ctx.now);
@@ -769,12 +790,15 @@ export class HostEngine {
   afterStep(now) {
     const s = this.s;
     const logic = this.logic();
+    revealUses(s, now);
     if (logic.isOver(s.game.st)) {
       s.result = { gameId: s.game.id, name: logic.meta.name, gid: s.game.gid, res: logic.getResult(s.game.st), at: now };
       s.phase = 'result';
       s.paused = null;
       this.recordResult(now);
+      delete s.game.exchange;
     }
+    if (s.gb) tradeWindow(s, s.phase === 'play' && s.game.role === 'main' && logic.gbBreak?.(s.game.st), now);
   }
 
   /**
@@ -801,6 +825,7 @@ export class HostEngine {
     const rv = (res.revived || []).filter((id) => isActive(s, id) && eve.out[id]);
     const line = {
       k: 'game', n, id: s.result.gameId, name: s.result.name, at: now, players: [...s.game.players],
+      ...(s.game.role ? { role: s.game.role } : {}),
       ranks: [...(res.rankings || []).map((r) => row(r, r.rank)), ...(res.unranked || []).map((r) => row(r, null))],
       out,
       ...(Array.isArray(res.revived) ? { rv } : {}),             // 부활전 게임만(아무도 못 돌아왔으면 빈 배열)
@@ -810,13 +835,16 @@ export class HostEngine {
     eve.games = n;
     for (const id of out) if (!eve.out[id]) eve.out[id] = { n, at: now, by: 'game' };
     for (const id of rv) delete eve.out[id];
+    walletResult(s, now, out, rv);
   }
 
   crash(err) {
     const s = this.s;
     this.log('게임 처리 중 오류', err);
     s.lastError = `게임 처리 중 오류가 나서 중단했습니다: ${err && err.message ? err.message : err}`;
+    undoExchange(s, this.conn.serverNow());
     if (s.game) { s.game = null; s.result = null; s.paused = null; s.phase = 'lobby'; }
+    tradeWindow(s, false);
     return fail('게임 오류');
   }
 
@@ -843,6 +871,29 @@ export class HostEngine {
       this.dirty = true;
       this.pump();
       return { ok: true, pending: true };
+    }
+    // 메인 규칙 안내가 끝날 때, 먼저 보낸 우편이 아직 순서를 기다리고 있을 수 있다.
+    // 창을 실제로 닫을 버튼만 pump에 맡긴다. 같은 시각이면 참가자의 입력을 먼저 처리한다.
+    // 안내를 열자마자 같은 순간에 시작한 경우에는 폰에 창을 보낸 적이 없어 바로 진행한다.
+    if (s.phase === 'rules' && s.gb?.window && type.startsWith('rules.')) {
+      // 자동 낭독 종료 직후에도 진행자가 누른 시작·뒤로를 잃지 않는다. 앞선 읽기에서
+      // 과반으로 이미 시작했으면 tradeWindow(false)가 뒤따르는 버튼까지 비운다.
+      const pending = s.gb.closing;
+      if (pending?.type === 'rules.read' && !pending.after && (type === 'rules.start' || type === 'rules.back')) {
+        pending.after = { at: now, type, payload: clone(payload) };
+        this.dirty = true;
+        this.pump();
+        return ok();
+      }
+      if (pending) return fail('먼저 주고받은 갬빗을 확인하고 있습니다');
+      // 과반을 채울 준비 입력도 아직 도착 중일 수 있다. 지금 보이는 과반 여부로 낭독 종료를 앞당기지 않는다.
+      const read = type === 'rules.read' && payload?.n === s.rules.n;
+      if ((type === 'rules.start' || type === 'rules.back' || read) && (now > s.gb.window.at || this.pending.size)) {
+        s.gb.closing = { at: now, type, payload: clone(payload) };
+        this.dirty = true;
+        this.pump();
+        return ok();
+      }
     }
     // 일시정지를 누를 때, 게임에 넘기는 공용 화면 버튼(대신 진행·참가자 빼기·자리 비움)을 누를 때, 멈춰 있는 동안에는 게임 시계(s.lastAt)를
     // 지금으로 당기지 않는다. 누르기 전에 서버에 들어온 입력이 늦게 도착해도 들어온 시각 그대로 판정하기 위해서다(재검수 3차 ①,
@@ -886,6 +937,7 @@ export class HostEngine {
         if (s.phase !== 'lobby') return fail('대기실에서만 내보낼 수 있습니다');
         if (!isActive(s, p.uid)) return fail('명단에 없습니다');
         leaveRoster(s, p.uid, ctx.now, 'kick');
+        loseWallet(s, p.uid, ctx.now);
         return ok();
       }
       case 'eve.start': {                                         // 탈락 기록을 켠다. 지금 명단의 모두가 생존자로 시작한다
@@ -893,12 +945,14 @@ export class HostEngine {
         if (s.eve) return fail('이미 탈락을 기록하는 중입니다');
         if (ctx.members) s.rosterLock = { at: ctx.now, members: ctx.members };
         s.eve = { at: ctx.now, games: 0, out: {}, log: [] };
+        s.gb = newWallet(this.activeIds());
         return ok();
       }
       case 'eve.end': {                                           // 탈락 기록을 끈다. 생존·탈락 표시와 지난 게임 기록이 지워진다
         if (s.phase !== 'lobby') return fail('대기실에서만 끝낼 수 있습니다');
         if (!s.eve) return fail('탈락을 기록하는 중이 아닙니다');
         s.eve = null;
+        s.gb = null;
         return ok();
       }
       case 'eve.out': case 'eve.in': {                            // 공용 화면에서 손으로 고치기: 탈락 처리 / 되살리기
@@ -909,13 +963,18 @@ export class HostEngine {
         if (type === 'eve.out') {
           if (isOut) return fail('이미 탈락한 참가자입니다');
           s.eve.out[p.uid] = { n: s.eve.games, at: ctx.now, by: 'host' };
+          loseWallet(s, p.uid, ctx.now);
         } else {
           if (!isOut) return fail('탈락한 참가자가 아닙니다');
           delete s.eve.out[p.uid];
+          reviveWallet(s, p.uid, [], ctx.now);
         }
         s.eve.log.push({ k: type === 'eve.out' ? 'out' : 'in', uid: p.uid, n: s.eve.games, at: ctx.now });
         return ok();
       }
+      case 'gb.settle': case 'gb.show': case 'gb.hide':
+        if (this.grantUntil !== null && this.conn.serverNow() >= this.grantUntil) return fail('공용 화면 사용 기간이 끝났습니다');
+        return walletCommand(s, type, p, ctx.now, this.aliveIds());
       case 'plan.save': {
         // 오늘 게임 짜기(QUESTIONS 55, YS 12-14 "고친 뒤 대기실에 붙이기"): 공용 화면에서 정한 틀(총 인원, 라운드 수, 라운드별 입장 인원,
         // 감옥동/데스매치, 패자부활전, 결승 방식)을 이 방에 남긴다. 공용 화면을 껐다 켜거나 다른 기기에서 다시 열어도 남는다.
@@ -930,14 +989,21 @@ export class HostEngine {
         s.plan = { ...planSaved(plan), at: ctx.now };
         return ok();
       }
-      case 'setup.open': if (s.phase !== 'lobby') return fail('대기실에서만 열 수 있습니다'); s.phase = 'setup'; s.setup = { gameId: null, picked: [] }; return ok();
+      case 'setup.open':
+        if (s.phase !== 'lobby') return fail('대기실에서만 열 수 있습니다');
+        if (s.gb) s.gb.show = null;
+        s.phase = 'setup'; s.setup = { gameId: null, picked: [] }; return ok();
       case 'setup.close': if (s.phase !== 'setup') return fail('게임 선택 화면이 아닙니다'); s.phase = 'lobby'; s.setup = null; return ok();
       case 'setup.game': {
         if (s.phase !== 'setup') return fail('게임 선택 화면이 아닙니다');
         const logic = this.games.get(p.id);
         if (!logic) return fail('없는 게임입니다');
         const ids = this.eligibleIds(logic.meta);                  // 탈락 기록 중에는 생존자만(부활전 게임은 탈락한 사람만) 미리 고른다
-        s.setup = { gameId: p.id, picked: !problemWith(logic.meta, ids.length) ? ids : [] };
+        const role = p.role ?? defaultRole(logic.meta);
+        if (!supportsRole(logic.meta, role, !!s.gb)) return fail('게임의 역할이 맞지 않습니다');
+        const same = s.setup.gameId === p.id;
+        s.setup = { gameId: p.id, role, picked: same ? s.setup.picked : !problemWith(logic.meta, ids.length) ? ids : [],
+          ...(s.gb && role === 'main' && canBuy(p.id) ? { gbEnabled: true, notice: p.notice !== false } : {}) };
         return ok();
       }
       case 'setup.toggle': {
@@ -956,19 +1022,26 @@ export class HostEngine {
         if (s.phase !== 'setup' || !s.setup.gameId) return fail('먼저 게임을 고르세요');
         const active = this.eligibleIds(this.games.get(s.setup.gameId).meta);   // 그사이 탈락·되살리기가 바뀌었으면 나갈 수 없는 사람을 뺀다
         const picked = active.filter((id) => s.setup.picked.includes(id) && (!ctx.members || ctx.members.includes(id)));
-        const problem = problemWith(this.games.get(s.setup.gameId).meta, picked.length);
+        const problem = problemWith(this.games.get(s.setup.gameId).meta, picked.length) ||
+          roleProblem(s.setup.gameId, s.setup.role, picked.length, active.length);
         if (problem) return fail(ctx.members ? '준비한 사람만 세면 ' + problem + '. 대기실에서 다시 준비해 주세요.' : problem);
         s.setup.picked = picked;
         if (ctx.members) s.rosterLock = { at: ctx.now, members: ctx.members };
+        // 지난 메인 매치 보상이 아직이면 다음 메인 매치·준결승·결승·기본판을 열기 전에 지금 생존자에게 준다(막지 않음, gambit.js autoSettle).
+        if (['main', 'semi', 'final', 'classic'].includes(s.setup.role)) autoSettle(s, this.aliveIds(), ctx.now);
         s.phase = 'rules';
         // n: 몇 번째 읽기인지(공용 화면이 같은 안내를 두 번 읽지 않게, "다 읽음"이 다른 안내에 붙지 않게), g: 이 안내(게임 설명 한 번)의 번호,
         // ok: 준비한 참가자. 둘 다 방 안에서 줄지 않는 rulesSeq에서 받는다(예전에는 뒤로 갔다 다시 열면 n이 1부터라, 앞 안내의
         // "다 읽음"·"준비"가 새 안내에 붙을 수 있었다. ChatGPT 검수 G-1218-013400 A). g는 "다시 읽기"에도 그대로다(같은 설명).
         s.rulesSeq = Math.max(s.rulesSeq || 0, (s.rules && s.rules.n) || 0) + 1;
         s.rules = { n: s.rulesSeq, g: s.rulesSeq, read: false, ok: {} };
+        tradeWindow(s, true, ctx.now);
         return ok();
       }
-      case 'rules.back': if (s.phase !== 'rules') return fail('규칙 안내 화면이 아닙니다'); s.phase = 'setup'; s.rules = null; return ok();
+      case 'rules.back':
+        if (s.phase !== 'rules') return fail('규칙 안내 화면이 아닙니다');
+        tradeWindow(s, false);
+        s.phase = 'setup'; s.rules = null; return ok();
       case 'rules.read': {                                         // 공용 화면이 설명을 다 읽었다(읽을 수 없는 브라우저나 음성 안내를 끈 때는 바로)
         if (s.phase !== 'rules' || !s.rules) return fail('규칙 안내 화면이 아닙니다');
         if (p.n !== s.rules.n) return fail('지난 안내입니다');
@@ -1003,7 +1076,11 @@ export class HostEngine {
       case 'game.away':                                            // 공용 화면이 본 것: 이 참가자의 폰 연결이 끊긴 지 오래됐다(on) / 다시 붙었다. 받을 줄 아는 게임(meta.away)에만 넘긴다
       case 'game.drop':                                            // 공용 화면에서 이 참가자를 이 게임에서 뺀다. 받을 줄 아는 게임(meta.drop)에만 넘긴다. 방의 명단에서는 빠지지 않는다
         return this.queueHostAction(type, p, ctx.now);
-      case 'game.abort': if (s.phase !== 'play') return fail('진행 중인 게임이 없습니다'); s.game = null; s.result = null; s.paused = null; s.phase = 'lobby'; return ok();
+      case 'game.abort':
+        if (s.phase !== 'play') return fail('진행 중인 게임이 없습니다');
+        undoExchange(s, ctx.now);
+        tradeWindow(s, false);
+        s.game = null; s.result = null; s.paused = null; s.phase = 'lobby'; return ok();
       case 'result.close': if (s.phase !== 'result') return fail('결과 화면이 아닙니다'); s.game = null; s.result = null; s.setup = null; s.phase = 'lobby'; return ok();
       case 'error.clear': s.lastError = null; return ok();
       default: return fail('알 수 없는 명령입니다');
@@ -1024,12 +1101,24 @@ export class HostEngine {
     s.game.pauses = spans.slice(-PAUSE_KEEP);
     s.game.st = draft; s.paused = null;
     if (s.game.inputNo != null) s.game.inputNo++;
+    tradeWindow(s, false);
+    if (s.gb) tradeWindow(s, s.game.role === 'main' && this.logic().gbBreak?.(draft), now);
   }
 
   /** 고른 게임을 시작한다(규칙 안내의 "지금 시작"이나 자동 시작). */
   startGame(ctx, extra) {
     const s = this.s;
     if (s.rosterLock && (!this.online || s.rules.wait || s.setup.picked.some((uid) => !this.online[uid]))) return fail('참가자의 연결을 기다리고 있습니다');
+    if (s.setup.role === 'semi') {
+      const alive = this.aliveIds();
+      if (alive.length !== s.setup.picked.length || alive.some(id => !s.setup.picked.includes(id))) {
+        s.phase = 'setup';
+        s.rules = null;
+        s.setup.picked = [];
+        s.lastError = '준결승 안내 중 생존자 명단이 바뀌었습니다. 참가자를 다시 확인해 주세요';
+        return fail(s.lastError);
+      }
+    }
     const rng = rngOf(s, 'rng');
     const logic = this.games.get(s.setup.gameId);
     const eligible = this.eligibleIds(logic.meta);
@@ -1038,12 +1127,18 @@ export class HostEngine {
       return fail('참가 명단을 다시 확인해 주세요');
     }
     const players = s.setup.picked.map((id) => ({ id, name: s.roster[id].name }));
-    const config = { ...(this.gameCfg[logic.meta.id] || {}), ...(extra || {}) };
+    const role = s.setup.role || defaultRole(logic.meta);
+    const config = { ...(this.gameCfg[logic.meta.id] || {}), ...(extra || {}), role };
+    config.gbEnabled = !!s.gb && role === 'main' && canBuy(logic.meta.id);
+    if (s.gb && role === 'semi' && logic.meta.id === 'hit-stay') config.chipBonus = chipBonus(s, players);
     const seed = rng.int(4294967296);
     const gid = String(100000 + rng.int(900000));
     const st = logic.createState({ players, config, seed, now: ctx.now });
     this.note({ k: 'start', id: logic.meta.id, players: clone(players), config: clone(config), seed, now: ctx.now });
-    s.game = { id: logic.meta.id, gid, players: players.map((x) => x.id), st };
+    tradeWindow(s, false);
+    if (s.gb) { s.gb.canShow = false; s.gb.sheet = null; s.gb.show = null; }
+    s.game = { id: logic.meta.id, role, gid, players: players.map((x) => x.id), st };
+    if (s.gb && role === 'semi' && config.chipBonus) convert(s, config.chipBonus, ctx.now);
     // 이미 진행 중이던 구판 경기에는 새 입력 형식을 소급하지 않는다.
     if (s.rosterLock) Object.assign(s.game, { inputNo: 0, waited: 0 });
     s.result = null; s.paused = null; s.lastError = null; s.rules = null;
@@ -1104,6 +1199,8 @@ export class HostEngine {
       gid: g ? g.gid : null,
       view: g && g.players.includes(uid) ? this.logic().playerView(g.st, uid) : null,
       acks: s.acks[uid] || [],
+      gb: privateWallet(s, uid, s.phase === 'play' && g?.role === 'elim' && g.players.includes(uid) && this.logic().meta.kind === 'prison'),
+      gbAvailable: spendable(s, uid) ?? null,
       secret,
     };
   }
@@ -1206,6 +1303,15 @@ function eveOut(eve) {
 }
 
 const readyCount = (s) => s.setup.picked.filter((id) => s.rules.ok[id]).length;
+// 힛스테이 매뉴얼 5명판에는 자체 탈락이 있다. 이를 순위만 내는 메인으로 기록하거나 갬빗을 지급하지 않는다.
+const defaultRole = (meta) => meta.id === 'hit-stay' ? 'classic' : meta.kind === 'revive' ? 'revive' : meta.kind === 'main' ? 'main' : 'elim';
+function supportsRole(meta, role, wallet) {
+  if (role === defaultRole(meta)) return true;
+  if (role === 'semi') return meta.id === 'hit-stay' && wallet;
+  if (role === 'main') return meta.id === 'time-auction' || meta.id === 'heavy13';
+  if (role === 'final') return meta.kind === 'duel' || meta.kind === 'main';
+  return false;
+}
 export { majorityOf };
 
 export function problemWith(meta, count) {
@@ -1262,6 +1368,7 @@ function freshState(code, salt) {
     roster: {}, joinSeq: 0,
     check: null, setup: null, rules: null, rulesSeq: 0, game: null, result: null, paused: null,   // rulesSeq: 규칙 안내 번호(방 안에서 줄지 않음)
     eve: null,                                           // 탈락 기록(켜기 전에는 null)
+    gb: null,                                            // 갬빗 장부. 지갑이 생기기 전부터 기록 중인 방은 다음 저녁에 시작한다
     plan: null,                                          // 오늘 게임 짜기에서 저장한 틀(core/day-plan.js의 일곱 값 + 저장 시각 at). 저장 전에는 null
     acks: {}, recent: [], lastAt: 0, lastError: null, pauseReq: null, hostQ: [],
     rng: seedFrom(code + ':' + salt),
