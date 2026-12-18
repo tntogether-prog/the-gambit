@@ -1,0 +1,100 @@
+/* 의심 베팅 · 별·달·해는 색과 모양, 글자로 함께 구별한다. */
+.db-board, .db-sample { --db-edge: #344360; --db-mute: #b3c1d8; display: grid; gap: .65em; min-width: 0; font-variant-numeric: tabular-nums; }
+.db-board { grid-template-columns: minmax(0, 1fr); }
+.db-c0 { --db-color: #ffda72; }
+.db-c1 { --db-color: #99b9ff; }
+.db-c2 { --db-color: #ff937a; }
+.db-symbol { display: inline-flex; align-items: center; justify-content: center; gap: .27em; color: var(--db-color); font-weight: 750; white-space: nowrap; }
+.db-symbol svg { width: 1.2em; height: 1.2em; fill: currentColor; }
+.db-win { color: var(--mint); }
+.db-loss { color: #ff8d8d; }
+.db-label { margin-left: auto; font-size: .8em; color: var(--db-mute); }
+.db-stage, .db-prompt, .db-phone .db-reveal {
+  background: radial-gradient(ellipse at 24% -75%, #304075 0%, transparent 70%), linear-gradient(125deg, #1a2340, #121a2c);
+  border: 1px solid var(--db-edge); border-radius: 1em; text-align: center;
+}
+.db-stage { display: grid; grid-template-columns: minmax(0, 1fr) 28%; align-items: center; min-height: 9.25em; padding: .75em; }
+.db-live, .db-reveal, .db-clock, .db-prompt, .db-wait { display: grid; justify-items: center; align-content: center; gap: .45em; }
+.db-options, .db-claim, .db-outcome, .db-totals, .db-total { display: flex; align-items: center; justify-content: center; }
+.db-options { gap: 1em; font-size: 1.75em; }
+.db-by { color: var(--db-mute); }
+.db-claim { gap: .35em; font-weight: 650; font-size: 1.45em; line-height: 1.15; }
+.db-claim strong { font-size: 1.45em; }
+.db-live .db-claim { font-size: 1.85em; }
+.db-stage .hint { color: var(--db-mute); }
+.db-clock { color: var(--db-mute); border-left: 1px solid var(--db-edge); gap: .05em; }
+.db-clock .timer { font-size: 3.15em; line-height: 1.22; letter-spacing: -.04em; }
+.db-clock .timer.calm { font-size: 2.6em; }
+.db-outcome { gap: 1em; }
+.db-verdict { color: #111a29; background: var(--ink); border-radius: .6em; padding: .15em .7em; font-size: 1.1em; }
+.db-totals { gap: .5em; }
+.db-total { gap: .38em; padding: .2em .7em; border: 1px solid var(--db-edge); border-radius: .55em; }
+.db-focus { border-color: var(--db-color); background: color-mix(in srgb, var(--db-color) 12%, transparent); }
+.db-formula { color: var(--db-mute); font-size: .9em; }
+.db-players { display: grid; grid-auto-flow: column; grid-template: repeat(var(--db-rows), auto) / repeat(2, minmax(0, 1fr)); gap: .38em .8em; }
+.db-players li { display: flex; align-items: center; gap: .55em; min-width: 0; padding: .45em .7em; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); }
+.db-players .db-caller { background: #192540; border-color: #526ea9; }
+.db-seat { display: grid; place-items: center; background: var(--panel2); color: var(--db-mute); width: 1.8em; height: 1.8em; border-radius: 50%; font-size: .85em; }
+.db-caller .db-seat { color: #0a1123; background: #a8c4ff; }
+.db-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 650; }
+.db-state, .db-players small { color: var(--db-mute); white-space: nowrap; }
+.db-delta { text-align: right; min-width: 3.25em; }
+.db-cum { text-align: right; min-width: 5em; font-weight: bold; }
+.db-players .db-me, .db-final .db-me { box-shadow: inset 3px 0 var(--mint); }
+.db-final { border-collapse: collapse; width: 100%; text-align: center; font-size: .85em; }
+.db-final th, .db-final td { padding: .38em; border-bottom: 1px solid var(--line); }
+.db-final thead { color: var(--db-mute); }
+.db-final tbody th { text-align: left; overflow-wrap: anywhere; }
+.db-final td:last-child { font-weight: bold; }
+
+/* 폰 · 선택 중인 기호와 확정할 문구가 같이 보이도록 세로 길이를 제한한다. */
+.db-phone { gap: .6em; }
+.db-top, .db-private, .db-hand { display: flex; align-items: center; justify-content: space-between; gap: .4em; }
+.db-top .timer { font-size: 1.2em; padding: 0; }
+.db-top > span:not(.timer), .db-private > span { font-size: .92em; color: var(--db-mute); }
+.db-private > span b { color: var(--ink); }
+.db-hand .db-symbol { flex-direction: column; gap: .05em; width: 3.95em; padding: .38em .25em; font-size: .85em; background: #131e32; border: 1px solid var(--db-edge); border-radius: .65em; }
+.db-hand svg { width: 1.9em; height: 1.9em; }
+.db-prompt { padding: .65em .4em; gap: .25em; }
+.db-prompt .db-claim { font-size: 1.25em; }
+.db-prompt small, .db-wait .hint { color: var(--db-mute); }
+.db-wait { text-align: center; padding: .8em 0; }
+.db-pick { display: grid; gap: .45em; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.db-six { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.db-choice { display: grid; place-items: center; min-height: 3em; padding: .45em .15em; font: inherit; font-weight: 650; color: var(--ink); background: var(--panel); border: 1px solid var(--db-edge); border-radius: .7em; cursor: pointer; }
+.db-choice b { font-size: 1.16em; }
+.db-choice small { font-weight: 500; color: var(--db-mute); }
+.db-choice[aria-pressed="true"] { border-color: var(--mint); box-shadow: inset 0 0 0 1px var(--mint); background: #133133; }
+.db-choice:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.db-phone .db-reveal { padding: .45em .2em; gap: .3em; }
+.db-self { text-align: center; font-weight: 700; }
+.db-shown { gap: .38em; }
+.db-sample { text-align: center; min-height: 8.2em; justify-items: center; align-content: center; }
+.db-sample .db-totals { font-size: .8em; }
+.db-sample .db-total { padding: .22em .3em; }
+.db-sample .db-claim { font-size: 1.25em; }
+.db-hidden { display: grid; grid-template-columns: repeat(6, 1.5em); gap: .22em; }
+.db-hidden i { background: var(--panel2); color: var(--db-mute); border-radius: .3em; font-style: normal; }
+
+@media (max-width: 760px) {
+  .db-players { grid-template: none / minmax(0, 1fr); grid-auto-flow: row; gap: .18em; font-size: .87em; }
+  .db-players li { gap: .38em; padding: .13em .42em; }
+  .db-label { display: none; }
+  .db-stage { grid-template-columns: minmax(0, 1fr); gap: .55em; }
+  .db-stage .db-clock { display: flex; align-items: center; gap: .7em; border: 0; }
+  .db-stage .db-clock .timer { font-size: 1.5em; }
+  .db-board .db-outcome { gap: .5em; font-size: .75em; }
+  .db-board .db-totals { font-size: .85em; gap: .38em; }
+  .db-board .db-total { padding: .2em .4em; }
+  .db-board .db-formula { font-size: .8em; }
+  .db-board .db-self { font-size: .9em; }
+  .db-board .db-live .db-claim { font-size: 1.45em; }
+}
+@media (max-width: 380px) {
+  .db-phone { gap: .45em; }
+  .db-shown { gap: .28em; }
+  .db-shown .db-players li { padding-block: .08em; }
+  .db-phone .db-prompt { padding-block: .36em; }
+  .db-phone .db-choice { padding-block: .3em; }
+  .db-sample .db-totals { font-size: .73em; }
+}

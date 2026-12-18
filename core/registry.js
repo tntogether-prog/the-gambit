@@ -28,9 +28,12 @@ import * as colorLink from '../games/color-link.logic.js';
 import * as twoThirds from '../games/two-thirds.logic.js';   // 8명 이상이 함께 하는 새 게임(12월 13일)
 import * as loneNumber from '../games/lone-number.logic.js';   // 8명 이상이 함께 하는 새 게임 둘째(12월 13일)
 import * as trustPairs from '../games/trust-pairs.logic.js';   // 8명 이상이 함께 하는 새 게임 셋째(12월 13일)
+import * as priceMarket from '../games/price-market.logic.js';
+import * as doubtBet from '../games/doubt-bet.logic.js';
+import * as bluffRelay from '../games/bluff-relay.logic.js';
 import * as splitSteal from '../games/split-steal.logic.js';   // 부활전 미니게임(12월 14일, 새 카테고리 kind 'revive')
 
-export const GAME_LIST = [squareCount, heavy13, blackWhite, gyeolHap, twelveJanggi, hexagon, blackWhite2, formulaSignal, timeAuction, russianRoulette, piggyBank, wallBaduk, gradation, indianPoker, nineMensMorris, hitStay, sniperHoldem, formulaTower, wallBaduk2, laserJanggi, doubleSidedPoker, monorail, pointOmok, cardJanggi, colorLink, twoThirds, loneNumber, trustPairs, splitSteal];
+export const GAME_LIST = [squareCount, heavy13, blackWhite, gyeolHap, twelveJanggi, hexagon, blackWhite2, formulaSignal, timeAuction, russianRoulette, piggyBank, wallBaduk, gradation, indianPoker, nineMensMorris, hitStay, sniperHoldem, formulaTower, wallBaduk2, laserJanggi, doubleSidedPoker, monorail, pointOmok, cardJanggi, colorLink, twoThirds, loneNumber, trustPairs, priceMarket, doubtBet, bluffRelay, splitSteal];
 export const GAMES = new Map(GAME_LIST.map((g) => [g.meta.id, g]));
 
 /**

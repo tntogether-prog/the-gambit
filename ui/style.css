@@ -1,5 +1,8 @@
 /* 바보 중에 젤 똑똑이 - 공용 화면과 폰이 함께 쓰는 스타일. 글꼴은 기기에 있는 것만 쓴다(인터넷 없이도 열리게). */
 @import url("./gambit.css");
+@import url("../games/price-market.css");
+@import url("../games/doubt-bet.css");
+@import url("../games/bluff-relay.css");
 
 :root {
   --bg: #0b0d12; --panel: #151a24; --panel2: #1d2431; --line: #2b3445; --ink: #eef2f8; --dim: #96a1b5;
