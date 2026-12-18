@@ -365,7 +365,7 @@ test('제출 순서: 늦게 닿은 입력이 서버 시각으로는 더 이르�
   const n = solve(view.q.grid, view.q.target).length;
   const gid = w.s.game.gid;
   const t = w.hostConn.serverNow();
-  const entry = (uid, at) => ({ uid, type: 'g', at, j: JSON.stringify({ gid, a: { t: 'answer', q: 0, n } }) });
+  const entry = (uid, at) => ({ uid, type: 'g', at, j: JSON.stringify({ gid, inputNo: w.s.game.inputNo, a: { t: 'answer', q: 0, n } }) });
   // 공용 화면에는 B의 입력이 먼저 닿지만, 서버 시각은 A가 40ms 이르다
   w.engine.onInbox('k-b', entry(uids[1], t + 40));
   w.sim.after(150, () => w.engine.onInbox('k-a', entry(uids[0], t)));
@@ -491,7 +491,12 @@ test('자리 비움과 그만하기: 공용 화면이 끊긴 폰을 알리면 �
   const wrongBy = (uid) => { const v = view(); w.phone(uid).session.sendGame({ t: 'answer', q: v.qNo - 1, n: solve(v.q.grid, v.q.target).length + 1 }); };
   // 넷째의 폰이 꺼졌다 → 공용 화면이 알린다. 참가자 목록에 표시되고, 남은 셋이 틀리면 5분을 기다리지 않고 닫힌다
   w.phone('U04').conn.setOffline(true);
-  assert.equal(w.cmd('game.away', { uid: 'U04', on: true }).ok, true);
+  await w.idle(1000);
+  assert.equal(w.s.paused.by, 'connection');
+  assert.equal(w.cmd('game.away', { uid: 'U04', on: true }).ok, false, '복귀 대기 중 중복 처리 금지');
+  await w.idle(120000);
+  assert.equal(w.s.paused, null);
+  assert.equal(w.journal.filter((e) => e.k === 'a' && e.a.t === 'away').length, 1);
   assert.equal(w.cmd('game.away', { uid: 'U99', on: true }).ok, false, '참가자가 아닌 사람');
   await w.idle(500);
   assert.deepEqual(view().units.map((u) => u.away), [false, false, false, true]);

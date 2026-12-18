@@ -7,7 +7,7 @@ import { PlayerSession } from '../core/client.js';
 import { GAMES, rulesOf, detailOf } from '../core/registry.js';
 import { majorityOf } from '../core/util.js';
 import { normalizeCode } from '../core/util.js';
-import { morph, esc, attr, startTicker, keepAwake, browserSched, inAppBrowser, resultHtml, demoAlert, BUILD } from './dom.js';
+import { connectionBanner, morph, esc, attr, startTicker, keepAwake, browserSched, inAppBrowser, resultHtml, demoAlert, BUILD } from './dom.js';
 import { sound, primeSound } from './sound.js';
 import { VIEWS } from './views.js';
 import { computeScorecard, cardKey } from '../core/scorecard.js';
@@ -54,6 +54,7 @@ function render() {
   showAck();
   document.body.classList.toggle('is-paused', !!(session && session.pub && session.pub.paused));   // 멈춘 동안에는 마감 임박 경고도 멈춘다
   document.body.classList.toggle('is-holding', !!hold);
+  if (ui.sheet && (!session?.online || session.pub?.wait)) ui.sheet = false;
   if (ui.sheet && !(session && session.pub && session.pub.game && (session.pub.phase === 'play' || session.pub.phase === 'result'))) ui.sheet = false;   // 게임이 끝나 대기실로 가면 설명 창을 닫는다
   document.body.classList.toggle('sheet-open', ui.sheet);
   if (ui.more && !ui.sheet && !(session && session.pub && session.pub.phase === 'rules')) ui.more = false;   // 설명을 닫거나 규칙 안내를 떠나면 자세한 규칙은 다시 접는다
@@ -83,7 +84,7 @@ function holdUp(ev) {
 }
 /** 서버는 누르고 있다고 아는데 실제로는 누르고 있지 않으면(새로고침, 일시정지 중에 뗌, 전송 실패) 뗀 것으로 알린다. */
 function settleHold() {
-  if (hold || !session || session.closed || session.busy || !session.online || (session.pub && session.pub.paused)) return;
+  if (hold || !session || session.closed || session.busy || !session.online || session.pub?.pausing || session.pub?.paused) return;
   const el = app.querySelector('[data-hold-lost]');
   if (el) session.sendGame(JSON.parse(el.getAttribute('data-hold-lost')));
 }
@@ -137,7 +138,12 @@ function runHtml() {
   const card = scorecardScreen(pub, me);
   if (card) return `${card}${toastEarly}`;                    // 우승자가 정해지면 대기실 대신 오늘의 스코어카드(스크린샷 한 장에 들어가게 위쪽 띠 없이)
   const x = { me, now: screenNow(), name: nameOf, local: ui.local, busy: session.busy };
-  const paused = pub.paused ? `<div class="banner hot">일시정지 중입니다</div>` : '';
+  // 끊긴 폰은 정지 통지도 받을 수 없다. 마지막 문제와 입력 버튼부터 숨긴다.
+  if ((pub.phase === 'play' && pub.pausedBy === 'connection') || (!session.online && ['rules', 'play'].includes(pub.phase))) {
+    const message = session.online ? connectionBanner(pub, conn.serverNow()) : '<div class="banner hot">연결이 끊겼어요. 이 화면을 열어 두세요.</div>';
+    return `${bar}${message}<main class="phone center-page"><h2>${pub.phase === 'play' ? '게임 진행 대기 중' : '시작 준비 중'}</h2></main>`;
+  }
+  const paused = pub.wait ? connectionBanner(pub, conn.serverNow()) : pub.paused ? `<div class="banner hot">일시정지 중입니다</div>` : '';
   const toast = ui.toast ? `<div class="toast ${ui.toast.ok ? 'ok' : 'bad'}">${esc(ui.toast.msg)}</div>` : '';
   // 게임 중에는 위쪽에 게임 이름과 "게임 설명" 버튼을 둔다. 누르면 규칙 안내와 같은 내용이 화면 위에 열린다(게임은 그대로 흐른다)
   const meta = pub.game && (pub.phase === 'play' || pub.phase === 'result') ? GAMES.get(pub.game.id).meta : null;
@@ -292,7 +298,7 @@ app.addEventListener('click', (ev) => {
   primeSound();                                                       // 브라우저는 화면을 누른 뒤에만 소리를 내게 한다
   const send = ev.target.closest('[data-send]');
   if (send) {
-    if (send.disabled || session.busy) return;
+    if (send.disabled || session.busy || !session.online || session.pub?.paused || session.pub?.pausing) return;
     session.sendGame(JSON.parse(send.getAttribute('data-send')));
     if (send.hasAttribute('data-clear')) ui.local = {};
     return render();
@@ -352,6 +358,6 @@ app.addEventListener('submit', async (ev) => {
 });
 
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') render(); });
-startTicker(app, screenNow, () => render());
+startTicker(app, screenNow, () => render(), () => conn.serverNow());
 keepAwake((on) => { if (ui.awake !== on) { ui.awake = on; render(); } });
 boot();

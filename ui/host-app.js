@@ -7,7 +7,7 @@ import { HostEngine, problemWith, majorityOf } from '../core/engine.js';
 import { GAMES, GAME_LIST, rulesOf } from '../core/registry.js';
 import { createRoom, P, L, GRANT_HINT, readGrant, claimHost, takeRoom } from '../core/room.js';
 import { normalizeCode, SERVER_TS } from '../core/util.js';
-import { morph, esc, attr, timer, startTicker, keepAwake, browserSched, resultHtml, deviceLabel, leftText, BUILD } from './dom.js';
+import { connectionBanner, morph, esc, attr, timer, startTicker, keepAwake, browserSched, resultHtml, deviceLabel, leftText, BUILD } from './dom.js';
 import { speech, primeSpeech, toggleSpeech, say, sayAll, stopReading, isReading } from './speech.js';
 import { RUN_PREFIX, parseRun, resumeFrom, nextRun, mayForget } from '../core/host-run.js';
 import { VIEWS } from './views.js';
@@ -94,10 +94,6 @@ async function boot() {
     await engine.start({ resume });
     store.del(LEGACY_HALT_KEY);                                  // 시작에 성공한 뒤에 지운다(실패하면 다음에 다시 쓸 수 있게)
     if (grantLeft() !== null) engine.setGrantUntil(ui.grant.until);
-    conn.onValue(P.presence(code), (map) => {
-      ui.online = Object.fromEntries(Object.entries(map || {}).map(([uid, v]) => [uid, !!v && Object.keys(v).length > 0]));
-      render();
-    });
     setInterval(watchAway, 1000);
     setInterval(watchEnd, 1000);
     setInterval(() => beat(true), CONFIG.room.beatMs || 300000);
@@ -166,7 +162,7 @@ function watchEnd() {
   if (left === null) return;
   if (left <= 0) { engine.halt('grant'); return; }
   const pub = engine.pub;
-  if (left <= PAUSE_BEFORE_MS && !grantPaused && pub && pub.phase === 'play' && !pub.paused) {
+  if (left <= PAUSE_BEFORE_MS && !grantPaused && pub && pub.phase === 'play' && (!pub.paused || pub.pausedBy === 'connection')) {
     grantPaused = true;
     engine.command('game.pause', { by: 'grant' });
   }
@@ -234,6 +230,11 @@ function watchAway() {
   const pub = engine && engine.pub;
   const game = pub && pub.phase === 'play' && pub.game && !engine.yielded && !engine.halted && engine.connected ? pub.game : null;
   if (!game || !GAMES.get(game.id).meta.away) { for (const uid of Object.keys(offSince)) delete offSince[uid]; return; }
+  // ② 대기 중에는 20초 판정을 보내지 않는다. 한도에 도달한 첫 순간은 엔진이 처리한다.
+  if (!engine.online || (game.inputNo != null && !game.waitUsed)) {
+    for (const uid of Object.keys(offSince)) delete offSince[uid];
+    return;
+  }
   if (pub.paused || pub.pausing) return;                 // 일시정지 중과 멈추는 중(누른 뒤 0.3초 남짓)에는 엔진이 공용 화면 버튼을 받지 않는다. 풀린 뒤에 지금 연결 상태로 다시 알린다(ChatGPT 4차 ①a)
   const known = (engine.s.game && engine.s.game.st.away) || {};   // 게임이 지금 자리 비움으로 알고 있는 사람들(이런 게임은 상태의 away 칸에 적어 둔다). 공용 화면을 새로고침해도 여기서 이어진다
   const now = Date.now();
@@ -273,6 +274,8 @@ const cmd = (type, payload) => `data-cmd='${attr({ type, payload })}'`;
 const btn = (label, type, payload, cls = '', off = false) => `<button class="btn ${cls}" ${off ? 'disabled' : ''} ${cmd(type, payload)}>${label}</button>`;
 
 function render() {
+  ui.online = engine?.online || {};
+  document.body.classList.toggle('is-paused', !!engine?.pub?.paused);
   if (engine && engine.halted) noteRun();
   // 누른 버튼이 0.3초 뒤 실제로 적용될 때 안 됐으면(그사이 그 사람이 먼저 통과했거나 게임이 넘어감) 그 까닭을 띄운다(ChatGPT G-1213-235249 H1)
   const notes = engine && engine.takeNotices ? engine.takeNotices() : [];
@@ -341,7 +344,7 @@ function html() {
   const overlay = engine.yielded ? `<div class="overlay"><div class="panel center"><h2>이 창은 멈췄습니다</h2><p>같은 방의 공용 화면이 다른 창에서 열렸습니다.</p>${saveLine ? `<p class="plan-save-line">${esc(saveLine)}</p>` : ''}<a class="btn primary" href="?room=${esc(code)}">이 창에서 다시 맡기</a></div></div>` : '';
   const err = pub.err ? `<div class="banner bad">${esc(pub.err)} ${btn('닫기', 'error.clear', {}, 'small')}</div>` : '';
   const resumeHint = '폰들이 다시 들어온 것을 확인한 뒤 아래 "재개"를 누르면 남은 시간부터 이어집니다.';
-  const paused = !pub.paused ? ''
+  const paused = pub.wait ? connectionBanner(pub, conn.serverNow()) : !pub.paused ? ''
     : pub.pausedBy === 'grant' ? `<div class="banner hot">공용 화면 사용 기간이 끝나기 직전이라 게임을 멈춰 두었습니다. 시간이 멈춰 있습니다. 새 코드로 다시 열었다면 ${resumeHint}</div>`
     : pub.pausedBy === 'halt' ? `<div class="banner hot">공용 화면 사용 기간이 끝나 멈췄던 게임입니다. 시간이 멈춰 있습니다. ${resumeHint}</div>`
     : pub.pausedBy === 'lost' ? `<div class="banner hot">공용 화면이 꺼진 채로 사용 기간이 끝났던 게임이라, 마지막으로 켜져 있던 때에서 멈춰 두었습니다. ${resumeHint}</div>`
@@ -695,7 +698,7 @@ function playControls(view, pub) {
     return `<footer class="controls ask"><p class="ask-text"><b>${esc(info.label)}</b> · 제한시간이 끝난 것처럼 지금 처리합니다. 실행할까요?</p>${btn('취소', 'ui.cancel', {})}${btn('실행', 'game.force', {}, 'danger')}</footer>`;
   }
   const force = !info ? '' : info.confirm ? askBtn(info.label, { key: 'force', label: info.label }) : btn(info.label, 'game.force', {});
-  const pauseBtn = pub.paused ? btn('재개', 'game.resume', {}, 'primary')
+  const pauseBtn = pub.wait ? '<button class="btn" disabled>자동 재개 대기</button>' : pub.paused ? btn('재개', 'game.resume', {}, 'primary')
     : pub.pausing ? '<button class="btn" disabled>멈추는 중…</button>'          // 누른 때보다 먼저 온 입력을 처리하는 0.3초 남짓(재검수 3차 ④)
     : btn('일시정지', 'game.pause', {});
   return `<footer class="controls">${pauseBtn}${force}${drops.length ? askBtn('참가자 빼기', { key: 'drop' }) : ''}${askBtn('게임 중단', { key: 'abort' }, 'ghost')}</footer>`;
@@ -829,10 +832,12 @@ function phaseHtml(pub, x) {
     // 예시가 있는 게임은 규칙을 왼쪽에, 예시를 오른쪽에 둔다. 준비한 사람 칸은 위쪽 오른편에 둔다(노트북 화면에서 규칙이 길어도 가려지지 않게)
     const body = example ? `<div class="rules-body split"><div class="rules-left">${list}</div>${example}</div>` : `<div class="rules-body">${list}</div>`;
     return `<section class="rules"><div class="rules-top"><div class="rules-title"><div class="g-head"><h2>${esc(meta.name)}</h2>${voiceState(pub)}</div><p class="big">${esc(meta.summary)}</p></div>${readyHtml(pub)}</div>${body}</section>
-      <footer class="controls">${btn('뒤로', 'rules.back', {}, 'left')}${speech.supported && speech.on && pub.rules ? btn('설명 다시 읽기', 'rules.reread', {}) : ''}${btn('지금 시작', 'rules.start', {}, 'primary')}</footer>`;
+      <footer class="controls">${btn('뒤로', 'rules.back', {}, 'left')}${speech.supported && speech.on && pub.rules ? btn('설명 다시 읽기', 'rules.reread', {}) : ''}${btn('지금 시작', 'rules.start', {}, 'primary', !!pub.wait)}</footer>`;
   }
   if (pub.phase === 'play') {
     const view = VIEWS[pub.game.id];
+    // 멈춘 동안에는 암기 문제나 선착순 판을 더 볼 수 없도록 가린다.
+    if (pub.pausedBy === 'connection') return `<section class="game center"><h2>게임을 잠시 멈췄어요</h2><p>연결이 돌아오면 남은 시간부터 이어집니다.</p></section>${playControls(view, pub)}`;
     return `<section class="game g-${pub.game.id}">${view.publicHtml(pub.game.view, x)}</section>
       ${playControls(view, pub)}`;
   }
@@ -883,6 +888,6 @@ app.addEventListener('click', (ev) => {
   else { if (type === 'check.sense') say(SENSE_SPEECH); render(); }
 });
 
-startTicker(app, screenNow, () => render());
+startTicker(app, screenNow, () => render(), () => conn.serverNow());
 keepAwake((on) => { if (ui.awake !== on) { ui.awake = on; render(); } });
 boot();

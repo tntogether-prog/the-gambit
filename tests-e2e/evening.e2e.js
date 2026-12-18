@@ -27,6 +27,7 @@ const original = await readFile(new URL('../config.js', import.meta.url), 'utf8'
 // 저격 홀덤은 판 결과를 보여 주는 12초를 0.7초로, 50판을 8판으로 줄인다. 벽바둑 II는 3인전 결과를 보여 주는 15초를 0.8초로 줄인다. 수식의 탑은 문제 결과를 보여 주는 12초를 0.7초로, 끝나는 점수 7점을 3점으로, 20문제를 6문제로 줄인다.
 const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 6000, countMs: 700').replaceAll("gapMs: 6000 }", "gapMs: 900 }")
   .replace('awayMs: 20000,', 'awayMs: 2500,')
+  .replace('connectionWaitMs: 120000,', 'connectionWaitMs: 8000,')
   .replace('hexagon: { memoMs: 30000,', 'hexagon: { mainBoards: 3, memoMs: 1200,')
   .replace("'time-auction': { readyMs: 5000,", "'time-auction': { rounds: 5, readyMs: 1500,")
   .replace("'russian-roulette': { turnMs: 45000, showMs: 6000 }", "'russian-roulette': { turnMs: 45000, showMs: 500 }")
@@ -50,7 +51,7 @@ assert.ok(config.includes("'two-thirds': { rounds: 3,"), '평균의 3분의 2 �
 assert.ok(config.includes("'lone-number': { rounds: 3,"), '혼자 숫자 설정을 줄이지 못했습니다');
 assert.ok(config.includes("'trust-pairs': { rounds: 3,"), '협력과 배신 설정을 줄이지 못했습니다');
 assert.ok(config.includes("'split-steal': { talkMs2: 20000,") && config.includes("trio: 'mine' }"), '나눌까 가질까 설정을 줄이지 못했습니다');   // 부활전: 이야기 1분·1분 30초를 20초로, 시작 전·공개 전 3초를 0.7초로
-assert.ok(config.includes('gapMs: 6000, countMs: 700') && config.includes('awayMs: 2500,') && config.includes('gapMs: 900 }') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes('doubtMs: 1500, maxTurns: 8 }') && config.includes("'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 800 }") && config.includes('placeMs: 90000, showMs: 800 }') && config.includes('showMs: 500, betweenMs: 800 }') && config.includes('showMs: 700, maxHands: 12 }') && config.includes('turnMs: 90000, showMs: 900 }') && config.includes('showMs: 700, maxHands: 8 }') && config.includes('showMs: 700, goal: 3, maxProblems: 6 }') && config.includes("'double-sided-poker': { betMs: 60000, showMs: 700, maxHands: 12 }"), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
+assert.ok(config.includes('connectionWaitMs: 8000,') && config.includes('gapMs: 6000, countMs: 700') && config.includes('awayMs: 2500,') && config.includes('gapMs: 900 }') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes('doubtMs: 1500, maxTurns: 8 }') && config.includes("'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 800 }") && config.includes('placeMs: 90000, showMs: 800 }') && config.includes('showMs: 500, betweenMs: 800 }') && config.includes('showMs: 700, maxHands: 12 }') && config.includes('turnMs: 90000, showMs: 900 }') && config.includes('showMs: 700, maxHands: 8 }') && config.includes('showMs: 700, goal: 3, maxProblems: 6 }') && config.includes("'double-sided-poker': { betMs: 60000, showMs: 700, maxHands: 12 }"), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
 const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
 const base = `http://127.0.0.1:${relay.port}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
@@ -150,7 +151,7 @@ await hostClick('대기실로');
 // ───── 폰에서 한 걸음: 화면의 버튼을 실제로 누른다 ─────
 async function uiStep() {
   const s = window.__session;
-  if (!s || !s.pub || s.pub.phase !== 'play' || !s.pub.game || s.busy || !s.online) return null;
+  if (!s || !s.pub || s.pub.phase !== 'play' || !s.pub.game || s.pub.paused || s.pub.pausing || s.busy || !s.online) return null;
   const g = s.pub.game;
   if (!g.players.includes(s.uid) || !s.priv || s.priv.gid !== g.gid || !s.priv.view) return null;
   const v = g.view, pv = s.priv.view;
@@ -894,6 +895,10 @@ async function awayAndBack(p) {
   const game = () => { const e = window.__engine; return e && e.s && e.s.phase === 'play' && e.s.game ? e.s.game.st : null; };   // 공용 화면이 새로고침되는 동안에는 엔진이 없다
   await p.page.goto('about:blank');
   try {
+    await host.waitForFunction(() => window.__engine.pub.pausedBy === 'connection');
+    await host.waitForSelector('text=게임을 잠시 멈췄어요');
+    assert.equal(await host.locator('.game.g-square-count').count(), 0);
+    await shot(host, 'host-네모 세기-자동정지');
     await host.waitForFunction(`(${game})() && !!((${game})().away || {})[${JSON.stringify(p.uid)}]`, null, { timeout: 20000 });
     await goneTag(names[p.i], '자리 비움');
     await shot(host, 'host-네모 세기-자리 비움');
@@ -975,7 +980,11 @@ const r1 = await playThrough('네모 세기', phones, { capSec: 300, chaos: asyn
     await dropFromHost(dropped.drop);
     log(`  공용 화면 "참가자 빼기": ${names[dropped.drop.i]} → 이름을 누르고 한 번 더 눌러야 빠짐`);
   }
-  if (N >= 8 && k === 12) bg((async () => { const p = (await stillPlaying(busy))[0]; await awayAndBack(p); log(`  폰 연결 끊김: ${names[p.i]} → 자리 비움 표시 → 다시 붙자 풀림`); })());
+  if (N >= 8 && k === 12) {
+    const p = (await stillPlaying(busy))[0];
+    await awayAndBack(p);
+    log(`  폰 연결 끊김: ${names[p.i]} → 자동 정지 → 대기 만료 후 자리 비움 → 복귀`);
+  }
 } });
 await Promise.all(pending); pending = [];
 assert.equal(r1.rankings.length, Math.ceil(N / 2), '절반(올림)이 통과하면 끝나야 한다');
