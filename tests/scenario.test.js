@@ -42,12 +42,12 @@ async function openEvening(seed, count = 17, opts = {}) {
   return w;
 }
 
-function startGame(w, id, uids) {
+async function startGame(w, id, uids) {
   assert.equal(w.cmd('setup.open').ok, true);
   assert.equal(w.cmd('setup.game', { id }).ok, true);
   w.cmd('setup.none');
   for (const uid of uids) w.cmd('setup.toggle', { uid });
-  const r = w.cmd('setup.rules');
+  const r = await w.readyCommand('setup.rules');
   assert.equal(r.ok, true, r.error);
   assert.equal(w.cmd('rules.start').ok, true);
   assert.equal(w.s.phase, 'play');
@@ -55,7 +55,7 @@ function startGame(w, id, uids) {
 
 /** 게임 하나를 봇들로 끝까지 돌린다. chaos가 켜져 있으면 끊김과 재시작을 섞는다. */
 async function playGame(w, id, uids, { chaos = true, capMs = 8 * 3600e3 } = {}) {
-  startGame(w, id, uids);
+  await startGame(w, id, uids);
   const bot = BOTS[id];
   const began = w.sim.now;
   const stats = { sleeps: 0, phoneReloads: 0, hostReloads: 0, hostBlips: 0, dupes: 0, junk: 0, pauses: 0, lateJoin: 0, sent: 0 };
@@ -160,8 +160,9 @@ async function evening(seed, total) {
 }
 
 // ───────────────────────── 입장과 명단 ─────────────────────────
-test('입장: 같은 닉네임, 새로고침 복귀, 내보내기와 다시 입장, 게임 도중 입장', async () => {
+test('구판 방 입장: 같은 닉네임, 새로고침 복귀, 내보내기와 다시 입장, 게임 도중 입장', async () => {
   const w = await openEvening(101, 4);
+  w.s.ver = 1;  // 명단 확정 전 구판 방의 도중 입장. 새 방은 roster.test.js에서 확인
   assert.deepEqual(w.pub.roster.map((r) => r.name), ['민수', '지은', '서준', '하윤']);
   const twin = await w.addPhone('민수');
   await w.idle(2000);
@@ -188,7 +189,7 @@ test('입장: 같은 닉네임, 새로고침 복귀, 내보내기와 다시 입�
   await drive(w.sim, stray.signIn());
   assert.equal(await drive(w.sim, stray.get(P.meta('ZZZZZ'))), null);
   // 게임 도중 입장한 사람은 명단에는 보이지만 그 판에는 참여하지 못한다
-  startGame(w, 'square-count', w.pub.roster.map((r) => r.id));
+  await startGame(w, 'square-count', w.pub.roster.map((r) => r.id));
   const late = await w.addPhone('늦은사람');
   await w.idle(2000);
   assert.equal(w.pub.roster.length, 6);
@@ -290,7 +291,7 @@ test('규칙 안내: 참가자가 폰에서 준비하면 명단에 모이고, �
   assert.equal(w.cmd('setup.game', { id: 'heavy13' }).ok, true);
   w.cmd('setup.none');
   for (const uid of picked) w.cmd('setup.toggle', { uid });
-  assert.equal(w.cmd('setup.rules').ok, true);
+  assert.equal((await w.readyCommand('setup.rules')).ok, true);
   await w.idle(1000);
   // g = 이 안내 묶음의 번호(다시 읽기에도 그대로). 폰은 준비를 보낼 때 g를 같이 보내고, 엔진은 다른 g의 준비를 받지 않는다
   assert.deepEqual(w.pub.rules, { n: 1, g: 1, read: false, ok: [] });
@@ -327,11 +328,11 @@ test('규칙 안내: 참가자가 폰에서 준비하면 명단에 모이고, �
   // 설명이 먼저 끝나 있으면 과반이 되는 순간(폰의 입력)에 시작한다. 뒤로 가면 준비가 지워진다
   w.cmd('setup.open'); w.cmd('setup.game', { id: 'heavy13' }); w.cmd('setup.none');
   for (const uid of picked) w.cmd('setup.toggle', { uid });
-  w.cmd('setup.rules');
+  await w.readyCommand('setup.rules');
   for (const uid of picked.slice(0, 2)) phone(uid).send('rulesOk', { on: true });
   await w.idle(1500);
   assert.equal(w.cmd('rules.back').ok, true);
-  assert.equal(w.cmd('setup.rules').ok, true);
+  assert.equal((await w.readyCommand('setup.rules')).ok, true);
   // 안내 번호는 방 안에서 줄지 않는다(12.18-2): 처음 안내 1, 다시 읽기 2, 두 번째 안내 3, 뒤로 갔다 다시 들어온 지금 4.
   // 예전에는 다시 들어오면 1로 돌아가서, 늦게 닿은 지난 안내의 준비·끝 알림이 새 안내에 섞일 수 있었다
   assert.deepEqual(w.pub.rules, { n: 4, g: 4, read: false, ok: [] }, '다시 들어오면 준비를 처음부터 받는다');
@@ -348,7 +349,7 @@ test('규칙 안내: 참가자가 폰에서 준비하면 명단에 모이고, �
   w.cmd('game.abort');
   w.cmd('setup.open'); w.cmd('setup.game', { id: 'heavy13' }); w.cmd('setup.none');
   for (const uid of picked) w.cmd('setup.toggle', { uid });
-  w.cmd('setup.rules');
+  await w.readyCommand('setup.rules');
   assert.equal(w.cmd('rules.start').ok, true);
   assert.equal(w.s.phase, 'play');
   await w.idle(1500);
@@ -358,7 +359,7 @@ test('규칙 안내: 참가자가 폰에서 준비하면 명단에 모이고, �
 test('제출 순서: 늦게 닿은 입력이 서버 시각으로는 더 이르면 그쪽이 득점한다', async () => {
   const w = await openEvening(303, 3);
   const uids = w.pub.roster.map((r) => r.id);
-  startGame(w, 'square-count', uids);
+  await startGame(w, 'square-count', uids);
   await w.idle(4000);                                                     // 첫 문제 앞 카운트다운 3초
   const view = w.pub.game.view;
   const n = solve(view.q.grid, view.q.target).length;
@@ -380,7 +381,7 @@ test('마감 경계: 마감 5ms 전에 서버에 닿은 수는 인정되고, 마
     await w.openRoom();
     await w.addPhone('가'); await w.addPhone('나');
     await w.idle(2000);
-    startGame(w, 'twelve-janggi', ['U01', 'U02']);
+    await startGame(w, 'twelve-janggi', ['U01', 'U02']);
     await w.idle(1000);
     const st = w.s.game.st;
     const mover = w.phone(st.pids[st.turn]);
@@ -406,7 +407,7 @@ test('공용 화면 통신이 끊긴 동안에는 마감을 처리하지 않고,
   await w.openRoom();
   await w.addPhone('가'); await w.addPhone('나');
   await w.idle(2000);
-  startGame(w, 'twelve-janggi', ['U01', 'U02']);
+  await startGame(w, 'twelve-janggi', ['U01', 'U02']);
   await w.idle(1000);
   const st = w.s.game.st;
   const mover = w.phone(st.pids[st.turn]);
@@ -428,7 +429,7 @@ test('공용 화면이 어느 순간에 꺼졌다 켜져도 입력은 한 번씩
   for (let seed = 1; seed <= 6; seed++) {
     const w = await openEvening(600 + seed, 6);
     const uids = w.pub.roster.map((r) => r.id);
-    startGame(w, 'heavy13', uids);
+    await startGame(w, 'heavy13', uids);
     let reloads = 0;
     while (w.s.phase === 'play') {
       await w.sim.advance(40 + w.rng.int(260));                           // 처리 직후, 기록 전송 도중 등 아무 때나 끈다
@@ -458,7 +459,7 @@ test('폰이 확인을 못 받고 다시 보낸 입력은 한 번만 처리된�
   await w.openRoom();
   await w.addPhone('가'); await w.addPhone('나'); await w.addPhone('다');
   await w.idle(2000);
-  startGame(w, 'square-count', ['U01', 'U02', 'U03']);
+  await startGame(w, 'square-count', ['U01', 'U02', 'U03']);
   await w.idle(4000);                                                     // 첫 문제 앞 카운트다운 3초
   const phone = w.phone('U01');
   const view = phone.session.pub.game.view;
@@ -484,7 +485,7 @@ test('자리 비움과 그만하기: 공용 화면이 끊긴 폰을 알리면 �
   for (const name of ['가', '나', '다', '라']) await w.addPhone(name);
   await w.idle(2000);
   assert.equal(w.cmd('game.away', { uid: 'U04', on: true }).ok, false, '게임 중이 아니면 받지 않는다');
-  startGame(w, 'square-count', ['U01', 'U02', 'U03', 'U04']);
+  await startGame(w, 'square-count', ['U01', 'U02', 'U03', 'U04']);
   await w.idle(4000);                                                     // 첫 문제 앞 카운트다운 3초
   const view = () => w.phone('U01').session.pub.game.view;
   const wrongBy = (uid) => { const v = view(); w.phone(uid).session.sendGame({ t: 'answer', q: v.qNo - 1, n: solve(v.q.grid, v.q.target).length + 1 }); };
@@ -524,7 +525,7 @@ test('자리 비움과 그만하기: 공용 화면이 끊긴 폰을 알리면 �
   assert.deepEqual(replay(w.journal), w.s.game.st, '기록을 처음부터 다시 적용해도 같은 상태가 된다');
   // 다른 게임은 자리 비움을 받지 않는다(상태도 그대로다)
   w.cmd('game.abort');
-  startGame(w, 'black-white', ['U01', 'U02']);
+  await startGame(w, 'black-white', ['U01', 'U02']);
   const before = JSON.stringify(w.s.game.st);
   assert.equal(w.cmd('game.away', { uid: 'U02', on: true }).error, '자리 비움을 받지 않는 게임입니다');
   assert.equal(w.cmd('game.drop', { uid: 'U02' }).error, '도중에 참가자를 뺄 수 없는 게임입니다');
@@ -549,7 +550,7 @@ test('같은 방의 공용 화면을 두 번 열면 먼저 열린 쪽이 물러�
 
 test('일시정지: 멈춘 동안 마감이 흐르지 않고 입력도 받지 않는다', async () => {
   const w = await openEvening(909, 2);
-  startGame(w, 'twelve-janggi', ['U01', 'U02']);
+  await startGame(w, 'twelve-janggi', ['U01', 'U02']);
   await w.idle(1000);
   const st = w.s.game.st;
   const mover = w.phone(st.pids[st.turn]);

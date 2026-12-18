@@ -95,8 +95,8 @@ await host.waitForFunction((n) => document.querySelectorAll('.roster li').length
 const names = await host.$$eval('.roster .who', (els) => els.map((e) => e.textContent));
 assert.equal(new Set(names).size, N, '같은 닉네임은 번호가 붙어 구분되어야 한다');
 log(`폰 ${N}대 입장: ${names.join(', ')}`);
-await phones[0].page.click('button:has-text("준비됐어요")');
-await host.waitForSelector('.roster .tag.ok');
+await Promise.all(phones.map((p) => p.page.click('[data-act="ready"]')));
+await host.waitForFunction((n) => document.querySelectorAll('.roster .tag.ok').length === n, N);
 await shot(host, 'host-lobby'); await shot(phones[0].page, 'phone-lobby');
 
 /** 모든 폰이 받은 공개 정보가 공용 화면과 같아질 때까지 기다린다. */

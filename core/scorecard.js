@@ -80,7 +80,8 @@ export function wonOf(eve, roster) {
     else if (e.k === 'in') { if (!later.has(e.uid)) return null; later.delete(e.uid); }
   }
   const r = roster && roster[w.uid];
-  if (!r || r.gone || (eve.out && eve.out[w.uid])) return null;
+  // 새 방에서 우승을 확정한 뒤 퇴장해도 사진으로 남길 결과는 보존한다. 구판의 내보내기는 예전대로다.
+  if (!r || (r.gone && !r.departure) || (eve.out && eve.out[w.uid])) return null;
   return w.uid;
 }
 

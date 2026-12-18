@@ -52,7 +52,7 @@ test('오늘 게임 짜기: 대기실에서만, 말이 되는 틀만 저장한�
   assert.equal(w.cmd('plan.save', { plan: good }).ok, true);
   assert.equal(w.s.plan.n, 10);
   // 다시 저장하면 덮어쓴다(탈락 기록을 켜고 끄는 것과 상관없이 남는다)
-  assert.equal(w.cmd('eve.start').ok, true);
+  assert.equal((await w.readyCommand('eve.start')).ok, true);
   assert.equal(w.cmd('plan.save', { plan: setRounds(good, 3) }).ok, true);
   assert.equal(w.s.plan.R, 3);
   assert.equal(w.cmd('eve.end').ok, true);

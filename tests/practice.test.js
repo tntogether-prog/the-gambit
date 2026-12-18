@@ -34,12 +34,12 @@ async function runBots(w, bots, until, capMs, what) {
   return w.sim.now - began;
 }
 
-function startGame(w, id, uids, { wait = false } = {}) {
+async function startGame(w, id, uids, { wait = false } = {}) {
   assert.equal(w.cmd('setup.open').ok, true);
   assert.equal(w.cmd('setup.game', { id }).ok, true);
   w.cmd('setup.none');
   for (const uid of uids) w.cmd('setup.toggle', { uid });
-  const r = w.cmd('setup.rules');
+  const r = await w.readyCommand('setup.rules');
   assert.equal(r.ok, true, r.error);
   if (wait) return assert.equal(w.cmd('rules.read', { n: w.pub.rules.n }).ok, true);   // 공용 화면이 설명을 다 읽은 것으로 하고, 연습 상대가 준비하기를 기다린다
   assert.equal(w.cmd('rules.start').ok, true);
@@ -63,7 +63,7 @@ async function evening(seed, speedId) {
   for (const [id, n, capMin] of PLAN) {
     const uids = w.rng.shuffle(bots.map((b) => b.phone.uid)).slice(0, n);
     const wait = id === PLAN[0][0];                                    // 첫 게임은 규칙 안내에서 연습 상대가 "준비됐어요"를 눌러 과반이 되면 시작한다
-    startGame(w, id, uids, { wait });
+    await startGame(w, id, uids, { wait });
     if (wait) await runBots(w, bots, () => w.s.phase === 'play', 60000, '규칙 안내에서 과반 준비');
     took[id] = await runBots(w, bots, () => w.s.phase !== 'play', capMin * 60000, `${GAMES.get(id).meta.name} (씨앗 ${seed}, ${SPEEDS[speedId].name})`);
     await w.idle(3000);
@@ -99,7 +99,7 @@ test('연습 상대: 느리게와 아주 빠르게에서도 끝까지 진행한�
 
 test('연습 상대: 일시정지 중에는 누르지 않고, 화면에 쓸 멈춘 시각이 공개 정보에 들어간다', async () => {
   const { w, bots } = await openWithBots(7, 2, SPEEDS.fast.k);
-  startGame(w, 'black-white', bots.map((b) => b.phone.uid));
+  await startGame(w, 'black-white', bots.map((b) => b.phone.uid));
   await w.idle(1000);
   assert.equal(w.cmd('game.pause').ok, true);
   await w.idle(1000);
@@ -126,7 +126,7 @@ test('나가기: 대기실에서는 스스로 명단에서 빠지고 다시 참�
   await drive(w.sim, a.session.register('연습1'));                          // 다시 참가
   await w.idle(2000);
   assert.equal(w.pub.roster.length, 3);
-  startGame(w, 'black-white', [b.uid, c.uid]);
+  await startGame(w, 'black-white', [b.uid, c.uid]);
   await w.idle(1000);
   b.session.send('leave', {});
   await w.idle(2000);

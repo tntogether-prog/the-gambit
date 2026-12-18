@@ -29,12 +29,12 @@ async function open(seed, count, cfg = {}) {
   return w;
 }
 
-function startGame(w, id, uids) {
+async function startGame(w, id, uids) {
   assert.equal(w.cmd('setup.open').ok, true);
   assert.equal(w.cmd('setup.game', { id }).ok, true);
   w.cmd('setup.none');
   for (const uid of uids) assert.equal(w.cmd('setup.toggle', { uid }).ok, true);
-  assert.equal(w.cmd('setup.rules').ok, true);
+  assert.equal((await w.readyCommand('setup.rules')).ok, true);
   assert.equal(w.cmd('rules.start').ok, true);
   assert.equal(w.s.phase, 'play');
 }
@@ -53,7 +53,7 @@ const lastAction = (w, uid) => [...w.journal].reverse().find((e) => e.k === 'a' 
  */
 async function twoThirdsOpen(seed) {
   const w = await open(seed, 8);
-  startGame(w, 'two-thirds', EIGHT);
+  await startGame(w, 'two-thirds', EIGHT);
   await w.idle(4 * SEC);                                               // 첫 판 앞 카운트다운(3초)이 끝나 판이 열린다
   const st = w.s.game.st;
   assert.equal(st.phase, 'pick');
@@ -131,7 +131,7 @@ test('검수 B: 마감 0.05초 전에 "이 판 지금 공개"를 눌러도, 0.09
 
 test('검수 B: 대신 진행을 누른 뒤 적용 전에 게임이 저절로 넘어갔으면 다음 단계를 또 넘기지 않는다', async () => {
   const w = await open(74, 8);
-  startGame(w, 'two-thirds', EIGHT);
+  await startGame(w, 'two-thirds', EIGHT);
   await w.idle(4 * SEC);
   const st = w.s.game.st;
   assert.equal(st.phase, 'pick');
@@ -154,7 +154,7 @@ test('검수 B: 대신 진행을 누른 뒤 적용 전에 게임이 저절로 �
 
 test('검수 B: 그사이 마감 시각만 바뀌었으면(모두 내서 공개가 당겨짐) 같은 판이므로 대신 진행을 그대로 한다', async () => {
   const w = await open(83, 8, { games: { 'two-thirds': { minPickMs: 60000 } } });   // 모두 내도 판을 연 지 60초까지는 기다리는 설정
-  startGame(w, 'two-thirds', EIGHT);
+  await startGame(w, 'two-thirds', EIGHT);
   await w.idle(4 * SEC);
   const st = w.s.game.st;
   for (const uid of EIGHT.slice(0, 7)) w.phone(uid).session.sendGame({ t: 'pick', r: st.round, x: 30 });
@@ -244,7 +244,7 @@ test('같은 참가자를 두 번 빼거나, 줄 선 동안 같은 자리 비움
 
 test('참가자 식별: 폰에서 보낸 대신 진행·남의 자리 비움·남을 빼기는 엔진이 먼저 거절하고, 게임에 넘기지 않는다', async () => {
   const w = await open(79, 8);
-  startGame(w, 'two-thirds', EIGHT);
+  await startGame(w, 'two-thirds', EIGHT);
   await w.idle(4 * SEC);
   const before = JSON.stringify(w.s.game.st);
   const tries = [
@@ -266,7 +266,7 @@ test('참가자 식별: 폰에서 보낸 대신 진행·남의 자리 비움·�
 
 test('참가자 식별: 폰의 "이 게임 그만하기"(자기 자신의 quit)는 그대로 받는다', async () => {
   const w = await open(80, 3);
-  startGame(w, 'square-count', ['U01', 'U02', 'U03']);
+  await startGame(w, 'square-count', ['U01', 'U02', 'U03']);
   await w.idle(5 * SEC);
   w.phone('U02').session.sendGame({ t: 'quit' });
   await w.idle(1 * SEC);
@@ -301,7 +301,7 @@ async function untilQuestion(w) {
 
 test('H1: 빼기를 누른 사이 그 사람이 먼저 통과해 적용 때 안 됐으면, 공용 화면에 까닭을 알리고 결과를 남긴다', async () => {
   const w = await open(96, 4);
-  startGame(w, 'square-count', EIGHT.slice(0, 4));
+  await startGame(w, 'square-count', EIGHT.slice(0, 4));
   let st = await untilQuestion(w);
   w.phone('U01').session.sendGame({ t: 'answer', q: st.qi, n: st.q.answer });   // 첫 정답(1점)
   await w.idle(2 * SEC);
@@ -326,7 +326,7 @@ test('H1: 빼기를 누른 사이 그 사람이 먼저 통과해 적용 때 안 
 
 test('H1: 대신 진행을 건너뛰었을 때도 까닭을 알리고, 자리 비움은 알리지 않는다', async () => {
   const w = await open(84, 8);
-  startGame(w, 'two-thirds', EIGHT);
+  await startGame(w, 'two-thirds', EIGHT);
   await w.idle(4 * SEC);
   const st = w.s.game.st;
   for (const uid of EIGHT.slice(0, 7)) w.phone(uid).session.sendGame({ t: 'pick', r: st.round, x: 30 });
@@ -349,7 +349,7 @@ test('H1: 대신 진행을 건너뛰었을 때도 까닭을 알리고, 자리 �
 
 test('H3: 마감이 없는 단계(무거운 13을 놓는 시간 무제한)에서도, 그사이 차례가 넘어갔으면 다음 사람 몫을 대신 놓지 않는다', async () => {
   const w = await open(88, 4, { games: { heavy13: { placeMs: 0 } } });
-  startGame(w, 'heavy13', EIGHT.slice(0, 4));
+  await startGame(w, 'heavy13', EIGHT.slice(0, 4));
   await w.idle(2 * SEC);
   let st = w.s.game.st;
   assert.equal(st.phase, 'submit');
@@ -382,7 +382,7 @@ test('H3: 마감이 없는 단계(무거운 13을 놓는 시간 무제한)에서
  */
 async function slowDayTwenty(seed, hostMs, cfg) {
   const w = await open(seed, 8, cfg);
-  startGame(w, 'two-thirds', EIGHT);
+  await startGame(w, 'two-thirds', EIGHT);
   await w.idle(4 * SEC);
   const st = w.s.game.st;
   assert.equal(st.phase, 'pick');
@@ -470,7 +470,7 @@ test('45-저-2 한계(G-1214-010233 1번): 처음 느려진 마감에는 아직 
 test('시간 경매(G-1214-010233 2번): 예고가 끝난 뒤 공용 화면이 확정을 기다리는 동안 폰에 "지금 떼면 불참"이라고 하지 않는다', async () => {
   const view = await import('../games/time-auction.view.js');
   const w = await open(87, 2);
-  startGame(w, 'time-auction', EIGHT.slice(0, 2));
+  await startGame(w, 'time-auction', EIGHT.slice(0, 2));
   for (let i = 0; i < 40 && w.s.game.st.phase !== 'ready'; i++) await w.idle(250);
   const st = w.s.game.st;
   assert.equal(st.phase, 'ready');

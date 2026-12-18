@@ -11,20 +11,21 @@ import { resultOf } from '../core/room-result.js';
 
 const NAMES = ['민수', '지은', '서준', '하윤', '도윤', '서연'];
 
-async function open(seed, count) {
+async function open(seed, count, legacy = false) {
   const w = new World({ seed });
   await w.openRoom();
+  if (legacy) w.s.ver = 1;  // 늦은 입장·재등록이 허용되던 방의 기존 우승 보존 시험
   for (let i = 0; i < count; i++) await w.addPhone(NAMES[i]);
   await w.idle(3000);
   return w;
 }
 const must = (r) => assert.equal(r.ok, true, r.error);
-function pick(w, id, uids) {
+async function pick(w, id, uids) {
   must(w.cmd('setup.open'));
   must(w.cmd('setup.game', { id }));
   w.cmd('setup.none');
   for (const uid of uids) must(w.cmd('setup.toggle', { uid }));
-  must(w.cmd('setup.rules'));
+  must(await w.readyCommand('setup.rules'));
 }
 /** 게임을 가상 참가자들로 끝까지 돌리고 결과 화면을 닫아 대기실로 돌아온다 */
 async function playOut(w, id, uids) {
@@ -50,7 +51,7 @@ const readyFrom = (ph) => ph.session.send('rulesOk', { on: true, g: ph.session.p
 
 test('늦게 닿은 준비(G-1218-013400 A): 앞 게임 설명에서 누른 준비는 뒤로 갔다 연 다른 게임 설명에 세지 않는다', async () => {
   const w = await open(151, 4);
-  pick(w, 'black-white', ['U01', 'U02']);
+  await pick(w, 'black-white', ['U01', 'U02']);
   await w.idle(1500);
   const first = { n: w.s.rules.n, g: w.s.rules.g };
   const p2 = w.phone('U02');
@@ -62,7 +63,7 @@ test('늦게 닿은 준비(G-1218-013400 A): 앞 게임 설명에서 누른 준�
   must(w.cmd('rules.back'));
   w.cmd('setup.close');
   await w.idle(500);
-  pick(w, 'indian-poker', ['U01', 'U02']);          // 같은 두 사람으로 다른 게임
+  await pick(w, 'indian-poker', ['U01', 'U02']);          // 같은 두 사람으로 다른 게임
   assert.ok(w.s.rules.n > first.n && w.s.rules.g > first.g, '새 설명은 번호가 앞 설명보다 크다(뒤로 가도 1부터 다시 세지 않음)');
   must(w.cmd('rules.read', { n: w.s.rules.n }));
   assert.equal(w.cmd('rules.read', { n: first.n }).ok, false, '앞 설명의 "다 읽음"은 받지 않는다');
@@ -83,7 +84,7 @@ test('늦게 닿은 준비(G-1218-013400 A): 앞 게임 설명에서 누른 준�
 
 test('늦게 닿은 준비(G-1218-013400 A): "다시 읽기"는 같은 설명이라 앞서 누른 준비가 그대로 세어진다', async () => {
   const w = await open(152, 4);
-  pick(w, 'black-white', ['U01', 'U02']);
+  await pick(w, 'black-white', ['U01', 'U02']);
   const g = w.s.rules.g;
   await w.idle(1000);                               // 폰에 설명 화면이 닿기를 기다린다
   readyFrom(w.phone('U01'));
@@ -99,19 +100,19 @@ test('늦게 닿은 준비(G-1218-013400 A): "다시 읽기"는 같은 설명이
   assert.equal(w.s.phase, 'play');
   // 번호 없이 온 준비(이 판을 올리기 전에 열어 둔 폰)는 예전처럼 받는다
   const w2 = await open(153, 3);
-  pick(w2, 'black-white', ['U01', 'U02']);
+  await pick(w2, 'black-white', ['U01', 'U02']);
   must(w2.cmd('rules.read', { n: w2.s.rules.n }));
   for (const uid of ['U01', 'U02']) w2.phone(uid).session.send('rulesOk', { on: true });
   await w2.idle(3000);
   assert.equal(w2.s.phase, 'play');
 });
 
-test('우승 뒤 새로 들어온 사람(G-1218-013400 B): 우승과 스코어카드는 그대로, 공용 화면이 일부러 고치면 바뀐다', async () => {
-  const w = await open(154, 5);
-  must(w.cmd('eve.start'));
+test('구판 방 · 우승 뒤 새로 들어온 사람(G-1218-013400 B): 우승과 스코어카드는 그대로, 공용 화면이 일부러 고치면 바뀐다', async () => {
+  const w = await open(154, 5, true);
+  must(await w.readyCommand('eve.start'));
   for (const uid of ['U03', 'U04', 'U05']) must(w.cmd('eve.out', { uid }));
   await w.idle(1000);
-  pick(w, 'black-white', ['U01', 'U02']);
+  await pick(w, 'black-white', ['U01', 'U02']);
   await playOut(w, 'black-white', ['U01', 'U02']);
   assert.equal(w.engine.finished(), true);
   const champ = w.engine.aliveIds()[0];
@@ -140,12 +141,12 @@ test('우승 뒤 새로 들어온 사람(G-1218-013400 B): 우승과 스코어�
   assert.deepEqual(w.log, [], '엔진 오류 기록');
 });
 
-test('내보낸 사람이 다시 참가(G-1218-013400 C): 결승 전에 상대를 내보내 남은 사람이 우승하면, 다시 참가해도 우승은 그대로', async () => {
-  const w = await open(155, 5);
-  must(w.cmd('eve.start'));
+test('구판 방 · 내보낸 사람이 다시 참가(G-1218-013400 C): 결승 전에 상대를 내보내 남은 사람이 우승하면, 다시 참가해도 우승은 그대로', async () => {
+  const w = await open(155, 5, true);
+  must(await w.readyCommand('eve.start'));
   for (const uid of ['U04', 'U05']) must(w.cmd('eve.out', { uid }));
   await w.idle(1000);
-  pick(w, 'black-white', ['U01', 'U02']);
+  await pick(w, 'black-white', ['U01', 'U02']);
   await playOut(w, 'black-white', ['U01', 'U02']);
   const alive = w.engine.aliveIds();
   assert.equal(alive.length, 2);
@@ -170,11 +171,11 @@ test('내보낸 사람이 다시 참가(G-1218-013400 C): 결승 전에 상대�
   assert.deepEqual(w.log, [], '엔진 오류 기록');
 });
 
-test('붙잡아 둔 우승(G-1218-013400 B·C): 새 게임을 하면 풀리고, 공용 화면을 껐다 켜도 남는다', async () => {
-  const w = await open(156, 4);
-  must(w.cmd('eve.start'));
+test('구판 방 · 붙잡아 둔 우승(G-1218-013400 B·C): 새 게임을 하면 풀리고, 공용 화면을 껐다 켜도 남는다', async () => {
+  const w = await open(156, 4, true);
+  must(await w.readyCommand('eve.start'));
   for (const uid of ['U03', 'U04']) must(w.cmd('eve.out', { uid }));
-  pick(w, 'black-white', ['U01', 'U02']);
+  await pick(w, 'black-white', ['U01', 'U02']);
   await playOut(w, 'black-white', ['U01', 'U02']);
   const champ = w.engine.aliveIds()[0];
   await w.addPhone('늦은친구');
@@ -184,7 +185,7 @@ test('붙잡아 둔 우승(G-1218-013400 B·C): 새 게임을 하면 풀리고, 
   assert.equal(w.engine.finished(), true);
   assert.deepEqual(w.pub.eve.card.alive, [champ]);
   // 우승자와 새 사람이 한 판 더 하면(일부러) 게임 수가 늘어 붙잡아 둔 우승은 풀리고, 그 판의 결과로 다시 센다
-  pick(w, 'black-white', [champ, 'U05']);
+  await pick(w, 'black-white', [champ, 'U05']);
   await playOut(w, 'black-white', [champ, 'U05']);
   assert.equal(w.s.eve.games, 2);
   assert.equal(w.engine.finished(), true);
@@ -200,11 +201,11 @@ import { finalCardOf, computeScorecard, cardKey } from '../core/scorecard.js';
 /** 공용 화면(ui/host-app.js scorecardScreen)이 그리는 것과 같은 재료: 엔진 buildPublic과 같은 finalCardOf로 만든 스코어카드(12.18-6) */
 const hostCard = (w) => computeScorecard(finalCardOf(w.s.eve, w.s.roster, w.engine.aliveIds()));
 
-test('우승 뒤 새 사람(G-1218-102409 첫째): 공용 화면도 폰·관리자와 같은 우승자로 그린다', async () => {
-  const w = await open(161, 5);
-  must(w.cmd('eve.start'));
+test('구판 방 · 우승 뒤 새 사람(G-1218-102409 첫째): 공용 화면도 폰·관리자와 같은 우승자로 그린다', async () => {
+  const w = await open(161, 5, true);
+  must(await w.readyCommand('eve.start'));
   for (const uid of ['U03', 'U04', 'U05']) must(w.cmd('eve.out', { uid }));
-  pick(w, 'black-white', ['U01', 'U02']);
+  await pick(w, 'black-white', ['U01', 'U02']);
   await playOut(w, 'black-white', ['U01', 'U02']);
   const champ = w.s.eve.won.uid;
   const before = JSON.stringify(hostCard(w));
@@ -221,11 +222,11 @@ test('우승 뒤 새 사람(G-1218-102409 첫째): 공용 화면도 폰·관리�
   assert.equal(JSON.stringify(hostCard(w)), before);
 });
 
-test('결과 화면에서 새 사람(G-1218-102409 둘째): 마지막 게임 결과를 닫기 전에 들어와도 대기실로 가면 우승이 뜬다', async () => {
-  const w = await open(162, 5);
-  must(w.cmd('eve.start'));
+test('구판 방 · 결과 화면에서 새 사람(G-1218-102409 둘째): 마지막 게임 결과를 닫기 전에 들어와도 대기실로 가면 우승이 뜬다', async () => {
+  const w = await open(162, 5, true);
+  must(await w.readyCommand('eve.start'));
   for (const uid of ['U03', 'U04', 'U05']) must(w.cmd('eve.out', { uid }));
-  pick(w, 'black-white', ['U01', 'U02']);
+  await pick(w, 'black-white', ['U01', 'U02']);
   must(w.cmd('rules.start'));
   const bot = BOTS['black-white'];
   while (w.s.phase === 'play') {
@@ -253,11 +254,11 @@ test('결과 화면에서 새 사람(G-1218-102409 둘째): 마지막 게임 결
   assert.deepEqual(resultOf(w.raw(`rooms/${w.code}/host/snap`)).card.alive, [champ]);
 });
 
-test('결과 화면에서 다시 연 방(G-1218-102409 둘째): 우승자를 붙잡기 전 판이 남긴 기록이어도 새 사람을 받기 전에 붙잡는다', async () => {
-  const w = await open(163, 4);
-  must(w.cmd('eve.start'));
+test('구판 방 · 결과 화면에서 다시 연 방(G-1218-102409 둘째): 우승자를 붙잡기 전 판이 남긴 기록이어도 새 사람을 받기 전에 붙잡는다', async () => {
+  const w = await open(163, 4, true);
+  must(await w.readyCommand('eve.start'));
   for (const uid of ['U03', 'U04']) must(w.cmd('eve.out', { uid }));
-  pick(w, 'black-white', ['U01', 'U02']);
+  await pick(w, 'black-white', ['U01', 'U02']);
   must(w.cmd('rules.start'));
   const bot = BOTS['black-white'];
   while (w.s.phase === 'play') {
@@ -289,11 +290,11 @@ test('결과 화면에서 다시 연 방(G-1218-102409 둘째): 우승자를 붙
   assert.deepEqual(w.pub.eve.card.alive, [champ]);
 });
 
-test('우승 뒤 손 탈락(G-1218-102409 넷째): 새로 온 두 사람 중 한 명만 탈락시켜도 우승은 그대로, 되살리기·우승자 탈락은 다시 센다', async () => {
-  const w = await open(164, 4);
-  must(w.cmd('eve.start'));
+test('구판 방 · 우승 뒤 손 탈락(G-1218-102409 넷째): 새로 온 두 사람 중 한 명만 탈락시켜도 우승은 그대로, 되살리기·우승자 탈락은 다시 센다', async () => {
+  const w = await open(164, 4, true);
+  must(await w.readyCommand('eve.start'));
   for (const uid of ['U03', 'U04']) must(w.cmd('eve.out', { uid }));
-  pick(w, 'black-white', ['U01', 'U02']);
+  await pick(w, 'black-white', ['U01', 'U02']);
   await playOut(w, 'black-white', ['U01', 'U02']);
   const champ = w.s.eve.won.uid;
   const loser = ['U01', 'U02'].find((id) => id !== champ);
@@ -323,9 +324,9 @@ test('우승 뒤 손 탈락(G-1218-102409 넷째): 새로 온 두 사람 중 한
   assert.deepEqual(w.log, [], '엔진 오류 기록');
 });
 
-test('안내 번호가 없던 판의 방(G-1218-102409 셋째): 다시 열면 번호를 이어 세고 진행 중인 안내에 번호를 준다', async () => {
-  const w = await open(165, 4);
-  pick(w, 'black-white', ['U01', 'U02']);
+test('구판 방 · 안내 번호가 없던 판의 방(G-1218-102409 셋째): 다시 열면 번호를 이어 세고 진행 중인 안내에 번호를 준다', async () => {
+  const w = await open(165, 4, true);
+  await pick(w, 'black-white', ['U01', 'U02']);
   await w.idle(1500);
   // 12.18-1 판이 남긴 것처럼 바꾼다: rulesSeq도 g도 없고 n은 1
   w.engine.stop();
@@ -348,7 +349,7 @@ test('안내 번호가 없던 판의 방(G-1218-102409 셋째): 다시 열면 �
   await w.idle(500);
   must(w.cmd('rules.back'));
   w.cmd('setup.close');
-  pick(w, 'indian-poker', ['U01', 'U02']);
+  await pick(w, 'indian-poker', ['U01', 'U02']);
   assert.ok(w.s.rules.n > 1 && w.s.rules.g > snap.rules.n);
   assert.equal(w.cmd('rules.read', { n: 1 }).ok, false, '앞 안내의 "다 읽음"(n 1)은 받지 않는다');
   must(w.cmd('rules.read', { n: w.s.rules.n }));
@@ -361,11 +362,11 @@ test('안내 번호가 없던 판의 방(G-1218-102409 셋째): 다시 열면 �
 
 // ----- ChatGPT 재검수 G-1218-110745(12.18-4를 본 검수)로 고친 것(12.18-6) -----
 
-test('우승 뒤 손 탈락한 새 사람(G-1218-110745 1): 게임을 한 번도 안 한 사람이 준우승이 되지 않고, 세 화면이 같은 스코어카드를 쓴다, 되살려도 그대로', async () => {
-  const w = await open(166, 4);
-  must(w.cmd('eve.start'));
+test('구판 방 · 우승 뒤 손 탈락한 새 사람(G-1218-110745 1): 게임을 한 번도 안 한 사람이 준우승이 되지 않고, 세 화면이 같은 스코어카드를 쓴다, 되살려도 그대로', async () => {
+  const w = await open(166, 4, true);
+  must(await w.readyCommand('eve.start'));
   for (const uid of ['U03', 'U04']) must(w.cmd('eve.out', { uid }));
-  pick(w, 'black-white', ['U01', 'U02']);
+  await pick(w, 'black-white', ['U01', 'U02']);
   await playOut(w, 'black-white', ['U01', 'U02']);
   const champ = w.s.eve.won.uid;
   const loser = ['U01', 'U02'].find((id) => id !== champ);
@@ -400,9 +401,9 @@ test('우승 뒤 손 탈락한 새 사람(G-1218-110745 1): 게임을 한 번도
 
 test('게임 수와 기록 줄(G-1218-110745 2): 결과 모양이 잘못돼 기록을 못 남기면 게임 수도 그대로', async () => {
   const w = await open(167, 4);
-  must(w.cmd('eve.start'));
+  must(await w.readyCommand('eve.start'));
   for (const uid of ['U03', 'U04']) must(w.cmd('eve.out', { uid }));
-  pick(w, 'black-white', ['U01', 'U02']);
+  await pick(w, 'black-white', ['U01', 'U02']);
   await playOut(w, 'black-white', ['U01', 'U02']);
   const games = w.s.eve.games;
   const lines = w.s.eve.log.length;

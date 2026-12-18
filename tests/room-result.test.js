@@ -17,7 +17,7 @@ async function playGame(w, id, uids) {
   assert.equal(w.cmd('setup.game', { id }).ok, true);
   w.cmd('setup.none');
   for (const uid of uids) assert.equal(w.cmd('setup.toggle', { uid }).ok, true);
-  assert.equal(w.cmd('setup.rules').ok, true);
+  assert.equal((await w.readyCommand('setup.rules')).ok, true);
   assert.equal(w.cmd('rules.start').ok, true);
   const began = w.sim.now;
   while (w.s.phase === 'play') {
@@ -39,7 +39,7 @@ test('결과 보기: 복구 기록만으로 만든 스코어카드 재료가 공
   await w.openRoom();
   for (const nm of ['민수', '지은', '서준']) await w.addPhone(nm);
   await w.idle(3000);
-  assert.equal(w.cmd('eve.start').ok, true);
+  assert.equal((await w.readyCommand('eve.start')).ok, true);
   assert.equal(w.cmd('eve.out', { uid: 'U03' }).ok, true);
   await w.idle(1000);
   const res = await playGame(w, 'black-white', ['U01', 'U02']);

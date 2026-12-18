@@ -42,22 +42,22 @@ function failNext(conn, times, code = null) {
   };
 }
 
-function startGame(w, id, uids = ['U01', 'U02']) {
+async function startGame(w, id, uids = ['U01', 'U02']) {
   assert.equal(w.cmd('setup.open').ok, true);
   assert.equal(w.cmd('setup.game', { id }).ok, true);
   w.cmd('setup.none');
   for (const uid of uids) assert.equal(w.cmd('setup.toggle', { uid }).ok, true);
-  assert.equal(w.cmd('setup.rules').ok, true);
+  assert.equal((await w.readyCommand('setup.rules')).ok, true);
   assert.equal(w.cmd('rules.start').ok, true);
   assert.equal(w.s.phase, 'play');
 }
 
-function startBlackWhite(w) {
+async function startBlackWhite(w) {
   assert.equal(w.cmd('setup.open').ok, true);
   assert.equal(w.cmd('setup.game', { id: 'black-white' }).ok, true);
   w.cmd('setup.none');
   for (const uid of ['U01', 'U02']) assert.equal(w.cmd('setup.toggle', { uid }).ok, true);
-  assert.equal(w.cmd('setup.rules').ok, true);
+  assert.equal((await w.readyCommand('setup.rules')).ok, true);
   assert.equal(w.cmd('rules.start').ok, true);
   assert.equal(w.s.phase, 'play');
 }
@@ -80,7 +80,7 @@ test('A4: 기록이 한 번 실패해도 다시 보내서 서버의 공개·개�
 
 test('A4: 탈락 처리를 담은 기록이 실패해도 다시 보내져서, 공용 화면을 새로고침해도 탈락이 남아 있다', async () => {
   const w = await open(42, 3);
-  assert.equal(w.cmd('eve.start').ok, true);
+  assert.equal((await w.readyCommand('eve.start')).ok, true);
   await w.idle(2000);
   failNext(w.hostConn, 2);                                    // 처음 보낸 것과 1초 뒤 다시 보낸 것까지 실패
   assert.equal(w.cmd('eve.out', { uid: 'U02' }).ok, true);
@@ -99,7 +99,7 @@ test('A4: 탈락 처리를 담은 기록이 실패해도 다시 보내져서, �
 
 test('A4·A1: 서버가 기록을 거절하면 다시 보내지 않고 그 자리에서 멈춘다', async () => {
   const w = await open(43);
-  startBlackWhite(w);
+  await startBlackWhite(w);
   await w.idle(1000);
   const n = w.s.n;
   failNext(w.hostConn, 1, 'PERMISSION_DENIED');
@@ -115,7 +115,7 @@ test('A4·A1: 서버가 기록을 거절하면 다시 보내지 않고 그 자�
 
 test('A1: 허락이 끊기면 엔진이 멈추고, 새 허락으로 다시 열면 멈춘 때에 일시정지되어 남은 시간이 그대로다', async () => {
   const w = await open(44);
-  startBlackWhite(w);
+  await startBlackWhite(w);
   await w.idle(10 * SEC);
   const left = () => w.engine.nextTimer().at - w.hostConn.serverNow();
   const before = left();
@@ -148,7 +148,7 @@ test('A1: 허락이 끊기면 엔진이 멈추고, 새 허락으로 다시 열�
 
 test('R2: 다시 열 때 서버 기록의 번호가 달라도 멈춘 때를 버리지 않고, 서버 기록의 마지막 처리 시각에 멈춘다', async () => {
   const w = await open(45);
-  startBlackWhite(w);
+  await startBlackWhite(w);
   await w.idle(2 * SEC);
   const stale = { at: w.hostConn.serverNow() - 5 * MIN, n: w.s.n - 3 };   // 멈춘다고 적은 뒤에 기록이 더 들어간 경우
   await w.idle(2 * SEC);
@@ -167,7 +167,7 @@ test('R2: 다시 열 때 서버 기록의 번호가 달라도 멈춘 때를 버�
 
 test('R2: 공용 화면이 꺼진 채로 사용 기간이 끝난 방은 "lost"로 표시해 일시정지로 연다', async () => {
   const w = await open(57);
-  startBlackWhite(w);
+  await startBlackWhite(w);
   await w.idle(3 * SEC);
   const aliveAt = w.hostConn.serverNow();
   const snapGame = JSON.stringify(w.s.game);
@@ -184,7 +184,7 @@ test('R2: 공용 화면이 꺼진 채로 사용 기간이 끝난 방은 "lost"�
 
 test('R2: 사용 기간 끝 시각이 지나면 엔진이 스스로 멈추고, 멈춘 때는 그 시각을 넘지 않는다', async () => {
   const w = await open(58);
-  startBlackWhite(w);
+  await startBlackWhite(w);
   await w.idle(2 * SEC);
   const until = w.hostConn.serverNow() + 5 * SEC;
   w.engine.setGrantUntil(until);
@@ -196,7 +196,7 @@ test('R2: 사용 기간 끝 시각이 지나면 엔진이 스스로 멈추고, �
 
 test('R1: 일시정지를 누르기 직전에 공용 화면에 온 정답은 거절되지 않고 점수가 된다', async () => {
   const w = await open(59, 2, { latency: [60, 60], hostLatency: [10, 10], skewMs: 0 });
-  startGame(w, 'square-count');
+  await startGame(w, 'square-count');
   for (let i = 0; i < 200 && w.s.game.st.phase !== 'q'; i++) await w.idle(500);
   const st = w.s.game.st;
   assert.equal(st.phase, 'q');
@@ -214,7 +214,7 @@ test('R1: 일시정지를 누르기 직전에 공용 화면에 온 정답은 거
 
 test('R1: 일시정지를 누르기 직전에 지난 마감은 멈추기 전에 처리된다', async () => {
   const w = await open(60, 2, { hostLatency: [10, 10], skewMs: 0 });
-  startBlackWhite(w);
+  await startBlackWhite(w);
   const t = w.engine.nextTimer();
   await w.idle(t.at - w.hostConn.serverNow() + 100);          // 마감 0.1초 뒤: 아직 확정 대기 중이라 처리되지 않았다
   const st = w.s.game.st;
@@ -228,7 +228,7 @@ test('R1: 일시정지를 누르기 직전에 지난 마감은 멈추기 전에 
 
 test('R1: 멈춘 뒤에 누른 입력은 그대로 거절된다', async () => {
   const w = await open(61, 2, { latency: [60, 60], hostLatency: [10, 10], skewMs: 0 });
-  startGame(w, 'square-count');
+  await startGame(w, 'square-count');
   for (let i = 0; i < 200 && w.s.game.st.phase !== 'q'; i++) await w.idle(500);
   assert.equal(w.cmd('game.pause').ok, true);
   await w.idle(1 * SEC);
@@ -261,7 +261,7 @@ const fixed = (seed) => ({ seed, latency: [PHONE_MS, PHONE_MS], hostLatency: [10
 test('재검수 3차 ①: 마감 0.09초 전에 서버에 들어온 정답은 마감 시각이나 그 뒤에 일시정지를 눌러도(손으로든 사용 기간 15초 전 자동으로든) 정답이고, 걸린 시간도 그대로다', async () => {
   for (const [after, by] of [[0, null], [100, null], [0, 'grant'], [100, 'grant']]) {
     const w = await open(59, 2, fixed(59));
-    startGame(w, 'square-count');
+    await startGame(w, 'square-count');
     const st = await untilQuestion(w);
     const D = st.q.deadline, openAt = st.q.openAt;
     slowHost(w, 150);
@@ -280,7 +280,7 @@ test('재검수 3차 ①: 마감 0.09초 전에 서버에 들어온 정답은 �
 
 test('재검수 3차 ①: 흑과 백에서 마감 직전에 고른 첫 선은 마감 시각에 일시정지를 눌러도 받아들여진다(추첨으로 바뀌지 않음)', async () => {
   const w = await open(62, 2, fixed(62));
-  startBlackWhite(w);
+  await startBlackWhite(w);
   await w.idle(1 * SEC);
   const st = w.s.game.st;
   assert.equal(st.phase, 'choose');
@@ -300,7 +300,7 @@ test('재검수 3차 ①: 흑과 백에서 마감 직전에 고른 첫 선은 �
 
 test('재검수 3차 ①: 일시정지가 걸린 뒤에 늦게 도착한, 누르기 전의 정답은 서버에 들어온 시각으로 판정한다(걸린 시간이 늘지 않음)', async () => {
   const w = await open(63, 2, fixed(63));
-  startGame(w, 'square-count');
+  await startGame(w, 'square-count');
   const st = await untilQuestion(w);
   const D = st.q.deadline, openAt = st.q.openAt;
   slowHost(w, 450);
@@ -321,7 +321,7 @@ test('재검수 3차 ①: 일시정지가 걸린 뒤에 늦게 도착한, 누르
 test('재검수 3차 ②: 일시정지 중에 서버에 들어온 정답은 재개한 뒤에 늦게 도착해도, 공용 화면을 새로 열어도 거절한다(손으로·자동 일시정지 모두)', async () => {
   for (const [reboot, by] of [[false, null], [true, null], [false, 'grant'], [true, 'grant']]) {
     const w = await open(64, 2, fixed(64));
-    startGame(w, 'square-count');
+    await startGame(w, 'square-count');
     const st = await untilQuestion(w);
     await w.idle(3 * SEC);
     slowHost(w, 800);
@@ -353,7 +353,7 @@ test('재검수 3차 ③: 일시정지와 같은 서버 시각에 들어온 정�
   const seen = [];
   for (const [host, by] of [[10, null], [450, null], [10, 'grant'], [450, 'grant']]) {
     const w = await open(65, 2, fixed(65));
-    startGame(w, 'square-count');
+    await startGame(w, 'square-count');
     const st = await untilQuestion(w);
     const P = st.q.deadline - 1000;
     slowHost(w, host);
@@ -372,7 +372,7 @@ test('재검수 3차 ③: 일시정지와 같은 서버 시각에 들어온 정�
 
 test('재검수 3차 ④: 일시정지를 누르고 멈추기 전에 공용 화면을 새로 열어도 일시정지가 걸린다', async () => {
   const w = await open(66, 2, fixed(66));
-  startBlackWhite(w);
+  await startBlackWhite(w);
   await w.idle(2 * SEC);
   const P = w.hostConn.serverNow();
   assert.equal(w.cmd('game.pause').ok, true);
@@ -388,7 +388,7 @@ test('재검수 3차 ④: 일시정지를 누르고 멈추기 전에 공용 화�
 
 test('A1: 허락이 끝나기 직전에 스스로 일시정지해 저장해 두면, 다시 열었을 때 그 일시정지에서 이어진다', async () => {
   const w = await open(46);
-  startBlackWhite(w);
+  await startBlackWhite(w);
   await w.idle(5 * SEC);
   const before = w.engine.nextTimer().at - w.hostConn.serverNow();
   assert.equal(w.cmd('game.pause', { by: 'grant' }).ok, true);   // 공용 화면(ui/host-app.js의 watchEnd)이 끝나기 15초 전에 하는 일
@@ -565,7 +565,7 @@ test('R3: 기록은 한 번에 하나만 보낸다(앞의 기록이 끝나야 �
   const real = w.hostConn.update.bind(w.hostConn);
   let flying = 0, most = 0, calls = 0;
   w.hostConn.update = (map) => { calls++; flying++; most = Math.max(most, flying); const p = real(map); p.then(() => flying--, () => flying--); return p; };
-  startBlackWhite(w);
+  await startBlackWhite(w);
   for (const uid of ['U01', 'U02', 'U03']) w.phone(uid).session.send('ready', { on: true });
   await w.idle(10 * SEC);
   assert.ok(calls >= 2);
@@ -608,7 +608,7 @@ test('R5: 멈춘 뒤에는 명단 구독을 끊어 새로 들어온 사람이 �
 test('B3: 관리자가 방을 지우면 공용 화면은 멈추고 폰은 닫힌다', async () => {
   const w = await open(51, 2, {});
   w.hub.revoke = false;                                       // 취소 알림 없이도
-  startBlackWhite(w);
+  await startBlackWhite(w);
   await w.idle(2 * SEC);
   w.hub.seed(`rooms/${w.code}`, null);                        // 관리자 화면의 "지우기"
   await w.idle(2 * SEC);
@@ -637,7 +637,7 @@ test('잠금 없는 시험 서버에서는 허락 끝 시각을 보내지 않고
 test('4차 ①a: 일시정지를 누르고 멈추기 전(0.1초 뒤)에 자리 비움이나 대신 진행이 와도, 마감 0.09초 전에 들어온 정답은 그대로 정답이다', async () => {
   for (const [after, hostMs, cmd] of [[0, 10, 'away'], [100, 10, 'away'], [0, 150, 'away'], [100, 150, 'away'], [0, 150, 'force'], [100, 10, 'force']]) {
     const w = await open(91, 2, fixed(91));
-    startGame(w, 'square-count');
+    await startGame(w, 'square-count');
     const st = await untilQuestion(w);
     const D = st.q.deadline;
     slowHost(w, hostMs);
@@ -665,7 +665,7 @@ test('4차 ①a: 일시정지를 누르고 멈추기 전(0.1초 뒤)에 자리 �
 
 test('4차 ②a: 일시정지를 아홉 번 한 뒤에 첫 일시정지 중에 들어온 정답이 도착해도 거절한다(버린 오래된 구간)', async () => {
   const w = await open(94, 2, fixed(94));
-  startGame(w, 'square-count');
+  await startGame(w, 'square-count');
   const st = await untilQuestion(w);
   await w.idle(3 * SEC);
   slowHost(w, 6500);                                          // 일부러 크게 늦춘 조건(GPT 재현과 같음)
