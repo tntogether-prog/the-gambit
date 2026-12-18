@@ -1,15 +1,14 @@
 // 시간 경매 화면.
-// 예고가 끝나면 공용 화면과 폰에서 시계를 내린다. 낙찰자와 가장 긴 시간은 경매가 끝난 뒤 알린다.
+// 공용 화면에는 공통 시계와 경매마다 알리는 것(낙찰자, 가장 긴 시간)만 나온다. 누가 누르고 있는지는 어디에도 나오지 않는다.
 // 폰에는 누르고 있는 버튼 하나가 있다. 내 남은 시간은 내 폰에도 나오지 않는다.
 
-import { esc, attr, timer, demoHtml } from '../ui/dom.js';
+import { esc, attr, timer, stopwatch, demoHtml } from '../ui/dom.js';
 import { createState, applyAction, onTimer, publicView, standings } from './time-auction.logic.js';
 
 const sec = (n) => (n / 10).toFixed(1);
 const nameIn = (v, id) => { const p = v.players.find((q) => q.id === id); return p ? p.name : '?'; };
 const roundText = (v) => (v.playoff ? '꼴찌 결정 단판' : `${Math.min(v.round, v.rounds)} / ${v.rounds}경매`);
 const lastOf = (v) => (v.hist.length ? v.hist[v.hist.length - 1] : null);
-const roleTag = (v) => v.role === 'main' ? '<span class="pill ok">메인 매치</span>' : '';
 
 /** 경매 하나의 결과를 한 줄로. 알리는 것은 낙찰자와 가장 긴 시간뿐이다. */
 function histText(v, e) {
@@ -38,7 +37,7 @@ function finalHtml(v, x) {
   };
   const rows = f.log.map((e) => `<tr><th>${e.kind === 'playoff' ? '단판' : e.round}</th>${v.players.map((p) => cell(e, p.id)).join('')}</tr>`).join('');
   const how = v.playoff ? `<p class="hint">표식과 남은 시간이 같아 ${v.playoff.ids.map((id) => esc(nameIn(v, id))).join(', ')} 님이 새 ${v.playoff.sec}초로 단판을 했습니다${v.lot ? '. 거기서도 같아 추첨으로 정했습니다' : ''}.</p>` : '';
-  return `<header class="g-head"><h2>시간 경매</h2>${roleTag(v)}<span class="pill">전체 공개</span></header>
+  return `<header class="g-head"><h2>시간 경매</h2><span class="pill">전체 공개</span></header>
     <table class="ta-final"><thead><tr><th>경매</th>${v.players.map((p) => `<th class="${p.id === v.out ? 'bad' : ''}">${esc(p.name)}</th>`).join('')}</tr></thead>
     <tbody>${rows}</tbody>
     <tfoot><tr><th>표식</th>${v.players.map((p) => `<td><b>${p.tokens}</b></td>`).join('')}</tr><tr><th>남은 시간</th>${v.players.map((p) => `<td>${sec(f.bal[p.id])}</td>`).join('')}</tr></tfoot></table>
@@ -53,14 +52,14 @@ export function publicHtml(v, x) {
     stage = `<div class="panel center hot ta-stage"><p class="big">${v.playoff ? '꼴찌 결정 단판' : `${v.round}번째 경매`} 예고</p><p class="ta-clock">${timer(v.deadline, x.now, 'xl')}</p>
       <p>${v.playoff ? `${v.playoff.ids.map((id) => `<b>${esc(nameIn(v, id))}</b>`).join(', ')} 님은 지금 버튼을 누르고 계세요.` : '참여할 사람은 지금 폰의 버튼을 누르고 계세요.'}</p><p class="hint">예고가 끝나기 전에 손을 떼면 불참입니다</p></div>`;
   } else if (v.phase === 'run') {
-    stage = `<div class="panel center ta-stage"><p class="big">경매 진행 중</p><p>원하는 순간에 손을 떼세요.</p>
-      <p class="hint">${v.playoff ? '가장 짧게 누른 사람이 꼴찌입니다' : '가장 오래 누른 한 사람이 표식을 가져갑니다'}</p></div>`;
+    stage = `<div class="panel center ta-stage"><p class="hint">공통 시계</p><p class="ta-clock">${stopwatch(v.startAt, x.now, 'xl')}<small>초</small></p>
+      <p class="hint">${v.playoff ? '가장 짧게 누른 사람이 꼴찌입니다' : '마지막까지 누르고 있는 한 사람이 표식을 가져갑니다'}</p></div>`;
   } else {
     const head = v.playoff ? `<p class="big">꼴찌 결정 단판</p><p>표식과 남은 시간이 같은 ${v.playoff.ids.map((id) => `<b>${esc(nameIn(v, id))}</b>`).join(', ')} 님이 새 ${v.playoff.sec}초로 한 번 더 겨룹니다.</p>`
       : last ? `<p class="hint">${last.round}번째 경매 결과</p><p class="big">${histText(v, last)}</p>` : '<p class="big">곧 첫 경매를 시작합니다</p><p>예고가 나오면 폰의 버튼을 누르고 계세요.</p>';
     stage = `<div class="panel center ta-stage">${head}<p class="hint">${v.playoff ? '단판' : `${v.round}번째 경매`} 예고까지 ${timer(v.until, x.now)}</p></div>`;
   }
-  return `<header class="g-head"><h2>시간 경매</h2>${roleTag(v)}<span class="pill">${roundText(v)}</span><span class="pill quiet">남은 시간은 본인에게도 보이지 않습니다</span></header>
+  return `<header class="g-head"><h2>시간 경매</h2><span class="pill">${roundText(v)}</span><span class="pill quiet">남은 시간은 본인에게도 보이지 않습니다</span></header>
     <div class="g-cols"><div>${stage}${histHtml(v)}</div><aside>${tokensHtml(v, x)}</aside></div>`;
 }
 
@@ -83,17 +82,7 @@ export function forceInfo(v) {
   return null;
 }
 
-// 10회가 끝난 시점의 답이다. 이후에는 현재 시간에 대한 정보로 오해하지 않도록 기준 시점을 함께 남긴다.
-function hintHtml(v, pv, x) {
-  if (typeof pv.gbHint === 'boolean') {
-    return `<p class="hint">10번째 경매 직후 내 시간은 처음의 <b>${pv.gbHint ? '절반 이상' : '절반 미만'}</b>이었습니다.</p>`;
-  }
-  if (!v.hintOpen || !(x.gb >= 2) || x.now >= v.until) return '';
-  return `<button class="btn warn" ${x.busy ? 'disabled' : ''} data-send='${attr({ t: 'gb', r: 10 })}'>절반 이상 남았는지 확인 · 갬빗 2개</button>`;
-}
-
 export function phoneHtml(v, pv, x) {
-  if (v.phase === 'over') return finalHtml(v, x);
   const me = v.players.find((p) => p.id === x.me);
   const last = lastOf(v);
   const on = pv.holding;
@@ -101,7 +90,7 @@ export function phoneHtml(v, pv, x) {
   let status, big, sub, cls = '', off = false;
   if (v.phase === 'ready') {
     status = `<span>예고</span>${timer(v.deadline, x.now)}`;
-    // 예고 시간이 지났는데 아직 다음 화면이 오지 않았다: 공용 화면이 예고 끝 직전 입력을 기다리는 중이다(보통 0.3초,
+    // 예고 시간이 지났는데 아직 다음 화면(공통 시계)이 오지 않았다: 공용 화면이 예고 끝 직전 입력을 기다리는 중이다(보통 0.3초,
     // 공용 화면 인터넷이 느린 날은 최대 1.5초, QUESTIONS 45-저-2). 참여는 이미 정해졌고 시계는 예고 끝부터 흐르므로 "지금 떼면 불참"이라고 하지 않는다
     // (ChatGPT G-1214-010233 2번). 시간이 0이 되는 순간 startTicker가 화면을 다시 그려서(0.2초 간격) 이 문구로 바뀐다.
     // 이때는 누르고 있는지(pv.holding)와 상관없이 같은 문구다. holding은 공용 화면이 마지막으로 알려 준 값이라, 새로고침으로 손이 떨어졌거나
@@ -112,21 +101,21 @@ export function phoneHtml(v, pv, x) {
     else if (on) { big = '누르는 중'; sub = '예고가 끝날 때까지 누르고 있으면 참여입니다. 지금 떼면 불참입니다'; cls = 'on'; }
     else { big = '누르고 있기'; sub = '예고가 끝날 때 누르고 있어야 참여입니다'; }
   } else if (v.phase === 'run') {
-    status = '<span>경매 진행 중</span>';
+    status = `<span>공통 시계</span>${stopwatch(v.startAt, x.now)}<span>초</span>`;
     if (on) { big = '누르는 중'; sub = '손을 떼는 순간까지의 시간이 줄어듭니다'; cls = 'on run'; }
     else { big = '기다리는 중'; sub = '이 경매가 끝나면 결과가 나옵니다'; off = true; }
   } else {
     status = `<span>${v.playoff ? '단판' : `${v.round}번째 경매`} 예고까지</span>${timer(v.until, x.now)}`;
     if (!able) { big = '대상이 아닙니다'; sub = '표식과 남은 시간이 같은 사람들끼리 한 번 더 겨룹니다'; off = true; }
     else if (on) { big = '누르는 중'; sub = '이대로 예고가 끝날 때까지 누르고 있으면 참여입니다'; cls = 'on'; }
-    else { big = '누르고 있기'; sub = '예고가 끝날 때 누르고 있으면 참여입니다'; }
+    else { big = '누르고 있기'; sub = '5초 예고가 끝날 때 누르고 있으면 참여입니다'; }
   }
   const lastLine = v.playoff ? `<p class="big">꼴찌 결정 단판</p><p class="hint">새 ${v.playoff.sec}초로 겨루고, 가장 짧게 누른 사람이 꼴찌입니다</p>`
     : last ? `<p class="hint">${last.round}번째 경매 결과</p><p>${histText(v, last)}</p>` : '<p class="hint">경매마다 낙찰자와 가장 긴 시간만 알려 드립니다</p>';
-  return `<p class="status">${roleTag(v)}<span class="pill">${roundText(v)}</span>${status}</p>
+  return `<p class="status"><span class="pill">${roundText(v)}</span>${status}</p>
     <button class="ta-hold ${cls}" data-k="hold" ${off ? 'disabled' : ''} data-hold='${attr({ t: 'down', r: v.round })}' data-hold-up='${attr({ t: 'up', r: v.round })}'><b>${big}</b><span>${sub}</span></button>
     ${on ? `<i hidden data-hold-lost='${attr({ t: 'up', r: v.round })}'></i>` : '<i hidden></i>'}
-    <div class="panel center ta-info">${lastLine}${hintHtml(v, pv, x)}<p class="hint">내 표식 <b>${me ? me.tokens : 0}</b>개 · 남은 시간은 나에게도 보이지 않습니다</p></div>
+    <div class="panel center ta-info">${lastLine}<p class="hint">내 표식 <b>${me ? me.tokens : 0}</b>개 · 남은 시간은 나에게도 보이지 않습니다</p></div>
     ${tokensHtml(v, x)}`;
 }
 
@@ -151,11 +140,10 @@ function demoPlay() {
   return [auction(0, ['c'], [['a', 3200], ['b', 7500]]), auction(30000, [], [['c', 1500], ['a', 4000], ['b', 4000]])];
 }
 
-/** 끝난 뒤의 세 사람을 예로 든다. 메인은 남은 시간까지 같으면 공동 순위다. */
-function demoEnd(main) {
+/** 끝난 뒤의 순위 예: 표식이 가장 적은 두 사람 중 시간이 적게 남은 쪽이 꼴찌. 순위는 규칙 파일의 standings로 정한다. */
+function demoEnd() {
   const st = createState({ players: DEMO_PLAYERS, seed: 1, now: 0 });
-  if (main) Object.assign(st, { tokens: { a: 6, b: 6, c: 5 }, bal: { a: 350, b: 350, c: 31 } });
-  else Object.assign(st, { tokens: { a: 6, b: 6, c: 7 }, bal: { a: 350, b: 124, c: 31 } });
+  Object.assign(st, { tokens: { a: 6, b: 6, c: 7 }, bal: { a: 350, b: 124, c: 31 } });
   return standings(st);
 }
 
@@ -163,12 +151,10 @@ const BAR_MAX = 80;                                                   // 막대 
 /** 막대가 같은 빠르기로 자라다가 손을 뗀 때 멈춘다. 장면 하나(slot%) 안에서 12%에 시작해 8초가 67%에 닿는다. */
 const growCss = (n, lens) => { const slot = 100 / n; return [...new Set(lens)].map((len) => `@keyframes ta-grow-${n}-${len}{0%,${(slot * 0.12).toFixed(3)}%{transform:scaleX(0)}${(slot * (0.12 + 0.55 * len / BAR_MAX)).toFixed(3)}%,100%{transform:scaleX(1)}}`).join(''); };
 
-export function rulesHtml(n, cfg = {}) {
+export function rulesHtml() {
   const [r1, r2] = demoPlay();
-  const main = cfg.role === 'main';
-  const end = demoEnd(main);
-  const validEnd = main ? end.map((r) => r.rank).join() === '1,1,3' : end[2].id === 'b';
-  if (r1.joined.join() !== 'a,b' || r1.log.kind !== 'win' || r1.log.winner !== 'b' || r2.log.kind !== 'tie' || !validEnd) throw new Error('시간 경매 예시: 결과가 어긋남');
+  const end = demoEnd();
+  if (r1.joined.join() !== 'a,b' || r1.log.kind !== 'win' || r1.log.winner !== 'b' || r2.log.kind !== 'tie' || end[2].id !== 'b') throw new Error('시간 경매 예시: 결과가 어긋남');
   const N = 5;
   const name = (id) => id.toUpperCase();
   const chip = (text, cls = '') => `<span class="ta-demo-chip ${cls}">${text}</span>`;
@@ -182,11 +168,7 @@ export function rulesHtml(n, cfg = {}) {
   const lens = [r1.log, r2.log].flatMap((l) => Object.values(l.bids));
   const hold = DEMO_PLAYERS.map(({ id }) => `<div class="ta-demo-row"><span class="who">${name(id)}</span>${r1.joined.includes(id) ? chip('누르는 중', 'on') : `<span class="demo-swap">${chip('누르는 중', 'on demo-out')}${chip('예고 중에 뗌 · 불참', 'off demo-late')}</span>`}</div>`).join('');
   const v1 = r1.view;
-  const endRows = end.map((r) => {
-    const out = !main && r.rank === end.length;
-    const label = main ? `<b class="demo-after">${r.rank}위</b>` : out ? '<b class="ta-demo-out demo-after">꼴찌</b>' : '';
-    return `<li class="${out ? 'out' : ''}"><span class="who">${name(r.id)}</span><span class="ta-dots">${'●'.repeat(r.tokens)}</span><span class="pen">표식 <b>${r.tokens}</b> · 남은 ${sec(r.bal)}초</span>${label}</li>`;
-  }).join('');
+  const endRows = end.map((r) => `<li class="${r.rank === end.length ? 'out' : ''}"><span class="who">${name(r.id)}</span><span class="ta-dots">${'●'.repeat(r.tokens)}</span><span class="pen">표식 <b>${r.tokens}</b> · 남은 ${sec(r.bal)}초</span>${r.rank === end.length ? '<b class="ta-demo-out demo-after">꼴찌</b>' : ''}</li>`).join('');
   return demoHtml([
     { caption: '예고 5초가 끝날 때 누르고 있어야 참여입니다. C는 먼저 떼서 불참입니다.',
       html: `<p class="ta-demo-head"><span class="demo-swap"><span class="demo-out">1번째 경매 · 예고 5초</span><span class="demo-after">신호! 이제부터 시간이 줄어듭니다</span></span></p><div class="ta-demo-bars">${hold}</div>` },
@@ -196,7 +178,7 @@ export function rulesHtml(n, cfg = {}) {
       html: `<p class="ta-demo-head">공용 화면</p><div class="panel center ta-demo-screen"><p class="hint">1번째 경매 결과</p><p class="big">${histText(v1, v1.hist[0])}</p></div>${tokensHtml(v1, { me: null })}` },
     { caption: '가장 긴 시간이 같으면 유찰입니다. 표식은 없고 쓴 시간만 줄어듭니다.',
       html: `<p class="ta-demo-head">2번째 경매 · 누른 시간</p>${bars(r2.log)}${result(r2.view, r2.log)}` },
-    { caption: main ? '19번 뒤 표식과 남은 시간이 같은 A와 B는 공동 1위입니다.' : '19번 뒤 표식이 가장 적으면 꼴찌, 같으면 시간이 적게 남은 쪽이 꼴찌입니다.',
+    { caption: '19번 뒤 표식이 가장 적으면 꼴찌, 같으면 시간이 적게 남은 쪽이 꼴찌입니다.',
       html: `<p class="ta-demo-head">19번 뒤 · 전체 공개</p><ul class="ta-players ta-demo-end">${endRows}</ul>` },
-  ], { sec: 4, title: '세 사람의 예시 · 실제로 누를 때는 시계가 없습니다', head: `<style>${growCss(N, lens)}</style>` });
+  ], { sec: 4, title: '움직이는 예시 · 누른 시간은 예시에서만 보임', head: `<style>${growCss(N, lens)}</style>` });
 }

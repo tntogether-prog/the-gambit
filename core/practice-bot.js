@@ -196,18 +196,6 @@ const PLANS = {
     if (v.phase !== 'pick' || pv.quit || pv.mine || pv.resting || !pv.pair) return null;
     return { key: `p${v.round}`, range: sec(5, 35), keepDeadline: true };
   },
-  'price-market'(v, pv) {
-    if (v.phase !== 'pick' || pv.round !== v.round || pv.quit || pv.mine) return null;
-    return { key: 'price' + v.round, range: sec(4, 25), keepDeadline: true };
-  },
-  'doubt-bet'(v, pv) {
-    if (!pv.canAct || pv.seq !== v.seq) return null;
-    return { key: v.phase + ':' + v.seq, range: sec(2, 9), keepDeadline: true };
-  },
-  'bluff-relay'(v, pv, me) {
-    if (v.actor == null || v.players[v.actor]?.id !== me || pv.turn !== v.seq) return null;
-    return { key: 'br' + v.seq, range: sec(2, 7), keepDeadline: true };
-  },
   'split-steal'(v, pv) {
     // 이야기하는 시간과 고르는 시간(제가 정한 값). 마감 전에는 꼭 누른다(안 고르면 나눠 갖기로 치지만 연습 상대는 직접 고른다).
     if (v.phase === 'talk' && !pv.talked) return { key: 'talk', range: sec(8, 45), keepDeadline: true };
@@ -223,7 +211,7 @@ const PLANS = {
 };
 
 /** 화면에 보여 줄 "방금 한 일". 숨겨야 하는 내용(낸 숫자 등)은 적지 않는다. */
-const LABELS = { ready: '준비 완료를 누름', answer: '답을 냄', submit: '카드를 냄', place: '돌을 놓음', hold: '보류함', first: '첫 선을 정함', play: '타일을 냄', hap: '합 선언', gyeol: '결 선언', pass: '넘김', name: '세 장을 지목', move: '말을 옮김', drop: '말을 내려놓음', buzz: '버저를 누름', 'hexagon:name': '세 칸을 고름', 'black-white-2:play': '수를 냄', secret: '비밀식을 잠금', guess: '추측을 냄', down: '버튼을 누름', up: '버튼에서 손을 뗌', peek: '행동을 함', save: '행동을 함', turn: '화살표를 돌림', put: '컵에 넣어 보냄', 'piggy-bank:answer': '개수를 답함', doubt: '의심함', ticket: '리셋표를 냄', 'piggy-bank:guess': '리셋 도전을 함', skip: '리셋 도전을 하지 않음', 'wall-baduk:place': '말을 놓음', 'wall-baduk:move': '말을 옮기고 벽을 세움', 'gradation:place': '숫자를 배치함', pick: '통을 냄', raise: '칩을 더 걺', call: '맞춰서 공개함', fold: '포기함', 'wall-baduk-2:place': '말을 놓음', 'wall-baduk-2:move': '말을 옮기고 벽을 세움', 'nine-mens-morris:place': '말을 놓음', 'nine-mens-morris:move': '말을 옮김', 'hit-stay:open': '공개할 카드를 고름', check: '걸지 않고 넘김', 'hit-stay:call': '맞춤', hit: '한 장 더 받음', stay: '멈춤', 'sniper-holdem:raise': '칩을 걺', 'sniper-holdem:call': '맞춰서 걺', 'sniper-holdem:pass': '저격 없이 지나감', snipe: '저격함', give: '남는 칩을 나눠 줌', bid: '이동 횟수를 부름', 'formula-tower:pass': '낮춰 부르지 않음', 'formula-tower:move': '블록을 옮김', quit: '보여 주기를 그만둠', 'laser-janggi:move': '말을 옮기고 빛을 쏨', 'laser-janggi:turn': '말을 돌리고 빛을 쏨', double: '양면을 선언함', open: '공개함', 'monorail:place': '철로를 놓음', impossible: '불가능을 선언함', prove: '완성해 보임', 'point-omok:pick': '세 점을 고름', 'point-omok:bid': '포인트를 걺', 'card-janggi:order': '카드 순서를 잠금', 'card-janggi:move': '수를 둠', 'color-link:place': '표식을 놓음', 'color-link:impossible': '불가능을 선언함', 'color-link:prove': '길을 그려 판정을 받음', 'color-link:choose': '먼저/나중을 고름', 'two-thirds:pick': '숫자를 확정함', 'lone-number:pick': '숫자를 확정함', 'trust-pairs:pick': '선택을 확정함', 'price-market:pick': '판매가를 확정함', 'doubt-bet:declare': '조건을 선언함', 'doubt-bet:bet': '베팅을 마침', 'bluff-relay:send': '카드를 보냄', 'bluff-relay:peek': '카드를 확인함', 'bluff-relay:relay': '다음 사람에게 전달함', 'bluff-relay:judge': '판단을 확정함', 'split-steal:pick': '선택을 확정함', talked: '다 얘기했어요를 누름' };
+const LABELS = { ready: '준비 완료를 누름', answer: '답을 냄', submit: '카드를 냄', place: '돌을 놓음', hold: '보류함', first: '첫 선을 정함', play: '타일을 냄', hap: '합 선언', gyeol: '결 선언', pass: '넘김', name: '세 장을 지목', move: '말을 옮김', drop: '말을 내려놓음', buzz: '버저를 누름', 'hexagon:name': '세 칸을 고름', 'black-white-2:play': '수를 냄', secret: '비밀식을 잠금', guess: '추측을 냄', down: '버튼을 누름', up: '버튼에서 손을 뗌', peek: '행동을 함', save: '행동을 함', turn: '화살표를 돌림', put: '컵에 넣어 보냄', 'piggy-bank:answer': '개수를 답함', doubt: '의심함', ticket: '리셋표를 냄', 'piggy-bank:guess': '리셋 도전을 함', skip: '리셋 도전을 하지 않음', 'wall-baduk:place': '말을 놓음', 'wall-baduk:move': '말을 옮기고 벽을 세움', 'gradation:place': '숫자를 배치함', pick: '통을 냄', raise: '칩을 더 걺', call: '맞춰서 공개함', fold: '포기함', 'wall-baduk-2:place': '말을 놓음', 'wall-baduk-2:move': '말을 옮기고 벽을 세움', 'nine-mens-morris:place': '말을 놓음', 'nine-mens-morris:move': '말을 옮김', 'hit-stay:open': '공개할 카드를 고름', check: '걸지 않고 넘김', 'hit-stay:call': '맞춤', hit: '한 장 더 받음', stay: '멈춤', 'sniper-holdem:raise': '칩을 걺', 'sniper-holdem:call': '맞춰서 걺', 'sniper-holdem:pass': '저격 없이 지나감', snipe: '저격함', give: '남는 칩을 나눠 줌', bid: '이동 횟수를 부름', 'formula-tower:pass': '낮춰 부르지 않음', 'formula-tower:move': '블록을 옮김', quit: '보여 주기를 그만둠', 'laser-janggi:move': '말을 옮기고 빛을 쏨', 'laser-janggi:turn': '말을 돌리고 빛을 쏨', double: '양면을 선언함', open: '공개함', 'monorail:place': '철로를 놓음', impossible: '불가능을 선언함', prove: '완성해 보임', 'point-omok:pick': '세 점을 고름', 'point-omok:bid': '포인트를 걺', 'card-janggi:order': '카드 순서를 잠금', 'card-janggi:move': '수를 둠', 'color-link:place': '표식을 놓음', 'color-link:impossible': '불가능을 선언함', 'color-link:prove': '길을 그려 판정을 받음', 'color-link:choose': '먼저/나중을 고름', 'two-thirds:pick': '숫자를 확정함', 'lone-number:pick': '숫자를 확정함', 'trust-pairs:pick': '선택을 확정함', 'split-steal:pick': '선택을 확정함', talked: '다 얘기했어요를 누름' };
 
 function squareAnswer(v, rng) {
   const answer = solve(v.q.grid, v.q.target).length;
@@ -296,7 +284,7 @@ export class PracticeBot {
       if (r.ok.includes(s.uid)) { this.key = null; this.say('규칙 안내 · 준비 완료'); return false; }
       if (!this.due(`rules${r.n}`, now, { range: sec(3, 12) })) { this.say('규칙 안내 · 설명 읽는 중'); return false; }
       this.key = null;
-      s.send('rulesOk', { on: true });
+      s.send('rulesOk', { on: true, g: r.g });                       // g: 이 설명의 번호(엔진이 다른 설명의 늦은 준비를 거절함)
       return this.acted('설명 확인, 준비 표시');
     }
     if (pub.phase !== 'play' || !pub.game) { this.key = null; this.say(pub.phase === 'result' ? '결과 화면' : '게임 고르는 중'); return false; }

@@ -12,16 +12,14 @@ const eunNeun = (n) => ([2, 4, 5, 9].includes(Math.abs(n) % 10) ? '는' : '은')
  */
 const numText = (n) => (n < 0 ? `−${-n}` : String(n));
 
-export function gridHtml(grid, cls = '', compact = false) {
+export function gridHtml(grid, cls = '') {
   const cols = grid[0].length;
   if (grid.length * cols >= 36) cls += ' big';                                // 큰 판은 칸 사이를 좁힌다
   if (grid.some((row) => row.includes(null))) cls += ' holes';                // 칸이 없는 곳이 있는 판: 빈칸도 또렷하게 그려 모양이 보이게 한다
   const head = `<span class="sq-h"></span>${grid[0].map((_, c) => `<span class="sq-h">${String.fromCharCode(65 + c)}</span>`).join('')}`;
   // 칸 값이 null이면 판 밖(칸이 없는 곳)이다. 자리만 차지하고 그리지 않는다.
   const rows = grid.map((row, r) => `<span class="sq-h">${r + 1}</span>${row.map((n) => (n === null ? '<span class="sq-x"></span>' : `<span class="sq-c ${n === 0 ? 'zero' : ''}">${numText(n)}</span>`)).join('')}`).join('');
-  // 폰 위쪽 '내 정보' 때문에 두 줄이 돼도 예비 답과 숫자판 맨 아래까지 누를 수 있게 한다.
-  const height = compact ? ';--fit-h:max(10rem,calc(100dvh - 26rem))' : '';
-  return `<div class="sq-grid ${cls}" style="--cols:${cols};--rows:${grid.length}${height}">${head}${rows}</div>`;
+  return `<div class="sq-grid ${cls}" style="--cols:${cols};--rows:${grid.length}">${head}${rows}</div>`;
 }
 
 /** 직전 문제의 결과 한 줄: 누가 맞혔는지와 정답 개수. */
@@ -154,33 +152,12 @@ export function rulesHtml() {
 export const localKey = (v) => `sq:${v.qNo}:${v.phase}`;
 
 export function reduceLocal(local, msg) {
-  const next = { ...local };
-  delete next.ask;
-  if (msg.k === 'quit?') return { ...next, ask: true };
-  if (msg.k === 'quit-no') return next;
-  if (msg.k === 'edit') return { ...next, second: msg.second };
-  const field = next.second ? 'backup' : 'n';
-  const value = next[field] || '';
-  if (msg.k === 'd') next[field] = value.length >= 3 ? value : value === '0' ? msg.d : value + msg.d;
-  else if (msg.k === 'bs') next[field] = value.slice(0, -1);
-  else { next[field] = ''; next.second = false; } // 예비 답에서 지움을 누르면 첫 답만 내는 상태로 돌아간다.
-  return next;
-}
-
-function entryHtml(v, x, locked, canBuy) {
-  const n = x.local.n || '';
-  const backup = canBuy ? x.local.backup || '' : '';
-  const second = canBuy && !!x.local.second;
-  const same = backup !== '' && n !== '' && Number(n) === Number(backup);
-  const action = { t: 'answer', q: v.qNo - 1, n: Number(n) };
-  if (backup !== '') action.backup = Number(backup);
-  const disabled = n === '' || (second && !backup) || same || locked || x.busy;
-  const field = (which, text) => `<button class="btn ${which === second ? 'warn' : 'ghost'}" style="flex:1;padding:.35em .1em"
-    aria-pressed="${which === second}" data-ui='${attr({ k: 'edit', second: which })}'>${text}</button>`;
-  const fields = canBuy ? field(false, `첫 답 ${esc(n || '–')}`) + field(true, `예비 답 ${esc(backup || '–')}`)
-    : `<output class="sq-n">${n === '' ? '<i>개수</i>' : esc(n)}</output>`;
-  return `<div class="sq-entry">${fields}<button class="btn primary" ${disabled ? 'disabled' : ''}
-    data-send='${attr(action)}' data-clear="1">제출</button></div>`;
+  const n = local.n || '';
+  if (msg.k === 'quit?') return { n, ask: true };                       // "이 게임 그만하기"를 눌렀다: 한 번 더 묻는다
+  if (msg.k === 'quit-no') return { n };
+  if (msg.k === 'd') return { n: n.length >= 3 ? n : n === '0' ? msg.d : n + msg.d };
+  if (msg.k === 'bs') return { n: n.slice(0, -1) };
+  return { n: '' };
 }
 
 /**
@@ -195,9 +172,7 @@ function quitHtml(x) {
 
 export function phoneHtml(v, pv, x) {
   const mine = v.units.find((u) => u.id === pv.unit);
-  const tried = pv.lastTry?.qi === v.qNo - 1 ? pv.lastTry : null;
-  const backupNote = tried?.backup !== undefined ? `<p class="hint center">예비 답 ${tried.backup} · ${tried.ok ? '정답' : '오답'} · 갬빗 2개 사용</p>` : '';
-  if (pv.passed) return `<div class="panel center"><p class="big">통과했습니다</p>${backupNote}<p class="hint">${mine.pass}번째 통과 · 남은 사람들이 끝날 때까지 기다려 주세요</p></div>${unitsHtml(v, x)}`;
+  if (pv.passed) return `<div class="panel center"><p class="big">통과했습니다</p><p class="hint">${mine.pass}번째 통과 · 남은 사람들이 끝날 때까지 기다려 주세요</p></div>${unitsHtml(v, x)}`;
   if (pv.quit) return `<div class="panel center"><p class="big">이 게임에서 빠졌습니다</p><p class="hint">남은 사람들이 끝날 때까지 기다려 주세요 · 다음 게임에는 그대로 참가할 수 있습니다</p></div>${unitsHtml(v, x)}`;
   if (!v.q) {
     const box = v.last ? `<div class="panel sq-last"><p class="big">${lastLine(v)}</p>${solutionHtml(v.last, 24)}</div>` : `<div class="panel center"><p class="big">곧 첫 문제가 공개됩니다</p><p class="hint">문제는 모두 ${v.total}개 준비되어 있습니다</p></div>`;
@@ -207,27 +182,26 @@ export function phoneHtml(v, pv, x) {
       : pv.ready ? `<p class="hint center sq-ready-note">준비 완료 · 다른 사람을 기다리는 중 (${count}) · ${timer(v.gapUntil, x.now, 'calm')} 뒤 다음 문제</p>`
         : `<button class="btn primary wide sq-ready" ${x.busy ? 'disabled' : ''} data-send='${attr({ t: 'ready', q: v.qNo - 1 })}'>준비 완료</button>
            <p class="hint center sq-ready-note">모두 누르면 바로 다음 문제로 넘어갑니다 (${count}) · 누르지 않아도 ${timer(v.gapUntil, x.now, 'calm')} 뒤에 넘어갑니다</p>`;
-    return `${backupNote}${box}${ready}${unitsHtml(v, x)}${v.phase === 'gap' ? quitHtml(x) : ''}${gapCount(v, x)}`;
+    return `${box}${ready}${unitsHtml(v, x)}${v.phase === 'gap' ? quitHtml(x) : ''}${gapCount(v, x)}`;
   }
   const locked = pv.lockUntil > x.now;
   const out = !!pv.out;                                                 // 이 문제의 기회를 다 썼다
-  const offer = Number.isSafeInteger(x.gb) && x.gb >= 2 && v.units.every((u) => u.members.length === 1);
-  const repeated = x.local.backup && x.local.n && x.local.backup === x.local.n;
+  const n = x.local.n || '';
   const key = (d) => `<button class="key" data-ui='${attr({ k: 'd', d })}'>${d}</button>`;
-  const head = `<div class="sq-target">문제 ${v.qNo} / ${v.total} · 목표 <b>${v.q.target}</b>${timer(v.q.deadline, x.now)}</div>${gridHtml(v.q.grid, '', Number.isSafeInteger(x.gb))}`;
+  const head = `<div class="sq-target">문제 ${v.qNo} / ${v.total} · 목표 <b>${v.q.target}</b>${timer(v.q.deadline, x.now)}</div>${gridHtml(v.q.grid)}`;
   if (out) {
-    const answer = tried && !tried.ok ? `낸 답 ${tried.n}${eunNeun(tried.n)} ` : '';
+    const tried = pv.lastTry && pv.lastTry.qi === v.qNo - 1 && !pv.lastTry.ok ? `낸 답 ${pv.lastTry.n}${eunNeun(pv.lastTry.n)} ` : '';
     return `<div class="sq-phone">${head}
-      <div class="panel bad center"><p>${answer}오답입니다. 이 문제에는 다시 낼 수 없습니다</p>${backupNote}</div>
+      <div class="panel bad center"><p>${tried}오답입니다. 이 문제에는 다시 낼 수 없습니다</p></div>
       <p class="hint center">누가 맞히거나 남은 사람이 모두 틀리면 다음 문제로 넘어갑니다 · 내 정답 ${mine.score} / ${v.need}</p>${quitHtml(x)}</div>`;
   }
   // 숫자판은 두 줄이다. 큰 판이 나와도 판과 숫자판이 한 화면에 들어오게 하려는 것이다.
   return `<div class="sq-phone">${locked ? '' : urgent(v.q.deadline)}
     ${head}
     ${locked ? `<div class="panel bad center"><p>오답입니다. ${timer(pv.lockUntil, x.now)} 뒤에 다시 낼 수 있습니다</p></div>`
-    : offer ? `<p class="hint center ${repeated ? 'bad' : ''}">${repeated ? '서로 다른 숫자를 내세요' : '예비 답 채점 때만 갬빗 2개'} · ${x.local.second ? '지움으로 취소' : `내 정답 ${mine.score} / ${v.need}`}</p>`
     : `<p class="hint center">합이 ${v.q.target}${iGa(v.q.target)} 되는 직사각형은 모두 몇 개? · ${v.attempts === 1 ? '기회는 한 번 · ' : ''}내 정답 ${mine.score} / ${v.need}</p>`}
-    ${entryHtml(v, x, locked, offer)}
+    <div class="sq-entry"><output class="sq-n">${n === '' ? '<i>개수</i>' : esc(n)}</output>
+      <button class="btn primary" ${n === '' || locked || x.busy ? 'disabled' : ''} data-send='${attr({ t: 'answer', q: v.qNo - 1, n: Number(n) })}' data-clear="1">제출</button></div>
     <div class="keypad">${['1', '2', '3', '4', '5'].map(key).join('')}<button class="key" data-ui='${attr({ k: 'bs' })}'>←</button>${['6', '7', '8', '9', '0'].map(key).join('')}<button class="key word" data-ui='${attr({ k: 'clr' })}'>지움</button></div>
     ${quitHtml(x)}
   </div>`;

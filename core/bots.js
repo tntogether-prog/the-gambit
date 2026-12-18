@@ -2,9 +2,6 @@
 // 가끔 일부러 틀리거나 섣부른 선언도 한다. 자동 시험(tests/)과 연습 상대(core/practice-bot.js)가 함께 쓴다.
 
 import { solve } from '../games/square-count.logic.js';
-import { bot as priceMarket } from '../games/price-market.bot.js';
-import { bot as doubtBet } from '../games/doubt-bet.bot.js';
-import { bot as bluffRelay } from '../games/bluff-relay.bot.js';
 import { findSets } from '../games/gyeol-hap.logic.js';
 import { legalMoves } from '../games/twelve-janggi.logic.js';
 import { findLines, LINES as HX_LINES } from '../games/hexagon.logic.js';
@@ -570,10 +567,6 @@ export const BOTS = {
     if (pub.round > pub.rounds - 2) pc = 0.5;
     return { t: 'pick', r: pub.round, c: rng.next() < pc ? 'C' : 'D' };
   },
-
-  'price-market': priceMarket,
-  'doubt-bet': doubtBet,
-  'bluff-relay': bluffRelay,
 
   'split-steal'(pub, priv, me, rng) {
     // 나눌까 가질까(부활전): 이야기 중에는 "다 얘기했어요", 고르기에서는 70% 나눠 갖기. 이미 누른 것·확정한 것은 할 일 없음.

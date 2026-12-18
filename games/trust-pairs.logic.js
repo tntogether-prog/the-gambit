@@ -34,15 +34,6 @@ export const meta = {
     '열두 판 동안 같은 짝은 될 수 있는 한 다시 만나지 않습니다. 끝나면 모두의 점수와 선택을 공개합니다.',
     '총점이 많은 순서입니다. 같으면 둘 다 협력한 판이 많은 사람이 앞서고, 그래도 같으면 추첨입니다. 중간에 빠진 사람은 순위에서 빠집니다.',
   ],
-  rulesFor(n, cfg = {}) {
-    return cfg.gbEnabled ? [...meta.rules, '확정 전 갬빗 1개로 내 짝이 최근 세 번 중 두 번 이상 협력했는지 한 번 볼 수 있습니다.'] : meta.rules;
-  },
-  detailFor(n, cfg = {}) {
-    return cfg.gbEnabled ? [...meta.detail,
-      '한 게임에 한 번, 내 선택을 확정하기 전에 갬빗 1개로 이번 짝이 최근 세 번 중 두 번 이상 협력했는지만 봅니다. 결과는 내 폰에만 나옵니다.',
-      '짝이 직접 협력이나 배신을 낸 기록만 셉니다. 쉼, 취소, 안 낸 판은 건너뛰고 기록이 세 번보다 적으면 살 수 없습니다.',
-    ] : meta.detail;
-  },
 };
 
 // rounds: 판 수(지시서: 12판). pickMs: 짝을 찾아 이야기하고 확정하는 시간(90초). showMs: 공개를 보여 주는 시간(20초, 마지막 countMs 동안 3, 2, 1).
@@ -68,7 +59,6 @@ export function createState({ players, config = {}, seed = 1, now }) {
     cfg: {
       rounds: Math.max(1, Math.floor(cfg.rounds)), pickMs: cfg.pickMs, showMs: cfg.showMs, countMs: Math.min(cfg.countMs, cfg.showMs),
       minPickMs: Math.max(0, Math.min(cfg.minPickMs || 0, cfg.pickMs)), rest: cfg.rest,
-      gbEnabled: !!cfg.gbEnabled,
     },
     pids, names: Object.fromEntries(players.map((p) => [p.id, p.name])),
     order: [],                      // 섞은 자리 순서: pids의 자리 번호(0부터), 홀수면 끝에 −1(빈자리). 자리 번호 = 이 배열에서의 위치 + 1
@@ -290,7 +280,7 @@ export function applyAction(st, pid, a, ctx) {
     checkEarly(st, ctx.now);
     return ok('이 게임에서 뺐습니다');
   }
-  if (a.t !== 'pick' && a.t !== 'gb') return fail('알 수 없는 입력입니다');
+  if (a.t !== 'pick') return fail('알 수 없는 입력입니다');
   if (!st.pids.includes(pid)) return fail('이 게임의 참가자가 아닙니다');
   if (st.quit[pid]) return fail('이 게임에서 빠졌습니다');
   if (st.phase !== 'pick') return fail('지금은 낼 수 없습니다');
@@ -298,24 +288,12 @@ export function applyAction(st, pid, a, ctx) {
   if (ctx.now >= st.until) return fail('시간이 끝났습니다');
   if (!needIds(st).includes(pid)) return fail('이번 판은 쉽니다');
   if (pid in st.picks) return fail('이번 판에는 이미 냈습니다');
-  if (a.t === 'gb') {
-    const i = st.pids.indexOf(pid);
-    if (!Number.isSafeInteger(ctx.gb) || ctx.gb < 1 || st.gbHints?.[i]) return fail('갬빗 1개와 사용 기회가 필요합니다');
-    // 폰에서 대상이나 결과를 지정할 수 없다. 현재 짝과 이미 닫힌 대결만 참조한다.
-    const [first, second] = st.pairs.find((pair) => pair.includes(i));
-    const coop = frequentCoop(st, first === i ? second : first);
-    if (coop === null) return fail('이번 짝의 대결 기록이 아직 세 번보다 적습니다');
-    (st.gbHints ||= {})[i] = { round: st.round, coop };
-    return { ...ok('갬빗 1개로 짝의 기록을 확인했습니다'), gbCost: 1 };
-  }
   if (a.c !== 'C' && a.c !== 'D') return fail('협력이나 배신을 골라 주세요');
   st.picks[pid] = a.c;
   delete st.away[pid];
   checkEarly(st, ctx.now);
   return ok('확정했습니다');
 }
-
-export const gbBreak = (st) => st.phase === 'show';
 
 export function timers(st) {
   if (st.phase === 'gap') return [{ id: 'go', at: st.until }];
@@ -348,18 +326,6 @@ export function lastChoice(st, i) {
   for (let k = st.hist.length - 1; k >= 0; k--) {
     const c = st.hist[k].ch[i];
     if (c === CH.coop || c === CH.betray) return { round: st.hist[k].round, c };
-  }
-  return null;
-}
-
-// 무료로 보여 주는 직전 선택과 똑같이 C·D만 센다. 최근 세 건이 모자라면 판매하지 않는다.
-function frequentCoop(st, i) {
-  let choices = 0, coop = 0;
-  for (let k = st.hist.length - 1; k >= 0; k--) {
-    const c = st.hist[k].ch[i];
-    if (c !== CH.coop && c !== CH.betray) continue;
-    if (c === CH.coop) coop++;
-    if (++choices === 3) return coop >= 2;
   }
   return null;
 }
@@ -415,11 +381,7 @@ export function playerView(st, pid) {
   const k = st.pairs.findIndex((p) => p.includes(i));
   const mateI = k >= 0 ? (st.pairs[k][0] === i ? st.pairs[k][1] : st.pairs[k][0]) : -1;
   const live = st.phase === 'pick' || st.phase === 'show';
-  const hint = st.gbHints?.[i];
-  const offer = st.cfg.gbEnabled && st.phase === 'pick' && mateI >= 0 && !hint && !(pid in st.picks) && frequentCoop(st, mateI) !== null;
   return {
-    ...(offer ? { gbOffer: st.round } : {}),
-    ...(hint ? { gbHint: { ...hint } } : {}),
     mine: st.phase === 'pick' && pid in st.picks ? st.picks[pid] : null,
     quit: !!st.quit[pid],
     // 이번 판 내 짝(짝 번호 no, 상대 자리 번호 mate)과 그 사람이 바로 전 대결에서 낸 선택. 쉬면 mate −1

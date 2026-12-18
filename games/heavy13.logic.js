@@ -14,9 +14,6 @@ export const meta = {
     '무지개 칩은 받침대를 골라 놓습니다. 내 차례가 왔을 때 라운드에 한 번 보류하면 맨 뒤에 놓습니다.',
     '14라운드 뒤 벌점이 가장 많은 사람이 탈락합니다(7명이면 두 명).',
   ],
-  rulesFor: (n, cfg = {}) => cfg.role === 'main'
-    ? [...meta.rules.slice(0, -1), '14라운드 뒤 벌점이 적은 사람이 앞섭니다. 이 경기에서는 순위만 정합니다.']
-    : meta.rules,
   // detail: 읽어 주지 않는 전체 규칙(동점, 시간 초과, 한도까지). 폰 "게임 설명"의 "자세한 규칙 보기"를 눌렀을 때만 보인다.
   detail: [
     '각자 숫자 카드 0~6 한 장씩과 색 칩(빨강·초록·파랑 2개씩, 무지개 1개)을 갖습니다. 7라운드 뒤 다시 채워 모두 14라운드를 합니다.',
@@ -28,9 +25,6 @@ export const meta = {
     '놓은 뒤 합이 13 이상이면 놓은 사람이 먼저 있던 바위 개수만큼 벌점을 받고, 받침대에는 새 바위만 남습니다. 마지막으로 벌점을 받은 사람이 다음 선입니다.',
     '14라운드 뒤 벌점이 적은 순서로 순위를 정합니다. 벌점이 같으면 더 최근에 받은 사람이 아래입니다. 7명이면 6·7위, 4~6명이면 꼴찌 1명이 탈락합니다.',
   ],
-  detailFor: (n, cfg = {}) => cfg.role === 'main'
-    ? [...meta.detail.slice(0, -1), '14라운드 뒤 벌점이 적은 순입니다. 벌점이 같으면 마지막 벌점을 더 일찍 받은 사람이 앞서고, 무벌점끼리는 공동 순위입니다.']
-    : meta.detail,
 };
 
 // subMs: 숫자와 색 칩을 내는 시간(3분). placeMs: 바위를 놓는 차례 하나의 시간(30초, 사용자 결정 12/05). 넘기면 보류 없이 바로 놓인다.
@@ -42,12 +36,11 @@ const fullHand = () => ({ nums: [0, 1, 2, 3, 4, 5, 6], chips: { R: 2, G: 2, B: 2
 
 export function createState({ players, config = {}, seed = 1, now }) {
   const cfg = { ...DEFAULTS, ...config };
-  if (cfg.role === 'main' && players.length !== 7) throw new RangeError('무거운 13 메인 매치는 7명이 필요합니다');
   const st = { rng: seed >>> 0 };
   const rng = rngOf(st);
   const seats = rng.shuffle(players.map((p) => p.id));                 // 좌석 공개 추첨
   Object.assign(st, {
-    cfg: { role: cfg.role ?? null, subMs: cfg.subMs, placeMs: cfg.placeMs, rounds: cfg.rounds, bust: cfg.bust, refillEvery: cfg.refillEvery },
+    cfg: { subMs: cfg.subMs, placeMs: cfg.placeMs, rounds: cfg.rounds, bust: cfg.bust, refillEvery: cfg.refillEvery },
     seats, names: Object.fromEntries(players.map((p) => [p.id, p.name])),
     lead: rng.pick(seats),                                              // 단독 개최의 첫 선은 추첨
     round: 1, phase: 'submit', deadline: now + cfg.subMs,
@@ -111,10 +104,8 @@ function endRound(st, now) {
   st.prev = { round: st.round, log: st.log, sub: st.sub };
   st.cur = null; st.curKind = null; st.sub = {};
   if (st.round >= st.cfg.rounds) {
-    if (st.cfg.role !== 'main') {
-      const rng = rngOf(st);
-      st.lots = Object.fromEntries(st.seats.map((id) => [id, rng.next()]));            // 탈락 경계 동률에만 쓰는 추첨값
-    }
+    const rng = rngOf(st);
+    st.lots = Object.fromEntries(st.seats.map((id) => [id, rng.next()]));              // 탈락 경계 동률에만 쓰는 추첨값
     st.phase = 'over';
     st.deadline = null;
     return;
@@ -214,13 +205,10 @@ export function onTimer(st, id, ctx) {
 
 export function shiftTime(st, ms) { if (st.deadline) st.deadline += ms; }
 
-// 마지막 바위를 놓자마자 다음 제출이 열린다. 제출 중에는 거래를 열지 않는다.
-export const gbBreak = () => false;
-
 export function publicView(st) {
   const open = st.phase !== 'submit';                         // 전원이 낸 뒤에만 공개
   return {
-    role: st.cfg.role ?? null, phase: st.phase, round: st.round, rounds: st.cfg.rounds, bust: st.cfg.bust, lead: st.lead, deadline: st.deadline,
+    phase: st.phase, round: st.round, rounds: st.cfg.rounds, bust: st.cfg.bust, lead: st.lead, deadline: st.deadline,
     seats: st.seats.map((id) => ({ id, name: st.names[id], pen: st.pen[id], done: !!st.sub[id] })),
     ped: st.ped,
     shown: open ? st.sub : null,
@@ -254,20 +242,13 @@ export function standings(st) {
 
 export function getResult(st) {
   const table = standings(st);
-  const rankings = table.map((x) => ({ ids: [x.id], name: st.names[x.id], rank: x.rank, label: `벌점 ${x.pen}` }));
-  if (st.cfg.role === 'main') {
-    return {
-      rankings, unranked: [], eliminated: [], rewards: [],
-      note: '벌점이 적은 순입니다. 같으면 마지막 벌점을 먼저 받은 사람이 앞서고 무벌점끼리는 공동 순위입니다.',
-    };
-  }
   const cut = st.seats.length >= 7 ? 2 : 1;
   const lots = st.lots || {};
   const byWorst = table.slice().sort((a, b) => b.rank - a.rank || (lots[a.id] || 0) - (lots[b.id] || 0));   // 경계 동률만 추첨
   const eliminated = byWorst.slice(0, cut).map((x) => x.id);
   const first = table.filter((x) => x.rank === 1).map((x) => x.id);
   return {
-    rankings,
+    rankings: table.map((x) => ({ ids: [x.id], name: st.names[x.id], rank: x.rank, label: `벌점 ${x.pen}` })),
     unranked: [], eliminated,
     rewards: [{ ids: first, amount: Math.floor(4 / first.length), unit: '피스', note: '매뉴얼 기준(1위 4개, 공동이면 나누고 나머지는 버림)' }],
     note: `${st.seats.length}명 기준 하위 ${cut}명 탈락`,

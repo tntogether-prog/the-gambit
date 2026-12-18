@@ -1,10 +1,9 @@
 // 실사용 기준 백테스트. 실제 모임처럼 공용 화면 1대와 폰 17대를 가상으로 붙이고,
-// 지연, 폰 시계 차이, 화면 잠금(끊김), 새로고침, 공용 화면 재시작, 중복 터치를 섞어 만든 게임을 모두(지금 32개) 끝까지 돌린다.
+// 지연, 폰 시계 차이, 화면 잠금(끊김), 새로고침, 공용 화면 재시작, 중복 터치를 섞어 만든 게임을 모두(지금 27개) 끝까지 돌린다.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SERVER_TS } from '../core/util.js';
-import { replay } from './helpers/replay.js';
+import { clone, SERVER_TS } from '../core/util.js';
 import { GAMES } from '../core/registry.js';
 import { P } from '../core/room.js';
 import { MemoryConn } from '../core/transport-memory.js';
@@ -16,6 +15,24 @@ import { solve } from '../games/square-count.logic.js';
 const SCALE = Number(process.env.GAMBIT_SCALE || 0.05);
 const EVENINGS = Math.max(3, Math.round(60 * SCALE));          // GAMBIT_SCALE=1 이면 60번의 저녁
 const NAMES = ['민수', '지은', '서준', '하윤', '도윤', '서연', '민수', '예준', '지우', '시우', '수아', '주원', '지호', '하은', '준서', '유나', '건우'];
+
+/** 기록된 처리 내역을 새 규칙 인스턴스에 처음부터 다시 적용한다. 엔진의 최종 상태와 같아야 한다. */
+function replay(journal) {
+  const from = journal.map((e) => e.k).lastIndexOf('start');
+  const start = journal[from];
+  const logic = GAMES.get(start.id);
+  let st = logic.createState({ players: start.players, config: start.config, seed: start.seed, now: start.now });
+  for (const e of journal.slice(from + 1)) {
+    if (e.k === 'a') {
+      const draft = clone(st);
+      const r = logic.applyAction(draft, e.uid, e.a, { now: e.now });
+      assert.equal(!!(r && r.ok), e.ok, '다시 적용했을 때 접수 여부가 달라졌습니다');
+      if (e.ok) st = draft;
+    } else if (e.k === 't') { const draft = clone(st); logic.onTimer(draft, e.id, { now: e.now }); st = draft; }
+    else if (e.k === 'shift') logic.shiftTime(st, e.ms);
+  }
+  return st;
+}
 
 async function openEvening(seed, count = 17, opts = {}) {
   const w = new World({ seed, ...opts });
@@ -113,7 +130,7 @@ async function playGame(w, id, uids, { chaos = true, capMs = 8 * 3600e3 } = {}) 
 }
 
 // ───────────────────────── 한 저녁 통째로 ─────────────────────────
-test(`실사용: 17명이 게임 32개를 연달아 한다 (저녁 ${EVENINGS}번, 끊김·새로고침·재시작 포함)`, async () => {
+test(`실사용: 17명이 게임 29개를 연달아 한다 (저녁 ${EVENINGS}번, 끊김·새로고침·재시작 포함)`, async () => {
   const total = { sleeps: 0, phoneReloads: 0, hostReloads: 0, hostBlips: 0, dupes: 0, junk: 0, pauses: 0, lateJoin: 0, sent: 0, events: 0 };
   const firstSeed = Number(process.env.GAMBIT_SEED || 1);
   for (let seed = firstSeed; seed < firstSeed + EVENINGS; seed++) {
@@ -129,7 +146,7 @@ async function evening(seed, total) {
     assert.equal(new Set(w.pub.roster.map((r) => r.name)).size, 17, '같은 닉네임은 번호를 붙여 구분해야 합니다');
     assert.deepEqual(w.mismatches(), []);
     const ids = () => w.rng.shuffle(w.pub.roster.map((r) => r.id).filter((id) => w.phone(id)));
-    const plan = [['square-count', 17], ['heavy13', 7], ['black-white', 2], ['gyeol-hap', 2], ['twelve-janggi', 2], ['hexagon', 2], ['black-white-2', 2], ['formula-signal', 2], ['time-auction', 6], ['russian-roulette', 6], ['piggy-bank', 4], ['wall-baduk', 3], ['gradation', 3], ['indian-poker', 2], ['nine-mens-morris', 2], ['hit-stay', 5], ['sniper-holdem', 5], ['formula-tower', 3], ['wall-baduk-2', 3], ['laser-janggi', 2], ['double-sided-poker', 2], ['monorail', 2], ['point-omok', 2], ['card-janggi', 2], ['color-link', 2], ['two-thirds', 17], ['lone-number', 17], ['trust-pairs', 17], ['price-market', 5], ['doubt-bet', 8], ['bluff-relay', 10], ['split-steal', 3]];
+    const plan = [['square-count', 17], ['heavy13', 7], ['black-white', 2], ['gyeol-hap', 2], ['twelve-janggi', 2], ['hexagon', 2], ['black-white-2', 2], ['formula-signal', 2], ['time-auction', 6], ['russian-roulette', 6], ['piggy-bank', 4], ['wall-baduk', 3], ['gradation', 3], ['indian-poker', 2], ['nine-mens-morris', 2], ['hit-stay', 5], ['sniper-holdem', 5], ['formula-tower', 3], ['wall-baduk-2', 3], ['laser-janggi', 2], ['double-sided-poker', 2], ['monorail', 2], ['point-omok', 2], ['card-janggi', 2], ['color-link', 2], ['two-thirds', 17], ['lone-number', 17], ['trust-pairs', 17], ['split-steal', 3]];
     for (const [id, n] of plan) {
       const uids = ids().slice(0, n);
       const { result, stats } = await playGame(w, id, uids);
@@ -275,7 +292,8 @@ test('규칙 안내: 참가자가 폰에서 준비하면 명단에 모이고, �
   for (const uid of picked) w.cmd('setup.toggle', { uid });
   assert.equal(w.cmd('setup.rules').ok, true);
   await w.idle(1000);
-  assert.deepEqual(w.pub.rules, { n: 1, read: false, ok: [] });
+  // g = 이 안내 묶음의 번호(다시 읽기에도 그대로). 폰은 준비를 보낼 때 g를 같이 보내고, 엔진은 다른 g의 준비를 받지 않는다
+  assert.deepEqual(w.pub.rules, { n: 1, g: 1, read: false, ok: [] });
   const phone = (uid) => w.phones.find((p) => p.uid === uid).session;
   // 관전하는 사람은 준비할 수 없다
   phone(ids[4]).send('rulesOk', { on: true });
@@ -314,8 +332,11 @@ test('규칙 안내: 참가자가 폰에서 준비하면 명단에 모이고, �
   await w.idle(1500);
   assert.equal(w.cmd('rules.back').ok, true);
   assert.equal(w.cmd('setup.rules').ok, true);
-  assert.deepEqual(w.pub.rules, { n: 1, read: false, ok: [] }, '다시 들어오면 준비를 처음부터 받는다');
-  assert.equal(w.cmd('rules.read', { n: 1 }).ok, true);
+  // 안내 번호는 방 안에서 줄지 않는다(12.18-2): 처음 안내 1, 다시 읽기 2, 두 번째 안내 3, 뒤로 갔다 다시 들어온 지금 4.
+  // 예전에는 다시 들어오면 1로 돌아가서, 늦게 닿은 지난 안내의 준비·끝 알림이 새 안내에 섞일 수 있었다
+  assert.deepEqual(w.pub.rules, { n: 4, g: 4, read: false, ok: [] }, '다시 들어오면 준비를 처음부터 받는다');
+  assert.equal(w.cmd('rules.read', { n: 3 }).ok, false, '뒤로 가기 전 안내의 끝 알림은 받지 않는다');
+  assert.equal(w.cmd('rules.read', { n: 4 }).ok, true);
   for (const uid of picked.slice(0, 2)) phone(uid).send('rulesOk', { on: true });
   await w.idle(1500);
   assert.equal(w.s.phase, 'rules');

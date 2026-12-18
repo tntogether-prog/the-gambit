@@ -57,6 +57,49 @@ export function cardOf(eve, roster, alive) {
 }
 
 /**
+ * 붙잡아 둔 우승자(엔진 noteWinner가 남긴 eve.won)가 지금도 맞으면 그 uid, 아니면 null(ChatGPT 검수 G-1218-013400 B·C, 12-18).
+ * 맞지 않는 것으로 보는 때(그때는 지금 살아 있는 사람으로 다시 센다):
+ *  - 우승이 정해진 뒤 게임을 더 했다(games가 다름).
+ *  - 그 뒤 공용 화면에서 우승 전에 탈락한 사람을 손으로 되살렸다(won.log 뒤의 'in'. 48-거의 "다시 할 길은 되살리기로").
+ *    우승 뒤에 손으로 탈락시킨 사람을 다시 되살린 것은 무효로 보지 않는다(12.18-6).
+ *  - 우승자가 명단에서 빠졌거나 탈락으로 바뀌었다.
+ * 새 사람이 들어오거나 내보낸 사람이 다시 들어온 것, 우승자가 아닌 사람을 손으로 탈락시킨 것으로는 바뀌지 않는다.
+ * (12.18-2에서는 기록 줄 수가 달라지면 무효로 보아, 우승 뒤 새로 온 두 사람 중 한 명만 손으로 탈락시키면 남은 새 사람과
+ *  우승자가 "생존 2명"이 되어 우승이 사라졌다. ChatGPT 검수 G-1218-102409 넷째)
+ */
+export function wonOf(eve, roster) {
+  const w = eve && eve.won;
+  if (!w || typeof w !== 'object' || typeof w.uid !== 'string' || !Number.isInteger(w.log)) return null;
+  if (w.games !== eve.games || !Array.isArray(eve.log) || w.log > eve.log.length) return null;
+  // 되살리기('in')는 우승이 정해질 때 이미 탈락해 있던 사람일 때만 우승을 푼다. 우승 뒤 손으로 탈락시킨 사람(늦게 온 구경꾼 등)을
+  // 잘못 눌러 다시 되살린 것은 우승 뒤의 대기실 조작이라 우승을 그대로 둔다(12.18-6, ChatGPT 재검수 G-1218-110745 1 "대기실 조작은 따로").
+  const later = new Set();
+  for (const e of eve.log.slice(w.log)) {
+    if (!e) continue;
+    if (e.k === 'out') later.add(e.uid);
+    else if (e.k === 'in') { if (!later.has(e.uid)) return null; later.delete(e.uid); }
+  }
+  const r = roster && roster[w.uid];
+  if (!r || r.gone || (eve.out && eve.out[w.uid])) return null;
+  return w.uid;
+}
+
+/**
+ * 스코어카드에 쓸 재료(ChatGPT 재검수 G-1218-110745 1, 12.18-6). 붙잡아 둔 우승(wonOf)이 맞는 동안은 우승이 정해진 때의 기록으로
+ * 만든다: 그 뒤의 기록 줄(대기실에서 손으로 탈락시킨 것)과 그 탈락 표시는 뺀다. 전에는 우승 뒤 들어온 관전객을 손으로 탈락시키면
+ * 그 사람이 게임 한 번 안 하고 "준우승"이 되고 실제 2위가 3위로 밀렸다(늦게 떨어진 사람이 위라서). 대기실 명단의 탈락 표시는 그대로다.
+ * 되살리기·새 게임·우승자 제외로 붙잡은 우승이 무효가 되면 지금 기록으로 다시 센다(전과 같음).
+ *   aliveNow: 붙잡은 우승이 없을 때 쓸 지금 살아 있는 사람(엔진의 aliveIds())
+ */
+export function finalCardOf(eve, roster, aliveNow) {
+  const w = wonOf(eve, roster);
+  if (!w) return cardOf(eve, roster, aliveNow);
+  const later = new Set(eve.log.slice(eve.won.log).filter((e) => e && e.k === 'out').map((e) => e.uid));
+  const atWin = { ...eve, log: eve.log.slice(0, eve.won.log), out: Object.fromEntries(Object.entries(eve.out || {}).filter(([id]) => !later.has(id))) };
+  return cardOf(atWin, roster, [w]);
+}
+
+/**
  * 스코어카드 재료 하나를 가리키는 열쇠(C1). 저녁 시작 시각, 기록 줄 수, 지금 살아 있는 사람(uid)으로 만든다.
  *  - 공용 화면과 폰이 "이 결과를 이미 띄웠다(닫았다)"를 기억할 때 쓴다.
  *  - 게임을 더 하거나, 손으로 탈락·되살리기를 하면 기록 줄이 늘어 열쇠가 바뀐다. 새 저녁은 시작 시각이 달라 열쇠가 바뀐다.

@@ -12,10 +12,8 @@ import { RUN_PREFIX, parseRun, resumeFrom, nextRun, mayForget } from '../core/ho
 import { VIEWS } from './views.js';
 import { qrSvg } from './qr.js';
 import { noticeQueue } from './notice-queue.js';
-import { cardOf, computeScorecard, cardKey } from '../core/scorecard.js';
+import { finalCardOf, computeScorecard, cardKey } from '../core/scorecard.js';
 import { scorecardHtml } from './scorecard-view.js';
-import { roleProblem } from '../core/gambit-play.js';
-import { settlementControl, announcement, roleOptions, useNotice } from './gambit-view.js';
 import { planHtml } from './plan-view.js';
 import { planSaveState, PLAN_SAVE_TEXT } from './plan-save.js';
 import { defaultPlan, check as checkPlan, savedOf as planSaved, setRounds, setRevive, adjustEntry, setKind, setPlayers, setFinal, MIN_PLAYERS, MAX_PLAYERS } from '../core/day-plan.js';
@@ -298,8 +296,7 @@ function readRules() {
   rulesKey = key;
   const meta = GAMES.get(pub.setup.gameId).meta;
   const done = () => setTimeout(() => { if (engine && engine.pub && engine.pub.rules && engine.pub.rules.n === r.n) { engine.command('rules.read', { n: r.n }); } }, 0);
-  const cfg = { ...CONFIG.games[meta.id], role: pub.setup.role, gbEnabled: pub.setup.gbEnabled };
-  const parts = [`${meta.name}. ${meta.summary}`, ...rulesOf(meta, pub.setup.picked.length, cfg), '설명을 마쳤습니다. 다 읽었으면 각자 폰에서 준비됐어요를 눌러 주세요.'];
+  const parts = [`${meta.name}. ${meta.summary}`, ...rulesOf(meta, pub.setup.picked.length, CONFIG.games[meta.id]), '설명을 마쳤습니다. 다 읽었으면 각자 폰에서 준비됐어요를 눌러 주세요.'];
   if (!sayAll(parts, () => { render(); done(); })) done();
 }
 
@@ -338,7 +335,7 @@ function html() {
     `<span class="pill quiet" title="올린 판 표시">버전 ${BUILD}</span>`,
     ui.awake ? '' : `<span class="pill hot" title="화면 꺼짐 방지가 걸리지 않았습니다. 이 기기의 화면이 꺼지면 게임 진행이 멈추니, 기기 설정에서 화면 자동 꺼짐을 꺼 두세요.">화면 꺼짐 주의</span>`,
   ].join('');
-  const bar = `<header class="topbar"><span class="brand">바보 중에 젤 똑똑이</span><span class="room">방 코드 <b class="code">${esc(code)}</b></span>${ui.toast ? `<span class="bar-note" role="status">${esc(ui.toast)}</span>` : useNotice(engine.s.gb, nameOf, conn.serverNow()) || `<span class="url">${esc(joinUrl())}</span>`}<span class="grow"></span>${status}</header>`;
+  const bar = `<header class="topbar"><span class="brand">바보 중에 젤 똑똑이</span><span class="room">방 코드 <b class="code">${esc(code)}</b></span>${ui.toast ? `<span class="bar-note" role="status">${esc(ui.toast)}</span>` : `<span class="url">${esc(joinUrl())}</span>`}<span class="grow"></span>${status}</header>`;
   const saveLine = planSaveLine();
   const overlay = engine.yielded ? `<div class="overlay"><div class="panel center"><h2>이 창은 멈췄습니다</h2><p>같은 방의 공용 화면이 다른 창에서 열렸습니다.</p>${saveLine ? `<p class="plan-save-line">${esc(saveLine)}</p>` : ''}<a class="btn primary" href="?room=${esc(code)}">이 창에서 다시 맡기</a></div></div>` : '';
   const err = pub.err ? `<div class="banner bad">${esc(pub.err)} ${btn('닫기', 'error.clear', {}, 'small')}</div>` : '';
@@ -396,10 +393,14 @@ function scorecardScreen(pub) {
   if (pub.phase !== 'lobby' || !eve || !eve.games) { ui.card = null; return ''; }
   if (pub.eve && pub.eve.card && ui.cardSeen !== cardKey(pub.eve.card)) { ui.cardSeen = cardKey(pub.eve.card); ui.card = 0; }   // 우승자가 정해지면 그 결과마다 한 번 저절로 연다
   if (ui.card === null) return '';
-  // 계산은 기록이 바뀔 때만 다시 한다(화면은 시계 때문에 자주 다시 그린다)
-  const alive = engine.aliveIds();
+  // 계산은 기록이 바뀔 때만 다시 한다(화면은 시계 때문에 자주 다시 그린다).
+  // 살아 있는 사람은 폰·관리자 화면과 같은 것을 쓴다: 붙잡아 둔 우승자가 있으면 그 한 사람(engine.cardAlive). 지금 명단으로 다시 세면
+  // 우승 뒤 새 사람이 들어왔을 때 공용 화면만 "아직 진행 중 · 생존 2명"이 되었다(ChatGPT 검수 G-1218-102409 첫째)
+  // 재료는 폰에 보내는 것(엔진 buildPublic)과 같은 finalCardOf로 만든다: 붙잡아 둔 우승이 맞으면 우승이 정해진 때의 기록으로 고정해서,
+  // 우승 뒤 대기실에서 손으로 탈락시킨 새 사람이 준우승이 되지 않게 한다(ChatGPT 재검수 G-1218-110745 1)
+  const alive = engine.cardAlive();
   const key = `${eve.at}|${eve.log.length}|${alive.join(',')}`;
-  if (scMemo.key !== key) { const card = cardOf(eve, engine.s.roster, alive); scMemo = { key, card, sc: computeScorecard(card) }; }
+  if (scMemo.key !== key) { const card = finalCardOf(eve, engine.s.roster, engine.aliveIds()); scMemo = { key, card, sc: computeScorecard(card) }; }
   // 오늘 게임 짜기를 열어 둔 채 스코어카드가 저절로 뜨면(우승자가 정해짐) 닫을 때 짜던 화면으로 돌아간다(GPT 검수 G-1214-140429)
   return scorecardHtml(scMemo.sc, scMemo.card, { page: ui.card, close: ui.plan ? '오늘 게임 짜기로' : '대기실로' });
 }
@@ -495,7 +496,9 @@ function planSaveLine() {
  * 인원이 5~20명 밖이면(아직 다 안 들어왔거나 너무 많음) 가까운 값으로 열고 알린다. 아무도 안 들어왔으면 기본 17명.
  */
 function openPlan(pub) {
-  ui.planRot = false;    // 새로 열 때는 지금 기기의 방향으로 시작한다.
+  // 화면을 열 때마다 보통(안 돌린) 화면으로 시작한다(GPT 검수 G-1214-191727 3): 전에는 "가로로 보기"를 켠 채 닫으면
+  // 다음에 열 때도 돌린 채로 열렸다. 돌린 화면은 보기만 바꾸는 것이라 틀·저장과는 상관없다.
+  ui.planRot = false;
   const who = pub.eve ? '생존자' : '참가자';
   const now = pub.roster.filter((r) => !r.out).length;
   // 저장한 틀의 종류 목록이 라운드 수보다 길면(이 검사가 생기기 전에 저장된 것) 넘치는 칸은 버리고 읽는다(GPT 검수 G-1214-140429 C)
@@ -542,7 +545,6 @@ function planAct(b) {
   let next = null;
   if (act === 'plan-players') next = setPlayers(p, p.n + d);
   else if (act === 'plan-rounds') next = setRounds(p, p.R + d);
-  else if (act === 'plan-auto') next = setRounds(p, p.fixedR ? null : p.R);
   else if (act === 'plan-entry') next = adjustEntry(p, r, d);
   else if (act === 'plan-kind') next = setKind(p, r, p.kinds[r - 1] === 'prison' ? 'death' : 'prison');
   else if (act === 'plan-final') next = setFinal(p, p.final === 'bo3' ? 'one' : 'bo3');
@@ -550,7 +552,18 @@ function planAct(b) {
   else if (act === 'plan-revive-count' && p.revive) next = setRevive(p, { ...p.revive, count: p.revive.count + d });
   if (!next) return;
   const good = next.ok && Array.isArray(next.entries);
-  ui.plan = { plan: good ? next : p, msg: next.blocked || (good ? '' : next.reason || '바꿀 수 없습니다.'), note: next.notice || '' };
+  // 아래 안내 줄: 이번에 함께 바뀐 것(notice) + 틀의 총 인원이 지금 명단과 다르면 그 차이(55-더). 차이는 다를 동안 계속 보인다.
+  // 전에는 연 때만 보이고 아무 버튼이나 누르면 사라져, 같은 "없음"을 다시 눌러도 "지금 참가자 18명" 안내가 없어졌다(ChatGPT 3차 검수 G-1218-104759 2)
+  ui.plan = { plan: good ? next : p, msg: next.blocked || (good ? '' : next.reason || '바꿀 수 없습니다.'), note: [next.notice, planCountNote(good ? next : p)].filter(Boolean).join(' ') };
+}
+
+/** 틀의 총 인원이 지금 명단(탈락 기록 중이면 생존자)과 다를 때 안내 줄에 남길 말. 같으면 빈 글자(55-더: 저장은 막지 않음) */
+function planCountNote(plan) {
+  const pub = engine.pub;
+  if (!pub || !plan) return '';
+  const who = pub.eve ? '생존자' : '참가자';
+  const now = pub.roster.filter((r) => !r.out).length;
+  return plan.n !== now ? `이 틀은 ${plan.n}명 기준입니다(지금 ${who} ${now}명). 총 인원 ±로 맞출 수 있습니다.` : '';
 }
 
 /** 탈락한 사람 옆에 붙이는 말: 몇 번째 게임에서 탈락했는지. 공용 화면에서 손으로 처리했으면 "직접 처리". */
@@ -710,7 +723,7 @@ function eveNoteHtml() {
   const last = eve ? eve.log.filter((e) => e.k === 'game').pop() : null;
   if (!last) return '';
   // 한 명만 남았으면(우승자가 정해졌으면) 대기실로 가는 순간 스코어카드가 공용 화면과 모든 폰에 뜬다는 것을 미리 알린다
-  const fin = engine.aliveIds().length === 1 ? ' <b>대기실로를 누르면 오늘의 스코어카드가 공용 화면과 모든 폰에 뜹니다.</b>' : ' 더 떨어뜨리거나 되돌릴 사람은 대기실 명단에서 고칩니다.';
+  const fin = engine.cardAlive().length === 1 ? ' <b>대기실로를 누르면 오늘의 스코어카드가 공용 화면과 모든 폰에 뜹니다.</b>' : ' 더 떨어뜨리거나 되돌릴 사람은 대기실 명단에서 고칩니다.';
   // 부활전(기록 줄에 rv가 있음)은 탈락 대신 누가 돌아왔는지를 쓴다
   const what = Array.isArray(last.rv) ? (last.rv.length ? `부활 ${last.rv.length}명: ${esc(last.rv.map(nameOf).join(', '))}. 대기실 명단의 생존 칸으로 돌아갔습니다.` : '아무도 부활하지 못했습니다.')
     : last.out.length ? `탈락 ${last.out.length}명: ${esc(last.out.map(nameOf).join(', '))}.` : '이 게임은 탈락이 없습니다.';
@@ -720,8 +733,6 @@ function eveNoteHtml() {
 function phaseHtml(pub, x) {
   const online = pub.roster.filter((r) => ui.online[r.id]).length;
   if (pub.phase === 'lobby') {
-    const gb = engine.s.gb;
-    if (gb?.show) return announcement(gb, nameOf, x.now, btn);
     const qr = joinQr();
     const eve = pub.eve;
     const alive = pub.roster.filter((r) => !r.out).length;
@@ -733,7 +744,7 @@ function phaseHtml(pub, x) {
     // 오늘 게임 짜기(QUESTIONS 55): 저장한 틀이 있으면 버튼 안에 "17명 · 8라운드"를 작게. 참가자가 없어도 열 수 있다(미리 짜 두기)
     const sp = engine.s.plan;
     const planBtn = `<button class="btn small plan-open" data-act="plan-open" title="총 인원, 총 라운드, 라운드별 입장 인원, 감옥동/데스매치, 패자부활전, 결승 방식을 빈 스코어카드 위에서 정합니다">오늘 게임 짜기${planBtnSmall(sp)}</button>`;
-    const head = eve ? `<h2 class="roster-head">생존 ${alive}명 <small>(탈락 ${pub.roster.length - alive}명 · 접속 ${online}명)</small> ${planBtn}${scBtn}${settlementControl(gb, btn)}${eveBtn}</h2>` : `<h2 class="roster-head">참가자 ${pub.roster.length}명 <small>(접속 ${online}명)</small> ${planBtn}${eveBtn}</h2>`;
+    const head = eve ? `<h2 class="roster-head">생존 ${alive}명 <small>(탈락 ${pub.roster.length - alive}명 · 접속 ${online}명)</small> ${planBtn}${scBtn}${eveBtn}</h2>` : `<h2 class="roster-head">참가자 ${pub.roster.length}명 <small>(접속 ${online}명)</small> ${planBtn}${eveBtn}</h2>`;
     const eveTip = eve ? '<p class="hint lobby-tip">게임이 끝나면 탈락한 사람이 아래 칸으로 내려가고 다음 게임의 참가자에서 빠집니다. 더 떨어뜨리거나 되돌릴 때는 이름 옆의 <b>탈락</b>, <b>되살리기</b>를 두 번 누르세요.</p>' : '';
     const body = `<section class="lobby"><div class="join-box ${qr ? 'has-qr' : ''} ${eve ? 'compact' : ''}">${qr ? `<div class="join-qr" data-url="${esc(joinUrl())}">${qr}</div>` : ''}<div class="join-text"><p>폰으로 들어오세요</p>${qr ? '<p class="hint">폰 카메라로 QR 코드를 찍거나, 방 코드를 넣으세요</p>' : ''}<p class="code xl">${esc(code)}</p><p class="url">${esc(joinUrl())}</p></div></div>
       ${head}${rosterHtml(pub, { kick: true })}${eveTip}
@@ -741,7 +752,7 @@ function phaseHtml(pub, x) {
     if (ui.confirm && ui.confirm.key === 'eveEnd' && !eve) ui.confirm = null;
     if (ui.confirm && ui.confirm.key === 'eveEnd') {
       return `${body}
-      <footer class="controls ask"><p class="ask-text"><b>탈락 기록을 끝낼까요?</b> 생존·탈락 표시와 지난 게임 기록${gb ? ', 갬빗' : ''}이 지워집니다. 참가자 명단은 그대로입니다.</p>${btn('취소', 'ui.cancel', {})}${btn('기록 끝내기', 'eve.end', {}, 'danger')}</footer>`;
+      <footer class="controls ask"><p class="ask-text"><b>탈락 기록을 끝낼까요?</b> 생존·탈락 표시와 지난 게임 기록이 지워집니다. 참가자 명단은 그대로입니다.</p>${btn('취소', 'ui.cancel', {})}${btn('기록 끝내기', 'eve.end', {}, 'danger')}</footer>`;
     }
     return `${body}
       <footer class="controls"><a class="btn ghost left" href="bots.html?room=${esc(code)}" target="_blank" rel="noopener" title="혼자 시험할 때 쓰는 연습 상대를 새 창에서 들여보냅니다">연습 상대<span class="wide"> (혼자 시험용)</span></a>${btn('시작 전 점검', 'check.open', {}, '', !pub.roster.length)}${btn('게임 고르기', 'setup.open', {}, 'primary', !pub.roster.length)}</footer>`;
@@ -761,8 +772,7 @@ function phaseHtml(pub, x) {
   if (pub.phase === 'setup') {
     const picked = pub.setup.picked;
     const meta = pub.setup.gameId ? GAMES.get(pub.setup.gameId).meta : null;
-    const problem = meta ? problemWith(meta, picked.length) ||
-      roleProblem(meta.id, pub.setup.role, picked.length, pub.roster.filter(r => !r.out).length) : '게임을 고르세요';
+    const problem = meta ? problemWith(meta, picked.length) : '게임을 고르세요';
     // 지금 나갈 수 있는 인원(탈락 기록 중에는 생존자)에 맞춰 게임을 세 묶음으로 나눈다: 모두 함께 / 몇 명만 골라서 / 인원이 모자라 못 함(누를 수 없다)
     const eve = pub.eve;
     const n = pub.roster.filter((r) => !r.out).length;
@@ -789,7 +799,6 @@ function phaseHtml(pub, x) {
     const cards = group('all', `${who} ${n}명이 모두 함께 하는 게임`) + group('some', `${n}명 가운데 몇 명만 골라서 하는 게임`) + reviveGroup + group('none', '지금 인원으로는 할 수 없는 게임');
     const revivePick = !!meta && isRevive(meta);
     return `<section class="setup"><h2>게임 고르기</h2>${cards}
-      ${roleOptions(pub.setup, engine.s.gb, btn)}
       ${meta ? `<h2>참가자 고르기 <small>${picked.length}명 선택</small> ${btn(eve ? (revivePick ? '탈락자 전원' : '생존자 전원') : '전원', 'setup.all', {}, 'small')}${btn('비우기', 'setup.none', {}, 'small')}</h2>${rosterHtml(pub, { pickable: picked, revive: revivePick })}` : ''}
       ${problem ? `<p class="hint bad">${esc(problem)}</p>` : ''}</section>
       <footer class="controls">${btn('취소', 'setup.close', {})}${btn('규칙 안내로', 'setup.rules', {}, 'primary', !!problem)}</footer>`;
@@ -797,7 +806,7 @@ function phaseHtml(pub, x) {
   if (pub.phase === 'rules') {
     const meta = GAMES.get(pub.setup.gameId).meta;
     // 인원에 따라 규칙이 다른 게임(나눌까 가질까 등)은 이번 참가 인원과 설정으로 문구와 예시를 만든다(core/registry.js rulesOf)
-    const n = pub.setup.picked.length, gcfg = { ...CONFIG.games[meta.id], role: pub.setup.role, gbEnabled: pub.setup.gbEnabled };
+    const n = pub.setup.picked.length, gcfg = CONFIG.games[meta.id] || {};
     const example = VIEWS[meta.id].rulesHtml ? VIEWS[meta.id].rulesHtml(n, gcfg) : '';
     const list = `<ol class="rule-list">${rulesOf(meta, n, gcfg).map((r) => `<li>${esc(r)}</li>`).join('')}</ol>`;
     // 예시가 있는 게임은 규칙을 왼쪽에, 예시를 오른쪽에 둔다. 준비한 사람 칸은 위쪽 오른편에 둔다(노트북 화면에서 규칙이 길어도 가려지지 않게)
