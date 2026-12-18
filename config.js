@@ -29,7 +29,7 @@ export const CONFIG = {
   // 바꾸려면 rules/database.rules.json의 900000, 86400000과 core/policy.js의 CODE_MAX_MS, GRANT_MS도 함께 바꾸고 규칙을 다시 게시한다.
   // codeGraceMs: 관리자 화면이 끝난 코드를 지우기 전에 기다리는 시간 30분. 끝나기 직전에 코드를 차지한 기기가 허락 기록을 쓰기 전에 끊겼다가 다시 와도
   // 같은 코드로 마저 받을 수 있게 넉넉히 둔다(검수 B4, 재검수 B4-2: 2분이면 그사이 정리가 먼저 돌아 이어받지 못했다). 끝난 코드는 새로 차지할 수 없으므로 남아 있어도 해가 없다.
-  lock: { codeLen: 6, codeMs: 600000, grantMs: 86400000, warnMs: 3600000, codeGraceMs: 1800000 },   // warnMs: 허락이 이만큼 남으면 공용 화면 위쪽에 알린다
+  lock: { codeLen: 6, codeMs: 600000, grantMs: 86400000, warnMs: 21600000, codeGraceMs: 1800000 },   // warnMs: 공용 화면 사용 기간이 이만큼(6시간) 남으면 위쪽 띠와 대기실에 알린다(12월 14일 YS. 전날 코드를 넣은 노트북으로 다음 날 모임을 시작하지 않게)
 
   engine: {
     confirmMs: 300,          // 순서가 승패를 가르는 입력과 마감을 확정하기 전에 기다리는 시간
@@ -96,8 +96,9 @@ export const CONFIG = {
     'trust-pairs': { rounds: 12, pickMs: 90000, showMs: 20000, countMs: 3000, minPickMs: 0, rest: 2 },
     // 나눌까 가질까(부활전, 탈락한 사람 2~3명): 이야기 2명 60초·3명 90초(모두 "다 얘기했어요"를 누르면 바로 넘어감), 몰래 고르기 20초,
     // 시작 전 3초, 모두 고른 뒤 공개까지 3초. 나눠 갖기 몫 5개, 혼자 살아남은 몫 10개(YS 12-14 2명판).
-    // trio: 3명판 규칙. 'odd' = 한 명만 다르게 고르면 그 사람만 산다(추천) / 'mine' = 같지만 나눔은 5개 / 'first' = 처음 생각하신 안(셋이 나누면 3개씩, 둘 이상 나만 갖기면 아무도). QUESTIONS 56-가
-    'split-steal': { talkMs2: 60000, talkMs3: 90000, pickMs: 20000, gapMs: 3000, openMs: 3000, share: 5, take: 10, firstShare: 3, trio: 'odd' },
+    // trio: 3명판 규칙. 'first' = YS가 정한 안(셋이 나누면 firstShare개씩, 혼자 나만 갖기면 그 사람만 take개, 둘 이상 나만 갖기면 아무도. 2026-12-14 18:11 KST) / 'odd' = 한 명만 다르게 고르면 그 사람만 산다 / 'mine' = 'odd'와 같지만 나눔은 share개. QUESTIONS 56-가
+    // firstShare: 3명이 모두 나눌 때 각자 받는 갬빗(YS "보상은 훨씬 작게", 처음 말씀하신 "3개 남짓")
+    'split-steal': { talkMs2: 60000, talkMs3: 90000, pickMs: 20000, gapMs: 3000, openMs: 3000, share: 5, take: 10, firstShare: 3, trio: 'first' },
     hexagon: { memoMs: 30000, nameMs: 10000, silenceMs: 90000, boardMs: 300000, gapMs: 6000 },   // 외우기 30초, 버저 뒤 10초, 버저 없이 90초면 닫음, 한 판 최장 5분
   },
 };

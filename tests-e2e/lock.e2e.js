@@ -4,7 +4,7 @@
 //  - 참가자는 공용 화면에 뜬 방 코드를 같은 칸에 넣어 들어온다. 틀린 코드는 어느 쪽이든 같은 말만 듣는다.
 //  - 관리자가 끊으면 공용 화면이 멈추고(흐리게, 알림 띠) 이미 들어와 있던 폰은 "방이 닫혔습니다"가 되고 새 참가자는 못 들어온다.
 //    새 코드를 받으면 같은 방을 이어 열고, 닫혔던 폰은 "다시 들어가기"로 돌아온다.
-//  - 허락이 한 시간 안으로 남으면 공용 화면 위쪽에 남은 시간이 보인다.
+//  - 공용 화면 사용 기간이 6시간 안으로 남으면 공용 화면 위쪽에 남은 시간이, 대기실에 경고 띠가 보인다.
 //  - 연결 점검 화면은 허락받은 기기에서 끝까지 통과하고, 허락받지 않은 기기에서는 이유를 말하고 멈춘다.
 //  - 첫 화면 맨 아래 작은 "관리자" 글자를 누르면 관리자 화면(로그인)으로 간다.
 //  - 관리자 화면에 코드와 함께 뜨는 QR의 주소를 새 기기에서 열면(카메라로 찍은 것과 같다) 코드를 넣지 않아도 바로 공용 화면이 열린다.
@@ -335,15 +335,47 @@ try {
   assert.deepEqual(rooms(), [room]);
   log('연결 점검: 허락받은 기기는 통과, 허락 없는 기기는 이유를 말하고 멈춤');
 
-  // ----- 6. 허락이 한 시간 안으로 남으면 공용 화면에 남은 시간이 보인다 -----
+  // ----- 6. 공용 화면 사용 기간이 6시간 안으로 남으면 위쪽 띠에 남은 시간, 대기실에 경고 띠가 보인다(12월 14일 YS) -----
   const hostUid = relay.hub.root.rooms[room].meta.hostUid;
   const full = relay.hub.root.hosts[hostUid].until;
+  relay.hub.seed(`hosts/${hostUid}/until`, Date.now() + 7 * 3600000);              // 7시간: 아직 아무것도 안 뜬다
+  await laptop.waitForTimeout(800);
+  assert.equal(await laptop.locator('.pill.hot:has-text("사용 기간")').count(), 0);
+  assert.equal(await laptop.locator('.banner.hot:has-text("사용 기간이")').count(), 0);
+  relay.hub.seed(`hosts/${hostUid}/until`, Date.now() + 5.5 * 3600000);            // 5시간 30분: 둘 다 뜬다
+  await laptop.waitForSelector('.pill.hot:has-text("사용 기간 5시간")');
+  assert.match(await laptop.textContent('.pill.hot:has-text("사용 기간")'), /사용 기간 5시간 (29|30)분 남음/);
+  const warn = await laptop.textContent('.banner.hot:has-text("사용 기간이")');
+  assert.match(warn, /이 기기의 공용 화면 사용 기간이 5시간 (29|30)분 남았습니다/);
+  assert.match(warn, /시작 전에 관리자에게 새 코드를 받아/);
+  await shot(laptop, '공용-화면-사용-기간-6시간-안-대기실-경고');
+  // 경고 띠의 "첫 화면"에서 새 코드를 넣고 "공용 화면 열기", "이어서 열기"를 누르면 다시 하루가 되고 같은 방이 그대로 열린다(띠에 적은 그대로)
+  await laptop.click('.banner.hot a:has-text("첫 화면")');
+  await laptop.waitForSelector('#enter input');                    // 사용 기간이 남아 있어도 이 링크는 코드 칸을 보여 준다(index.html?code=1)
+  await admin.click('button:has-text("일회용 코드 만들기")');
+  await admin.waitForSelector('[data-code]');
+  const renew = (await admin.textContent('[data-code]')).trim();
+  await enter(laptop, renew);
+  await laptop.waitForSelector('a:has-text("공용 화면 열기")');
+  await laptop.click('a:has-text("공용 화면 열기")');
+  await laptop.waitForSelector('a:has-text("이어서 열기")');
+  await laptop.click('a:has-text("이어서 열기")');
+  await laptop.waitForSelector('.code.xl');
+  assert.equal((await laptop.textContent('.code.xl')).trim(), room, '새 코드로 같은 방을 이어서 연다');
+  assert.ok(relay.hub.root.hosts[hostUid].until > Date.now() + 23 * 3600000, '새 코드를 넣으면 그때부터 다시 하루');
+  await laptop.waitForSelector('text=가온');
+  assert.equal(await laptop.locator('.pill.hot:has-text("사용 기간")').count(), 0);
+  assert.equal(await laptop.locator('.banner.hot:has-text("사용 기간이")').count(), 0);
+  await admin.waitForSelector('button:has-text("일회용 코드 만들기")');   // 쓴 코드는 관리자 화면에서 내려간다(뒤 단계가 새 코드를 만든다)
+  const renewed = relay.hub.root.hosts[hostUid].until;
   relay.hub.seed(`hosts/${hostUid}/until`, Date.now() + 25 * 60000);
   await laptop.waitForSelector('.pill.hot:has-text("사용 기간 2")');
-  assert.match(await laptop.textContent('.pill.hot'), /사용 기간 2[45]분 \d+초 남음/);
+  assert.match(await laptop.textContent('.pill.hot:has-text("사용 기간")'), /사용 기간 2[45]분 \d+초 남음/);
   await shot(laptop, '공용-화면-허락-곧-끝남');
-  relay.hub.seed(`hosts/${hostUid}/until`, full);
-  await laptop.waitForSelector('.pill.hot', { state: 'detached' });
+  relay.hub.seed(`hosts/${hostUid}/until`, renewed);
+  await laptop.waitForSelector('.pill.hot:has-text("사용 기간")', { state: 'detached' });
+  await laptop.waitForSelector('.banner.hot:has-text("사용 기간이")', { state: 'detached' });
+  log('사용 기간 경고: 7시간 남으면 없음, 6시간 안이면 위쪽 띠와 대기실 경고, 경고 띠에서 새 코드를 넣으면 다시 하루·같은 방');
 
   // ----- 7. 관리자가 끊는다 -----
   await phone.goto(`${base}/play.html?room=${room}`);              // 가온의 폰을 다시 방에 둔다(4에서 다른 주소로 옮겨 갔다)

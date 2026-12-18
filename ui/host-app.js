@@ -20,7 +20,7 @@ import { planSaveState, PLAN_SAVE_TEXT } from './plan-save.js';
 import { defaultPlan, check as checkPlan, savedOf as planSaved, setRounds, setRevive, adjustEntry, setKind, setPlayers, setFinal, MIN_PLAYERS, MAX_PLAYERS } from '../core/day-plan.js';
 
 const app = document.getElementById('app');
-const ui = { stage: 'boot', error: null, online: {}, confirm: null, toast: null, awake: false, saved: null, grant: null, openLog: null, card: null, cardSeen: null, plan: null, planSave: null };
+const ui = { stage: 'boot', error: null, online: {}, confirm: null, toast: null, awake: false, saved: null, grant: null, openLog: null, card: null, cardSeen: null, plan: null, planSave: null, planRot: false };
 // plan: 오늘 게임 짜기 화면을 열어 두었으면 { plan: 바꾸는 중인 틀, msg: 막힌 까닭, note: 함께 바뀐 것 }, 아니면 null(아래 planScreen).
 // planSave: 저장을 보내고 서버가 받아 주기를 기다리는 중이면 { need: 그 저장이 들어 있는 첫 기록 번호, unsure: 멈춘 뒤 답을 기다리는 중이라 알렸으면 true }, 아니면 null(planSaveCheck).
 //   화면을 닫아도 남아, 서버가 받으면 "저장했습니다", 공용 화면이 멈추면 "저장하지 못했습니다"를 띄운다.
@@ -394,6 +394,7 @@ function html() {
     : pub.pausedBy === 'lost' ? `<div class="banner hot">공용 화면이 꺼진 채로 사용 기간이 끝났던 게임이라, 마지막으로 켜져 있던 때에서 멈춰 두었습니다. ${resumeHint}</div>`
     : `<div class="banner hot">일시정지 중입니다. 시간이 멈춰 있습니다.</div>`;
   const ended = haltBanner(left, saveLine);
+  const grantWarn = grantWarnBanner(pub, left);
   // 알림은 위쪽 띠의 참가 주소 자리에 잠깐 바꿔 넣는다(연결·사용 기간 표시와 아래쪽 버튼, 게임판을 가리지 않게, G-1214-014811 3).
   // 위쪽 띠가 없는 스코어카드 화면에서만 아래쪽에 띄운다.
   const toastHtml = ui.toast ? `<div class="toast">${esc(ui.toast)}</div>` : '';
@@ -401,7 +402,17 @@ function html() {
   if (card) return `${ended}${err}${card}${toastHtml}${overlay}`;      // 스코어카드는 위쪽 띠 없이 화면 전체에(스크린샷 한 장에 들어가게)
   const plan = planScreen(pub);
   if (plan) return `${ended}${err}${plan}${toastHtml}${overlay}`;      // 오늘 게임 짜기도 위쪽 띠 없이 화면 전체에(세로 80%가 빈 스코어카드)
-  return `${bar}${ended}${err}${paused}<main class="stage phase-${pub.phase} ${engine.halted ? 'halted' : ''}">${phaseHtml(pub, x)}</main>${gbShowHtml()}${overlay}`;
+  return `${bar}${ended}${err}${grantWarn}${paused}<main class="stage phase-${pub.phase} ${engine.halted ? 'halted' : ''}">${phaseHtml(pub, x)}</main>${gbShowHtml()}${overlay}`;
+}
+
+/**
+ * 공용 화면 사용 기간이 6시간(CONFIG.lock.warnMs) 안으로 남았을 때 대기실에 띄우는 경고 띠(12월 14일 YS).
+ * 전날 코드를 넣은 노트북으로 다음 날 모임을 시작하면 도중에 사용 기간이 끝나 게임이 멈춘다. 게임을 시작하기 전인 대기실에서 크게 알린다.
+ * 게임 중에는 위쪽 띠의 "사용 기간 N 남음"만 보인다(게임판을 가리지 않게). 이미 끝났으면 haltBanner가 대신 알린다.
+ */
+function grantWarnBanner(pub, left) {
+  if (pub.phase !== 'lobby' || left === null || left <= 0 || left > CONFIG.lock.warnMs || engine.halted) return '';
+  return `<div class="banner hot">이 기기의 공용 화면 사용 기간이 <b>${leftText(left)}</b> 남았습니다. 모임이 그보다 길어질 수 있으면 시작 전에 관리자에게 새 코드를 받아 <a href="index.html?code=1" style="color:inherit">첫 화면</a>에서 넣어 주세요(그때부터 다시 하루). 넣은 뒤 "공용 화면 열기", "이어서 열기"를 누르면 이 방이 그대로 열립니다.</div>`;
 }
 
 /**
@@ -456,8 +467,9 @@ function planScreen(pub) {
     : engine.lastCommitError || !engine.connected ? '서버에 닿지 않아 다시 보내는 중입니다. 연결되면 저절로 저장되고, 닫아도 저장은 이어집니다.'
     : '저장하는 중입니다…';
   // 공용 화면은 시계 때문에 자주 다시 그린다. 버튼마다 "눌러도 되는지" 계산을 하므로 틀이나 안내가 바뀔 때만 다시 만든다(ui.plan은 조작마다 새 객체).
-  const extra = `${locked}|${saving}`;
-  if (planMemo.key !== ui.plan || planMemo.extra !== extra) planMemo = { key: ui.plan, extra, html: planHtml(ui.plan.plan, { msg: ui.plan.msg, note: ui.plan.note, actions: true, saving, locked }) };
+  const extra = `${locked}|${saving}|${ui.planRot}`;
+  // planRot: 폰 세로 화면의 "가로로 보기"(YS 12-14 18:11). 보기만 바꾸므로 저장·멈춤과 상관없이 누를 수 있다.
+  if (planMemo.key !== ui.plan || planMemo.extra !== extra) planMemo = { key: ui.plan, extra, html: planHtml(ui.plan.plan, { msg: ui.plan.msg, note: ui.plan.note, actions: true, saving, locked, rotated: ui.planRot }) };
   return planMemo.html;
 }
 
@@ -555,6 +567,7 @@ function planAct(b) {
   if (act === 'plan-open') { if (engine.pub && engine.pub.phase === 'lobby') openPlan(engine.pub); return; }
   if (!ui.plan) return;
   if (act === 'plan-close') { ui.plan = null; return; }                    // 저장을 기다리는 중이면 저장은 이어진다(ui.planSave)
+  if (act === 'plan-rotate') { ui.planRot = !ui.planRot; return; }        // 보기만 돌린다(틀은 그대로). 저장 중·멈춤에도 된다
   if (ui.planSave || planLocked()) return;                                // 저장을 기다리는 중이거나 멈췄으면 닫기만 받는다
   if (act === 'plan-save') {
     // "저장했습니다"는 서버가 받아 준 뒤에 띄운다(planSaveCheck). 그래서 이 저장이 들어갈 기록 번호를 명령 전에 적어 둔다.
