@@ -3,7 +3,7 @@
 // 폰: 1~N 숫자판(칸마다 "혼자면 +점")에서 고르고 "확정"(한 번뿐). 고르는 동안은 바꿀 수 있다(폰에만 있음). 아래에 판마다 내 숫자·점수와 내 총점.
 // 근거: docs/ai/gpt/G-1213-204441-혼자-숫자-지시서.md 3절(공용 2열 10행, 숫자별 인원 막대와 단독 점수, 누적은 마지막에만, 폰 4열×5행 숫자와 예상 점수).
 
-import { esc, attr, timer, countdown, urgent, demoHtml } from '../ui/dom.js';
+import { esc, attr, timer, countdown, urgent, pagedDemoHtml } from '../ui/dom.js';
 import { createState, applyAction, countsOf, pointsFor } from './lone-number.logic.js';
 
 const live = (v) => v.players.filter((p) => !p.quit);
@@ -180,7 +180,7 @@ export function publicHtml(v, x) {
   } else {
     stage = `<div class="panel center tt-stage"><p class="big">곧 첫 판을 시작합니다</p><p class="hint">모두 ${v.rounds}판 · 판마다 1부터 ${v.N}까지 숫자 하나</p></div>`;
   }
-  const label = v.phase === 'show' ? `<span class="pill quiet">${v.round}판 공개</span>` : v.phase === 'playoff' || v.phase === 'pshow' ? '<span class="pill quiet">동점 다시 고르기</span>' : '';
+  const label = v.phase === 'show' ? `<span class="pill quiet">${v.round}판 공개</span><span>${isFinalShow(v) ? '다시 고르기' : '다음 판'}까지 ${timer(v.until, x.now)}</span>` : v.phase === 'playoff' || v.phase === 'pshow' ? '<span class="pill quiet">동점 다시 고르기</span>' : '';
   const head = `<header class="g-head"><h2>혼자 숫자</h2>${roundPill(v)}${label}<span class="pill quiet">${v.scores ? '총점 공개' : '내 점수는 각자 폰에서'}</span></header>`;
   return `${head}<div class="g-cols"><div>${stage}</div><aside>${aside}</aside></div>${nextCount(v, x)}`;
 }
@@ -256,19 +256,32 @@ function chooser(v, pv, x, hi, send, pts, missText = '안 내면 0점') {
     ${pad}`;
 }
 
+function countHistory(v) {
+  const rows = v.pastCounts;
+  if (!rows?.length) return '';
+  const cells = Array.from({ length: v.N }, (_, i) => {
+    const counts = rows.map(r => r[i]);
+    const solo = counts.filter(c => c === 1).length;
+    return `<tr><th>${i + 1}</th><td>${counts[counts.length - 1]}명</td><td>${solo}번</td><td>${counts.filter(c => c > 1).length}번</td><td>${counts.filter(c => c === 0).length}번</td></tr>`;
+  });
+  return `<section class="ln-history"><h3>지난 ${rows.length}판 숫자 기록</h3>
+    <p class="hint">‘직전’은 바로 전 판에 그 숫자를 고른 인원이에요. 나머지는 지금까지의 횟수예요.</p>
+    <table><thead><tr><th>숫자</th><th>직전</th><th>혼자</th><th>겹침</th><th>안 나옴</th></tr></thead><tbody>${cells.join('')}</tbody></table></section>`;
+}
+
 export function phoneHtml(v, pv, x) {
   if (pv.quit) return `<div class="panel center"><p class="big">이 게임에서 빠졌습니다</p><p class="hint">남은 사람들이 끝날 때까지 기다려 주세요 · 다음 게임에는 그대로 참가할 수 있습니다</p></div>`;
   const picking = v.phase === 'pick' || v.phase === 'playoff';
-  const status = `<p class="status">${roundPill(v)}${picking ? timer(v.deadline, x.now) : ''}</p>`;
+  const status = `<p class="status">${roundPill(v)}${picking ? timer(v.deadline, x.now) : v.phase === 'show' ? `${isFinalShow(v) ? '다시 고르기' : '다음 판'}까지 ${timer(v.until, x.now)}` : ''}</p>`;
   if (v.phase === 'pick') {
     if (pv.mine !== null) {
       return `${status}<div class="panel center tt-done"><p class="hint">${v.round}판에 낸 숫자</p><p class="tt-big">${pv.mine}</p>
-        <p class="hint">혼자면 +${v.N + 1 - pv.mine}점 · 모두 내거나 시간이 끝나면 공개합니다 · 낸 사람 ${doneCount(v)}</p></div>${myHistHtml(v, pv)}`;
+        <p class="hint">혼자면 +${v.N + 1 - pv.mine}점 · 모두 내거나 시간이 끝나면 공개합니다 · 낸 사람 ${doneCount(v)}</p></div>${countHistory(v)}${myHistHtml(v, pv)}`;
     }
     return `${urgent(v.deadline)}${status}
-      <p class="hint center">1~${v.N} 중 하나 · 나 혼자 낸 숫자만 점수(작을수록 큼)</p>
+      <p class="hint center">1~${v.N} 중 하나 · 다시 낼 수 있어요${v.pastCounts ? ' · 아래에 숫자 기록 ↓' : ''}</p>
       ${chooser(v, pv, x, v.N, { t: 'pick', r: v.round }, (k) => v.N + 1 - k)}
-      ${myHistHtml(v, pv)}`;
+      ${countHistory(v)}${myHistHtml(v, pv)}`;
   }
   if (v.phase === 'playoff') {
     const po = pv.po;
@@ -287,7 +300,7 @@ export function phoneHtml(v, pv, x) {
     const mineNow = me && me.round === v.last.round;
     const mine = !mineNow ? '' : me.x === null ? '안 냈습니다 · 0점' : me.pts > 0 ? `내 숫자 <b>${me.x}</b> · 혼자! <b class="ln-plus">+${me.pts}</b>` : `내 숫자 <b>${me.x}</b> · 겹침 0점`;
     const po = isFinalShow(v) ? (pv.po ? `<p class="ln-note center">점수와 혼자 횟수가 같은 사람이 있어 곧 그 사람들끼리 1~${pv.po.hi} 중 하나를 다시 고릅니다</p>` : '<p class="hint center">동점인 사람들이 다시 고른 뒤 최종 결과가 나옵니다</p>') : '';
-    return `${status}<div class="panel tt-reveal"><p class="hint">${v.last.round}판 공개</p><p>${sumLine(v.last, v.N)}</p>${barsHtml(v.last.counts, v.N, { small: true, mark: mineNow ? me.x : null })}${mine ? `<p class="big center">${mine}</p>` : ''}${po}</div>${myHistHtml(v, pv)}${nextCount(v, x)}`;
+    return `${status}<div class="panel tt-reveal"><p class="hint">${v.last.round}판 공개</p><p>${sumLine(v.last, v.N)}</p>${barsHtml(v.last.counts, v.N, { small: true, mark: mineNow ? me.x : null })}${mine ? `<p class="big center">${mine}</p>` : ''}${po}</div>${countHistory(v)}${myHistHtml(v, pv)}${nextCount(v, x)}`;
   }
   if (v.phase === 'pshow' && v.po) {
     return `${status}<div class="panel tt-reveal"><p class="hint">다시 고르기 결과</p>${myPlayoffLine(v, x)}${groupsHtml(v, x, true)}</div>${nextCount(v, x)}`;
@@ -317,7 +330,7 @@ export function rulesHtml() {
   if (N !== 8 || p(2) !== 7 || p(5) !== 4 || p(6) !== 1 || p(0) !== 0 || p(3) !== 0 || st.score.p5 !== 4 || h.xs[7] !== null) throw new Error('혼자 숫자 예시: 결과가 어긋남');
   const prev = 9;
   const scale = `<div class="ln-demo-scale">${Array.from({ length: N }, (_, i) => `<span><b>${i + 1}</b><small>${N - i}점</small></span>`).join('')}</div>`;
-  return demoHtml([
+  return pagedDemoHtml([
     { caption: `여덟 명이면 1부터 8까지 고릅니다. 나 혼자 낸 숫자는 1이면 8점, 8이면 1점입니다.`,
       html: `<p class="tt-demo-head">혼자 냈을 때 받는 점수</p>${scale}` },
     { caption: '모두 몰래 냅니다. 공개 때는 숫자마다 몇 명이 냈는지만 나옵니다. 한 명은 안 냈습니다.',
@@ -328,5 +341,5 @@ export function rulesHtml() {
       html: `<p class="tt-demo-head">혼자 낸 숫자만 점수</p>${barsHtml(counts, N, { small: true, ptsCls: 'demo-late' })}` },
     { caption: `5를 낸 사람은 지난 판까지 ${prev}점에 ${p(5)}점을 더해 ${prev + p(5)}점이 됩니다. 판이 끝날 때마다 내 폰에만 나옵니다.`,
       html: `<p class="tt-demo-head">5를 낸 사람의 총점</p>${barsHtml(counts, N, { small: true, mark: 5 })}<p class="tt-demo-sum">지난 판까지 ${prev} <span class="demo-after">+ ${p(5)} = <b>${prev + p(5)}</b></span></p>` },
-  ], { sec: 4, title: '움직이는 예시 · 실제 게임에서는 내 점수가 내 폰에만 나옵니다' });
+  ].map(scene => ({ ...scene, sec: 8 })), '움직이는 예시 · 실제 게임에서는 내 점수가 내 폰에만 나옵니다');
 }

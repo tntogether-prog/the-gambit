@@ -305,7 +305,7 @@ test('평균의 3분의 2: 내는 동안 숫자는 어디에도 없고, 공개 �
   const shownPub = tt.publicView(st);
   assert.deepEqual(shownPub.last.dots, xs.slice().sort((a, b) => a - b), '이름 없이 작은 순으로');
   assert.ok(!('xs' in shownPub.last), '공개한 판에도 순서(누가 냈는지)는 없다');
-  assert.ok(view.publicHtml(shownPub, { now: t, me: null }).includes('목표'));
+  assert.ok(view.publicHtml(shownPub, { now: t, me: null }).includes('기준점'));
 });
 
 test('평균의 3분의 2: 화면 정보 크기 (17명·20명, 폰마다 내려받는 양)', () => {
@@ -348,7 +348,7 @@ test('평균의 3분의 2: 화면이 오류 없이 그려진다 (공용·폰, �
   for (let i = 2; i <= 8; i++) act('P' + i, { t: 'pick', r: 1, x: i * 3 }, st.until - 900);
   const v = draw();
   assert.equal(v.phase, 'show');
-  assert.match(view.announce(v).text, /1판 목표는/);
+  assert.match(view.announce(v).text, /1판 평균은 18\.38입니다.*기준점은 12\.25입니다/);
   fire(T0 + 10 * 3600e3);
   const end = draw();
   assert.match(view.publicHtml(end, x(null)), /전체 공개/);
@@ -357,4 +357,85 @@ test('평균의 3분의 2: 화면이 오류 없이 그려진다 (공용·폰, �
   assert.equal(view.reduceLocal({ n: '100' }, { k: 'd', d: '1' }).n, '100', '세 자리까지');
   assert.equal(view.reduceLocal({ n: '0' }, { k: 'd', d: '7' }).n, '7');
   assert.ok(view.rulesHtml().includes('움직이는 예시'));
+});
+
+test('평균의 3분의 2: 설명의 여덟 명 예시를 실제로 채점하면 35·40·45의 벌점이 5·0·5이다', () => {
+  const { st, act, open } = game(8);
+  const t = open();
+  [35, 40, 45, 60, 65, 70, 75, 90].forEach((x, i) => {
+    assert.ok(act('P' + (i + 1), { t: 'pick', r: 1, x }, t - 90000).ok);
+  });
+  assert.equal(st.phase, 'show');
+  assert.deepEqual(['P1', 'P2', 'P3'].map((id) => tt.playerView(st, id).total / tt.UNIT), [5, 0, 5]);
+  assert.match(tt.meta.rules.join(' '), /평균의 3분의 2가 이번 판의 기준점/);
+  assert.match(view.rulesHtml(), /기준점 40\.00/);
+  assert.match(view.publicHtml(tt.publicView(st), { now: t - 90000 }), /평균 60\.00/);
+});
+
+test('평균의 3분의 2: 공용과 폰의 큰 시계는 확정 전후 같은 마감 한 개만 쓰고 공개하면 사라진다', () => {
+  const { st, act, open, fire } = game(8);
+  const phone = (now) => view.phoneHtml(tt.publicView(st), tt.playerView(st, 'P1'), { now, local: {}, me: 'P1' });
+  const host = (now) => view.publicHtml(tt.publicView(st), { now });
+  const clocks = (now, label) => {
+    for (const html of [host(now), phone(now)]) {
+      assert.equal(html.split('data-until=').length - 1, 1);
+      assert.ok(html.includes(`data-until="${st.until}">${label}</span>`));
+      assert.match(html, /class="tt-clock"[^>]*>.*남은 시간/);
+    }
+  };
+  assert.doesNotMatch(host(T0) + phone(T0), /tt-clock/);
+  const t = open();
+  const start = t - 100000;
+  clocks(start, '1:40');
+  assert.match(phone(start), /class="keypad"[\s\S]*class="tt-clock"/);
+  assert.match(phone(start), /data-urgent=/);
+  assert.ok(act('P1', { t: 'pick', r: 1, x: 0 }, start + 1000).ok);
+  clocks(start + 1500, '1:39');
+  assert.match(phone(start + 1500), /tt-done[\s\S]*class="tt-clock"/);
+  assert.doesNotMatch(phone(start + 1500), /data-urgent=|keypad/);
+  tt.shiftTime(st, 5000);
+  clocks(t - 4000, '9초');
+  assert.match(phone(t - 4000), /class="timer +hot"/);
+  clocks(t + 5000, '0초');
+  fire(st.until);
+  assert.equal(st.phase, 'show');
+  assert.doesNotMatch(host(t + 5000) + phone(t + 5000), /tt-clock/);
+  fire(st.until);
+  assert.equal(st.round, 2);
+  assert.match(phone(st.until - 100000), /tt-clock[\s\S]*tt-mine/);
+});
+
+test('평균의 3분의 2: 공개 20초 동안만 다음 판 시계를 보이고, 마지막 판도 평균과 기준점을 한 번 안내할 수 있다', () => {
+  const { st, open, act, fire } = game(8, { rounds: 2 });
+  const draw = (v, now) => [view.publicHtml(v, { now }), view.phoneHtml(v, tt.playerView(st, 'P1'), { now, me: 'P1', local: {} })];
+  open();
+  for (let r = 1; r <= 2; r++) {
+    const now = st.until - 80000;
+    for (const id of st.pids) assert.ok(act(id, { t: 'pick', r, x: 60 }, now).ok);
+    const v = tt.publicView(st);
+    const a = r === 1 ? view.announce(v) : view.announceResult(v);
+    assert.equal(a.key, 'r' + r);
+    assert.match(a.text, /평균은 60입니다.*기준점은 40입니다/);
+    assert.doesNotMatch(a.text, /사람|P1|순위/);
+    if (r === 1) {
+      assert.equal(view.announceResult(v), null);
+      for (const html of draw(v, now)) {
+        assert.ok(html.includes(`data-until="${now + 20000}">20초</span>`));
+        assert.match(html, /다음 판까지/);
+        assert.doesNotMatch(html, /data-urgent=/);
+      }
+      for (const html of draw(v, now + 16000)) assert.match(html, /data-until="\d+">4초/);
+      fire(st.until);
+    } else {
+      assert.equal(view.announce(v), null);
+      assert.doesNotMatch(view.publicHtml(v, { now }), /다음 판까지|data-until/);
+      assert.equal(view.announceResult({ ...v, end: 'few' }), null);
+    }
+  }
+});
+
+test('평균의 3분의 2: 예시를 직접 넘길 수 있고 기준점 계산과 벌점 두 쪽의 읽을 시간을 준다', () => {
+  const html = view.rulesHtml();
+  assert.deepEqual([...html.matchAll(/--page-sec:(\d+)s/g)].map((m) => Number(m[1])), [6, 7, 9, 12, 12]);
+  for (const label of ['이전', '멈춤', '다음', '누적 벌점 12점']) assert.ok(html.includes(label));
 });

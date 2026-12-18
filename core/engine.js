@@ -19,6 +19,7 @@
 //    실패한 뒤에는 정해 둔 다시 보내기 때(1~15초)까지 새 입력이 와도 모아 두기만 한다.
 //  - R5: 멈추면 명단·입력함 구독을 끊어서 멈춘 뒤에는 화면 속 상태도 바뀌지 않는다.
 
+import { readPlan, seats, candidates, progression, roleOf, summarize } from './dealer.js';
 import { SERVER_TS, clone, pushId, majorityOf } from './util.js';
 import { rngOf, seedFrom } from './rng.js';
 import { P, unpack, isDenied } from './room.js';
@@ -389,6 +390,8 @@ export class HostEngine {
   /** 다음에 처리할 마감. 일시정지 중에는 멈춘 시각까지의 마감만(멈추기 전에 이미 지난 마감이다. 멈춘 시각과 같은 마감도 멈추기 전에 처리한다: 같은 시각이면 마감, 입력, 일시정지 순서, QUESTIONS 45-버). */
   nextTimer() {
     const s = this.s;
+    if (s.phase === 'rules' && s.rules?.talkUntil) return { talk: true, at: s.rules.talkUntil };
+    if (s.dealer?.until && (s.phase === 'result' || s.phase === 'setup')) return { dealer: true, at: s.dealer.until };
     if (s.phase !== 'play' || !s.game) return null;
     const cut = s.paused ? s.paused.at : Infinity;
     let best = null;
@@ -506,6 +509,7 @@ export class HostEngine {
           tradeWindow(s, false);
           s.phase = 'setup';
           s.rules = null;
+          delete s.dealer;
           s.setup.picked = [];
           this.notices.push('연결 대기가 끝났습니다. 이번 판 참가자를 다시 골라 주세요.');
         } else if (this.autoStart({ now })) s.lastAt = now;
@@ -792,6 +796,16 @@ export class HostEngine {
     s.lastAt = now;
     this.dirty = true;
     try {
+      if (timer.talk) {
+        delete s.rules.talkUntil;
+        this.autoStart({ now: Math.max(now, this.conn.serverNow()) });
+        return;
+      }
+      if (timer.dealer) {
+        const result = this.advanceDealer(Math.max(now, this.conn.serverNow()));
+        if (!result.ok) { s.dealer.issue = result.error; delete s.dealer.until; }
+        return;
+      }
       const draft = clone(s.game.st);
       this.logic().onTimer(draft, timer.id, { now });
       this.note({ k: 't', id: timer.id, now });
@@ -813,6 +827,7 @@ export class HostEngine {
       s.result = { gameId: s.game.id, name: logic.meta.name, gid: s.game.gid, res: logic.getResult(s.game.st), at: now };
       s.phase = 'result';
       s.paused = null;
+      if (s.dealer) this.dealerResult(Math.max(now, this.conn.serverNow()));
       this.recordResult(now);
       delete s.game.exchange;
     }
@@ -860,6 +875,7 @@ export class HostEngine {
     const s = this.s;
     this.log('게임 처리 중 오류', err);
     s.lastError = `게임 처리 중 오류가 나서 중단했습니다: ${err && err.message ? err.message : err}`;
+    delete s.dealer;
     undoExchange(s, this.conn.serverNow());
     if (s.game) { s.game = null; s.result = null; s.paused = null; s.phase = 'lobby'; }
     tradeWindow(s, false);
@@ -872,10 +888,11 @@ export class HostEngine {
     if (this.halted) return fail('공용 화면 사용 기간이 끝나 진행을 멈췄습니다');
     const s = this.s;
     const now = Math.max(this.conn.serverNow(), s.lastAt);
+    if (type === 'dealer.start' && (s.phase !== 'lobby' || !s.plan)) return fail('대기실에서 오늘 게임을 먼저 저장해 주세요.');
     if (s.lockRequest) return fail('참가 명단을 확인하고 있습니다');
     if (type === 'game.resume' && currentWait(s)) return fail('연결을 기다리고 있습니다');
     // 이미 진행 중인 구판 방(ver 1)의 명단을 현재 준비 표시로 추측하지 않는다.
-    if (s.ver >= 2 && !s.rosterLock && (type === 'eve.start' || type === 'setup.rules')) {
+    if (s.ver >= 2 && !s.rosterLock && (type === 'eve.start' || type === 'dealer.start' || type === 'setup.rules')) {
       if (!this.connected) return fail('연결된 뒤 다시 눌러 주세요');
       if (this.grantUntil !== null && now >= this.grantUntil) return fail('공용 화면 사용 기간이 끝났습니다');
       if (type === 'eve.start' && (s.phase !== 'lobby' || s.eve)) return fail('대기실에서만 시작할 수 있습니다');
@@ -925,9 +942,57 @@ export class HostEngine {
     return result;
   }
 
+  // 추첨은 방의 저장된 난수기로 딱 한 번 한다. 다시 열면 같은 순서와 마감으로 연출만 이어진다.
+  startDraw(step, now) {
+    const s = this.s;
+    if (step.issue) return fail(step.issue);
+    const alive = this.aliveIds();
+    if (![...step.players, ...(step.queue || [])].every(id => alive.includes(id))) return fail('명단이 바뀌어 추첨을 멈췄습니다.');
+    const ids = candidates(this.games, step, problemWith, s.eve?.log);
+    if (!ids.length) return fail(`${summarize(step)} 조건에 맞는 자동 대진이 없습니다. 대기실에서 직접 진행해 주세요.`);
+    const order = rngOf(s, 'rng').shuffle(ids);
+    const gameId = order[order.length - 1], role = roleOf(step.kind);
+    const picked = alive.filter(id => step.players.includes(id));
+    if (s.gb) s.gb.show = null;
+    s.game = s.result = s.rules = null;
+    s.phase = 'setup';
+    s.setup = { gameId, role, picked, ...(role === 'main' && canBuy(gameId) ? { gbEnabled: true, notice: true } : {}) };
+    const until = now + (order.length === 1 ? 3500 : 7200);
+    s.dealerSeq = (s.dealerSeq || 0) + 1;
+    s.dealer = { step, order, at: now, until, serial: s.dealerSeq };
+    return ok();
+  }
+
+  dealerResult(now) {
+    const s = this.s, d = s.dealer;
+    const res = s.result.res;
+    const move = progression(readPlan(s.plan), d.step, res, this.aliveIds(), s.game.id, rngOf(s, 'rng').shuffle);
+    if (move.out) res.eliminated = move.out;
+    if (move.issue) res.eliminated = [];
+    // 이전 안내의 건너뛰기 요청이 새 추첨에 적용되지 않도록 식별 번호를 바꾼다.
+    const next = move.next;
+    let issue = move.issue || next?.issue;
+    if (!issue && next && !candidates(this.games, next, problemWith).length) {
+      issue = summarize(next) + ' 대진은 직접 정해 주세요. 자동 진행을 멈췄습니다.';
+    }
+    s.dealer = { serial: ++s.dealerSeq, step: d.step, ...move, ...(issue ? { issue } : { until: now + 20000 }) };
+  }
+
+  advanceDealer(now) {
+    const s = this.s, d = s.dealer;
+    if (s.phase === 'result') {
+      if (d.champion) return this.hostCommand('result.close', {}, { now });
+      return this.startDraw(d.next, now);
+    }
+    const okList = this.aliveIds().filter(id => d.step.players.includes(id));
+    if (okList.length !== d.step.players.length) return fail('참가자 명단이 바뀌었습니다. 다시 확인해 주세요.');
+    return this.hostCommand('setup.rules', {}, { now, drawn: true });
+  }
+
   hostCommand(type, p, ctx) {
     const s = this.s;
-    if (s.ver >= 2 && !s.rosterLock && !ctx.members && (type === 'eve.start' || type === 'setup.rules')) {
+    if (s.dealer && s.phase === 'setup' && type.startsWith('setup.') && type !== 'setup.close' && !ctx.drawn) return fail('자동 추첨 중입니다.');
+    if (s.ver >= 2 && !s.rosterLock && !ctx.members && (type === 'eve.start' || type === 'dealer.start' || type === 'setup.rules')) {
       return fail('먼저 참가 명단을 확인해 주세요');
     }
     const rng = rngOf(s, 'rng');
@@ -956,6 +1021,28 @@ export class HostEngine {
         if (!isActive(s, p.uid)) return fail('명단에 없습니다');
         leaveRoster(s, p.uid, ctx.now, 'kick');
         loseWallet(s, p.uid, ctx.now);
+        return ok();
+      }
+      case 'dealer.start': {
+        if (s.phase !== 'lobby' || !s.plan) return fail('대기실에서 오늘 게임을 먼저 저장해 주세요.');
+        const plan = readPlan(s.plan);
+        if (!plan.ok) return fail(plan.reason);
+        const step = seats(plan, 0, ctx.members || this.aliveIds());
+        if (step.issue) return fail(step.issue);
+        if (!candidates(this.games, step, problemWith).length) return fail('첫 게임 조건에 맞는 추첨 후보가 없습니다.');
+        if (!s.eve) {
+          const start = this.hostCommand('eve.start', {}, ctx);
+          if (!start.ok) return start;
+        }
+        return this.startDraw(step, ctx.now);
+      }
+      case 'dealer.advance': case 'dealer.hold': {
+        const d = s.dealer;
+        if (!d || d.issue || d.serial !== p.serial || !['result', 'setup'].includes(s.phase)) return fail('이미 지나간 안내입니다.');
+        if (type === 'dealer.advance') return this.advanceDealer(ctx.now);
+        if (s.phase !== 'result') return fail('결과 화면에서만 멈출 수 있습니다.');
+        if (d.until) { d.left = Math.max(1000, d.until - ctx.now); delete d.until; }
+        else { d.until = ctx.now + d.left; delete d.left; }
         return ok();
       }
       case 'eve.start': {                                         // 탈락 기록을 켠다. 지금 명단의 모두가 생존자로 시작한다
@@ -996,7 +1083,7 @@ export class HostEngine {
       case 'plan.save': {
         // 오늘 게임 짜기(QUESTIONS 55, YS 12-14 "고친 뒤 대기실에 붙이기"): 공용 화면에서 정한 틀(총 인원, 라운드 수, 라운드별 입장 인원,
         // 감옥동/데스매치, 패자부활전, 결승 방식)을 이 방에 남긴다. 공용 화면을 껐다 켜거나 다른 기기에서 다시 열어도 남는다.
-        // 아직 진행은 이 틀을 쓰지 않는다(라운드마다 게임을 고르는 딜러 진행이 다음 순서에서 쓴다). 폰에는 보내지 않는다.
+        // 자동 추첨을 시작할 때만 이 틀을 쓴다. 계획 원본은 폰에 보내지 않는다.
         // 화면이 보낸 값을 그대로 믿지 않고 day-plan.js의 check로 다시 본 뒤 저장할 일곱 값만 남긴다(망가진 값이 방에 들어가지 않게).
         if (s.phase !== 'lobby') return fail('대기실에서만 저장할 수 있습니다');
         // 사용 기간이 이미 끝났으면 바꾸지 않는다(GPT 검수 G-1214-140429 B: 노트북이 잠들었다 깨어 끝 시각 처리보다 저장을 먼저 누르면,
@@ -1011,7 +1098,7 @@ export class HostEngine {
         if (s.phase !== 'lobby') return fail('대기실에서만 열 수 있습니다');
         if (s.gb) s.gb.show = null;
         s.phase = 'setup'; s.setup = { gameId: null, picked: [] }; return ok();
-      case 'setup.close': if (s.phase !== 'setup') return fail('게임 선택 화면이 아닙니다'); s.phase = 'lobby'; s.setup = null; return ok();
+      case 'setup.close': if (s.phase !== 'setup') return fail('게임 선택 화면이 아닙니다'); delete s.dealer; s.phase = 'lobby'; s.setup = null; return ok();
       case 'setup.game': {
         if (s.phase !== 'setup') return fail('게임 선택 화면이 아닙니다');
         const logic = this.games.get(p.id);
@@ -1047,22 +1134,31 @@ export class HostEngine {
         if (ctx.members) s.rosterLock = { at: ctx.now, members: ctx.members };
         // 지난 메인 매치 보상이 아직이면 다음 메인 매치·준결승·결승·기본판을 열기 전에 지금 생존자에게 준다(막지 않음, gambit.js autoSettle).
         if (['main', 'semi', 'final', 'classic'].includes(s.setup.role)) autoSettle(s, this.aliveIds(), ctx.now);
+        if (s.dealer) delete s.dealer.until;
         s.phase = 'rules';
         // n: 몇 번째 읽기인지(공용 화면이 같은 안내를 두 번 읽지 않게, "다 읽음"이 다른 안내에 붙지 않게), g: 이 안내(게임 설명 한 번)의 번호,
         // ok: 준비한 참가자. 둘 다 방 안에서 줄지 않는 rulesSeq에서 받는다(예전에는 뒤로 갔다 다시 열면 n이 1부터라, 앞 안내의
         // "다 읽음"·"준비"가 새 안내에 붙을 수 있었다. ChatGPT 검수 G-1218-013400 A). g는 "다시 읽기"에도 그대로다(같은 설명).
         s.rulesSeq = Math.max(s.rulesSeq || 0, (s.rules && s.rules.n) || 0) + 1;
         s.rules = { n: s.rulesSeq, g: s.rulesSeq, read: false, ok: {} };
+        const talk = this.gameCfg[s.setup.gameId]?.talkMs;
+        if (s.setup.role === 'main' && Number.isFinite(talk) && talk > 0) s.rules.talkMs = talk;
         tradeWindow(s, true, ctx.now);
         return ok();
       }
       case 'rules.back':
         if (s.phase !== 'rules') return fail('규칙 안내 화면이 아닙니다');
         tradeWindow(s, false);
+        delete s.dealer;
         s.phase = 'setup'; s.rules = null; return ok();
       case 'rules.read': {                                         // 공용 화면이 설명을 다 읽었다(읽을 수 없는 브라우저나 음성 안내를 끈 때는 바로)
         if (s.phase !== 'rules' || !s.rules) return fail('규칙 안내 화면이 아닙니다');
         if (p.n !== s.rules.n) return fail('지난 안내입니다');
+        // 낭독을 마친 뒤 한 번만 연다. 재접속·재낭독과 준비 중복으로 상의 시간이 늘어나지 않는다.
+        if (s.rules.talkMs && !s.rules.talkStarted) {
+          s.rules.talkStarted = true;
+          s.rules.talkUntil = Math.max(ctx.now, this.conn.serverNow()) + s.rules.talkMs;
+        }
         s.rules.read = true;
         this.autoStart(ctx);
         return ok();
@@ -1098,8 +1194,9 @@ export class HostEngine {
         if (s.phase !== 'play') return fail('진행 중인 게임이 없습니다');
         undoExchange(s, ctx.now);
         tradeWindow(s, false);
+        delete s.dealer;
         s.game = null; s.result = null; s.paused = null; s.phase = 'lobby'; return ok();
-      case 'result.close': if (s.phase !== 'result') return fail('결과 화면이 아닙니다'); s.game = null; s.result = null; s.setup = null; s.phase = 'lobby'; return ok();
+      case 'result.close': if (s.phase !== 'result') return fail('결과 화면이 아닙니다'); delete s.dealer; s.game = null; s.result = null; s.setup = null; s.phase = 'lobby'; return ok();
       case 'error.clear': s.lastError = null; return ok();
       default: return fail('알 수 없는 명령입니다');
     }
@@ -1141,6 +1238,7 @@ export class HostEngine {
       if (alive.length !== s.setup.picked.length || alive.some(id => !s.setup.picked.includes(id))) {
         s.phase = 'setup';
         s.rules = null;
+        delete s.dealer;
         s.setup.picked = [];
         s.lastError = '준결승 안내 중 생존자 명단이 바뀌었습니다. 참가자를 다시 확인해 주세요';
         return fail(s.lastError);
@@ -1177,7 +1275,7 @@ export class HostEngine {
   /** 규칙 안내의 자동 시작: 설명을 다 읽었고 이번 게임 참가자의 과반(절반 초과)이 준비했으면 시작한다. 시작했으면 true. */
   autoStart(ctx) {
     const s = this.s;
-    if (s.phase !== 'rules' || !s.rules || !s.rules.read) return false;
+    if (s.phase !== 'rules' || !s.rules || !s.rules.read || s.rules.talkUntil) return false;
     const picked = s.setup.picked;
     if (readyCount(s) * 2 <= picked.length) return false;
     return this.startGame(ctx).ok;
@@ -1203,8 +1301,12 @@ export class HostEngine {
         order: order && { open: order.open, n: order.n, taps: order.taps.map((t) => ({ id: t.uid, ms: t.at - order.taps[0].at })) },
         sense: s.check.sense ? { n: s.check.sense.n, got: s.check.sense.got } : null,
       },
-      setup: s.setup,
-      rules: s.phase === 'rules' && s.rules ? { n: s.rules.n, ...(s.rules.g != null ? { g: s.rules.g } : {}), read: s.rules.read, ok: s.setup.picked.filter((id) => s.rules.ok[id]) } : null,
+      setup: s.dealer && s.phase === 'setup' ? { gameId: null, picked: s.setup.picked } : s.setup,
+      ...(s.dealer ? { dealer: s.dealer } : {}),
+      rules: s.phase === 'rules' && s.rules ? { n: s.rules.n,
+        ...(s.rules.talkUntil ? { talkUntil: s.rules.talkUntil } : {}),
+        ...(s.rules.talkMs && !s.rules.talkStarted ? { talkMs: s.rules.talkMs } : {}),
+        ...(s.rules.g != null ? { g: s.rules.g } : {}), read: s.rules.read, ok: s.setup.picked.filter((id) => s.rules.ok[id]) } : null,
       wait: waitView(s),
       game: g && { id: g.id, gid: g.gid, players: g.players, view: logic.publicView(g.st),
         ...(g.inputNo != null ? { inputNo: g.inputNo, waitUsed: g.waited >= this.cfg.connectionWaitMs } : {}) },

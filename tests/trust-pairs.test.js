@@ -230,7 +230,7 @@ test('협력과 배신: 자리 비움인 사람이 안 냈으면 마감까지 �
   assert.equal(st.phase, 'pick');
   const g = game(8, { minPickMs: 60000 });
   const t2 = g.open();
-  const opened = t2 - 90000;
+  const opened = t2 - g.st.cfg.pickMs;
   for (const [x, y] of g.st.pairs) for (const i of [x, y]) g.act(g.st.pids[i], { t: 'pick', r: 1, c: 'C' }, opened + 5000);
   assert.equal(g.st.phase, 'pick');
   assert.equal(g.st.until, opened + 60000);
@@ -256,7 +256,7 @@ test('협력과 배신: 내는 동안 선택은 어디에도 없고, 공개 뒤�
   assert.equal(tp.playerView(st, 'P1').mine, 'C');
 });
 
-test('협력과 배신: 12판 끝까지(8·17·20명) 겹치지 않는 순위, 총점이 많은 순서. 일시정지는 시계를 민다', () => {
+test('협력과 배신: 인원별 마지막 판까지(8·17·20명) 겹치지 않는 순위, 총점이 많은 순서. 일시정지는 시계를 민다', () => {
   for (const n of [8, 17, 20]) {
     const { st, act, fire } = game(n, {}, n);
     const rng = makeRng(n);
@@ -270,7 +270,7 @@ test('협력과 배신: 12판 끝까지(8·17·20명) 겹치지 않는 순위, �
       }
       now += 5000;
     }
-    assert.equal(st.hist.length, 12);
+    assert.equal(st.hist.length, n === 8 ? 7 : 12);
     const res = tp.getResult(st);
     assert.equal(res.rankings.length, n);
     assert.deepEqual(res.rankings.map((r) => r.rank), Array.from({ length: n }, (_, i) => i + 1));
@@ -334,7 +334,7 @@ test('협력과 배신: 화면이 오류 없이 그려진다 (공용·폰, 판 �
   round(() => 'D');
   const v2 = draw();
   assert.equal(v2.phase, 'show');
-  assert.match(view.announce(v2).text, /1판, 협력 1, 배신 7/);
+  assert.match(view.announce(v2).text, /1판, 1명이 협력하고 7명이 배신/);
   assert.match(view.phoneHtml(v2, clone(tp.playerView(st, someone)), x(someone)), /\+0/);
   round(() => 'C');
   const end = draw();
@@ -496,4 +496,28 @@ test('협력과 배신: 3차 검수 G-1214-010435 — 최소 대기가 있으면
   const q = g.st.pids[g.st.pairs[0][0]];
   g.act(q, { t: 'pick', r: 1, c: 'C' }, t2 - 85000);
   assert.match(view.phoneHtml(clone(tp.publicView(g.st)), clone(tp.playerView(g.st, q)), x(q)), /모두 내거나 시간이 끝나면 공개합니다/);
+});
+
+test('협력과 배신: 시작 인원별로 대진이 겹치기 전에 끝나며 안내와 실제 마감이 같다', () => {
+  for (let n = 8; n <= 20; n++) {
+    const { st, open } = game(n);
+    const rounds = [7,9,9,11,11,12,12,12,12,12,12,12,12][n - 8];
+    const seconds = n <= 12 ? 120 : n <= 16 ? 150 : 180;
+    const at = st.until;
+    assert.equal(open() - at, seconds * 1000);
+    assert.equal(st.cfg.rounds, rounds);
+    const v = tp.publicView(st);
+    const text = tp.meta.rulesFor(n)[0];
+    assert.ok(text.includes(rounds + '판'));
+    assert.ok(text.includes(tp.duration(seconds * 1000)));
+    assert.equal(tp.meta.detailFor(n)[0], text);
+    const html = view.publicHtml(v, { now: at, local: {}, me: null, name: id => id });
+    assert.match(html, /나만 배신하면.*나는 5점, 짝은 0점/);
+    assert.match(html, /짝만 배신하면.*나는 0점, 짝은 5점/);
+    assert.match(html, /둘 다 협력하면.*둘 다 3점씩/);
+    assert.match(html, /둘 다 배신하면.*둘 다 1점씩/);
+  }
+  const g = game(8, { rounds: 3, pickMs: 73000 });
+  assert.equal(g.st.cfg.rounds, 3);
+  assert.equal(g.st.cfg.pickMs, 73000);
 });

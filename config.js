@@ -72,19 +72,20 @@ export const CONFIG = {
     'point-omok': { pickMs: 60000, bidMs: 60000, showMs: 12000 },                              // 세 점 고르기 60초(넘기면 앱이 좌표 순서로 첫 세 점), 걸기 60초(안 내면 1·1·1). 매뉴얼 모임 규칙의 값. 비긴 경기의 판을 12초 보여 주고 다시 시작
     'card-janggi': { moveMs: 90000, assistMs: 90000, arrangeMs: 180000, showMs: 10000 },       // 한 수 90초(넘기면 상대가 90초 안에 대신 고르고, 상대도 넘기면 앱이 좌표 순서로 첫 수), 순서 짜기 3분. 매뉴얼 값. 판 결과를 10초 보여 주고 다음 판
     'color-link': { turnMs: 180000, proveMs: 300000, chooseMs: 30000, showMs: 12000 },          // 한 차례 3분(넘기면 그 판을 짐), 증명 5분(넘기면 선언한 사람 1점). 매뉴얼 값. 진 사람이 먼저/나중을 고르는 30초(넘기면 진 사람이 먼저), 그린 길을 12초 보여 주고 다음 판
+    // talkMs는 게임 설명 뒤 첫 판 전에 자유롭게 이야기할 시간. 공용 화면의 지금 시작으로 건너뛸 수 있다.
     // 평균의 3분의 2(8~20명): 8판, 판마다 숫자 내기 100초, 공개를 보여 주는 20초(마지막 3초는 3, 2, 1). 모두 확정하면 바로 공개한다.
     // ChatGPT 지시서는 모두 확정해도 80초까지는 기다려 대화할 시간을 지키자고 했다. 그렇게 하려면 minPickMs: 80000 (QUESTIONS.md 50-가).
-    'two-thirds': { rounds: 8, pickMs: 100000, showMs: 20000, countMs: 3000, minPickMs: 0 },
+    'two-thirds': { rounds: 8, pickMs: 100000, showMs: 20000, countMs: 3000, minPickMs: 0, talkMs: 120000 },
     // 혼자 숫자(8~20명): 10판, 판마다 숫자 내기 85초, 공개 20초(마지막 3초는 3, 2, 1). 동점이면 한 번만 다시 고르기(45초, 범위는 동점자 수 × spread, 결과 15초).
     // ChatGPT 지시서는 모두 확정해도 65초까지 기다리자고 했다. 그렇게 하려면 minPickMs: 65000 (QUESTIONS.md 51-가).
-    'lone-number': { rounds: 10, pickMs: 85000, showMs: 20000, countMs: 3000, minPickMs: 0, playMs: 45000, playShowMs: 15000, spread: 5 },
-    // 협력과 배신(8~20명): 12판, 판마다 짝과 이야기하고 협력·배신 내기 90초, 공개 20초(마지막 3초는 3, 2, 1). 홀수면 판마다 한 명이 쉬고 rest점.
+    'lone-number': { rounds: 10, pickMs: 85000, showMs: 20000, countMs: 3000, minPickMs: 0, playMs: 45000, playShowMs: 15000, spread: 5, talkMs: 120000 },
+    // 협력과 배신(8~20명): 시작 인원별 7~12판, 대화·선택 120~180초, 공개 20초(마지막 3초는 3, 2, 1). 홀수면 판마다 한 명이 쉬고 rest점.
     // ChatGPT 지시서는 모두 확정해도 60초까지 기다리자고 했다. 그렇게 하려면 minPickMs: 60000 (QUESTIONS.md 52-가).
-    'trust-pairs': { rounds: 12, pickMs: 90000, showMs: 20000, countMs: 3000, minPickMs: 0, rest: 2 },
+    'trust-pairs': { showMs: 20000, countMs: 3000, minPickMs: 0, rest: 2, talkMs: 120000 },
     // 5~10명 메인 매치. 의심 베팅과 거짓말 전달의 제한 시간은 인원에 따라 게임이 정한다.
-    'price-market': { pickMs: 100000, showMs: 20000, countMs: 3000 },
-    'doubt-bet': {},
-    'bluff-relay': {},
+    'price-market': { pickMs: 100000, showMs: 20000, countMs: 3000, talkMs: 120000 },
+    'doubt-bet': { talkMs: 120000 },
+    'bluff-relay': { talkMs: 120000 },
     // 나눌까 가질까(부활전, 탈락한 사람 2~3명): 이야기 2명 60초·3명 90초(모두 "다 얘기했어요"를 누르면 바로 넘어감), 몰래 고르기 20초,
     // 시작 전 3초, 모두 고른 뒤 공개까지 3초. 나눠 갖기 몫 5개, 혼자 살아남은 몫 10개(YS 12-14 2명판).
     // trio: 3명판 규칙. 'first' = YS가 정한 안(셋이 나누면 firstShare개씩, 혼자 나만 갖기면 그 사람만 take개, 둘 이상 나만 갖기면 아무도. 2026-12-14 18:11 KST) / 'odd' = 한 명만 다르게 고르면 그 사람만 산다 / 'mine' = 'odd'와 같지만 나눔은 share개. QUESTIONS 56-가

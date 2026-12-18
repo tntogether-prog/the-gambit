@@ -119,6 +119,21 @@ body.host section.rules .rule-list { font-size: .92em; gap: .38em; }
 .demo { margin: 0; display: flex; flex-direction: column; gap: .35em; padding: .6em .7em .7em; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); min-width: 0; }
 .demo-title { color: var(--dim); font-size: .85em; text-align: center; }
 .demo-stage { display: grid; }
+/* 장면마다 시간을 달리 두는 예시. 수동으로 넘기면 그 쪽에서 멈추고 계산 과정은 끝까지 보인다. */
+.demo-pages .demo-scene.is-current { visibility: visible; }
+.demo-progress { height: 3px; margin-top: auto; background: var(--mint); border-radius: 4px; transform-origin: left; }
+.demo-pages .is-current .demo-progress { animation: demo-page-time var(--page-sec) linear both; }
+.demo-pages.is-paused .demo-progress { animation-play-state: paused; }
+@keyframes demo-page-time { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.demo-nav { display: grid; grid-template-columns: 1fr 1.4fr 1fr; gap: .4em; }
+.demo-nav .btn { min-height: 2.8em; padding: .25em .4em; }
+.demo-nav [data-step="0"] { color: var(--mint); }
+@media (prefers-reduced-motion: no-preference) {
+  .demo-pages .is-current .demo-in { animation: demo-point .4s ease-out; }
+  .demo-pages .is-current :is(.demo-late, .demo-after) { animation: demo-math .35s .5s both; }
+}
+@keyframes demo-point { from { transform: scale(0); } }
+@keyframes demo-math { from { opacity: 0; } to { opacity: 1; } }
 .demo-scene { grid-area: 1 / 1; display: flex; flex-direction: column; gap: .45em; visibility: hidden; animation-duration: var(--demo-cycle); animation-timing-function: linear; animation-delay: var(--demo-delay); animation-iteration-count: infinite; }
 .demo-cap { text-align: center; font-weight: 600; min-height: 3em; } .demo-cap b { color: var(--amber); margin-right: .3em; }
 .demo-go { animation: var(--demo-go) var(--demo-cycle) ease-in-out var(--demo-delay) infinite; }
@@ -960,6 +975,8 @@ body.host .eve-log .ranks { display: block; columns: 2; column-gap: .6em; } body
 .game-card .tags { display: flex; flex-wrap: wrap; gap: .3em; }
 .game-card.off { opacity: .45; cursor: default; border-style: dashed; }
 .controls .eve-note { align-self: center; text-align: left; }
+.phase-result .controls { flex-wrap: wrap; }
+.phase-result .controls .btn { flex-shrink: 0; white-space: nowrap; }
 .eve-me { display: flex; flex-direction: column; align-items: center; gap: .15em; padding: .5em .8em; border-radius: var(--r); border: 1px solid var(--line); }
 .eve-me b { font-size: 1.25em; } .eve-me small { color: var(--dim); font-size: .85em; }
 .eve-me.ok { border-color: color-mix(in srgb, var(--mint) 50%, transparent); } .eve-me.ok b { color: var(--mint); }
@@ -1133,7 +1150,21 @@ body.phone .sc-foot { padding: .5em .7em; }
 
 /* ───── 평균의 3분의 2 (games/two-thirds.*) ───── */
 .tt-stage { min-height: 8em; justify-content: center; }
-.tt-clock { font-size: 2.4em; font-weight: 800; line-height: 1.1; }
+.tt-guide b { color: var(--amber); }
+.tt-next { display: inline-flex; align-items: center; gap: .45em; white-space: nowrap; font-size: .9em; }
+.tt-next .timer.calm { color: var(--amber); font-size: 1.6em; line-height: 1.15; }
+body.phone .status .tt-next { margin-left: auto; }
+.tt-clock { display: flex; flex-direction: column; align-items: center; gap: .25em; color: var(--dim); font-weight: 700; }
+.tt-clock .timer { font-size: clamp(3rem, min(19vw, 10dvh), 5.5rem); padding: 0; line-height: 1.08; white-space: nowrap; }
+.tt-stage .tt-clock .timer { font-size: clamp(3.5rem, min(11vw, 15dvh), 10rem); }
+/* 가로로 넓은 공용 화면에서는 이전 판 눈금까지 하단 조작 버튼 위에 보이게 한다. */
+@media (min-aspect-ratio: 3/2) {
+  .tt-stage .tt-clock { flex-direction: row; justify-content: center; gap: 1em; }
+}
+body.phone .tt-clock { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: .9em; }
+@media (max-height: 640px) {
+  body.phone .tt-clock { flex-direction: row; justify-content: center; gap: 1em; padding: .45em; }
+}
 .tt-sum { font-size: 1.1em; } .tt-sum b { color: var(--amber); font-size: 1.25em; }
 .tt-prev { margin-top: .7em; } .tt-prev .hint b { color: var(--amber); }
 /* 0~100 수직선. 점은 같은 숫자끼리 위로 쌓고, 평균은 점선(이름표는 선 안쪽 위), 목표는 굵은 노란 선(이름표는 선 위 바깥). */
@@ -1264,11 +1295,6 @@ body.host .tt-reveal .ln-bars:not(.small) .ln-barbox { height: 15em; }
 .tp-stage { min-height: 6em; }
 .tp-big { font-size: 1.5em; } .tp-big b { font-size: 1.3em; }
 /* 점수표 */
-.tp-pay { width: 100%; border-collapse: collapse; text-align: center; font-variant-numeric: tabular-nums; }
-.tp-pay th, .tp-pay td { padding: .3em .4em; border: 1px solid var(--line); } .tp-pay thead th { color: var(--dim); font-weight: 600; font-size: .85em; }
-.tp-pay td { font-weight: 800; font-size: 1.15em; } .tp-pay.small td { font-size: 1em; } .tp-pay.small th { font-size: .8em; }
-.tp-pay .cc { color: var(--mint); } .tp-pay .dd { color: var(--red); } .tp-pay .cd, .tp-pay .dc { color: var(--amber); }
-.tp-pay-note { margin-top: .2em; }
 /* 폰: 내 짝, 두 선택 버튼, 확정 */
 .tp-mate { gap: .2em; align-items: center; }   /* 짝 기호를 이름 위 가운데에(panel은 세로 flex라 그냥 두면 기호가 왼쪽에 붙는다) */ .tp-mate .tp-sym { width: 2.2em; height: 2.2em; font-size: 1.5em; }
 .tp-mate-name { font-size: 1.35em; font-weight: 800; display: flex; align-items: center; justify-content: center; }
@@ -1632,3 +1658,70 @@ body.host .tt-reveal .ln-bars:not(.small) .ln-barbox { height: 15em; }
 .roster .pick.idle { background: none; border-style: dashed; opacity: .55; }
 .sc-grid .rh.revive { color: var(--blue); }
 .sc-rline.revive { border-left-color: var(--blue); background: color-mix(in srgb, var(--blue) 9%, transparent); } .sc-rline.revive .lb { color: var(--blue); }
+
+/* 설명은 위에서 아래로 한 줄씩 읽는다. */
+.tp-guide, .ln-history, .deal-plan, .deal-result {
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: .85em 1em; margin: .55em 0;
+}
+.tp-guide h3, .ln-history h3 { margin: 0 0 .4em; font-size: 1em; }
+.tp-guide p { display: flex; flex-wrap: wrap; gap: .25em; justify-content: space-between; padding: .5em 0;
+  border-top: 1px solid var(--line); margin: 0; }
+.tp-guide strong { color: var(--amber); }
+.tp-guide .tp-c { color: var(--mint); }
+.tp-guide .tp-d { color: var(--red); }
+.tp-guide.small { padding: .75em; font-size: .9em; }
+.tp-guide small { display: block; line-height: 1.5; color: var(--dim); }
+.ln-history { padding: .85em .6em; }
+.ln-history table { width: 100%; border-collapse: collapse; text-align: center; font-size: .88em; font-variant-numeric: tabular-nums; }
+.ln-history th, .ln-history td { padding: .42em .1em; border-bottom: 1px solid var(--line); }
+.ln-history td:nth-child(3) { color: var(--mint); font-weight: bold; }
+.ln-history td:nth-child(4) { color: var(--amber); }
+.deal-result { display: flex; align-items: center; justify-content: space-between; gap: .5em; flex-wrap: wrap; margin: 0;
+  border-left: .25em solid var(--mint); line-height: 1.6; overflow-wrap: anywhere; }
+.deal-result div { flex: 1 1 18em; }
+.deal-result strong, .deal-result b, .deal-plan b, .deal-line, .deal-pick strong { color: var(--mint); }
+.deal-result b { display: block; }
+.deal-plan { line-height: 1.65; }
+.deal-plan div { font-size: .85em; color: var(--dim); }
+.deal-draw { overflow: hidden; padding: 1.25em .65em; text-align: center; border: 1px solid var(--line); border-radius: var(--r);
+  background: radial-gradient(ellipse at center, #172f3a 0, #111a28 55%, #0b101b); }
+.deal-draw h2 { font-size: clamp(20px, 3vw, 2em); margin: .45em 0; }
+.deal-line { font-weight: bold; margin: 0; }
+.deal-cards { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: .65em; padding: 0; max-width: 56em;
+  min-height: 7em; margin: 1.25em auto; list-style: none; }
+.deal-cards li { display: grid; place-items: center; padding: .85em .45em; min-width: 9em; border: 1px solid #60789b;
+  background: #1c2a40; box-shadow: 0 .28em 0 #0b111e; border-radius: .7em; }
+.deal-cards .fall { animation: deal-fall .62s ease-in forwards; }
+.deal-cards .stay { animation: deal-stay .43s ease-out forwards; }
+.deal-pick { font-size: 1.3em; animation: deal-reveal .36s ease-out both; }
+@keyframes deal-fall { 25% { transform: translateY(-.5em); } 100% { opacity: 0; transform: translateY(4em) rotate(10deg); } }
+@keyframes deal-stay { to { box-shadow: 0 0 1.8em #45d9a044; border-color: var(--mint); background: #144c43; transform: scale(1.09); } }
+@keyframes deal-reveal { from { opacity: 0; transform: translateY(.4em); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .deal-cards li, .deal-pick { animation-duration: 1ms !important; transform: none !important; }
+}
+@media (max-width: 1100px) {
+  .phase-lobby .controls, .phase-result .controls { flex-wrap: wrap; font-size: .87em; }
+  .phase-lobby, .phase-result { padding-bottom: 9em; }
+}
+@media (max-width: 760px) {
+  .deal-cards { gap: .48em; }
+  .deal-cards li { font-size: .8em; width: 45%; min-width: 0; padding: .65em .18em; }
+  .deal-pick { font-size: 1.12em; }
+}
+
+@media (min-width: 761px) {
+  .deal-cards.six { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 38em; }
+}
+
+.rule-story { background: var(--panel2); border-radius: var(--r); font-size: .88em; line-height: 1.55; padding: .7em .95em; word-break: keep-all; }
+.rule-story b { color: var(--mint); }
+.rule-story p { margin: .2em 0 0; }
+body.phone .rule-story { margin: .7em 0; }
+.ready-bar .timer, .ready-box .timer { font-size: 1.5em; }
+.demo-pages .demo-out { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .demo-pages .is-current .demo-out { animation: demo-math .35s .15s reverse both; }
+  .demo-pages .is-current .demo-pulse { animation: demo-point .45s ease-out; }
+  .demo-pages.is-paused .is-current :is(.demo-out, .demo-in, .demo-late, .demo-after, .demo-pulse) { animation: none; }
+}

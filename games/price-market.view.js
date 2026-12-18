@@ -1,5 +1,5 @@
 // 최저가 시장. 고르는 동안에는 직전 판에 공개한 시장과 가격만 다시 보여 준다.
-import { esc, attr, timer, countdown, urgent, demoHtml } from '../ui/dom.js';
+import { esc, attr, timer, countdown, urgent, pagedDemoHtml } from '../ui/dom.js';
 import { amount, settle } from './price-market.logic.js';
 
 const marketName = (i) => `${i + 1}시장`;
@@ -67,7 +67,7 @@ export function publicHtml(v, x) {
 export function announce(v) {
   if (v.round === 1 && v.phase === 'pick') return { key: 'start', text: '최저가 시장을 시작합니다. 가격을 의논하고 폰에서 확정하세요.' };
   if (v.phase !== 'show') return null;
-  const summary = v.last.markets.map((m, i) => `${i + 1}번 시장은 ${m.n ? '최저가 ' + m.low + '입니다.' : '거래가 없습니다.'}`);
+  const summary = v.last.markets.map((m, i) => `${['첫', '두', '세'][i]} 번째 시장은 ${m.n ? '최저가 ' + m.low + '입니다.' : '거래가 없습니다.'}`);
   return { key: 'show' + v.round, text: `${v.round}판 결과입니다. ${summary.join(' ')}` };
 }
 
@@ -143,11 +143,11 @@ export function rulesHtml() {
         ${reveal ? `<strong class="demo-late">+${amount(earned)}</strong>` : ''}</div>`).join('');
     return { caption, html: `<b class="center">${title}</b><div class="pm-demo">${tickets}</div>` };
   };
-  return demoHtml([
+  return pagedDemoHtml([
     scene('약속을 지킨다면', [8, 8, 8, 8, 8], '다섯 명이 모두 8을 내면 다섯 개를 팔아 8씩 나눠 갖습니다.', true),
     scene('첫 판 · 한 사람의 선택', [7, 8, 8, 8, 8], '그런데 1번만 몰래 7을 냈습니다. 말로 한 약속보다 폰에서 확정한 가격이 우선입니다.'),
     scene('첫 판 · 7 × 5개', [7, 8, 8, 8, 8], '1번이 혼자 35를 법니다. 못 판 사람도 가격 8을 한 번씩 썼습니다.', true),
     scene('다음 판 · 두 사람의 반격', [7, 6, 6, 8, 8], '이번에는 두 사람이 6을 냅니다. 1번은 7을 두 번 써서 이제 7을 못 냅니다.'),
     scene('다음 판 · 6 × 5개 ÷ 2명', [7, 6, 6, 8, 8], '최저가를 부른 두 사람이 15씩 법니다. 열 판 매출을 모두 더해 순위를 정합니다.', true),
-  ], { sec: 4, title: '움직이는 예시 · 1시장에 다섯 명' });
+  ].map(scene => ({ ...scene, sec: 8 })), '움직이는 예시 · 1시장에 다섯 명');
 }

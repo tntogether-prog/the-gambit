@@ -429,3 +429,21 @@ test('혼자 숫자: 폰의 다시 고르기 결과는 한 열과 내 결과 한
     assert.doesNotMatch(view.publicHtml(clone(ln.publicView(g3.st)), x(null)), /ln-groups many/);
   }
 });
+
+test('혼자 숫자: 20명 숫자 기록은 끝난 판만 세며 지금 고른 수를 누설하지 않는다', () => {
+  const { st, act, open, round } = game(20);
+  const xs = Array.from({ length: 20 }, (_, i) => i === 1 ? 1 : i + 1);
+  round(xs);
+  const t = open();
+  const before = ln.publicView(st);
+  assert.equal(before.N, 20);
+  assert.equal(before.rounds, 10);
+  assert.equal(before.pastCounts.length, 1);
+  assert.deepEqual(before.pastCounts[0].slice(0, 3), [2, 0, 1]);
+  assert.ok(act('P20', { t: 'pick', r: 2, x: 20 }, t - 1000).ok);
+  assert.deepEqual(ln.publicView(st).pastCounts, before.pastCounts);
+  assert.equal(ln.publicView(st).scores, null);
+  const html = view.phoneHtml(before, ln.playerView(st, 'P20'), { now: t - 900, me: 'P20', local: {} });
+  assert.match(html, /지난 1판 숫자 기록/);
+  assert.match(html, /<th>20<\/th><td>1명<\/td><td>1번/);
+});

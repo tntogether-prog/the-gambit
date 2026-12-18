@@ -1,5 +1,5 @@
 // 의심 베팅 · 공용 화면에는 공개 정보만, 내 폰의 미확정 선택은 local에만 둔다.
-import { attr, countdown, demoHtml, esc, timer, urgent } from '../ui/dom.js';
+import { attr, countdown, pagedDemoHtml, esc, timer, urgent } from '../ui/dom.js';
 import { applyAction, createState, playerView, points, publicView, SYMBOLS } from './doubt-bet.logic.js';
 
 // 글꼴에 따라 이모지로 바뀌지 않도록 세 기호를 선과 면으로 그리고 이름도 함께 적는다.
@@ -199,11 +199,11 @@ export function rulesHtml() {
   const h = publicView(st).last;
   const stars = hand.filter((c) => c === 0).length;
   const scene = (html, caption) => ({ html: `<div class="db-sample">${html}</div>`, caption });
-  return demoHtml([
+  return pagedDemoHtml([
     scene(`${handHtml(hand)}<div class="db-hidden">${'<i>?</i>'.repeat(12)}</div>`, `다섯 명 중 내가 받은 별은 ${stars}개입니다. 다른 네 명의 기호 열두 개는 보이지 않습니다.`),
     scene(`<span>1번의 선언</span><div class="demo-in">${claimHtml(h.claim)}</div>`, '선언자가 별 6개 이상을 부릅니다. 자기 패까지 모두 합친 개수입니다.'),
     scene(`${handHtml(hand)}<b class="db-verdict demo-pulse">참 · 2점 확정</b>`, '참에 2점을 겁니다. 맞든 틀리든 2점권 한 장을 씁니다.'),
     scene(`${totals(h)}<b class="db-verdict demo-late">별 ${h.counts[0]}개 · ${verdict(h)}</b>`, '전원이 확정하면 전체 개수를 셉니다. 별이 딱 6개여도 참입니다.'),
     scene(`<p class="big">내 점수 ${signed(h.delta[1])}점</p><p class="demo-late">${callerResult(h)}</p>`, '나는 맞혀서 2점을 얻습니다. 세 명이 틀리고 한 명이 맞혀 선언자는 1점을 얻습니다.'),
-  ], { sec: 4, title: '움직이는 예시 · 5명 중 내가 2번일 때' });
+  ].map(scene => ({ ...scene, sec: 8 })), '움직이는 예시 · 5명 중 내가 2번일 때');
 }

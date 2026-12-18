@@ -1,6 +1,6 @@
 // 거짓말 전달. 판정 중에는 공용 화면과 관전 폰이 같은 공개 자료만 본다.
 // 손과 몰래 본 표식은 내 폰에서, 아직 확정하지 않은 선택은 x.local에서만 읽는다.
-import { attr, demoHtml, esc, timer, urgent } from '../ui/dom.js';
+import { attr, pagedDemoHtml, esc, timer, urgent } from '../ui/dom.js';
 import { applyAction, createState, MARKS, publicView } from './bluff-relay.logic.js';
 
 // 문, 열쇠, 종, 등불. 색을 못 구분해도 모양과 한글 이름으로 읽을 수 있게 한다.
@@ -190,12 +190,12 @@ export function rulesHtml() {
   act(c, { t: 'judge', truth: false });
   const { last: h, next } = publicView(st);
   const scene = (left, middle, right) => `<div class="bfr-scene"><b>${left}</b><span class="demo-pulse">${middle}</span><b class="demo-late">${right}</b></div>`;
-  return demoHtml([
+  return pagedDemoHtml([
     { caption: `${num(a)}이 문을 숨겨 건네며 종이라고 말합니다.`, html: scene(num(a), mark(0), `‘종’ → ${num(b)}`) },
     { caption: `${num(b)}이 넘기기 기회를 써서 몰래 봅니다. 이제 되돌릴 수 없습니다.`, html: scene(num(b), '몰래 보기', mark(0)) },
     { caption: `${num(b)}이 같은 표식을 ${num(c)}에게 보내며 문이라고 말을 바꿉니다.`, html: scene(num(b), mark(0), `‘문’ → ${num(c)}`) },
     { caption: `${num(c)}이 거짓을 골랐지만 실제 표식은 문입니다. 마지막 말은 참입니다.`, html: scene(num(c), '거짓?', `실제 ${mark(h.card)}`) },
     { caption: `${num(h.loser)}이 두 번째 문을 떠안아 벌점 ${h.gain}점이 더해집니다. 다음은 ${num(next)} 차례입니다.`,
       html: scene(`${mark(0)} × 2`, `+${h.gain}점`, `다음 ${num(next)}`) },
-  ], { sec: 4, title: '움직이는 예시 · 마지막으로 들은 말을 판단하세요' });
+  ].map(scene => ({ ...scene, sec: 8 })), '움직이는 예시 · 마지막으로 들은 말을 판단하세요');
 }

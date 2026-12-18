@@ -64,3 +64,30 @@ export function beep(pattern = [200]) {
     return true;
   } catch { return false; }
 }
+
+// 공용 화면의 추첨 연출. 경고음과 구별되게 음높이를 바꾸고, 중간에 나가면 남은 음을 끊는다.
+let chimes = [];
+export function stopChime() {
+  for (const osc of chimes) { try { osc.stop(); } catch {} }
+  chimes = [];
+}
+export function drawChime(at, now, count) {
+  stopChime();
+  if (!ctx || ctx.state !== 'running') return;
+  const tone = (ms, freq, duration) => {
+    if (at + ms < now) return;
+    const t = ctx.currentTime + (at + ms - now) / 1000;
+    const osc = ctx.createOscillator(), amp = ctx.createGain();
+    osc.frequency.value = freq;
+    amp.gain.setValueAtTime(0, t);
+    amp.gain.linearRampToValueAtTime(0.08, t + 0.01);
+    amp.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+    osc.connect(amp); amp.connect(ctx.destination);
+    osc.start(t); osc.stop(t + duration);
+    chimes.push(osc);
+  };
+  try {
+    if (count > 1) for (let i = 0; i < 32; i++) tone(300 + 150 * i, [392, 494, 587, 784][i % 4], 0.14);
+    [523, 659, 784, 1047].forEach((f, i) => tone((count > 1 ? 5330 : 400) + i * 100, f, 0.52));
+  } catch { stopChime(); }
+}

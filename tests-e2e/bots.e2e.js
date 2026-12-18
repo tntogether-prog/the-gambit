@@ -2,6 +2,7 @@
 // 사람 역할 폰은 첫 대기실 준비만 누른다. 연습 상대만으로 준비 표시 → 시작 전 점검 → 만든 게임 모두(지금 32개)가 끝까지 진행되는지 본다.
 //   node tests-e2e/bots.e2e.js        --new-main은 새 메인 세 게임만. SHOTS=폴더 CHROME=크롬경로 로 바꿀 수 있다
 
+import { shortMainConfig } from './main-config.js';
 import assert from 'node:assert/strict';
 import { readFile, mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
@@ -29,23 +30,11 @@ const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 1500, cou
   .replace("'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 15000 }", "'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 800 }")
   .replace("'formula-tower': { bidMs: 300000, underMs: 120000, demoMs: 120000, showMs: 12000 }", "'formula-tower': { bidMs: 300000, underMs: 120000, demoMs: 120000, showMs: 600, goal: 3, maxProblems: 8 }")
   .replace("'double-sided-poker': { betMs: 60000, showMs: 8000 }", "'double-sided-poker': { betMs: 60000, showMs: 700, maxHands: 30 }")   // 양면포커는 판 결과 8초를 0.7초로, 60판을 30판으로
-  .replace("'two-thirds': { rounds: 8, pickMs: 100000, showMs: 20000, countMs: 3000, minPickMs: 0 }", "'two-thirds': { rounds: 3, pickMs: 100000, showMs: 1500, countMs: 700, minPickMs: 0 }")
-  .replace("'lone-number': { rounds: 10, pickMs: 85000, showMs: 20000, countMs: 3000, minPickMs: 0, playMs: 45000, playShowMs: 15000, spread: 5 }", "'lone-number': { rounds: 3, pickMs: 85000, showMs: 1500, countMs: 700, minPickMs: 0, playMs: 45000, playShowMs: 1500, spread: 5 }")
-  .replace("'trust-pairs': { rounds: 12, pickMs: 90000, showMs: 20000, countMs: 3000, minPickMs: 0, rest: 2 }", "'trust-pairs': { rounds: 3, pickMs: 90000, showMs: 1500, countMs: 700, minPickMs: 0, rest: 2 }")
-  .replace("'price-market': { pickMs: 100000, showMs: 20000, countMs: 3000 }", "'price-market': { pickMs: 15000, showMs: 1000, countMs: 400 }")
-  .replace("'doubt-bet': {}", "'doubt-bet': { declareMs: 7000, betMs: 8000, showMs: 1200, countMs: 400 }")
-  .replace("'bluff-relay': {}", "'bluff-relay': { laps: 1, sendMs: 7000, judgeMs: 6000, relayMs: 5000, finalMs: 5000, showMs: 1000 }")
-  .replace("'split-steal': { talkMs2: 60000, talkMs3: 90000, pickMs: 20000, gapMs: 3000, openMs: 3000,", "'split-steal': { talkMs2: 20000, talkMs3: 20000, pickMs: 20000, gapMs: 700, openMs: 700,");   // 협력과 배신도 12판을 3판으로   // 혼자 숫자도 10판을 3판으로   // 평균의 3분의 2는 8판을 3판으로, 공개를 보여 주는 20초를 1.5초로
+  .replace("'split-steal': { talkMs2: 60000, talkMs3: 90000, pickMs: 20000, gapMs: 3000, openMs: 3000,", "'split-steal': { talkMs2: 20000, talkMs3: 20000, pickMs: 20000, gapMs: 700, openMs: 700,");
 assert.ok(config.includes('showMs: 800, maxHands: 8 }'), '힛스테이 설정을 줄이지 못했습니다');
-assert.ok(config.includes("'two-thirds': { rounds: 3,"), '평균의 3분의 2 설정을 줄이지 못했습니다');
-assert.ok(config.includes("'lone-number': { rounds: 3,"), '혼자 숫자 설정을 줄이지 못했습니다');
-assert.ok(config.includes("'trust-pairs': { rounds: 3,"), '협력과 배신 설정을 줄이지 못했습니다');
 assert.ok(config.includes("'split-steal': { talkMs2: 20000,"), '나눌까 가질까 설정을 줄이지 못했습니다');   // 부활전: 이야기 1분·1분 30초를 20초로, 시작 전·공개 전 3초를 0.7초로
 assert.ok(config.includes('gapMs: 1500, countMs: 700') && config.includes('gapMs: 900') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes('doubtMs: 1500, maxTurns: 8 }') && config.includes('placeMs: 90000, showMs: 800 }') && config.includes('showMs: 500, betweenMs: 800 }') && config.includes('showMs: 700 }') && config.includes('turnMs: 90000, showMs: 900 }') && config.includes('showMs: 600, maxHands: 12 }') && config.includes('showMs: 600, goal: 3, maxProblems: 8 }') && config.includes("'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 800 }") && config.includes("'double-sided-poker': { betMs: 60000, showMs: 700, maxHands: 30 }"), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
-for (const part of ["'price-market': { pickMs: 15000,", "'doubt-bet': { declareMs: 7000,", "'bluff-relay': { laps: 1,"]) {
-  assert.ok(config.includes(part), '새 메인 시험 설정을 확인하세요 ' + part);
-}
-const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
+const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': shortMainConfig(config, 1500) } });
 const base = `http://127.0.0.1:${relay.port}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
 const errors = [];
@@ -114,9 +103,11 @@ async function playGame(title, pick, capSec) {
   for (const name of pick) await host.click(`.roster .pick:has(.who:text-is("${name}"))`);
   // 첫 명단 확인 뒤 연습 상대가 곧바로 과반 준비하면 두 화면 조회 사이에 안내가 끝날 수 있다.
   // 안내를 열 때 올라가는 번호와 자동 시작을 함께 확인한다. 첫 게임에는 시작 버튼을 누르지 않는다.
-  const before = autoSeen ? null : await host.evaluate(() => window.__engine.s.rulesSeq);
+  // 최저가 시장에서도 '지금 시작'을 누르지 않고 2초 상의 뒤 시작을 기다린다.
+  const waitForAuto = !autoSeen || title === '최저가 시장';
+  const before = waitForAuto ? await host.evaluate(() => window.__engine.s.rulesSeq) : null;
   await hostClick('규칙 안내로');
-  if (!autoSeen) {
+  if (waitForAuto) {
     await host.waitForFunction((seq) => {
       const s = window.__engine.s;
       return s.rulesSeq > seq && s.phase === 'play';

@@ -18,7 +18,7 @@ export const meta = {
   drop: true,                 // 공용 화면의 "참가자 빼기"만 받는다
   summary: '열 판 동안 남과 겹치지 않는 숫자를 내서 점수를 가장 많이 모으세요.',
   rules: [
-    '판마다 1부터 시작 인원수까지 하나를 몰래 고르세요. 나 혼자 낸 숫자는 작을수록 점수가 큽니다.',
+    '1부터 처음 참가한 사람 수까지 하나를 몰래 고르세요. 매번 같은 숫자도 돼요. 나 혼자 낸 숫자는 작을수록 점수가 커요.',
     '남과 겹치거나 안 내면 0점입니다. 한 번 확정하면 바꿀 수 없습니다.',
   ],
   detail: [
@@ -311,6 +311,8 @@ export function publicView(st) {
       done: (st.phase === 'pick' || st.phase === 'playoff') && id in st.picks,
     })),
     last: last && revealOf(st, last),
+    // 이미 모두에게 공개한 판의 익명 숫자별 인원만. 진행 중인 판과 사람별 기록은 넣지 않는다.
+    ...(!over && st.hist.length ? { pastCounts: st.hist.map(h => countsOf(h.xs, st.N)) } : {}),
     scores: revealScores ? st.pids.map((id) => [st.score[id], st.solo[id]]) : null,   // [총점, 혼자 횟수], players 순서
     po,
     end: st.end,

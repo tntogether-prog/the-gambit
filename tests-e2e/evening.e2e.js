@@ -3,6 +3,7 @@
 //   npm install            (playwright-core 설치)
 //   node tests-e2e/evening.e2e.js          PHONES=17 SHOTS=폴더 CHROME=크롬경로 HOST_VP=1366x768 로 바꿀 수 있다
 
+import { shortMainConfig } from './main-config.js';
 import assert from 'node:assert/strict';
 import { readFile, mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
@@ -41,24 +42,12 @@ const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 6000, cou
   .replace("'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 15000 }", "'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 800 }")
   .replace("'formula-tower': { bidMs: 300000, underMs: 120000, demoMs: 120000, showMs: 12000 }", "'formula-tower': { bidMs: 300000, underMs: 120000, demoMs: 120000, showMs: 700, goal: 3, maxProblems: 6 }")
   .replace("'double-sided-poker': { betMs: 60000, showMs: 8000 }", "'double-sided-poker': { betMs: 60000, showMs: 700, maxHands: 12 }")   // 양면포커도 판 결과 8초를 0.7초로, 60판을 12판으로
-  .replace("'two-thirds': { rounds: 8, pickMs: 100000, showMs: 20000, countMs: 3000, minPickMs: 0 }", "'two-thirds': { rounds: 3, pickMs: 100000, showMs: 2500, countMs: 700, minPickMs: 0 }")
-  .replace("'lone-number': { rounds: 10, pickMs: 85000, showMs: 20000, countMs: 3000, minPickMs: 0, playMs: 45000, playShowMs: 15000, spread: 5 }", "'lone-number': { rounds: 3, pickMs: 85000, showMs: 2500, countMs: 700, minPickMs: 0, playMs: 45000, playShowMs: 2500, spread: 5 }")
-  .replace("'price-market': { pickMs: 100000, showMs: 20000, countMs: 3000 }", "'price-market': { pickMs: 15000, showMs: 1000, countMs: 400 }")
-  .replace("'doubt-bet': {}", "'doubt-bet': { declareMs: 7000, betMs: 8000, showMs: 1200, countMs: 400 }")
-  .replace("'bluff-relay': {}", "'bluff-relay': { laps: 1, sendMs: 7000, judgeMs: 6000, relayMs: 5000, finalMs: 5000, showMs: 1000 }")
-  .replace("'trust-pairs': { rounds: 12, pickMs: 90000, showMs: 20000, countMs: 3000, minPickMs: 0, rest: 2 }", "'trust-pairs': { rounds: 3, pickMs: 90000, showMs: 2500, countMs: 700, minPickMs: 0, rest: 2 }")
   .replace("'split-steal': { talkMs2: 60000, talkMs3: 90000, pickMs: 20000, gapMs: 3000, openMs: 3000,", "'split-steal': { talkMs2: 20000, talkMs3: 20000, pickMs: 20000, gapMs: 700, openMs: 700,")
   .replace("firstShare: 3, trio: 'first' }", "firstShare: 3, trio: 'mine' }");   // 3명판을 기본이 아닌 안('mine')으로: 규칙 안내·자세한 규칙이 설정을 따르는지 본다(ChatGPT G-1214-142945 A)   // 협력과 배신도 12판을 3판으로, 공개를 2.5초로   // 혼자 숫자도 10판을 3판으로, 공개·다시 고르기 결과를 2.5초로   // 평균의 3분의 2는 8판을 3판으로, 공개를 보여 주는 20초를 2.5초로
 assert.ok(config.includes('showMs: 800, maxHands: 5 }'), '힛스테이 설정을 줄이지 못했습니다');
-assert.ok(config.includes("'two-thirds': { rounds: 3,"), '평균의 3분의 2 설정을 줄이지 못했습니다');
-assert.ok(config.includes("'lone-number': { rounds: 3,"), '혼자 숫자 설정을 줄이지 못했습니다');
-assert.ok(config.includes("'trust-pairs': { rounds: 3,"), '협력과 배신 설정을 줄이지 못했습니다');
 assert.ok(config.includes("'split-steal': { talkMs2: 20000,") && config.includes("trio: 'mine' }"), '나눌까 가질까 설정을 줄이지 못했습니다');   // 부활전: 이야기 1분·1분 30초를 20초로, 시작 전·공개 전 3초를 0.7초로
 assert.ok(config.includes('connectionWaitMs: 8000,') && config.includes('gapMs: 6000, countMs: 700') && config.includes('awayMs: 2500,') && config.includes('gapMs: 900 }') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes('doubtMs: 1500, maxTurns: 8 }') && config.includes("'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 800 }") && config.includes('placeMs: 90000, showMs: 800 }') && config.includes('showMs: 500, betweenMs: 800 }') && config.includes('showMs: 700, maxHands: 12 }') && config.includes('turnMs: 90000, showMs: 900 }') && config.includes('showMs: 700, maxHands: 8 }') && config.includes('showMs: 700, goal: 3, maxProblems: 6 }') && config.includes("'double-sided-poker': { betMs: 60000, showMs: 700, maxHands: 12 }"), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
-for (const part of ["'price-market': { pickMs: 15000,", "'doubt-bet': { declareMs: 7000,", "'bluff-relay': { laps: 1,"]) {
-  assert.ok(config.includes(part), '새 메인 시험 설정을 확인하세요 ' + part);
-}
-const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
+const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': shortMainConfig(config, 2500) } });
 const base = `http://127.0.0.1:${relay.port}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
 const errors = [];
@@ -791,6 +780,17 @@ async function startGame(title, players) {
     await p0.click('.sheet button:has-text("닫고 게임으로")');
     await p0.waitForSelector('.sheet', { state: 'detached' });
     log('  폰 게임 중: 위쪽에 게임 이름, "게임 설명"으로 규칙 열고 닫기, "자세한 규칙 보기"로 전체 규칙 펼치고 접기');
+  } else if (title === '평균의 3분의 2') {
+    // 상의 마감과 과반 준비를 모두 거쳐 자동으로 시작해야 한다.
+    await host.waitForFunction(() => window.__engine.s.rules?.read);
+    const talk = await host.evaluate(() => window.__engine.s.rules);
+    assert.equal(talk.talkMs, 2000);
+    assert.ok(talk.talkStarted);
+    await Promise.all(players.slice(0, Math.floor(players.length / 2) + 1)
+      .map(p => p.page.click('button:has-text("설명 확인, 준비됐어요")')));
+    await host.waitForFunction(() => window.__engine.s.phase === 'play');
+    assert.ok(!talk.talkUntil || await host.evaluate(() => window.__engine.conn.serverNow()) >= talk.talkUntil);
+    log('  평균의 3분의 2: 상의 2초와 과반 준비 뒤 자동 시작');
   } else {
     await hostClick('지금 시작');
     await host.waitForFunction(() => window.__engine.s.phase === 'play');
@@ -1881,7 +1881,12 @@ if (N >= 8) {
       if (keys) { assert.equal(keys, 'away,done,id,name,quit,seat', '내는 중 공용 화면 정보의 사람 칸'); seenTp.hidden++; }
     }
     if (st.phase === 'show') {                                              // 공개: 협력 수 + 배신 수 = 낸 사람 수
-      const sum = await host.$$eval('.tp-reveal .tp-big b.tp-c, .tp-reveal .tp-big b.tp-d', (bs) => bs.reduce((a, b) => a + Number(b.textContent), 0)).catch(() => -1);
+      const counts = await host.$$eval('.tp-reveal .tp-big b.tp-c, .tp-reveal .tp-big b.tp-d',
+        bs => bs.map(b => b.textContent.trim().replace(/명$/, '')));
+      if (counts.length === 0) return;   // 조회 사이에 공개가 끝났다
+      assert.equal(counts.length, 2);
+      assert.ok(counts.every(s => /^\d+$/.test(s)), '협력·배신 인원 표기를 확인하세요');
+      const sum = Number(counts[0]) + Number(counts[1]);
       if (sum > 0) { assert.equal(sum, st.cd, '협력·배신 수의 합이 낸 사람 수와 같아야 한다'); seenTp.sums++; }
     }
     if (!seenTp.reload && st.phase === 'pick' && st.picked.length) {         // 낸 폰을 새로고침: 낸 선택이 다시 보이고 고르는 버튼은 없다
