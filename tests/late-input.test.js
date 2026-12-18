@@ -195,10 +195,10 @@ test('붙잡아 둔 우승(G-1218-013400 B·C): 새 게임을 하면 풀리고, 
 
 // ----- ChatGPT 재검수 G-1218-102409(12.18-2를 본 검수)로 고친 것(12.18-4) -----
 import { pack, unpack } from '../core/room.js';
-import { cardOf, computeScorecard } from '../core/scorecard.js';
+import { finalCardOf, computeScorecard, cardKey } from '../core/scorecard.js';
 
-/** 공용 화면(ui/host-app.js scorecardScreen)이 그리는 것과 같은 재료: 엔진의 cardAlive()로 만든 스코어카드 */
-const hostCard = (w) => computeScorecard(cardOf(w.s.eve, w.s.roster, w.engine.cardAlive()));
+/** 공용 화면(ui/host-app.js scorecardScreen)이 그리는 것과 같은 재료: 엔진 buildPublic과 같은 finalCardOf로 만든 스코어카드(12.18-6) */
+const hostCard = (w) => computeScorecard(finalCardOf(w.s.eve, w.s.roster, w.engine.aliveIds()));
 
 test('우승 뒤 새 사람(G-1218-102409 첫째): 공용 화면도 폰·관리자와 같은 우승자로 그린다', async () => {
   const w = await open(161, 5);
@@ -357,4 +357,62 @@ test('안내 번호가 없던 판의 방(G-1218-102409 셋째): 다시 열면 �
   await w.idle(10000);
   assert.equal(w.s.phase, 'rules', '늦게 닿은 지난 준비는 세지 않는다');
   assert.deepEqual(w.pub.rules.ok, ['U01']);
+});
+
+// ----- ChatGPT 재검수 G-1218-110745(12.18-4를 본 검수)로 고친 것(12.18-6) -----
+
+test('우승 뒤 손 탈락한 새 사람(G-1218-110745 1): 게임을 한 번도 안 한 사람이 준우승이 되지 않고, 세 화면이 같은 스코어카드를 쓴다, 되살려도 그대로', async () => {
+  const w = await open(166, 4);
+  must(w.cmd('eve.start'));
+  for (const uid of ['U03', 'U04']) must(w.cmd('eve.out', { uid }));
+  pick(w, 'black-white', ['U01', 'U02']);
+  await playOut(w, 'black-white', ['U01', 'U02']);
+  const champ = w.s.eve.won.uid;
+  const loser = ['U01', 'U02'].find((id) => id !== champ);
+  const before = hostCard(w);
+  assert.deepEqual(before.people.filter((p) => p.place === 2).map((p) => p.id), [loser], '고치기 전 확인: 결승에서 진 사람이 2위');
+  const key = cardKey(w.pub.eve.card);
+  await w.addPhone('늦은친구');
+  await w.idle(3000);
+  must(w.cmd('eve.out', { uid: 'U05' }));            // 대기실에서 관전하러 온 사람을 손으로 탈락(12.18-4에서는 이 사람이 준우승이 됐다)
+  await w.idle(1000);
+  assert.ok(w.s.eve.out.U05, '대기실 명단의 탈락 표시는 그대로 남는다');
+  assert.equal(w.engine.finished(), true);
+  const after = hostCard(w);
+  assert.deepEqual(after.people.filter((p) => p.place === 2).map((p) => p.id), [loser], '진 사람이 그대로 2위');
+  assert.equal(after.people.find((p) => p.id === 'U05'), undefined, '새 사람은 스코어카드에 없다');
+  assert.equal(JSON.stringify(after.awards), JSON.stringify(before.awards), '특별상도 그대로');
+  assert.equal(cardKey(w.pub.eve.card), key, '폰에 간 재료도 그대로(이미 닫은 스코어카드가 다시 뜨지 않음)');
+  assert.deepEqual(w.pub.eve.card, w.phone('U01').session.pub.eve.card);
+  assert.deepEqual(resultOf(w.raw(`rooms/${w.code}/host/snap`)).card, w.pub.eve.card, '관리자 결과 보기도 같다');
+  // 잘못 눌러 늦은친구를 다시 되살려도 우승 뒤의 대기실 조작이라 우승과 스코어카드는 그대로
+  must(w.cmd('eve.in', { uid: 'U05' }));
+  await w.idle(1000);
+  assert.equal(w.engine.finished(), true);
+  assert.equal(cardKey(w.pub.eve.card), key);
+  assert.equal(JSON.stringify(hostCard(w).people), JSON.stringify(before.people));
+  // 진 사람(우승 전에 탈락한 사람)을 되살리면 붙잡은 우승이 풀리고 지금 기록으로 다시 센다(전과 같음, 48-거)
+  must(w.cmd('eve.in', { uid: loser }));
+  await w.idle(1000);
+  assert.equal(w.engine.finished(), false);
+  assert.deepEqual(w.log, [], '엔진 오류 기록');
+});
+
+test('게임 수와 기록 줄(G-1218-110745 2): 결과 모양이 잘못돼 기록을 못 남기면 게임 수도 그대로', async () => {
+  const w = await open(167, 4);
+  must(w.cmd('eve.start'));
+  for (const uid of ['U03', 'U04']) must(w.cmd('eve.out', { uid }));
+  pick(w, 'black-white', ['U01', 'U02']);
+  await playOut(w, 'black-white', ['U01', 'U02']);
+  const games = w.s.eve.games;
+  const lines = w.s.eve.log.length;
+  // recordResult만 따로 불러 본다: 순위표의 ids가 목록이 아닌 잘못된 결과로 줄을 만들다 예외가 나는 경우(실제 게임에서 본 적은 없음)
+  const keep = { result: w.s.result, game: w.s.game };
+  w.s.game = { players: ['U01', 'U02'] };
+  w.s.result = { gameId: 'black-white', name: '흑과 백', at: w.sim.now, res: { rankings: [{ rank: 1, ids: 7 }] } };
+  assert.throws(() => w.engine.recordResult(w.sim.now), TypeError);
+  Object.assign(w.s, keep);
+  assert.equal(w.s.eve.games, games, '게임 수가 늘지 않는다');
+  assert.equal(w.s.eve.log.length, lines);
+  assert.equal(w.engine.finished(), true, '붙잡은 우승이 풀리지 않는다');
 });

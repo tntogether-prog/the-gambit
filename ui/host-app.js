@@ -12,7 +12,7 @@ import { RUN_PREFIX, parseRun, resumeFrom, nextRun, mayForget } from '../core/ho
 import { VIEWS } from './views.js';
 import { qrSvg } from './qr.js';
 import { noticeQueue } from './notice-queue.js';
-import { cardOf, computeScorecard, cardKey } from '../core/scorecard.js';
+import { finalCardOf, computeScorecard, cardKey } from '../core/scorecard.js';
 import { scorecardHtml } from './scorecard-view.js';
 import { planHtml } from './plan-view.js';
 import { planSaveState, PLAN_SAVE_TEXT } from './plan-save.js';
@@ -396,9 +396,11 @@ function scorecardScreen(pub) {
   // 계산은 기록이 바뀔 때만 다시 한다(화면은 시계 때문에 자주 다시 그린다).
   // 살아 있는 사람은 폰·관리자 화면과 같은 것을 쓴다: 붙잡아 둔 우승자가 있으면 그 한 사람(engine.cardAlive). 지금 명단으로 다시 세면
   // 우승 뒤 새 사람이 들어왔을 때 공용 화면만 "아직 진행 중 · 생존 2명"이 되었다(ChatGPT 검수 G-1218-102409 첫째)
+  // 재료는 폰에 보내는 것(엔진 buildPublic)과 같은 finalCardOf로 만든다: 붙잡아 둔 우승이 맞으면 우승이 정해진 때의 기록으로 고정해서,
+  // 우승 뒤 대기실에서 손으로 탈락시킨 새 사람이 준우승이 되지 않게 한다(ChatGPT 재검수 G-1218-110745 1)
   const alive = engine.cardAlive();
   const key = `${eve.at}|${eve.log.length}|${alive.join(',')}`;
-  if (scMemo.key !== key) { const card = cardOf(eve, engine.s.roster, alive); scMemo = { key, card, sc: computeScorecard(card) }; }
+  if (scMemo.key !== key) { const card = finalCardOf(eve, engine.s.roster, engine.aliveIds()); scMemo = { key, card, sc: computeScorecard(card) }; }
   // 오늘 게임 짜기를 열어 둔 채 스코어카드가 저절로 뜨면(우승자가 정해짐) 닫을 때 짜던 화면으로 돌아간다(GPT 검수 G-1214-140429)
   return scorecardHtml(scMemo.sc, scMemo.card, { page: ui.card, close: ui.plan ? '오늘 게임 짜기로' : '대기실로' });
 }
