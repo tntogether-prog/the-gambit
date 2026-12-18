@@ -37,7 +37,7 @@
 // 데스매치 빨강)과 글자로 나눈다(두 행으로 나누면 1366×768 화면에서 칸 글자가 잘렸다).
 
 import { esc } from './dom.js';
-import { canAdjust, canToggleKind, canSetRounds, canSetRevive, canSetPlayers, reviveSpots, KINDS, FINALS, REVIVE_MIN, REVIVE_MAX, MIN_PLAYERS, MAX_PLAYERS, DROP_WARN } from '../core/day-plan.js';
+import { canAdjust, canToggleKind, canSetRounds, canSetRevive, canSetPlayers, reviveSpotsFor, KINDS, FINALS, REVIVE_MIN, REVIVE_MAX, MIN_PLAYERS, MAX_PLAYERS, DROP_WARN } from '../core/day-plan.js';
 
 /** 초 → "약 2시간 5분" */
 export function spanText(sec) {
@@ -100,8 +100,10 @@ export function planHtml(plan, { msg = '', note = '', actions = true, saving = '
   const roundsCtl = `<div class="pl-ctl"><span class="pl-lbl">총 라운드</span>${btn('plan-rounds', { d: -1 }, '−', canSetRounds(plan, R - 1), '라운드 줄이기')}<b class="pl-val">${R}</b>${btn('plan-rounds', { d: 1 }, '+', canSetRounds(plan, R + 1), '라운드 늘리기')}</div>`;
   // 부활전 자리: YS "전체 게임에서 중간쯤 혹은 중간 이후에 한 번, 안 할 수도 있고" → reviveSpots(가운데 라운드 뒤 ~ 마지막 라운드 앞).
   // 계산(check·setRounds)과 같은 범위를 쓴다(GPT 검수 2번).
+  // 자리 버튼은 넣은 뒤 실제로 쓰일 라운드 수의 자리로 보여 준다(ChatGPT 2차 검수 G-1218-095810 2). 추천을 따르는 중에 부활전을
+  // 처음 넣으면 라운드 수가 늘 수 있어서(17명 7 → 8), 지금 7라운드의 "3·4 사이"를 보여 주면 누른 자리와 들어간 자리가 달랐다.
   const count = revive ? revive.count : REVIVE_MIN;
-  const sp = reviveSpots(R);
+  const sp = reviveSpotsFor(plan, count);
   const spots = [`<button class="btn pl-spot ${revive ? '' : 'on'}" data-act="plan-revive" data-after="0" aria-pressed="${!revive}" ${revive && !canSetRevive(plan, null) ? 'disabled' : ''}>없음</button>`];
   if (sp) {
     for (let a = sp[0]; a <= sp[1]; a++) {

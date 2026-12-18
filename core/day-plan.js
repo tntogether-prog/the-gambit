@@ -464,30 +464,32 @@ export function canSetRounds(plan, R) {
  *    적어지면(예: 5명 4라운드에서 부활전을 빼면 많아야 3라운드) 되는 데까지 줄이고 알린다.
  * 어느 쪽이든 "직접 정했는가"는 바꾸지 않는다(부활전을 바꾼 것은 라운드 수를 고른 것이 아니므로).
  * 그래도 안 되면 바꾸지 않고 까닭을 돌려준다.
+ *
+ * ChatGPT 2차 검수(G-1218-095810)로 더한 것:
+ *  - 지금과 같은 설정(같은 자리·같은 인원, 또는 "없음"에서 "없음")을 다시 누르면 아무것도 바꾸지 않는다(지적 1).
+ *    전에는 다시 나누어, 직접 맞춘 입장 인원(2라운드 14→13명)이 알림 없이 14명으로 돌아갔다.
+ *  - 라운드 수를 다시 맞추는 것은 부활 인원이 바뀔 때만이다(넣기·빼기·인원 ±). 자리만 옮기면 라운드 수는 그대로다.
+ *  - 고른 자리는 "실제로 쓰일 라운드 수"의 범위로 검사한다(지적 2). 부활전이 없을 때 화면의 자리 버튼은 reviveSpotsFor가
+ *    넣은 뒤의 라운드 수(추천을 따르는 중이면 새 추천 수)로 보여 주므로, 누른 자리가 그대로 들어간다.
+ *    전에는 지금 라운드 수(17명 7)의 자리를 보여 주고 8라운드로 바꾸며 옮겨, "3·4"와 "4·5"가 모두 "4·5"가 되었다.
+ *    그래도 다른 길에서 온 자리가 라운드 수가 바뀐 뒤 범위 밖이면 전처럼 가장 가까운 자리로 옮기고 알린다.
  */
 export function setRevive(plan, revive) {
   const cur = check(plan);
   if (!cur.ok) return cur;
-  const bad = reviveError(revive, cur.R);                                       // 고른 자리는 지금 화면(지금 라운드 수)의 범위여야 한다
+  const bad = reviveError(revive);                                              // 모양과 인원만(자리 범위는 아래에서 쓰일 라운드 수로)
   if (bad) return keep(plan, bad);
-  const most = (cur.n - 2) + (revive ? revive.count : 0);
-  // 해 볼 라운드 수와 그때 알릴 말. 추천을 따르는 중이면 새 추천 수 → 지금 수, 직접 정했으면 지금 수만. 모두 "많아야 most"로 자른다.
-  const who = revive ? `부활 ${revive.count}명이면` : '패자부활전이 없으면';
-  const tries = [];
-  if (!cur.fixedR) {
-    const rec = Math.min(recommendedRounds(cur.n, revive), most);
-    if (rec !== cur.R) tries.push({ R: rec, why: `${who} 추천 라운드가 ${rec}개라 ${rec}라운드로 맞췄습니다.` });
-  }
-  tries.push(cur.R > most ? { R: most, why: `${who} 라운드는 많아야 ${most}개라 ${most}라운드로 줄였습니다.` } : { R: cur.R, why: '' });
+  if (sameRevive(cur.revive, revive)) return cur;                               // 같은 것을 다시 누름: 그대로(지적 1)
   let fail = '';
-  for (const { R, why } of tries) {
+  for (const { R, why } of reviveTries(cur, revive)) {
     const notes = why ? [why] : [];
-    // 라운드 수가 바뀌어 부활전 자리가 범위를 벗어나면 가장 가까운 자리로 옮긴다(setRounds·setPlayers와 같게)
     let rv = revive;
-    if (rv && R !== cur.R) {
+    if (rv) {
       const sp = reviveSpots(R);
       if (!sp) { fail = '라운드가 1개가 되어 패자부활전을 넣을 자리가 없습니다.'; continue; }
       if (rv.after < sp[0] || rv.after > sp[1]) {
+        // 지금 라운드 수 그대로인데 범위 밖이면 잘못 고른 것. 라운드 수가 바뀌어 밖이 되었으면 가장 가까운 자리로(setRounds·setPlayers와 같게)
+        if (R === cur.R) { fail = reviveError(rv, R); continue; }
         const a = Math.min(sp[1], Math.max(sp[0], rv.after));
         rv = { ...rv, after: a };
         notes.push(`패자부활전은 ${a}·${a + 1} 사이로 옮겼습니다.`);
@@ -498,6 +500,48 @@ export function setRevive(plan, revive) {
     return notes.length ? { ...next, notice: notes.join(' ') } : next;
   }
   return keep(plan, fail);
+}
+
+/** 두 부활전 설정이 같은가(둘 다 없음, 또는 같은 자리·같은 인원) */
+function sameRevive(a, b) {
+  if (!a || !b) return !a && !b;
+  return a.after === b.after && a.count === b.count;
+}
+
+/**
+ * setRevive가 해 볼 라운드 수와 그때 알릴 말(차례대로). 추천을 따르는 중(fixedR 거짓)이고 부활 인원이 바뀌면(넣기·빼기·±)
+ * 새 부활 인원의 추천 수 → 지금 수, 그 밖에는 지금 수만. 모두 "많아야 most"(떨어질 수 있는 사람 수)로 자른다.
+ * reviveSpotsFor(화면의 자리 버튼)도 같은 차례를 써서 버튼과 실제 결과가 어긋나지 않게 한다.
+ */
+function reviveTries(cur, revive) {
+  const countOf = (r) => (r ? r.count : 0);
+  const most = (cur.n - 2) + countOf(revive);
+  const who = revive ? `부활 ${revive.count}명이면` : '패자부활전이 없으면';
+  const tries = [];
+  if (!cur.fixedR && countOf(cur.revive) !== countOf(revive)) {
+    const rec = Math.min(recommendedRounds(cur.n, revive), most);
+    if (rec !== cur.R) tries.push({ R: rec, why: `${who} 추천 라운드가 ${rec}개라 ${rec}라운드로 맞췄습니다.` });
+  }
+  tries.push(cur.R > most ? { R: most, why: `${who} 라운드는 많아야 ${most}개라 ${most}라운드로 줄였습니다.` } : { R: cur.R, why: '' });
+  return tries;
+}
+
+/**
+ * 화면의 부활전 자리 버튼에 보여 줄 범위 [첫 자리, 끝 자리](없으면 null). 부활전이 이미 있으면 지금 라운드 수의 자리
+ * (자리만 옮기면 라운드 수가 그대로이므로). 없으면 count명 부활을 넣은 뒤 실제로 쓰일 라운드 수의 자리: 추천을 따르는 중이면
+ * 보통 새 추천 수(17명 7라운드 → 8라운드라 "4·5 사이"부터 "7·8 사이"까지). 그 수의 어느 자리로도 틀이 안 되면 다음 차례(지금 수).
+ * (ChatGPT 2차 검수 G-1218-095810 2: 누른 자리가 그대로 들어가게)
+ */
+export function reviveSpotsFor(plan, count) {
+  const cur = check(plan);
+  if (!cur.ok) return null;
+  if (cur.revive) return reviveSpots(cur.R);
+  for (const { R } of reviveTries(cur, { after: 1, count })) {                 // after는 차례를 정하는 데 쓰지 않는다(인원만 봄)
+    const sp = reviveSpots(R);
+    if (!sp) continue;
+    for (let a = sp[0]; a <= sp[1]; a++) if (defaultPlan(cur.n, R, { after: a, count }, cur.picked, cur.final, cur.fixedR).ok) return sp;
+  }
+  return reviveSpots(cur.R);
 }
 
 /** 이 부활전 설정으로 바꿀 수 있는가 */

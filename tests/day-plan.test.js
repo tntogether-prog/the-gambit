@@ -4,7 +4,7 @@
 // 감옥동과 데스매치를 섞어 쓴다(기본 번갈아, 라운드마다 바꿀 수 있음).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultPlan, drops, check, adjustEntry, canAdjust, setRounds, canSetRounds, setRevive, canSetRevive, setKind, canToggleKind, roundRange, reviveSpots, bestDrops, shapeError, split, roundOk, recommendedRounds, setPlayers, canSetPlayers, setFinal, timeOf, PRISON_MIN, PRISON_MAX, REVIVE_MAX } from '../core/day-plan.js';
+import { defaultPlan, drops, check, adjustEntry, canAdjust, setRounds, canSetRounds, setRevive, canSetRevive, reviveSpotsFor, setKind, canToggleKind, roundRange, reviveSpots, bestDrops, shapeError, split, roundOk, recommendedRounds, setPlayers, canSetPlayers, setFinal, timeOf, PRISON_MIN, PRISON_MAX, REVIVE_MAX } from '../core/day-plan.js';
 
 // 아래 시험 여럿은 "17명 8라운드(17 → 15 → 13 → 11 → 9 → 7 → 5 → 3)" 틀을 바탕으로 짠 것이다. 12-14 18:11 YS 말씀으로 17명의
 // 추천 라운드 수가 7로 바뀌었으므로(recommendedRounds), 그 시험들은 8라운드 틀을 직접 만들어 쓴다(fixedR은 거짓 그대로).
@@ -594,7 +594,70 @@ test('오늘 게임 틀(GPT 검수 G-1214-191727 1번): 추천 라운드 수에�
       // 한 자리 앞(되면)이나 2명 부활이면 2명까지
       const alt = [a > sp[0] ? defaultPlan(n, R, { after: a - 1, count: c }) : null, defaultPlan(n, recommendedRounds(n, { count: 2 }), { after: Math.min(a, R - 1), count: 2 })].filter((q) => q && q.ok);
       if (!firstRound) assert.ok(alt.some((q) => { const k2 = drops(q); return q.entries.every((x, j) => x > 10 || k2[j] <= 2); }), `${n}명 대안`);
+      // 5·6명 첫 판 뒤 2명 부활은 한 자리 앞이 없다. 한 자리 뒤로 옮기면 2명씩이다(ChatGPT 2차 검수 G-1218-095810 3: 5명 2·1·2, 6명 2·2·2)
+      if (firstRound) {
+        const later = defaultPlan(n, R, { after: a + 1, count: c });
+        assert.equal(later.ok, true);
+        assert.deepEqual(drops(later).filter((k) => k > 0), n === 5 ? [2, 1, 2] : [2, 2, 2], `${n}명 한 자리 뒤`);
+      }
     }
   }
   assert.equal(over.length, 17);
+});
+
+test('오늘 게임 틀(ChatGPT 2차 검수 G-1218-095810 1): 지금과 같은 부활전 설정을 다시 누르면 손으로 맞춘 인원이 그대로', () => {
+  const base = defaultPlan(17);                                                   // 17명 7라운드, 추천을 따름
+  const mine = adjustEntry(base, 2, -1);                                          // 2라운드 14 → 13명
+  assert.equal(mine.entries[1], 13);
+  // 부활전 "없음"을 다시 누름: 예전에는 14명으로 돌아갔다(알림 없이)
+  const again = setRevive(mine, null);
+  assert.deepEqual([again.entries, again.notice, again.blocked], [mine.entries, undefined, undefined]);
+  // 부활전이 있을 때 같은 자리를 다시 누름(8라운드 "4·5 사이"): 예전에는 손댄 15명이 14명으로
+  const rv = setRevive(base, { after: 4, count: 1 });
+  const mine2 = adjustEntry(rv, 3, 1);
+  const again2 = setRevive(mine2, { after: 4, count: 1 });
+  assert.deepEqual([again2.entries, again2.R, again2.notice], [mine2.entries, 8, undefined]);
+  assert.equal(canSetRevive(mine2, { after: 4, count: 1 }), true, '누를 수는 있다(아무것도 안 바뀜)');
+  // 예전 기본 라운드(17명 8라운드)로 저장된 "추천을 따름·부활 없음" 틀에서 "없음"을 다시 눌러도 8라운드 그대로(예전에는 7로 바뀜)
+  const old = defaultPlan(17, 8, null, null, null, false);
+  assert.deepEqual([old.R, old.fixedR], [8, false]);
+  assert.equal(setRevive(old, null).R, 8);
+});
+
+test('오늘 게임 틀(ChatGPT 2차 검수 G-1218-095810 2): 부활전 자리 버튼은 넣은 뒤의 라운드 수로 보여 주고, 누른 자리가 그대로 들어간다', () => {
+  // 17명 7라운드(추천을 따름)에서 부활 1명을 넣으면 8라운드라, 자리 버튼은 8라운드의 "4·5"~"7·8 사이"
+  const base = defaultPlan(17);
+  assert.deepEqual(reviveSpotsFor(base, 1), [4, 7]);
+  const got = [];
+  for (let a = 4; a <= 7; a++) { const q = setRevive(base, { after: a, count: 1 }); got.push([q.R, q.revive.after]); assert.doesNotMatch(q.notice || '', /옮겼습니다/); }
+  assert.deepEqual(got, [[8, 4], [8, 5], [8, 6], [8, 7]], '예전에는 7라운드의 "3·4"와 "4·5"가 모두 8라운드 "4·5"가 되었다');
+  // 라운드 수를 직접 정했으면 지금 라운드 수의 자리(6라운드면 "3·4"~"5·6"), 라운드 수도 그대로
+  const fixed = setRounds(base, 6);
+  assert.equal(fixed.fixedR, true);
+  assert.deepEqual(reviveSpotsFor(fixed, 1), [3, 5]);
+  assert.deepEqual([setRevive(fixed, { after: 3, count: 1 }).R, setRevive(fixed, { after: 3, count: 1 }).revive.after], [6, 3]);
+  // 부활전이 이미 있으면 지금 라운드 수의 자리이고, 자리만 옮기면 라운드 수는 그대로(추천과 다른 수여도)
+  const nine = setRevive(defaultPlan(17, 9, null, null, null, false), { after: 5, count: 1 });
+  assert.equal(nine.R, 8, '부활을 넣을 때는 추천 8로');
+  const odd = defaultPlan(17, 9, { after: 5, count: 1 }, null, null, false);   // 예전에 저장된, 추천(8)과 다른 9라운드·추천을 따름
+  assert.deepEqual(reviveSpotsFor(odd, 1), reviveSpots(9));
+  assert.deepEqual([setRevive(odd, { after: 6, count: 1 }).R, setRevive(odd, { after: 6, count: 1 }).revive.after], [9, 6]);
+  // 5~20명 기본 틀 × 부활 1~3명: 버튼에 보이는 자리 가운데 누를 수 있는 것은 모두 그 자리 그대로 들어가고(옮김 없음),
+  // 누를 수 없는 것은 바꾸지 않는다. 부활전이 있는 틀에서 자리만 옮기면 라운드 수가 그대로
+  let shown = 0;
+  for (let n = 5; n <= 20; n++) for (let c = 1; c <= 3; c++) {
+    const p = defaultPlan(n);
+    const sp = reviveSpotsFor(p, c);
+    if (!sp) continue;
+    for (let a = sp[0]; a <= sp[1]; a++) {
+      shown++;
+      const q = setRevive(p, { after: a, count: c });
+      if (!canSetRevive(p, { after: a, count: c })) { assert.ok(q.blocked, `${n}명 ${c}명 ${a}`); continue; }
+      assert.equal(q.revive.after, a, `${n}명 ${c}명 ${a}뒤`);
+      assert.doesNotMatch(q.notice || '', /옮겼습니다/);
+      const s2 = reviveSpots(q.R);
+      for (let b = s2[0]; b <= s2[1]; b++) { const m = setRevive(q, { after: b, count: c }); if (m.ok && !m.blocked) assert.equal(m.R, q.R); }
+    }
+  }
+  assert.ok(shown > 150, `자리 버튼 ${shown}개`);
 });
