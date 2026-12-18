@@ -4,6 +4,7 @@ export function missingPlayers(game, online) {
   const { id, players, st } = game;
   return players.filter((uid) => {
     if (online[uid] || st.quit?.[uid]) return false;
+    if (id === 'bluff-relay' && st.players.find((p) => p.id === uid)?.quit) return false;
     if (id === 'square-count' && st.passed.includes(st.who[uid])) return false;
     if (id === 'hit-stay' && st.outs.includes(uid)) return false;
     if (id === 'gradation' && !(st.phase === 'between' ? st.next.pair : st.pair).includes(uid)) return false;

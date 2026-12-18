@@ -39,7 +39,7 @@ function callerResult(h) {
   if (h.delta[h.caller] === null) return '선언자가 빠졌습니다 · 이번 판에는 처음 나눈 패를 씁니다';
   const delta = signed(h.delta[h.caller]);
   if (h.claim.auto) return `자동 선언 · 시간 초과 ${delta}점`;
-  return `선언자 ${delta}점 · (오답 ${h.wrong}명 − 정답 ${h.right}명) × 2 ÷ 판 시작 시 베팅자 ${h.n - 1}명`;
+  return `틀린 ${h.wrong}명, 맞힌 ${h.right}명 → 선언자 ${delta}점`;
 }
 
 function reveal(v) {

@@ -14,7 +14,7 @@ const must = (r) => assert.equal(r.ok, true, r.error);
 const shifts = (w) => w.journal.filter((e) => e.k === 'shift');
 const cut = (w, uid, offline = true) => w.phone(uid).conn.setOffline(offline);
 const mover = (w) => w.s.game.st.pids[w.s.game.st.turn];
-async function room({ rules = false, detectMs = 0, id = 'twelve-janggi', count = 3, cfg = {} } = {}) {
+async function room({ rules = false, detectMs = 0, id = 'twelve-janggi', count = 3, participants = 2, cfg = {} } = {}) {
   const w = new World({ seed: 176, latency: [20, 20], hostLatency: [20, 20], skewMs: 0, detectMs, cfg });
   await w.openRoom();
   for (let n = 1; n <= count; n++) await w.addPhone('참가' + n);
@@ -22,12 +22,32 @@ async function room({ rules = false, detectMs = 0, id = 'twelve-janggi', count =
   must(w.cmd('setup.open'));
   must(w.cmd('setup.game', { id }));
   must(w.cmd('setup.none'));
-  for (const uid of ['U01', 'U02']) must(w.cmd('setup.toggle', { uid }));
+  for (const { uid } of w.phones.slice(0, participants)) must(w.cmd('setup.toggle', { uid }));
   must(await w.readyCommand('setup.rules'));
   if (!rules) must(w.cmd('rules.start'));
   await w.idle(600);
   return w;
 }
+
+test('거짓말 전달 · 뺀 사람이 끊겨도 남은 참가자의 연결 대기 120초를 보존한다', async () => {
+  const w = await room({ id: 'bluff-relay', count: 6, participants: 6 });
+  must(w.cmd('game.drop', { uid: 'U03' }));
+  await w.idle(900);
+  assert.equal(w.s.game.st.players.find((p) => p.id === 'U03').quit, true);
+  cut(w, 'U03');
+  await w.idle(1000);
+  assert.equal(w.pub.wait, null);
+  assert.equal(w.s.paused, null);
+  assert.equal(w.s.game.waited, 0);
+  cut(w, 'U04');
+  await w.idle(500);
+  assert.deepEqual(w.s.paused.missing, ['U04']);
+  assert.equal(w.s.paused.until - w.s.paused.at, 120000);
+  cut(w, 'U04', false);
+  await w.idle(600);
+  assert.equal(w.pub.wait, null);
+  assert.equal(w.s.paused, null);
+});
 
 test('관전자와 같은 uid의 다른 탭은 제외하고 마지막 연결만 감지한다', async () => {
   const w = await room({ count: 17 });
