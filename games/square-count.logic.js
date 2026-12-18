@@ -11,6 +11,9 @@ import { makeQuestion, planFor, KINDS, EASY, HARD } from './square-count.gen.js'
 import { rngOf } from '../core/rng.js';
 import { ceilHalf } from '../core/util.js';
 
+// C-1214-181500. 한 팀이라도 있으면 이 게임 전체에서 예비 답을 쓰지 않는다.
+const offersBackup = (cfg) => !!cfg.gbEnabled && !cfg.units?.some((group) => group.length !== 1);
+
 export const meta = {
   id: 'square-count', name: '네모 세기', kind: 'main', source: '매뉴얼 01',
   minPlayers: 2, maxPlayers: 20, parity: 'any', needsOrder: true,
@@ -23,6 +26,15 @@ export const meta = {
     '한 칸짜리도, 서로 겹치는 네모도, 0이 끼어 있는 네모도 모두 따로 셉니다.',
     '가장 먼저 맞힌 한 사람만 1점이고, 답은 문제마다 한 번만 낼 수 있습니다. 2점이면 통과, 절반이 통과하면 끝납니다.',
   ],
+  rulesFor(n, cfg = {}) {
+    return offersBackup(cfg) ? [...meta.rules, '개인전에서는 다른 숫자 하나를 예비 답으로 함께 낼 수 있습니다. 첫 답이 틀릴 때만 갬빗 2개를 씁니다.'] : meta.rules;
+  },
+  detailFor(n, cfg = {}) {
+    return offersBackup(cfg) ? [...meta.rulesFor(n, cfg),
+      '예비 답은 한 게임에 한 번 쓸 수 있습니다. 첫 답이 틀렸을 때 예비 답을 곧바로 채점하며, 예비 답이 맞든 틀리든 갬빗 2개를 씁니다.',
+      '첫 답이 맞거나 누군가 먼저 맞혀 문제가 닫히면 갬빗과 사용 기회가 그대로 남습니다.',
+    ] : meta.detail;
+  },
 };
 
 // attempts: 한 문제에 답을 낼 수 있는 횟수. 1이면 틀린 사람은 그 문제에 다시 못 내고, 통과하지 않은 사람이 모두 틀리면 문제를 닫는다(사용자 결정 12/05).
@@ -239,30 +251,43 @@ export function applyAction(st, pid, a, ctx) {
   if (isOut(st, unit)) return fail('이 문제에는 이미 답을 냈습니다');
   if ((st.lock[unit] || 0) > ctx.now) return fail(`오답 잠금 중입니다 (${Math.ceil((st.lock[unit] - ctx.now) / 1000)}초 남음)`);
   if (!Number.isInteger(a.n) || a.n < 0 || a.n > 9999) return fail('0 이상의 정수를 입력해 주세요');
+  // 첫 답의 정오를 살피기 전에 두 숫자와 사용 자격을 함께 검사한다.
+  // 잘못된 예비 답을 넣고 접수 여부로 정답을 짐작하거나 다시 시도할 수 없게 한다.
+  const backup = a.backup !== undefined;
+  if (backup) {
+    if (st.units.some((u) => u.members.length !== 1)) return fail('예비 답은 개인전에서만 낼 수 있습니다');
+    if (!Number.isSafeInteger(ctx.gb) || ctx.gb < 2 || st.backupUsed?.[unit]) return fail('예비 답을 쓰려면 갬빗 2개와 사용 기회가 필요합니다');
+    if (!Number.isInteger(a.backup) || a.backup < 0 || a.backup > 9999 || a.backup === a.n) return fail('예비 답은 첫 답과 다른 0 이상의 정수로 입력해 주세요');
+  }
   if ((st.away || {})[pid]) delete st.away[pid];                     // 답을 냈다는 것은 돌아왔다는 뜻이다
 
-  if (a.n !== st.q.answer) {
-    st.tries[pid] = { qi: st.qi, n: a.n, ok: false };
+  const use = backup && a.n !== st.q.answer;
+  const correct = (use ? a.backup : a.n) === st.q.answer;
+  if (use) (st.backupUsed ||= {})[unit] = true;
+  st.tries[pid] = { qi: st.qi, n: a.n, ok: correct, ...(use ? { backup: a.backup } : {}) };
+  const result = (r) => use ? { ...r, gbCost: 2, note: `예비 답 채점 · 갬빗 2개 사용. ${r.note}` } : r;
+  if (!correct) {
     if (!st.cfg.attempts) {                                          // 예전 방식: 잠갔다가 다시 받는다
       st.lock[unit] = ctx.now + st.cfg.lockMs;
-      return wrong(`오답입니다. ${Math.round(st.cfg.lockMs / 1000)}초 뒤에 다시 낼 수 있습니다`);
+      return result(wrong(`오답입니다. ${Math.round(st.cfg.lockMs / 1000)}초 뒤에 다시 낼 수 있습니다`));
     }
     st.used = st.used || {};
     st.used[unit] = (st.used[unit] || 0) + 1;
     if (playing(st).every((u) => isOut(st, u.id))) {                 // 아직 겨루는 사람이 모두 기회를 썼다(그만둔 사람과 자리를 비운 사람은 기다리지 않는다)
       closeQuestion(st, ctx.now, null, null, 'allwrong');
-      return wrong('오답입니다. 모두 틀려서 정답을 공개합니다');
+      return result(wrong('오답입니다. 모두 틀려서 정답을 공개합니다'));
     }
     const left = st.cfg.attempts - st.used[unit];
-    return wrong(left > 0 ? `오답입니다. 이 문제에 ${left}번 더 낼 수 있습니다` : '오답입니다. 이 문제에는 다시 낼 수 없습니다');
+    return result(wrong(left > 0 ? `오답입니다. 이 문제에 ${left}번 더 낼 수 있습니다` : '오답입니다. 이 문제에는 다시 낼 수 없습니다'));
   }
-  st.tries[pid] = { qi: st.qi, n: a.n, ok: true };
   st.score[unit]++;
   st.tsum[unit] += ctx.now - st.q.openAt;
   if (st.score[unit] >= st.cfg.need) st.passed.push(unit);
   closeQuestion(st, ctx.now, unit, pid, 'correct');
-  return ok('정답입니다');
+  return result(ok('정답입니다'));
 }
+
+export const gbBreak = (st) => st.phase === 'gap' && !!st.last;
 
 export function timers(st) {
   if (st.phase === 'q') return [{ id: 'q' + st.qi, at: st.q.deadline }];

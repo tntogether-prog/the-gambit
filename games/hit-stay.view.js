@@ -56,6 +56,7 @@ function showText(v) {
 function statusText(v, x) {
   if (v.phase === 'over') {
     const first = v.final[0];
+    if (v.semi) return `<span>준결승 1위 <b>${nameOf(v, first)}</b> 님 결승 직행 · 나머지 ${v.seats.length - 1}명은 탈락 매치에서 한 명만 결승에 진출합니다.</span>`;
     return `<span><b>${nameOf(v, first)}</b> 님 1위 · ${v.how === 'cap' ? `${v.maxHands}판이 지나 칩이 많은 순서로 정했습니다` : '마지막까지 칩을 가졌습니다'}</span>`;
   }
   if (v.phase === 'show') return `<span>${showText(v)}</span>`;
@@ -118,7 +119,7 @@ export function publicHtml(v, x) {
   const side = v.phase === 'over' ? `<p class="hint">마지막 판: ${showText(v)}</p>`
     : `${actsHtml(v, 5) || `<p class="hint">모두 기본금 ${v.ante}개를 냈습니다.</p>`}
       <p class="hint hs-note">가린 두 장은 각자의 폰에만 보입니다. 포기한 사람의 카드는 열지 않습니다.</p>`;
-  return `<header class="g-head"><h2>힛스테이</h2>${v.phase === 'over' ? '' : pills}</header>
+  return `<header class="g-head"><h2>${v.semi ? '준결승 · ' : ''}힛스테이</h2>${v.phase === 'over' ? '' : pills}</header>
     <p class="status hs-status">${statusText(v, x)}</p>
     <div class="g-cols hs-cols"><div>${seatsHtml(v, x)}</div><aside>${boardHtml(v)}${side}</aside></div>`;
 }
@@ -126,7 +127,7 @@ export function publicHtml(v, x) {
 /** 공용 화면이 소리 내어 읽을 안내: 새 판의 한계 숫자와 판 결과. */
 export function announce(v) {
   const name = (id) => { const s = seatOf(v, id); return s ? s.name : ''; };
-  if (v.phase === 'open') return { key: `hs-o${v.hand}`, text: `${v.hand}번째 판. 한계 숫자는 ${v.limit}입니다. 공개할 카드를 고르세요.` };
+  if (v.phase === 'open') return { key: `hs-o${v.hand}`, text: `${v.semi && v.hand === 1 ? '준결승 힛스테이입니다. ' : ''}${v.hand}번째 판. 한계 숫자는 ${v.limit}입니다. 공개할 카드를 고르세요.` };
   const s = v.show;
   if (v.phase !== 'show' || !s) return null;
   const who = s.win.map(name).join(', ');
@@ -134,7 +135,8 @@ export function announce(v) {
   const text = s.kind === 'fold' ? `${who} 님만 남아 판돈 ${s.pot}개를 가져갑니다.`
     : s.why === 'allover' ? `모두 한계 숫자를 넘었습니다. 판돈 ${s.pot}개를 나눕니다.`
       : s.win.length > 1 ? `${who} 님이 판돈 ${s.pot}개를 나눕니다.` : `${who} 님이 합 ${ro(s.hands[s.win[0]].sum)} 판돈 ${s.pot}개를 가져갑니다.`;
-  return { key: `hs-s${v.seq}`, text: `${text}${bust}` };
+  const direct = v.semi && v.finalist ? ` 준결승 1위 ${name(v.finalist)} 님이 결승에 직행합니다. 나머지 분들은 탈락 매치에 참여합니다.` : '';
+  return { key: `hs-s${v.seq}`, text: `${text}${bust}${direct}` };
 }
 
 export function forceInfo(v) {
@@ -167,12 +169,12 @@ function mineHtml(v, pv, opened = false) {
 export function phoneHtml(v, pv, x) {
   const me = seatOf(v, x.me);
   const head = `<p class="status hs-status">${statusText(v, x)}</p>${boardHtml(v)}`;
-  const info = `<p class="hint center">${v.hand} / ${v.maxHands}번째 판 · ${anteText(v)} · 남은 카드 ${v.deckLeft}장</p>`;
+  const info = `<p class="hint center">${v.semi ? '준결승 · ' : ''}${v.hand} / ${v.maxHands}번째 판 · ${anteText(v)} · 남은 카드 ${v.deckLeft}장</p>`;
   const table = seatsHtml(v, x);
   if (v.phase === 'over') return `${head}${table}<p class="hint center">마지막 판: ${showText(v)}</p>`;
   const foot = `${table}${actsHtml(v, 5)}${info}`;
   if (!me) return `${head}${foot}`;
-  if (me.out) return `${head}<div class="panel center"><p>칩을 모두 잃었습니다. 남은 판은 지켜볼 수 있습니다.</p></div>${foot}`;
+  if (me.out) return `${head}<div class="panel center"><p>칩을 모두 잃었습니다. ${v.semi ? '힛스테이가 끝나면 탈락 매치에 참여합니다.' : '남은 판은 지켜볼 수 있습니다.'}</p></div>${foot}`;
   if (v.phase === 'show') return `${head}${mineHtml(v, pv, !!(v.show && v.show.hands && v.show.hands[x.me]))}${foot}`;
   const dis = x.busy ? 'disabled' : '';
   const base = { h: v.hand, k: v.k };

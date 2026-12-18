@@ -249,3 +249,16 @@ test('공용 화면의 정지 기록을 다시 읽어도 새 허락으로 직접
   assert.equal(engine.s.game.inputNo, 1);
   engine.stop();
 });
+
+test('대기 이름은 공용 화면에만 안전하게 표시하고 폰은 인원만 표시한다', async () => {
+  const { connectionBanner } = await import('../ui/dom.js');
+  const w = await room();
+  cut(w, 'U01');
+  await w.idle(1000);
+  const phone = connectionBanner(w.pub, w.sim.now);
+  const host = connectionBanner(w.pub, w.sim.now, ['나래<폰>']);
+  assert.match(host, /나래&lt;폰&gt; 님 폰을 기다리고 있어요/);
+  assert.doesNotMatch(phone, /나래|U01|참가1/);
+  assert.match(phone, /1명/);
+  assert.match(phone, /시간이 끝나면 기다리지 않고 이어서 진행해요/);
+});
