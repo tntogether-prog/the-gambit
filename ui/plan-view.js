@@ -168,7 +168,7 @@ function bandHtml(cols, { plan, small = false, fill = 1, tight = false, R = 0, f
   const c = ['<div class="rh pl-corner"></div>'];
   for (const col of cols) {
     if (col.kind === 'final') { c.push('<div class="ch fin"><span class="pl-ch-t">결승</span><span class="pl-ch-n"><b>2명</b></span></div>'); continue; }
-    if (col.kind === 'revive') { c.push('<div class="ch pl-rv">부활전</div>'); continue; }
+    if (col.kind === 'revive') { c.push(`<div class="ch pl-rv">${two('부활전', '부활')}</div>`); continue; }   // 좁은 폰에서는 "부활"(G-1214-191727 뒤 칸 넘침 재기)
     const r = col.r;
     // 마지막 라운드 = 준결승(메인 매치에서 갬빗을 칩으로 바꿔 모두 쓰고, 1등은 결승 직행). 이름 아래 파란 글자로.
     // 준결승은 바로 탈락 없이 1등을 뺀 x−1명이 모두 탈락 매치에 가서 1명만 산다(core/day-plan.js split의 semi).
@@ -182,7 +182,7 @@ function bandHtml(cols, { plan, small = false, fill = 1, tight = false, R = 0, f
   }
   // 메인 매치: 늘 같은 세 값을 세 줄로. 바로 탈락 N명 / 감옥동 N명 / 데스매치 N명(가지 않는 쪽은 0명으로 흐리게).
   // 예전에는 감옥동·데스매치를 한 줄에 두어 칸이 넓어야 했다(YS 18:11 "한 줄로" → 세 줄로 쌓아 열을 좁힘).
-  c.push('<div class="rh main"><span class="pl-vert">메인 매치</span></div>');
+  c.push(`<div class="rh main"><span class="pl-vert">${two('메인 매치', '메인')}</span></div>`);
   for (const col of cols) {
     if (col.kind === 'final') {
       c.push(`<div class="sc-final pl-final" style="grid-row: span 3"><span class="pl-fin-t">1:1 · 갬빗 없이</span>`
@@ -191,7 +191,7 @@ function bandHtml(cols, { plan, small = false, fill = 1, tight = false, R = 0, f
       continue;
     }
     if (col.kind === 'revive') {
-      c.push(`<div class="pl-rv${tight ? ' tight' : ''}" style="grid-row: span 2">${tight ? `<span>탈락자</span><span>${col.r.p}명</span><span>→ ${col.r.count}명</span><span>부활</span>` : `<b>부활전</b><span>탈락자</span><span>${col.r.p}명</span><span>→ ${col.r.count}명</span><span>부활</span>`}</div>`);
+      c.push(`<div class="pl-rv${tight ? ' tight' : ''}" style="grid-row: span 2">${tight ? `<span>탈락자</span><span>${col.r.p}명</span><span>→ ${col.r.count}명</span><span>부활</span>` : `<b>${two('부활전', '부활')}</b><span>탈락자</span><span>${col.r.p}명</span><span>→ ${col.r.count}명</span><span>부활</span>`}</div>`);
       continue;
     }
     const r = col.r;
@@ -203,7 +203,7 @@ function bandHtml(cols, { plan, small = false, fill = 1, tight = false, R = 0, f
   }
   // 탈락 매치: "감옥동 6명 중 / 탈락 2명". 감옥동·데스매치 이름은 버튼이라 누르면 바뀐다(그 인원으로 다른 종류가 안 되면 흐리게).
   // 데스매치가 여러 판이면 1:1 몇 판인지도(떨어지는 수 e만큼). 준결승은 이긴 사람끼리 이어서 하므로 "연달아"를 붙인다.
-  c.push('<div class="rh elim"><span class="pl-vert">탈락 매치</span></div>');
+  c.push(`<div class="rh elim"><span class="pl-vert">${two('탈락 매치', '탈락')}</span></div>`);
   for (const col of cols) {
     if (col.kind !== 'round') continue;                                        // 결승·부활전 칸이 이 행까지 차지한다
     const r = col.r;
@@ -211,7 +211,7 @@ function bandHtml(cols, { plan, small = false, fill = 1, tight = false, R = 0, f
     const kind = `<button class="btn pl-kind ${r.kind}" data-act="plan-kind" data-r="${r.no}" ${can ? '' : 'disabled'} aria-label="${r.no}라운드 ${KINDS[r.kind]}${can ? ', 눌러서 바꾸기' : ''}">${two(KINDS[r.kind], r.kind === 'prison' ? '감옥' : '데스')}</button>`;
     // 좁은 화면에서는 "×2"처럼 짧게(폰 세로에서 칸을 넘던 것)
     const many = r.kind === 'death' && r.e > 1 ? `<small class="pl-many">${two(`1:1 ${r.semi ? '연달아 ' : ''}${r.e}판`, `1:1×${r.e}`)}</small>` : '';
-    c.push(`<div class="pl-side ${r.kind}">${kind}<span class="pl-line"><span class="pl-of">${r.m}명 중</span>${many}</span>`
+    c.push(`<div class="pl-side ${r.kind}">${kind}<span class="pl-line"><span class="pl-of">${r.m}명<span class="pl-of-s"> 중</span></span>${many}</span>`
       + `<span class="pl-line"><span class="pl-l">탈락</span>${num(r.e, 'out')}</span></div>`);
   }
   // 라운드 탈락: 이번 라운드에 떨어지는 사람 수(바로 탈락 + 탈락 매치). 부활전 칸은 돌아오는 수를 초록으로

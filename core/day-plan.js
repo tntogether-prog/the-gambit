@@ -452,31 +452,52 @@ export function canSetRounds(plan, R) {
 
 /**
  * 패자부활전 자리·인원을 바꾸거나 뺀다(revive = null). 인원은 기본 틀로 다시 나눈다(돌아오는 만큼 떨어뜨릴 사람이 늘어나므로).
- * 부활전을 빼거나 부활 인원을 줄여 떨어질 사람이 라운드 수보다 적어지면(예: 5명 4라운드에서 부활전을 빼면 많아야 3라운드)
- * 라운드 수를 되는 데까지 줄이고 알린다. 그래도 안 되면 바꾸지 않고 까닭을 돌려준다.
+ *
+ * 라운드 수는 "직접 정했는가"(fixedR, 55-파)에 따라 다르게 다룬다(GPT 검수 G-1214-191727 2번).
+ *  - 직접 정하지 않았으면(추천을 따르는 중): 새 부활 인원의 추천 라운드 수(recommendedRounds)로 다시 맞춘다.
+ *    전에는 라운드 수를 그대로 두어, 17명 7라운드에 3명 부활을 넣으면 같은 7라운드에 떨어질 사람만 3명 늘어
+ *    10명 이하 라운드에서도 3명씩 떨어졌다(GPT: 기본 라운드에서 부활을 1→2→3명으로 바꾼 131건 중 84건).
+ *    추천 수가 바뀌어 고른 부활전 자리가 새 범위(reviveSpots) 밖이면 가장 가까운 자리로 옮기고 알린다.
+ *    추천 수로 틀이 안 만들어지면(드문 경우) 지금 라운드 수로 한 번 더 해 본다(전과 같은 동작).
+ *    부활전을 다시 빼면 추천 수도 부활 없는 수로 돌아온다(넣었다 빼면 처음 틀로).
+ *  - 직접 정했으면: 그 라운드 수를 지킨다(전과 같음). 다만 부활전을 빼거나 부활 인원을 줄여 떨어질 사람이 라운드 수보다
+ *    적어지면(예: 5명 4라운드에서 부활전을 빼면 많아야 3라운드) 되는 데까지 줄이고 알린다.
+ * 어느 쪽이든 "직접 정했는가"는 바꾸지 않는다(부활전을 바꾼 것은 라운드 수를 고른 것이 아니므로).
+ * 그래도 안 되면 바꾸지 않고 까닭을 돌려준다.
  */
 export function setRevive(plan, revive) {
   const cur = check(plan);
   if (!cur.ok) return cur;
-  const bad = reviveError(revive, cur.R);
+  const bad = reviveError(revive, cur.R);                                       // 고른 자리는 지금 화면(지금 라운드 수)의 범위여야 한다
   if (bad) return keep(plan, bad);
-  let R = cur.R, notice = '';
   const most = (cur.n - 2) + (revive ? revive.count : 0);
-  if (R > most) { R = most; notice = `${revive ? `부활 ${revive.count}명이면` : '패자부활전이 없으면'} 라운드는 많아야 ${most}개라 ${most}라운드로 줄였습니다.`; }
-  // 라운드를 줄여 부활전 자리가 범위를 벗어나면 가장 가까운 자리로 옮긴다(setRounds와 같게)
-  let rv = revive;
-  if (rv && R !== cur.R) {
-    const sp = reviveSpots(R);
-    if (!sp) return keep(plan, '라운드가 1개가 되어 패자부활전을 넣을 자리가 없습니다.');
-    if (rv.after < sp[0] || rv.after > sp[1]) {
-      const a = Math.min(sp[1], Math.max(sp[0], rv.after));
-      rv = { ...rv, after: a };
-      notice += ` 패자부활전은 ${a}·${a + 1} 사이로 옮겼습니다.`;
-    }
+  // 해 볼 라운드 수와 그때 알릴 말. 추천을 따르는 중이면 새 추천 수 → 지금 수, 직접 정했으면 지금 수만. 모두 "많아야 most"로 자른다.
+  const who = revive ? `부활 ${revive.count}명이면` : '패자부활전이 없으면';
+  const tries = [];
+  if (!cur.fixedR) {
+    const rec = Math.min(recommendedRounds(cur.n, revive), most);
+    if (rec !== cur.R) tries.push({ R: rec, why: `${who} 추천 라운드가 ${rec}개라 ${rec}라운드로 맞췄습니다.` });
   }
-  const next = defaultPlan(cur.n, R, rv, cur.picked, cur.final, cur.fixedR);    // 라운드 수를 직접 정했는지는 그대로
-  if (!next.ok) return keep(plan, next.reason);
-  return notice ? { ...next, notice } : next;
+  tries.push(cur.R > most ? { R: most, why: `${who} 라운드는 많아야 ${most}개라 ${most}라운드로 줄였습니다.` } : { R: cur.R, why: '' });
+  let fail = '';
+  for (const { R, why } of tries) {
+    const notes = why ? [why] : [];
+    // 라운드 수가 바뀌어 부활전 자리가 범위를 벗어나면 가장 가까운 자리로 옮긴다(setRounds·setPlayers와 같게)
+    let rv = revive;
+    if (rv && R !== cur.R) {
+      const sp = reviveSpots(R);
+      if (!sp) { fail = '라운드가 1개가 되어 패자부활전을 넣을 자리가 없습니다.'; continue; }
+      if (rv.after < sp[0] || rv.after > sp[1]) {
+        const a = Math.min(sp[1], Math.max(sp[0], rv.after));
+        rv = { ...rv, after: a };
+        notes.push(`패자부활전은 ${a}·${a + 1} 사이로 옮겼습니다.`);
+      }
+    }
+    const next = defaultPlan(cur.n, R, rv, cur.picked, cur.final, cur.fixedR);  // 라운드 수를 직접 정했는지는 그대로
+    if (!next.ok) { fail = next.reason; continue; }                             // 마지막(지금 라운드 수로 해 본) 까닭을 보여 준다
+    return notes.length ? { ...next, notice: notes.join(' ') } : next;
+  }
+  return keep(plan, fail);
 }
 
 /** 이 부활전 설정으로 바꿀 수 있는가 */

@@ -1393,13 +1393,19 @@ body.host .tt-reveal .ln-bars:not(.small) .ln-barbox { height: 15em; }
 .pl-grid.tight .pl-ch-n .pl-lg { display: none; } .pl-grid.tight .pl-ch-n .pl-sh { display: inline; }
 .pl-grid.tight .pl-ch-n .btn.step { min-width: 1.45em; min-height: 1.45em; font-size: .8em; }
 .pl-grid.tight .pl-vert { font-size: .85em; }
-.pl-grid.small .pl-vert { font-size: .75em; letter-spacing: -.05em; }   /* 두 줄로 나뉘면 칸이 낮아 세로 글자를 작게 */
-.pl-grid.small > div { padding-top: .1em; padding-bottom: .1em; } .pl-grid.small .pl-line { line-height: 1.04; }
+.pl-grid.small .pl-vert { font-size: .7em; letter-spacing: -.05em; }
+.pl .pl-grid.small .pl-vert .pl-lg { display: none; } .pl .pl-grid.small .pl-vert .pl-sh { display: inline; }   /* 두 줄 표는 칸이 낮아 "메인", "탈락"만 */   /* 두 줄로 나뉘면 칸이 낮아 세로 글자를 작게 */
+.pl-grid.small > div { padding-top: .05em; padding-bottom: .05em; } .pl-grid.small .pl-line { line-height: 1; } .pl-grid.small .pl-main, .pl-grid.small .pl-side { gap: 0; } .pl-grid.small .pl-side .btn.pl-kind { margin-bottom: 0; }
 /* "가로로 보기": 폰 세로 화면에서만 보인다(폰이 저절로 돌지 않을 때, YS 18:11) */
 .pl .btn.pl-rot { display: none; margin-left: auto; min-height: 2em; padding: .2em .8em; font-size: .85em; font-weight: 800; border-color: var(--blue); color: var(--blue); }
 @media (orientation: portrait) and (max-width: 760px) { .pl .btn.pl-rot { display: inline-flex; } }
-/* 돌린 화면: 세로 화면 위에 가로로 놓는다(너비 = 화면 높이, 높이 = 화면 너비). 누르는 자리는 브라우저가 같이 돌려 준다 */
-.sc.pl.rot { position: fixed; top: 0; left: 0; width: 100dvh; height: 100dvw; transform: translateX(100dvw) rotate(90deg); transform-origin: top left; z-index: 30; overflow: hidden; }
+/* 돌린 화면: 세로 화면 위에 가로로 놓는다(너비 = 화면 높이, 높이 = 화면 너비). 누르는 자리는 브라우저가 같이 돌려 준다.
+   버튼과 같은 조건(폰 세로)에서만 돌린다(GPT 검수 G-1214-191727 3): 돌린 채로 폰을 실제로 가로로 눕히면
+   버튼은 사라지는데 화면은 한 번 더 돌아가 옆으로 누운 채 되돌릴 길이 없었다. 이제 가로가 되면 저절로 보통 화면으로 돌아오고,
+   다시 세로로 세우면 "세로로 보기" 버튼과 함께 돌린 화면이 다시 보인다 */
+@media (orientation: portrait) and (max-width: 760px) {
+  .sc.pl.rot { position: fixed; top: 0; left: 0; width: 100dvh; height: 100dvw; transform: translateX(100dvw) rotate(90deg); transform-origin: top left; z-index: 30; overflow: hidden; }
+}
 /* 낮은 화면(폰 가로, 돌린 화면): 머리·설정·안내를 줄여 표가 보이게(YS: "가로로 하니까 가운데 내용이 아예 안 보인다").
    화면 크기가 아니라 이 화면 자신의 크기로 판단한다(돌린 화면은 화면이 세로여도 이 화면은 가로라서) */
 .sc.pl { container: plan / size; }
@@ -1425,6 +1431,9 @@ body.host .tt-reveal .ln-bars:not(.small) .ln-barbox { height: 15em; }
 }
 /* 긴 이름/짧은 이름(plan-view.js two): 평소에는 긴 이름 */
 .pl .pl-sh { display: none; }
+/* 왼쪽 세로 머리는 폰 세로에서도 "메인 매치"·"탈락 매치"(YS 12-14 18:11, 칸이 위아래로 넉넉함). 아래 좁은 화면 규칙(.pl .pl-lg 숨김)보다
+   세게 쓴다. 두 줄 표(.small)와 아주 낮은 화면(높이 340 이하)에서만 "메인"·"탈락"으로 줄인다(아래 규칙들) */
+.pl .pl-vert .pl-lg { display: inline; } .pl .pl-vert .pl-sh { display: none; }
 /* 좁은 화면(폰 세로, 돌리지 않음): 짧은 이름("1R", "바로", "감옥", "데스")과 작은 글자로. 열마다 최소 너비를 두고 넘치면
    표를 옆으로 밀어 본다(라운드가 많으면). 입장 인원 ±는 숨긴다(누르기 어려울 만큼 작아짐). 크게 보고 바꾸려면 "가로로 보기" */
 @container plan (max-width: 560px) {
@@ -1457,11 +1466,20 @@ body.host .tt-reveal .ln-bars:not(.small) .ln-barbox { height: 15em; }
   .pl-grid > div.pl-tot { padding-left: 0; padding-right: 0; }
   .pl-final .pl-fin-t { font-size: .68em; }
   .pl-grid { --pl-rvw: 1fr; }                                 /* 부활전 열도 라운드 열만큼(좁으면 "부활전"이 안 들어감) */
-  .pl-grid > div.pl-rv, .pl-grid > div.ch.pl-rv { font-size: .6em; }
+  .pl-grid > div.pl-rv, .pl-grid > div.ch.pl-rv { font-size: .56em; }
   .pl-grid > div.pl-rv b { font-size: 1em; white-space: nowrap; }   /* "부활전"이 "부활/전"으로 꺾이지 않게 */
   .pl-tot.rv b { font-size: .95em; }
   .pl .btn.pl-fin-btn { padding: .1em .15em; font-size: .9em; }
   .pl-grid > div.pl-final { padding-left: .1em; padding-right: .1em; }
+}
+/* 폰 세로에서 화면이 아주 길지 않으면(820 이하) 표 아래 설명 줄을 숨겨 표 칸(위아래로 쌓은 글자)에 높이를 준다.
+   설명은 "가로로 보기"나 큰 화면에서 보인다. 360×700 폰에 부활전까지 넣으면 위 설정이 세 줄이 되어 칸이 잘렸다. */
+@container plan (max-width: 560px) and (max-height: 820px) {
+  .pl .sc-legend { display: none; }
+}
+@container plan (max-width: 560px) {
+  .pl-grid .pl-semi { font-size: .7em; letter-spacing: -.04em; }   /* 좁은 열의 "준결승" */
+  .pl-grid > div.pl-rv span, .pl-grid > div.pl-rv b { letter-spacing: -.05em; }
 }
 /* 낮고 좁은 화면(작은 폰을 가로로, 또는 돌린 화면): 머리 칸의 "명"과 "라운드"를 떼어 ±가 들어가게 */
 @container plan (max-height: 560px) and (max-width: 700px) {
@@ -1470,6 +1488,85 @@ body.host .tt-reveal .ln-bars:not(.small) .ln-barbox { height: 15em; }
   .pl .pl-ch-n { gap: 0; } .pl .pl-ch-n .btn.step { min-width: 1.25em; }
 }
 
+/* 열 하나의 너비로 판단(ChatGPT 검수 G-1214-191727 4번). 화면 너비만 보던 위 규칙들은 폰 세로(560 이하)와 노트북 사이,
+   곧 태블릿 세로(600~820)처럼 중간 너비에 라운드가 많을 때 라운드 머리 칸의 "− 17명 +"가 칸 밖으로 넘쳤다.
+   그래서 머리 칸과 메인 매치·탈락 매치 칸마다 자기 너비를 재는 컨테이너(plcol)로 두고, 칸이 좁으면 짧은 이름을 쓴다.
+   칸 너비는 열 너비(1fr)로 정해지고 글자에 따라 늘지 않으므로(minmax(0, 1fr)) 크기 컨테이너로 두어도 표 모양은 그대로다. */
+.pl-grid > div.ch, .pl-grid > div.pl-main, .pl-grid > div.pl-side, .pl-grid > div.pl-rv, .pl-grid > div.pl-final { container: plcol / inline-size; }
+@container plcol (max-width: 104px) {
+  .pl-ch-t .pl-lg, .pl-ch-n .pl-lg { display: none; } .pl-ch-t .pl-sh, .pl-ch-n .pl-sh { display: inline; }   /* "2R", "17" */
+  .pl .pl-ch-n { gap: 0; } .pl-ch-n b { min-width: 0; padding: 0 .1em; }
+}
+@container plcol (max-width: 92px) {
+  .pl-main .pl-lg, .pl-side .pl-lg { display: none; } .pl-main .pl-sh, .pl-side .pl-sh { display: inline; }   /* "바로", "감옥", "데스" */
+  .pl .btn.pl-kind { padding-left: .25em; padding-right: .25em; }
+}
+@container plcol (max-width: 66px) {
+  .pl .pl-grid .pl-ch-n .btn.step { min-width: 1.2em; padding: 0; font-size: .85em; }
+}
+@container plcol (max-width: 54px) {
+  .pl .pl-grid .pl-ch-n .btn.step { min-width: 1em; font-size: .75em; }
+}
+/* 칸이 이보다 좁고 화면이 넉넉히 높으면(태블릿 세로 등) 머리 칸의 인원 숫자를 위에, − + 를 아래 줄에 둔다 */
+@container plan (min-height: 561px) {
+  @container plcol (max-width: 60px) {
+    .pl .pl-ch-n { flex-wrap: wrap; row-gap: .1em; }
+    .pl-ch-n b { order: -1; flex-basis: 100%; }
+  }
+}
+/* 화면이 더 높으면(800 이상) 메인 매치·탈락 매치 칸도 폰 세로처럼 이름과 숫자를 위아래로 쌓는다 */
+@container plan (min-height: 800px) {
+  @container plcol (max-width: 60px) {
+    .pl-main .pl-line, .pl-side .pl-line { flex-direction: column; align-items: center; gap: 0; line-height: 1.05; }
+    .pl-main, .pl-side { gap: .3em; text-align: center; }
+    .pl-side { align-items: center; } .pl-side .btn.pl-kind { align-self: center; }
+  }
+}
+/* 아주 좁은 부활전 칸: "탈락자"가 칸을 넘지 않게 글자를 조금 줄인다(폰 세로 360×700에 부활전을 넣은 8라운드 등도) */
+@container plcol (max-width: 60px) { .pl-rv > b, .pl-rv > span { font-size: .85em; letter-spacing: -.03em; } }
+/* 아주 좁은 결승·탈락 매치 칸: 글자를 조금 줄인다. 폰 세로에서 칸을 위아래로 쌓는 화면(너비 560 이하, 높이 700 이상)은 빼고
+   (YS가 12-14에 보고 올린 폰 세로 모양 그대로: "6명 중", 큰 트로피), 그보다 넓거나 낮은 화면에서만 */
+@container plan (min-width: 561px) or (max-height: 699px) {
+  @container plcol (max-width: 60px) {
+    .pl-final .pl-fin-t { font-size: .68em; } .pl .btn.pl-fin-btn { font-size: .85em; padding: .1em .15em; } .pl-final .pl-q { font-size: 1.2em; }
+    .pl-of { font-size: .78em; letter-spacing: -.03em; }   /* "6명 중" */
+    .pl-of-s { display: none; }                               /* 그래도 좁으면 "6명"만(위 "감옥"·아래 "탈락 2명"과 함께 읽힘) */
+    .pl .pl-grid .btn.pl-kind { padding-left: .1em; padding-right: .1em; font-size: .9em; }
+  }
+}
+/* 아주 낮은 화면(높이 400 이하: 작은 폰을 가로로, 두 줄 표): 칸 안의 줄 간격을 줄인다 */
+@container plan (max-height: 400px) {
+  .pl-main, .pl-side { gap: 0; } .pl-grid .pl-line { line-height: 1; }
+  .pl-grid > div.pl-main, .pl-grid > div.pl-side { padding-top: .05em; padding-bottom: .05em; }
+  .pl-side .btn.pl-kind { margin-bottom: 0; }
+  /* 아주 낮은 화면(560×320 같은 작은 폰 가로)에서는 부활전 칸 안의 "부활전" 제목을 뺀다(열 머리에 이미 "부활전"이 있다).
+     그래도 "탈락자 N명 → N명 부활" 네 줄은 남는다 */
+  .pl-grid > div.pl-rv:not(.ch) > b { display: none; }
+  .pl-grid > div.pl-rv:not(.ch) { gap: 0; padding-top: 0; padding-bottom: 0; line-height: 1.1; }
+}
+/* 그보다 더 낮으면(높이 340 이하, 560×320 같은 아주 작은 폰 가로) 왼쪽 세로 머리도 "메인"·"탈락"(칸 높이가 모자람).
+   높이 360 폰 가로(YS가 12-14에 본 960×360)는 "메인 매치"·"탈락 매치" 그대로 */
+@container plan (max-height: 340px) {
+  .pl .pl-vert .pl-lg { display: none; } .pl .pl-vert .pl-sh { display: inline; }
+}
+/* 폰 세로보다 넓은 화면(태블릿 세로, 폰 가로, 돌린 화면)인데 라운드가 많아 칸이 아주 좁아지면, 칸 안의 "바로"와 "1명"이 한 줄에
+   들어가지 않아 글자가 겹쳐 그려졌다(561×700에 20명 8라운드 이상, 높이 360~375 폰 가로에 12~13라운드). 칸 너비가 글자에 따라
+   늘지 않는 표라(minmax(0, 1fr)) 칸 밖으로 넘치지는 않고 겹친다. 그래서 열마다 최소 너비(약 글자 4자)를 두고, 모자라면 표를
+   옆으로 밀어 본다(폰 세로 560 이하와 같은 방식. ChatGPT 검수 G-1214-191727 4번의 제안). 화면이 넉넉히 높으면(800 이상)
+   칸 안에서 이름과 숫자를 위아래로 쌓으므로(위 plcol 규칙) 이 규칙이 필요 없다. 라운드가 적거나 화면이 넓으면 최소 너비보다
+   이미 넓어서 아무것도 바뀌지 않는다(노트북 1366×768의 17명 7라운드 등 YS가 본 화면 그대로). */
+@container plan (min-width: 561px) and (max-height: 799px) {
+  .pl .sc-body.pl-card { overflow-x: auto; overflow-y: hidden; }
+  .pl-grid { min-width: calc(2.3em + var(--pl-u, 6) * 4em); flex-shrink: 0; }
+  .pl-grid > div.pl-main, .pl-grid > div.pl-side { padding-left: .25em; padding-right: .25em; }
+}
+/* 중간 너비 이하에서는 부활전 열도 라운드 열만큼 넓힌다(좁은 부활전 열에 "탈락자 11명"이 안 들어감) */
+@container plan (max-width: 900px) {
+  .pl-grid { --pl-rvw: 1fr; }
+  /* 부활전 칸은 글자("탈락자 9명 → 1명 부활")가 세로로 쌓여 옆 여백이 필요 없다. 좁은 표에서 양옆 여백 때문에 "탈락자"가
+     칸을 넘던 것(561×700, 20명 9라운드 + 부활전, 칸 44px에 여백 7.6px씩) */
+  .pl-grid > div.pl-rv { padding-left: .1em; padding-right: .1em; }
+}
 .pl-rv-dot { display: inline-block; width: .8em; height: .8em; background: var(--red); border-radius: 2px; }
 .pl .sc-legend b { flex-shrink: 0; white-space: nowrap; }   /* 좁은 폰에서 "준결승"이 "준결/승"으로 꺾이지 않게 */
 
