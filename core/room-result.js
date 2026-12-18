@@ -4,17 +4,17 @@
 // 상태를 바꾸지 않는 순수 함수만 둔다. 계산은 공용 화면·폰과 같은 core/scorecard.js를 쓴다.
 
 import { unpack } from './room.js';
-import { cardOf, wonOf } from './scorecard.js';
+import { finalCardOf } from './scorecard.js';
 
 /**
  * 복구 기록(host/snap 노드 그대로)에서 결과를 뽑는다. 기록이 없거나 명단이 깨졌으면 null.
  * 돌려주는 것
  *   names: 명단에 있는 사람 이름(자리 순서). 탈락 기록이 없는 방에서 "누가 왔는지"만이라도 보여 주려고
- *   card:  스코어카드 재료(cardOf 결과). 탈락 기록을 켜지 않았거나 끝난 게임이 없거나 기록이 깨졌으면 null
+ *   card:  스코어카드 재료(finalCardOf 결과). 탈락 기록을 켜지 않았거나 끝난 게임이 없거나 기록이 깨졌으면 null
  *   broken: 탈락 기록은 있는데 모양이 깨져서(빈 줄, 순위표가 빠진 게임 등) 스코어카드를 만들 수 없으면 true
  *   phase: 마지막 단계(lobby, play …), n: 기록 번호
  * 살아 있는 사람은 엔진의 aliveIds()와 같은 방법으로 센다: 명단에서 내보내지 않았고(gone 없음) 탈락하지 않은 사람, 자리 순서.
- * 다만 엔진이 붙잡아 둔 우승자(eve.won, scorecard.js wonOf)가 맞으면 그 한 사람이다(엔진의 cardAlive()와 같게, 12-18 G-1218-013400 B·C).
+ * 다만 엔진이 붙잡아 둔 우승자(eve.won, scorecard.js wonOf)가 맞으면 우승이 정해진 때의 기록으로 만든다(scorecard.js finalCardOf, 엔진과 같게).
  * 엔진을 띄우지 않고 읽기만 하려고 그 몇 줄을 여기에 옮겼다. 엔진(core/engine.js의 activeIds, aliveIds)을 바꾸면 여기도 맞춘다.
  *
  * 2026-12-14 ChatGPT 검수(G-1213-205027-2의 R2): 명단과 게임 수는 있는데 log에 빈 줄(null)이 있거나 게임 줄에 순위표(ranks)가 빠진 기록이면
@@ -38,11 +38,10 @@ export function resultOf(snapNode) {
   // (재검수 G-1214-024738: 예전에는 log나 out이 통째로 없으면 "탈락 기록을 켜지 않았다"로, log가 비면 빈 스코어카드로 보였다).
   // 엔진은 게임이 끝날 때마다 games를 하나 올리고 게임 줄을 하나 남기므로(core/engine.js의 recordResult) 둘은 늘 같다.
   if (!eveOk(eve) || eve.log.filter((e) => e.k === 'game').length !== eve.games) return { ...base, card: null, broken: true };
-  // 붙잡아 둔 우승자가 있으면 그 한 사람(엔진 cardAlive와 같게. 우승 뒤 새로 들어온 사람이 "생존"으로 보이지 않게, G-1218-013400 B·C)
-  const won = wonOf(eve, s.roster);
-  const alive = won ? [won] : active.filter((id) => !eve.out[id]);
+  // 붙잡아 둔 우승이 맞으면 우승이 정해진 때의 기록으로, 아니면 지금 살아 있는 사람으로 센다(엔진 buildPublic과 같은 finalCardOf.
+  // 우승 뒤 새로 들어온 사람이 "생존"으로 보이거나(G-1218-013400 B·C) 손으로 탈락시킨 새 사람이 준우승이 되지 않게(G-1218-110745 1))
   try {
-    return { ...base, card: cardOf(eve, s.roster, alive), broken: false };
+    return { ...base, card: finalCardOf(eve, s.roster, active.filter((id) => !eve.out[id])), broken: false };
   } catch {
     return { ...base, card: null, broken: true };   // 모양 검사를 지나도 계산이 실패하면 깨진 기록으로 본다(결과 보기가 멈추지 않게)
   }

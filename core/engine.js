@@ -22,7 +22,7 @@
 import { SERVER_TS, clone, pushId, majorityOf } from './util.js';
 import { rngOf, seedFrom } from './rng.js';
 import { P, unpack, isDenied } from './room.js';
-import { cardOf, wonOf } from './scorecard.js';
+import { finalCardOf, wonOf } from './scorecard.js';
 import { check as checkPlan, savedOf as planSaved } from './day-plan.js';
 
 export const HOST = '@host';
@@ -621,20 +621,24 @@ export class HostEngine {
     const eve = s.eve;
     if (!eve || !s.result) return;
     const res = s.result.res;
-    const n = ++eve.games;
+    // 게임 수는 기록 한 줄을 다 만든 뒤에 함께 올린다(ChatGPT 재검수 G-1218-110745 2). 전에는 먼저 올려서, 결과 모양이 잘못돼
+    // 줄을 만들다 예외가 나면 게임 수만 늘고 줄은 없어 붙잡아 둔 우승이 풀리고 관리자 기록이 어긋났다(실제 게임에서 본 적은 없음).
+    const n = eve.games + 1;
     const row = (r, rank) => ({ r: rank, ids: [...r.ids], ...(r.name ? { name: r.name } : {}), ...(r.label ? { l: r.label } : {}) });
     const out = (res.eliminated || []).filter((id) => s.roster[id]);
     // 부활전 게임(나눌까 가질까 등)이 되살린 사람: 지금 탈락 상태인 사람만. 게임 기록 한 줄에 rv로 남기고 탈락 표시를 지운다(QUESTIONS 56-바).
     // 손으로 되살리기(eve.in)와 달리 따로 'in' 줄을 쓰지 않는다. 스코어카드가 이 줄의 rv로 부활전임을 알고 사람 수를 맞춘다(core/scorecard.js).
     // 지난 탈락 이력은 이전 게임 줄의 out에 그대로 남는다. 다시 떨어지면 새로 out에 들어간다.
     const rv = (res.revived || []).filter((id) => s.roster[id] && eve.out[id]);
-    eve.log.push({
+    const line = {
       k: 'game', n, id: s.result.gameId, name: s.result.name, at: now, players: [...s.game.players],
       ranks: [...(res.rankings || []).map((r) => row(r, r.rank)), ...(res.unranked || []).map((r) => row(r, null))],
       out,
       ...(Array.isArray(res.revived) ? { rv } : {}),             // 부활전 게임만(아무도 못 돌아왔으면 빈 배열)
       alive: this.aliveIds().length,                             // 아래에서 이 게임의 탈락을 반영하기 전에 센다
-    });
+    };
+    eve.log.push(line);
+    eve.games = n;
     for (const id of out) if (!eve.out[id]) eve.out[id] = { n, at: now, by: 'game' };
     for (const id of rv) delete eve.out[id];
   }
@@ -860,7 +864,7 @@ export class HostEngine {
       roster: this.activeIds().map((id) => ({ id, name: s.roster[id].name, ready: !!s.roster[id].ready, ...(s.eve && s.eve.out[id] ? { out: 1 } : {}) })),
       // 탈락 기록: 폰에는 몇 번째 게임까지 했는지와 누가 어느 게임에서 탈락했는지만 보낸다(순위가 담긴 전체 기록은 공용 화면만 가진다).
       // 단, 우승자가 정해져 대기실로 돌아오면 스코어카드 재료(card)를 함께 보내 모든 폰에 오늘의 스코어카드가 뜨게 한다(QUESTIONS 48).
-      eve: s.eve ? { n: s.eve.games, out: eveOut(s.eve), ...(this.finished() ? { card: cardOf(s.eve, s.roster, this.cardAlive()) } : {}) } : null,
+      eve: s.eve ? { n: s.eve.games, out: eveOut(s.eve), ...(this.finished() ? { card: finalCardOf(s.eve, s.roster, this.aliveIds()) } : {}) } : null,
       check: s.check && {
         secret: s.check.secret && { shown: s.check.secret.shown, codes: s.check.secret.shown ? s.check.secret.codes : null },
         order: order && { open: order.open, n: order.n, taps: order.taps.map((t) => ({ id: t.uid, ms: t.at - order.taps[0].at })) },
