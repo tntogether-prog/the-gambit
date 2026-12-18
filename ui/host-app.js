@@ -738,17 +738,10 @@ function phaseHtml(pub, x) {
     const body = `<section class="lobby"><div class="join-box ${qr ? 'has-qr' : ''} ${eve ? 'compact' : ''}">${qr ? `<div class="join-qr" data-url="${esc(joinUrl())}">${qr}</div>` : ''}<div class="join-text"><p>폰으로 들어오세요</p>${qr ? '<p class="hint">폰 카메라로 QR 코드를 찍거나, 방 코드를 넣으세요</p>' : ''}<p class="code xl">${esc(code)}</p><p class="url">${esc(joinUrl())}</p></div></div>
       ${head}${rosterHtml(pub, { kick: true })}${eveTip}
       ${pub.roster.length && !pub.sensed ? '<p class="hint lobby-tip">게임을 시작하기 전에 <b>시작 전 점검</b>에서 각자 폰의 경고음 볼륨과 진동을 맞춰 주세요.</p>' : ''}${eveLogHtml()}</section>`;
-    if (ui.confirm?.key === 'gbSettle') {
-      const c = ui.confirm;
-      if (gb?.canSettle && gb.round === c.round && gb.elims === c.elims) {
-        return `${body}<footer class="controls ask"><p class="ask-text">이번 라운드의 탈락 매치 ${gb.elims}경기를 모두 마쳤나요? 지금 살아남은 사람에게만 보상을 지급합니다.</p>${btn('취소', 'ui.cancel', {})}${btn('정산 확정', 'gb.settle', { round: gb.round }, 'primary')}</footer>`;
-      }
-      ui.confirm = null;
-    }
     if (ui.confirm && ui.confirm.key === 'eveEnd' && !eve) ui.confirm = null;
     if (ui.confirm && ui.confirm.key === 'eveEnd') {
       return `${body}
-      <footer class="controls ask"><p class="ask-text"><b>탈락 기록을 끝낼까요?</b> 생존·탈락 표시와 지난 게임 기록${gb ? ', 갬빗 잔액과 우편' : ''}이 지워집니다. 참가자 명단은 그대로입니다.</p>${btn('취소', 'ui.cancel', {})}${btn('기록 끝내기', 'eve.end', {}, 'danger')}</footer>`;
+      <footer class="controls ask"><p class="ask-text"><b>탈락 기록을 끝낼까요?</b> 생존·탈락 표시와 지난 게임 기록${gb ? ', 갬빗' : ''}이 지워집니다. 참가자 명단은 그대로입니다.</p>${btn('취소', 'ui.cancel', {})}${btn('기록 끝내기', 'eve.end', {}, 'danger')}</footer>`;
     }
     return `${body}
       <footer class="controls"><a class="btn ghost left" href="bots.html?room=${esc(code)}" target="_blank" rel="noopener" title="혼자 시험할 때 쓰는 연습 상대를 새 창에서 들여보냅니다">연습 상대<span class="wide"> (혼자 시험용)</span></a>${btn('시작 전 점검', 'check.open', {}, '', !pub.roster.length)}${btn('게임 고르기', 'setup.open', {}, 'primary', !pub.roster.length)}</footer>`;

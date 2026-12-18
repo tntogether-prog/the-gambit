@@ -226,19 +226,14 @@ async function eliminate(w, pair) {
   return lost;
 }
 
-test('갬빗 · 탈락전까지 미지급, 수동 정산은 라운드당 한 번, 발표는 공용 화면만. 복구 후 재발표해도 잔액이 그대로다', async () => {
+test('갬빗 · 탈락전까지 미지급, 정산은 라운드당 한 번, 발표는 공용 화면만. 복구 후 재발표해도 잔액이 그대로다', async () => {
   const w = await open(815);
   await main(w, B);
   assert.equal(gb(w, B).bal, 1);
   assert.deepEqual(w.s.gb.pend, { [B]: 2 });
   assert.equal(w.s.gb.pending, true);
   assert.equal(w.s.gb.canSettle, false);
-  assert.equal(w.cmd('gb.settle', { round: 1 }).ok, false);
-  assert.equal(w.cmd('gb.show', { round: 1 }).ok, false);
-  cmd(w, 'setup.open');
-  cmd(w, 'setup.game', { id: 'square-count' });
-  assert.equal(w.cmd('setup.rules').ok, false, '정산 전에는 다음 협상을 열지 않는다');
-  cmd(w, 'setup.close');
+  assert.equal(w.cmd('gb.settle', { round: 0 }).ok, false, '지난 라운드 번호는 거절');
   const lost = await eliminate(w, [D, E]);
   assert.equal(gb(w, B).bal, 1);
   assert.equal(w.s.gb.canSettle, true);
@@ -418,10 +413,47 @@ test('갬빗 · 수식의 탑 2인 연습은 탈락전을 대신하지 않는다
   cmd(w, 'result.close');
   assert.equal(w.s.gb.elims, 0);
   assert.equal(w.s.gb.canSettle, false);
-  assert.equal(w.cmd('gb.settle', { round: 1 }).ok, false);
+  assert.equal(w.s.gb.pending, true, '탈락자 없는 연습판 뒤에도 아직 지급 전');
   await eliminate(w, [B, C]);
   cmd(w, 'gb.settle', { round: 1 });
   await w.idle(500);
   assert.equal(gb(w, A).bal, 3);
+  clean(w);
+});
+
+// Claude 검수 12-18 H1: 다음 메인 매치를 여는 것을 막지 않는다. 탈락 매치를 공용 화면의 "탈락" 버튼으로만 처리한 날에도
+// 다음 메인 매치의 규칙 안내를 열 때 지난 보상이 지금 생존자에게 지급된다. 그사이 탈락한 사람의 몫은 사라진다.
+test('갬빗 · 손으로만 탈락시킨 라운드도 다음 메인 매치를 열면 지난 보상이 저절로 지급된다', async () => {
+  const w = await open(819);
+  await main(w, B);
+  assert.deepEqual(w.s.gb.pend, { [B]: 2 });
+  cmd(w, 'eve.out', { uid: D });                                  // 탈락 매치는 앱 밖에서 하고 결과만 손으로 넣음
+  assert.equal(w.s.gb.canSettle, false);
+  await rules(w);                                                 // 막히지 않고 열린다
+  assert.equal(w.s.phase, 'rules');
+  assert.equal(w.s.gb.pending, false);
+  assert.equal(gb(w, B).bal, 3);
+  assert.equal(gb(w, D).bal, 0);
+  assert.equal(w.s.gb.log.filter((x) => x.k === 'settle').length, 1);
+  cmd(w, 'rules.back');                                           // 협상 창이 열려 있으면 줄을 서서 처리된다
+  await w.idle(500);
+  assert.equal(w.s.phase, 'setup');
+  cmd(w, 'setup.close');
+  await w.idle(500);
+  cmd(w, 'gb.show', { round: 1 });                                // 지급 뒤에 눌러도 발표는 된다
+  assert.deepEqual([w.s.gb.show.before[B], w.s.gb.show.after[B]], [1, 3]);
+  assert.equal(w.s.gb.log.filter((x) => x.k === 'settle').length, 1, '두 번 지급하지 않는다');
+  clean(w);
+});
+
+test('갬빗 · 지급 전에 "갬빗 변동 발표"를 누르면 지급과 발표를 한 번에 한다', async () => {
+  const w = await open(820);
+  await main(w, B);
+  await eliminate(w, [D, E]);
+  cmd(w, 'gb.show', { round: 1 });
+  await w.idle(500);
+  assert.equal(w.s.gb.pending, false);
+  assert.equal(w.s.gb.show.after[B], 3);
+  assert.equal(gb(w, B).bal, 3);
   clean(w);
 });

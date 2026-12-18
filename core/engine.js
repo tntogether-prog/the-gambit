@@ -24,7 +24,7 @@ import { rngOf, seedFrom } from './rng.js';
 import { P, unpack, isDenied } from './room.js';
 import { cardOf } from './scorecard.js';
 import { check as checkPlan, savedOf as planSaved } from './day-plan.js';
-import { newWallet, privateWallet, tradeWindow, walletInput, loseWallet, reviveWallet, walletResult, walletCommand } from './gambit.js';
+import { newWallet, privateWallet, tradeWindow, walletInput, loseWallet, reviveWallet, walletResult, walletCommand, autoSettle } from './gambit.js';
 import { roleProblem, canBuy, spendable, charge, revealUses, chipBonus, convert, undoExchange } from './gambit-play.js';
 
 export const HOST = '@host';
@@ -782,14 +782,13 @@ export class HostEngine {
       case 'setup.none': if (s.phase !== 'setup' || !s.setup.gameId) return fail('먼저 게임을 고르세요'); s.setup.picked = []; return ok();
       case 'setup.rules': {
         if (s.phase !== 'setup' || !s.setup.gameId) return fail('먼저 게임을 고르세요');
-        if (s.gb?.pending && ['main', 'semi', 'final', 'classic'].includes(s.setup.role)) {
-          return fail(s.gb.canSettle ? '대기실에서 지난 라운드 갬빗을 정산해 주세요' : '탈락자가 나온 탈락 매치가 필요합니다. 수동 탈락만으로는 갬빗을 정산할 수 없습니다');
-        }
         const active = this.eligibleIds(this.games.get(s.setup.gameId).meta);   // 그사이 탈락·되살리기가 바뀌었으면 나갈 수 없는 사람을 뺀다
         s.setup.picked = active.filter((id) => s.setup.picked.includes(id));
         const problem = problemWith(this.games.get(s.setup.gameId).meta, s.setup.picked.length) ||
           roleProblem(s.setup.gameId, s.setup.role, s.setup.picked.length, active.length);
         if (problem) return fail(problem);
+        // 지난 메인 매치 보상이 아직이면 다음 메인 매치·준결승·결승·기본판을 열기 전에 지금 생존자에게 준다(막지 않음, gambit.js autoSettle).
+        if (['main', 'semi', 'final', 'classic'].includes(s.setup.role)) autoSettle(s, this.aliveIds(), ctx.now);
         s.phase = 'rules';
         tradeWindow(s, true, ctx.now);
         s.rules = { n: ((s.rules && s.rules.n) || 0) + 1, read: false, ok: {} };   // n: 몇 번째 읽기인지(공용 화면이 같은 안내를 두 번 읽지 않게), ok: 준비한 참가자

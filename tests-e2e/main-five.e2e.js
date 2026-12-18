@@ -80,7 +80,7 @@ try {
   await info(a);
   await sendOne(a, names[1]);
   await balance(a, 0);
-  await button(a, '회수').tap();
+  await button(a, '거두기').tap();
   await balance(a, 1);
   await sendOne(a, names[1]);
   await balance(a, 0);
@@ -161,9 +161,7 @@ try {
   await click('지금 시작');
   await host.locator('.result').waitFor();
   await click('대기실로');
-  await click('갬빗 정산');
-  await click('정산 확정');
-  await click('갬빗 변동 발표');
+  await click('갬빗 변동 발표');                                   // 지급 전이면 지급과 발표를 한 번에(Claude 검수 12-18 H1, 따로 누르는 "정산"은 없앰)
   const board = host.locator('.gb-board');
   await board.waitFor();
   assert.equal(await board.locator('li').count(), 4);

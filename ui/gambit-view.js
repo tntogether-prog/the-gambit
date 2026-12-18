@@ -11,7 +11,7 @@ const actionButton = (text, action, disabled = false, cls = '') =>
 export function walletButton(gb) {
   if (!gb) return '';
   const cnt = Object.keys(gb.incoming || {}).length;
-  return actionButton(`내 정보${cnt ? ` <span class="gb-count" aria-label="받을 우편 ${cnt}건">${cnt}</span>` : ''}`, { op: 'open' }, false, 'small gb-open');
+  return actionButton(`내 정보${cnt ? ` <span class="gb-count" aria-label="받을 갬빗 ${cnt}건">${cnt}</span>` : ''}`, { op: 'open' }, false, 'small gb-open');
 }
 
 // 발송 전 확인한 상대·잔액·창이 달라지면 선택을 버린다. 받은 우편은 같은 버전에 한해 처리한다.
@@ -75,20 +75,20 @@ export function walletHtml(ui, s, name) {
   const head = `<div class="sheet-head"><b>내 정보</b>${actionButton('닫기', { op: 'close' }, false, 'small')}</div>
     <section class="gb-balance"><div><small>${esc(statuses[gb.status] || '상태 확인 중')}</small><h2>${esc(name(s.uid))}</h2></div><div><small>보유 갬빗</small><strong>${gb.bal}</strong></div></section>`;
   const guide = gb.status !== 'alive' ? '생존자끼리만 주고받을 수 있습니다.' :
-    !s.online ? '다시 연결되면 거래할 수 있습니다.' : s.pub.paused ? '일시정지 중입니다.' :
+    !s.online ? '다시 연결되면 주고받을 수 있습니다.' : s.pub.paused ? '일시정지 중입니다.' :
     s.busy ? '처리 결과를 기다리는 중입니다.' : gb.window ? '지금은 갬빗을 주고받을 수 있습니다.' : '메인 매치 시작 전 규칙 안내와 판 사이에 주고받을 수 있습니다.';
   const mail = (box, incoming) => {
     const rows = Object.entries(box || {});
     if (!rows.length) return '';
-    return `<section class="gb-mail"><h3>${incoming ? '받을 우편' : '보낸 우편'}</h3>${rows.map(([id, { v, n }]) =>
-      `<div class="gb-row"><strong>${esc(name(id))}</strong><span>${n}개</span>${b(incoming ? '받기' : '회수', incoming ? 'take' : 'back', { id, v, n }, false, incoming ? 'small primary' : 'small')}</div>`).join('')}</section>`;
+    return `<section class="gb-mail"><h3>${incoming ? '받을 갬빗' : '보낸 갬빗 (상대가 받기 전)'}</h3>${rows.map(([id, { v, n }]) =>
+      `<div class="gb-row"><strong>${esc(name(id))}</strong><span>${n}개</span>${b(incoming ? '받기' : '거두기', incoming ? 'take' : 'back', { id, v, n }, false, incoming ? 'small primary' : 'small')}</div>`).join('')}</section>`;
   };
   let body;
   if (w.to) {
     const data = { to: w.to, n: w.n };
     const person = `${esc(name(w.to))} 님`;
     body = `<section class="panel stack gb-transfer">
-      ${w.confirm ? `<h2>${person}에게 갬빗 ${w.n}개를 보낼까요?</h2><p>보낸 뒤 잔액은 ${gb.bal - w.n}개입니다. 상대가 받기 전까지만 회수할 수 있습니다.</p>
+      ${w.confirm ? `<h2>${person}에게 갬빗 ${w.n}개를 보낼까요?</h2><p>보낸 뒤 잔액은 ${gb.bal - w.n}개입니다. 상대가 받기 전까지는 거둘 수 있습니다.</p>
       ${b('확인하고 보내기', 'send', data, false, 'primary wide')}` :
       `<h2>${person}에게 보내기</h2><div class="gb-step">${b('−', 'adjust', { ...data, delta: -1 }, w.n <= 1)}<strong>${w.n}개</strong>${b('+', 'adjust', { ...data, delta: 1 }, w.n >= gb.bal)}</div>
       ${b('보낼 내용 확인', 'confirm', data, false, 'primary wide')}`}
@@ -116,7 +116,7 @@ export function roleOptions(setup, gb, btn) {
     btn(label, 'setup.game', { id, role: key }, 'small' + (key === role ? ' primary' : ''), role === key)).join('');
   const noticeBtn = setup.gbEnabled
     ? btn(`갬빗 사용 알림 ${setup.notice ? '켜짐' : '꺼짐'}`, 'setup.game', { id, role, notice: !setup.notice }, 'small') : '';
-  const tip = role === 'semi' ? '미수령 우편은 보낸 사람에게 돌려주고, 각자 보유한 갬빗 1개를 칩 1개로 바꿉니다.' :
+  const tip = role === 'semi' ? '아직 받지 않은 갬빗은 보낸 사람에게 돌아가고, 각자 가진 갬빗 1개를 칩 1개로 바꿉니다.' :
     role === 'classic' ? '기본판은 5명일 때 꼴찌가 바로 탈락합니다. 갬빗은 쓰거나 지급하지 않습니다.' :
     role === 'main' && roles.length && id !== 'hit-stay' ? '탈락 없이 순위만 정합니다.' : '';
   return roleBtns || noticeBtn ? `<div class="row gb-options">${roleBtns}${noticeBtn}${tip ? `<small>${tip}</small>` : ''}</div>` : '';
@@ -139,9 +139,9 @@ export function useNotice(gb, name, now) {
 
 export function settlementControl(gb, btn) {
   if (!gb) return '';
-  if (gb.pending && !gb.canSettle) return `<small class="gb-hold" title="수동 탈락만으로는 정산되지 않습니다. 탈락자가 나온 탈락 매치를 먼저 마쳐 주세요.">탈락 매치 후 갬빗 정산</small>`;
-  if (gb.pending && gb.canSettle) return `<button class="btn small gb-open" data-ask='${attr({ key: 'gbSettle', round: gb.round, elims: gb.elims })}'>갬빗 정산</button>`;
-  if (gb.canShow) return btn('갬빗 변동 발표', 'gb.show', { round: gb.round }, 'small gb-open');
+  // 버튼은 하나. 라운드(메인 매치와 탈락 매치)가 끝나면 누른다. 지난 메인 매치 보상이 지급 전이면 지금 생존자에게 주고 바로 발표한다.
+  // 누르지 않아도 다음 메인 매치의 규칙 안내를 열 때 지급된다(engine setup.rules, Claude 검수 12-18 H1).
+  if (gb.pending || gb.canShow) return btn('갬빗 변동 발표', 'gb.show', { round: gb.round }, 'small gb-open');
   return '';
 }
 

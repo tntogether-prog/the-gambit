@@ -58,7 +58,7 @@ function transfer(s, uid, type, p, at, paused) {
     g.log.push({ k: 'send', at, from, to, n: p.n, v });
     return ok('보냈습니다');
   }
-  if (!cell || p.v !== cell.v) return fail('우편이 달라졌습니다. 다시 확인해 주세요');
+  if (!cell || p.v !== cell.v) return fail('받을 갬빗이 바뀌었습니다. 다시 확인해 주세요');
   g.bal[uid] = (g.bal[uid] || 0) + cell.n;
   delete g.mail[to][from];
   g.log.push({ k: type === 'gb.take' ? 'take' : 'back', at, from, to, n: cell.n, v: cell.v });
@@ -167,17 +167,32 @@ function settle(g, ids, at) {
   g.canShow = true;
 }
 
+/**
+ * 지난 메인 매치의 보상이 아직 지급 전이면 지금 살아 있는 사람에게 지급한다(Claude 검수 12-18 H1).
+ * 다음 메인 매치·준결승·결승·기본판의 규칙 안내를 열 때 엔진이 부르고, "갬빗 변동 발표"를 누를 때도 부른다.
+ * 처음 초안은 "탈락자가 나온 탈락 매치"를 마친 뒤 공용 화면에서 따로 정산을 눌러야 다음 메인 매치를 열 수 있었다.
+ * 그러면 탈락 매치를 손으로 처리한 날(공용 화면의 "탈락" 버튼)이나 정산 누르기를 잊은 날에 하루 진행이 막힌다.
+ * 지급이 늦어도 "탈락 매치에서 살아남은 사람에게만"은 지켜진다: 그사이 탈락한 사람의 몫은 loseWallet이 지운다.
+ */
+export function autoSettle(s, ids, at) {
+  const g = s.gb;
+  if (!g || !g.pending) return false;
+  settle(g, ids, at);
+  return true;
+}
+
 export function walletCommand(s, type, p, at, ids) {
   const g = s.gb;
   if (!g || s.phase !== 'lobby') return fail('탈락 기록 중인 대기실에서만 할 수 있습니다');
   if (type === 'gb.hide') { g.show = null; return ok('발표를 닫았습니다'); }
   if (p.round !== g.round) return fail('지난 라운드입니다');
   if (type === 'gb.settle') {
-    if (!g.pending || !g.canSettle) return fail('메인 매치 뒤 탈락 매치까지 끝나야 정산할 수 있습니다');
+    if (!g.pending) return fail('지급할 보상이 없습니다');
     settle(g, ids, at);
     return ok('갬빗을 정산했습니다');
   }
-  if (!g.canShow || !g.sheet) return fail('이번 라운드를 먼저 정산해 주세요');
+  autoSettle(s, ids, at);                                   // 발표 한 번으로 지급과 발표를 함께(공용 화면에서 누를 버튼을 하나로)
+  if (!g.canShow || !g.sheet) return fail('발표할 변동이 없습니다');
   if (!g.show) g.show = { ...g.sheet, at };
   return ok('갬빗 변동을 발표합니다');
 }
