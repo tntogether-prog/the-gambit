@@ -35,7 +35,7 @@ function seatsHtml(v, x) {
 export function publicHtml(v, x) {
   const status = v.phase === 'submit' ? `카드와 색 칩을 고르는 중 ${timer(v.deadline, x.now, 'xl')}`
     : v.phase === 'place' ? `<b>${esc(x.name(v.cur))}</b> 차례${v.curKind === 'held' ? ' (보류 뒤 배치)' : ''} ${timer(v.deadline, x.now, 'xl')}` : '종료';
-  return `<header class="g-head"><h2>무거운 13</h2><span class="pill">${Math.min(v.round, v.rounds)} / ${v.rounds} 라운드</span><span class="pill">선 ★ ${esc(x.name(v.lead))}</span></header>
+  return `<header class="g-head"><h2>무거운 13</h2>${v.role === 'main' ? '<span class="pill ok">메인 매치 · 벌점이 적은 순</span>' : ''}<span class="pill">${Math.min(v.round, v.rounds)} / ${v.rounds} 라운드</span><span class="pill">선 ★ ${esc(x.name(v.lead))}</span></header>
     <p class="status">${status}</p>
     <div class="g-cols"><div>${pedestals(v)}${logHtml(v.log, x, '이번 라운드')}${v.phase === 'submit' && v.prev ? logHtml(v.prev.log, x, `${v.prev.round}라운드 결과`) : ''}</div><aside>${seatsHtml(v, x)}</aside></div>`;
 }
@@ -47,8 +47,9 @@ export const localKey = (v) => `h13:${v.round}:${v.phase}`;
 export function reduceLocal(local, msg) { return msg.k === 'n' ? { ...local, n: msg.n } : { ...local, c: msg.c }; }
 
 export function phoneHtml(v, pv, x) {
+  if (v.phase === 'over') return publicHtml(v, x);
   const my = v.seats.find((s) => s.id === x.me);
-  const head = `<p class="status">${v.round} / ${v.rounds} 라운드 · 내 벌점 <b>${my.pen}</b></p>`;
+  const head = `<p class="status">${v.role === 'main' ? '<span class="pill ok">메인</span>' : ''}${v.round} / ${v.rounds} 라운드 · 내 벌점 <b>${my.pen}</b></p>`;
   if (v.phase === 'submit') {
     const n = x.local.n ?? (pv.mine ? pv.mine.n : null);
     const c = x.local.c ?? (pv.mine ? pv.mine.c : null);
@@ -100,7 +101,7 @@ function demoPlay() {
   return { order, ped0, log: st.prev.log, pen: st.pen, lead: st.lead, noHoldPen: noHold.pen.a };
 }
 
-export function rulesHtml() {
+export function rulesHtml(n, cfg = {}) {
   const d = demoPlay();
   const [bLog, hold, cLog, dLog, aLog] = d.log;
   if (d.order.join() !== 'b,a,c,d' || !hold.hold || cLog.pen !== 2 || aLog.pen !== 0 || d.lead !== 'c' || d.noHoldPen !== 2) throw new Error('무거운 13 예시: 결과가 어긋남');
@@ -123,5 +124,5 @@ export function rulesHtml() {
       html: `<p class="h13-demo-head">C가 6을 빨강에</p>${peds(ped('R', p0.R, { add: [{ n: cLog.n, cls: 'demo-in' }], gone: true, sum: swap(`합 <b>${sumOf(p0.R)}</b>`, `합 <b>${cLog.sum}</b>`) }), ped('G', p0.G), ped('B', bAfter))}${line(`<b>C</b> 벌점 +${cLog.pen} · 빨강에는 ${cLog.n}만 남습니다`, 'demo-after bad')}` },
     { caption: 'A는 보류 덕에 벌점을 피했습니다. 마지막으로 벌점을 받은 C가 다음 선입니다.',
       html: `<p class="h13-demo-head">D는 초록에, 마지막으로 A가 빨강에</p>${peds(ped('R', [cLog.n], { add: [{ n: aLog.n, cls: 'demo-late' }], sum: swap(`합 <b>${cLog.n}</b>`, `합 <b>${aLog.sum}</b>`) }), ped('G', p0.G, { add: [{ n: dLog.n, cls: 'demo-in' }], sum: swap(`합 <b>${sumOf(p0.G)}</b>`, `합 <b>${dLog.sum}</b>`, 'demo-late') }), ped('B', bAfter))}${line(`<b>A</b> ${aLog.sum - aLog.n}+${aLog.n}=${aLog.sum} · 벌점 없음 · 다음 선 ★<b>C</b>`, 'demo-after')}` },
-  ], { sec: 4.5 });
+  ], { sec: 4.5, title: cfg.role === 'main' ? '움직이는 예시 · 네 사람의 차례만 봅니다' : '움직이는 예시' });
 }

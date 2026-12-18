@@ -157,10 +157,16 @@ function myHistHtml(v, pv) {
 }
 
 /** 폰 맨 위의 내 짝 카드: 기호, 상대 자리 번호·이름, 그 사람이 바로 전 대결에서 낸 선택. */
-function mateCard(v, pv) {
+function mateCard(v, pv, x) {
   const p = v.players[pv.pair.mate];
   const prev = pv.pair.prev ? `바로 전 대결(${pv.pair.prev.round}판)에서 <b class="${pv.pair.prev.c === 'C' ? 'tp-c' : 'tp-d'}">${WORD[pv.pair.prev.c]}</b>` : '아직 낸 기록이 없습니다';
-  return `<div class="panel center tp-mate">${sym(pv.pair.no)}<p class="tp-mate-name">${seatName(p)}</p><p class="hint">이번 판 내 짝 · ${prev}</p></div>`;
+  // 구입해도 고르던 협력·배신은 지우지 않는다. 공개/개인 정보 도착 순서가 뒤바뀌어도 지난 판 단서를 새 짝에 붙이지 않는다.
+  let help = '';
+  if (pv.gbHint?.round === v.round) help = `<p>최근 세 번 중 협력 <b>${pv.gbHint.coop ? '두 번 이상' : '두 번 미만'}</b></p>`;
+  else if (pv.gbOffer === v.round && !pv.mine && Number.isSafeInteger(x.gb) && x.gb >= 1) {
+    help = `<button class="btn" style="font-size:.9em;padding-inline:.55em;word-break:keep-all" ${x.busy ? 'disabled' : ''} data-send='${attr({ t: 'gb', r: v.round })}'>최근 3번 중 2번 이상 협력? · 갬빗 1개</button>`;
+  }
+  return `<div class="panel center tp-mate">${sym(pv.pair.no)}<p class="tp-mate-name">${seatName(p)}</p><p class="hint">이번 판 내 짝 · ${prev}</p>${help}</div>`;
 }
 
 export function phoneHtml(v, pv, x) {
@@ -170,12 +176,12 @@ export function phoneHtml(v, pv, x) {
     if (pv.resting) return `${status}<div class="panel center"><p class="big">이번 판은 쉽니다</p><p class="hint">${restPts(v)} · ${v.round >= v.rounds ? '이번 판이 끝나면 최종 결과가 나옵니다' : '다음 판까지 기다려 주세요'}</p></div>${myHistHtml(v, pv)}`;
     if (!pv.pair) return `${status}<div class="panel center"><p class="big">잠시만 기다려 주세요</p></div>`;
     if (pv.mine) {
-      return `${status}${mateCard(v, pv)}<div class="panel center tt-done"><p class="hint">${v.round}판에 낸 선택</p><p class="tt-big ${pv.mine === 'C' ? 'tp-c' : 'tp-d'}">${WORD[pv.mine]}</p>
+      return `${status}${mateCard(v, pv, x)}<div class="panel center tt-done"><p class="hint">${v.round}판에 낸 선택</p><p class="tt-big ${pv.mine === 'C' ? 'tp-c' : 'tp-d'}">${WORD[pv.mine]}</p>
         <p class="hint">${v.minPickMs > 0 ? `모두 내도 ${Math.round(v.minPickMs / 1000)}초가 지나야 공개합니다` : '모두 내거나 시간이 끝나면 공개합니다'} · 낸 사람 ${doneCount(v)}</p></div>${myHistHtml(v, pv)}`;   // 최소 대기가 있으면 공용 화면과 같은 조건을 폰에도(GPT 3차 검수 G-1214-010435)
     }
     const c = x.local.c || null;
     const btn = (k) => `<button class="tp-choice ${k === 'C' ? 'coop' : 'betray'} ${c === k ? 'on' : ''}" data-ui='${attr({ k: 'sel', c: k })}'>${WORD[k]}</button>`;
-    return `${urgent(v.deadline)}${status}${mateCard(v, pv)}
+    return `${urgent(v.deadline)}${status}${mateCard(v, pv, x)}
       <div class="tp-choices">${btn('C')}${btn('D')}</div>
       <button class="btn primary tp-confirm" ${!c || x.busy ? 'disabled' : ''} data-send='${attr({ t: 'pick', r: v.round, c })}' data-clear="1">${c ? `${WORD[c]}으로 확정` : '협력이나 배신을 고르세요'}</button>
       <p class="hint center">확정하면 못 바꿉니다 · 안 내면 0점</p>

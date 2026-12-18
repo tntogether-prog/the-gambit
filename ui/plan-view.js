@@ -37,7 +37,7 @@
 // 데스매치 빨강)과 글자로 나눈다(두 행으로 나누면 1366×768 화면에서 칸 글자가 잘렸다).
 
 import { esc } from './dom.js';
-import { canAdjust, canToggleKind, canSetRounds, canSetRevive, canSetPlayers, reviveSpots, KINDS, FINALS, REVIVE_MIN, REVIVE_MAX, MIN_PLAYERS, MAX_PLAYERS, DROP_WARN } from '../core/day-plan.js';
+import { canAdjust, canToggleKind, canSetRounds, canSetRevive, canSetPlayers, reviveSpots, reviveAlternative, KINDS, FINALS, REVIVE_MIN, REVIVE_MAX, MIN_PLAYERS, MAX_PLAYERS, DROP_WARN, CORE_PLAYERS, SOFT_MAX_DROP } from '../core/day-plan.js';
 
 /** 초 → "약 2시간 5분" */
 export function spanText(sec) {
@@ -73,7 +73,7 @@ const num = (v, cls = '') => `<b class="pl-n ${v ? cls : 'zero'}">${v}명</b>`;
  *   닫기는 "닫기"(닫아도 저장은 이어짐)로 둔다(GPT 검수 G-1214-140429 A).
  * opts.locked: 공용 화면이 멈췄거나 다른 창에 넘어가 바꾸거나 저장할 수 없으면 그 까닭(빨강). 닫기만 남긴다(같은 검수 B).
  * opts.rotated: 참이면 화면 전체를 90도 돌려 가로로 보인다(폰 세로 화면의 "가로로 보기", YS 18:11). 버튼은 폰 세로 화면에서만 보인다(style.css).
- * 반환: 화면 전체 HTML. 버튼의 data-act: plan-players(d), plan-rounds(d), plan-entry(r, d; 표의 라운드 머리 칸),
+ * 반환: 화면 전체 HTML. 버튼의 data-act: plan-players(d), plan-rounds(d), plan-auto(추천 켜기/끄기), plan-entry(r, d; 표의 라운드 머리 칸),
  *       plan-kind(r; 표의 탈락 매치 칸, 감옥동 ↔ 데스매치), plan-revive(after; 0이면 없음), plan-revive-count(d),
  *       plan-final(표의 결승 칸, 단판 ↔ 3판 2선승), plan-rotate(가로로 보기 ↔ 세로로 보기), plan-save, plan-close
  */
@@ -97,7 +97,9 @@ export function planHtml(plan, { msg = '', note = '', actions = true, saving = '
   // ----- 위쪽 설정(약 20%) -----
   // 버튼은 누른 뒤의 틀이 실제로 되는지 미리 계산해 보고, 안 되면 흐리게 둔다(GPT 검수 3번)
   const playersCtl = `<div class="pl-ctl"><span class="pl-lbl">총 인원</span>${btn('plan-players', { d: -1 }, '−', n > MIN_PLAYERS && canSetPlayers(plan, n - 1), '총 인원 줄이기')}<b class="pl-val">${n}</b>${btn('plan-players', { d: 1 }, '+', n < MAX_PLAYERS && canSetPlayers(plan, n + 1), '총 인원 늘리기')}</div>`;
-  const roundsCtl = `<div class="pl-ctl"><span class="pl-lbl">총 라운드</span>${btn('plan-rounds', { d: -1 }, '−', canSetRounds(plan, R - 1), '라운드 줄이기')}<b class="pl-val">${R}</b>${btn('plan-rounds', { d: 1 }, '+', canSetRounds(plan, R + 1), '라운드 늘리기')}</div>`;
+  // 숫자가 같아도 자동/고정은 별개다. 추천 버튼만으로도 현재 라운드 수를 고정하거나 추천으로 돌아갈 수 있다.
+  const auto = `<button class="btn pl-spot${plan.fixedR ? '' : ' on'}" data-act="plan-auto" aria-pressed="${!plan.fixedR}" aria-label="라운드 수 자동 추천" title="${plan.fixedR ? '추천 라운드 수로 돌아가기' : '지금 라운드 수 고정하기'}">추천</button>`;
+  const roundsCtl = `<div class="pl-ctl"><span class="pl-lbl">총 라운드</span>${btn('plan-rounds', { d: -1 }, '−', canSetRounds(plan, R - 1), '라운드 줄이기')}<b class="pl-val">${R}</b>${btn('plan-rounds', { d: 1 }, '+', canSetRounds(plan, R + 1), '라운드 늘리기')}${auto}</div>`;
   // 부활전 자리: YS "전체 게임에서 중간쯤 혹은 중간 이후에 한 번, 안 할 수도 있고" → reviveSpots(가운데 라운드 뒤 ~ 마지막 라운드 앞).
   // 계산(check·setRounds)과 같은 범위를 쓴다(GPT 검수 2번).
   const count = revive ? revive.count : REVIVE_MIN;
@@ -137,7 +139,9 @@ export function planHtml(plan, { msg = '', note = '', actions = true, saving = '
   // 4명 이상 떨어지는 라운드(YS 12:42 "라운드마다 1~3명, 후반에 많이 떨어뜨리지 마"). 막지 않고 알리기만 한다(55-거).
   const heavy = plan.rounds.filter((r) => !r.revive && r.k > DROP_WARN).map((r) => r.no);
   const heavyText = heavy.length ? `${heavy.join('·')}라운드에서 ${DROP_WARN + 1}명 이상 떨어집니다(라운드마다 1~${DROP_WARN}명 권장).` : '';
-  const notes = [note && esc(note), swappedText, heavyText].filter(Boolean);
+  const alt = reviveAlternative(plan);
+  const altText = alt ? `${alt.round.no}라운드에서 ${alt.round.x}명 중 ${alt.round.k}명이 떨어집니다. 부활전을 ${alt.after}·${alt.after + 1} 사이에 넣으면 ${CORE_PLAYERS}명 이하일 때 최대 ${SOFT_MAX_DROP}명씩 떨어집니다.` : '';
+  const notes = [note && esc(note), swappedText, heavyText, altText].filter(Boolean);
   // 평소 안내: 감옥동·데스매치 인원과 탈락 수는 딜러의 추천일 뿐 고정이 아니다(YS 12:42 "추천이지 하드코딩이 아니야")
   const line = msg ? `<span class="bad">${esc(msg)}</span>`
     : locked ? `<span class="bad">${esc(locked)}</span>`
