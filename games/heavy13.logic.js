@@ -190,6 +190,9 @@ function autoPlace(st, now) {
 
 const placeTimer = (st) => `pl${st.round}.${st.turnNo || 0}`;
 
+/** 갬빗(core/gambit.js)을 주고받을 수 있는 "판 사이": 칩을 내는 시간(이야기하고 내는 동안, 놓는 차례 사이). 메인 매치로 할 때 엔진이 묻는다. */
+export const gbBreak = (st) => st.phase === 'submit';
+
 export function timers(st) {
   if (st.phase === 'submit') return [{ id: 'sub' + st.round, at: st.deadline }];
   if (st.phase === 'place' && st.cur && st.deadline) return [{ id: placeTimer(st), at: st.deadline }];

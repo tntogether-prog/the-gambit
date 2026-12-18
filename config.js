@@ -41,6 +41,20 @@ export const CONFIG = {
     awayMs: 20000,           // 게임 도중 폰 연결이 이만큼 끊겨 있으면 "자리 비움"으로 보고 그 사람을 기다리지 않는다(네모 세기. 다시 붙으면 바로 풀린다)
   },
 
+  // 하루 화폐 "갬빗"(가넷·피스 자리, YS 12-14). 탈락 기록을 켤 때 모두 start개로 시작한다. 자세한 규칙은 core/gambit.js 맨 위.
+  // first: 메인 매치 단독 1등, top: 상위 3분의 1. notice: 갬빗을 쓰면 공용 화면에 5초 동안 소리 없이 "○○ 님이 갬빗을 썼습니다".
+  // semiRate: 준결승에서 갬빗 1개를 칩 몇 개로 바꾸는지(데블스 플랜 시즌 3처럼 1개 = 1칩).
+  // items: 메인 매치로 할 때 게임마다 갬빗을 쓰는 곳과 값. notice: false면 그 게임에서는 쓴 사람을 알리지 않는다. 빼려면 그 줄을 null로.
+  //   네모 세기 예비 답 2개, 협력과 배신 "짝이 최근 세 번 가운데 두 번 이상 협력했나" 1개, 시간 경매 "내 남은 시간이 절반 이상인가" 2개(YS 12-14 18:11)
+  gambit: {
+    on: true, start: 1, first: 2, top: 1, notice: true, noticeMs: 5000, semiRate: 1,
+    items: {
+      'square-count': { price: 2, notice: true },
+      'trust-pairs': { price: 1, notice: true },
+      'time-auction': { price: 2, notice: true },
+    },
+  },
+
   games: {
     // 네모 세기: 문제당 5분, 기회는 문제마다 한 번(attempts: 1), 정답 2회 통과, 문제 30개(mainCount: 30).
     // 문제 사이 18초(gapMs: 풀이 15초 + 3, 2, 1 카운트다운 3초). 통과하지 않은 사람이 모두 폰에서 "준비 완료"를 누르면 15초를 기다리지 않고 바로 3, 2, 1로 넘어간다.
@@ -54,7 +68,7 @@ export const CONFIG = {
     'twelve-janggi': { turnMs: 90000 },                                      // 한 수 90초
     'black-white-2': { turnMs: 30000, chooseMs: 30000 },                                      // 수 내기 30초(지나면 0), 첫 선 지정 30초(지나면 추첨)
     'formula-signal': { secretMs: 300000, guessMs: 300000 },                                   // 비밀식 정하기 5분, 추측 한 차례 5분
-    'time-auction': { readyMs: 5000, gapMs: 6000 },                                            // 경매 예고 5초, 경매 사이에 결과를 보여 주는 시간 6초(각자 600초, 19번은 규칙 파일에 있다)
+    'time-auction': { readyMs: 5000, gapMs: 6000 },                                            // 경매 예고 5초, 경매 사이에 결과를 보여 주는 시간 6초(각자 300초(매뉴얼 600초, YS 12-14), 19번은 규칙 파일에 있다. 바꾸려면 budgetMs: 300000)
     'russian-roulette': { turnMs: 45000, showMs: 6000 },                                       // 한 차례 45초(지나면 칸 1·2 공개 조사), 행동 뒤 결과를 보여 주는 시간 6초
     'piggy-bank': { putMs: 45000, showMs: 8000, guessMs: 90000 },                              // 넣고 보내기 45초(지나면 검정 1개를 다음 자리로), 연 컵과 리셋 결과를 보여 주는 시간 8초, 리셋 도전 90초
     'wall-baduk': { turnMs: 90000, placeMs: 90000, showMs: 15000 },                             // 한 수 90초(지나면 정해진 순서의 첫 수), 말 놓기 90초(지나면 첫 빈칸), 3인전 결과를 보여 주고 재대결로 넘어가는 시간 15초

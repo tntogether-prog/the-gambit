@@ -11,6 +11,11 @@
 //     2명까지 진행·1명이면 그 사람이 1등·0명이면 중지, 총점 → 둘 다 협력 횟수 → 저장한 추첨(연장전 없음),
 //     새 짝에게만 상대의 가장 최근 대결 선택 한 번을 보여 줌(안 냈거나 취소된 판은 기록을 바꾸지 않음), 마감 뒤 공용 화면에는 전체 협력·배신 수와 둘 다 협력한 짝 수만.
 //   - 지시서와 다르게 넣은 것(QUESTIONS.md 52-가): 모두 확정하면 60초를 기다리지 않고 바로 공개한다(minPickMs 기본 0). 앞의 두 게임과 같은 까닭(QUESTIONS 50-가).
+//
+// 갬빗(하루 화폐, core/gambit.js. YS 12-14 18:11 "협력과 배신 짝 최근 협력 보기 가능", ChatGPT G-1214-131232·G-1214-182108 ③):
+//   메인 매치로 할 때, 판마다 내기 전에 갬빗 1개로 "이번 짝이 최근 세 번의 대결(낸 판만) 가운데 두 번 이상 협력했는가"를 예/아니오로 본다.
+//   한 게임에 한 번(엔진이 막는다). 짝의 낸 기록이 아직 세 번이 안 되면 팔지 않는다(갬빗이 빠지지 않는다). 답은 내 폰에만 나온다.
+//   공개(show)와 첫 판 앞(gap)은 "판 사이"라 갬빗을 주고받을 수 있다(gbBreak).
 
 import { rngOf } from '../core/rng.js';
 
@@ -20,6 +25,8 @@ export const meta = {
   away: true,                 // 자리 비움은 표시만 하고 마감까지 기다린다(앞의 두 게임과 같음)
   drop: true,                 // 공용 화면의 "참가자 빼기"만 받는다
   summary: '열두 판 동안 짝과 약속하고, 협력이나 배신을 몰래 골라 점수를 가장 많이 모으세요.',
+  // 메인 매치로 할 때 갬빗을 쓰는 곳(규칙 안내 끝에 붙는 한 줄). {n}은 값(config.js gambit.items)
+  gbText: '내기 전에 갬빗 {n}개로, 이번 짝이 최근 세 번의 대결 가운데 두 번 이상 협력했는지 볼 수 있습니다(한 게임에 한 번).',
   rules: [
     '판마다 정해진 짝과 이야기한 뒤 협력이나 배신을 몰래 확정하세요. 안 내면 0점입니다.',
     '둘 다 협력하면 3점씩, 둘 다 배신하면 1점씩, 혼자 배신하면 나는 5점이고 짝은 0점입니다.',
@@ -280,6 +287,7 @@ export function applyAction(st, pid, a, ctx) {
     checkEarly(st, ctx.now);
     return ok('이 게임에서 뺐습니다');
   }
+  if (a.t === 'gb') return usePeek(st, pid, a, ctx);
   if (a.t !== 'pick') return fail('알 수 없는 입력입니다');
   if (!st.pids.includes(pid)) return fail('이 게임의 참가자가 아닙니다');
   if (st.quit[pid]) return fail('이 게임에서 빠졌습니다');
@@ -294,6 +302,47 @@ export function applyAction(st, pid, a, ctx) {
   checkEarly(st, ctx.now);
   return ok('확정했습니다');
 }
+
+/** 이 사람(자리 번호 i)이 실제로 낸 가장 최근 세 번의 선택(새것부터). 안 낸 판·쉰 판·취소된 판은 건너뛴다(lastChoice와 같은 기준). */
+export function recentChoices(st, i, k = 3) {
+  const out = [];
+  for (let n = st.hist.length - 1; n >= 0 && out.length < k; n--) {
+    const c = st.hist[n].ch[i];
+    if (c === CH.coop || c === CH.betray) out.push(c);
+  }
+  return out;
+}
+
+/** 이번 판 내 짝의 자리 번호(없으면 −1). */
+function mateOf(st, i) {
+  const k = st.pairs.findIndex((p) => p.includes(i));
+  return k < 0 ? -1 : st.pairs[k][0] === i ? st.pairs[k][1] : st.pairs[k][0];
+}
+
+/**
+ * 갬빗으로 이번 짝의 최근 협력 보기. 엔진이 넘긴 ctx.gb.can이 true일 때만(메인 매치, 한 게임에 한 번, 개수 충분).
+ * 내기 전(이번 판에 아직 안 냄)에만, 짝의 낸 기록이 세 번 이상일 때만. 답은 st.peek에 두고 내 폰에만 보인다.
+ */
+function usePeek(st, pid, a, ctx) {
+  const gb = ctx && ctx.gb;
+  if (!gb) return fail('이 게임에서는 갬빗을 쓸 수 없습니다');
+  if (!gb.can) return fail(gb.why);
+  if (!st.pids.includes(pid) || st.quit[pid]) return fail('이 게임의 참가자가 아닙니다');
+  if (st.phase !== 'pick' || a.r !== st.round) return fail('짝과 이야기하는 동안에만 볼 수 있습니다');
+  if (ctx.now >= st.until) return fail('시간이 끝났습니다');
+  if (pid in st.picks) return fail('이미 냈습니다. 내기 전에만 볼 수 있습니다');
+  const i = st.pids.indexOf(pid);
+  const m = mateOf(st, i);
+  if (m < 0) return fail('이번 판은 쉽니다');
+  const recent = recentChoices(st, m);
+  if (recent.length < 3) return fail('짝이 낸 기록이 아직 세 번이 안 되어 볼 수 없습니다');
+  const yes = recent.filter((c) => c === CH.coop).length >= 2;
+  (st.peek || (st.peek = {}))[pid] = { r: st.round, mate: m, yes };
+  return { ok: true, note: yes ? '짝이 최근 세 번 가운데 두 번 이상 협력했습니다' : '짝이 최근 세 번 가운데 협력은 한 번 이하입니다', gb: { spend: gb.price } };
+}
+
+/** 갬빗을 주고받을 수 있는 "판 사이": 공개를 보여 주는 동안과 첫 판 앞. 엔진(core/gambit.js gbWindow)이 묻는다. */
+export const gbBreak = (st) => st.phase === 'show' || st.phase === 'gap';
 
 export function timers(st) {
   if (st.phase === 'gap') return [{ id: 'go', at: st.until }];
@@ -390,6 +439,9 @@ export function playerView(st, pid) {
     // 내 지난 판: 판마다 내 선택, 짝의 선택(닫힌 판이므로 내 짝 것은 보여 준다), 짝 자리 번호, 점수
     hist: st.hist.filter((h) => h.ch[i] !== CH.out).map((h) => ({ round: h.round, c: h.ch[i], m: h.mate[i] >= 0 ? h.ch[h.mate[i]] : null, mate: h.mate[i], pts: h.pts[i] })),
     total: st.score[pid] || 0, mutual: st.mutual[pid] || 0,
+    // 갬빗으로 본 이번 짝의 최근 협력(이번 판 것만). peekable: 지금 짝의 낸 기록이 세 번 이상이라 볼 수 있는지(내기 전에만 의미가 있다)
+    peek: st.peek && st.peek[pid] && st.peek[pid].r === st.round ? { yes: st.peek[pid].yes } : null,
+    peekable: st.phase === 'pick' && mateI >= 0 && recentChoices(st, mateI).length >= 3,
   };
 }
 

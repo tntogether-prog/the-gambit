@@ -1424,3 +1424,63 @@ body.host .tt-reveal .ln-bars:not(.small) .ln-barbox { height: 15em; }
 .roster .pick.idle { background: none; border-style: dashed; opacity: .55; }
 .sc-grid .rh.revive { color: var(--blue); }
 .sc-rline.revive { border-left-color: var(--blue); background: color-mix(in srgb, var(--blue) 9%, transparent); } .sc-rline.revive .lb { color: var(--blue); }
+
+/* ----- 하루 화폐 갬빗(core/gambit.js) ----- */
+/* 폰 오른쪽 위 "내 정보" 버튼: 갬빗 개수와, 받을 갬빗이 와 있으면 빨간 점 */
+.me-btn { position: relative; font: inherit; font-size: .85em; font-weight: 700; color: var(--ink); background: var(--panel2); border: 1px solid var(--amber); border-radius: 99em; padding: .2em .8em; cursor: pointer; white-space: nowrap; }
+.me-btn b { color: var(--amber); font-size: 1.1em; }
+.me-dot { position: absolute; top: -.25em; right: -.2em; width: .7em; height: .7em; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 2px var(--panel); }
+/* 내 정보 창 */
+.me-sheet .me-row { display: flex; align-items: center; justify-content: space-between; gap: .6em; padding: .55em .8em; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); }
+.me-sheet .me-row > span:first-child { color: var(--dim); }
+.me-n { font-size: 1.6em; color: var(--amber); font-variant-numeric: tabular-nums; }
+.me-box { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: .7em .8em; display: flex; flex-direction: column; gap: .5em; }
+.me-list { display: flex; flex-direction: column; gap: .4em; }
+.me-list li { display: flex; align-items: center; justify-content: space-between; gap: .6em; }
+.me-people { display: flex; flex-wrap: wrap; gap: .4em; }
+.me-step { display: flex; align-items: center; justify-content: center; gap: .8em; }
+.me-step .btn { min-width: 2.6em; font-size: 1.2em; }
+/* 규칙 안내의 협상 시간 안내, 게임 안의 "갬빗 쓰기" */
+.gb-nego { margin-top: .4em; padding: .4em .8em; border-radius: var(--r); background: #ffc24d1f; border: 1px solid var(--amber); color: var(--amber); font-weight: 700; font-size: .9em; }
+.gb-use { display: block; width: 100%; margin: .5em 0; border-color: var(--amber); color: var(--amber); }
+p.gb-use { padding: .45em .8em; border: 1px dashed var(--amber); border-radius: var(--r); font-size: .88em; text-align: center; }
+p.gb-use.off { color: var(--dim); border-color: var(--line); }
+p.gb-use.done { border-style: solid; background: #ffc24d14; color: var(--ink); }
+.gb-ask { margin: .5em 0; padding: .6em .8em; border: 1px solid var(--amber); border-radius: var(--r); background: #ffc24d14; display: flex; flex-direction: column; gap: .5em; text-align: center; }
+.gb-ask .row { justify-content: center; }
+.gb-note .link, .sq-phone .link { font: inherit; color: var(--blue); background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }
+/* 네모 세기 예비 답: 두 칸(눌러서 숫자판이 채울 칸을 고름) */
+.sq-two { display: grid; grid-template-columns: 1fr 1fr; gap: .5em; }
+.sq-box { font: inherit; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 2px solid var(--line); border-radius: var(--r); background: var(--panel); color: var(--ink); padding: .2em; cursor: pointer; }
+.sq-box small { font-size: .6em; color: var(--dim); font-weight: 600; }
+.sq-box.on { border-color: var(--amber); }
+.sq-alt-on { margin-top: .4em; }
+/* 시간 경매: 경매 중에는 흐르는 시계 대신 진행 중 표시만 */
+.ta-pulse { display: flex; justify-content: center; gap: .6em; margin: .8em 0; }
+.ta-pulse i { width: .9em; height: .9em; border-radius: 50%; background: var(--amber); opacity: .25; animation: ta-pulse 1.2s infinite ease-in-out; }
+.ta-pulse i:nth-child(2) { animation-delay: .2s; } .ta-pulse i:nth-child(3) { animation-delay: .4s; }
+@keyframes ta-pulse { 0%, 100% { opacity: .25; transform: scale(.8); } 50% { opacity: 1; transform: scale(1); } }
+/* 공용 화면: 갬빗을 쓴 사람 알림(위쪽 띠의 주소 자리, 5초) */
+.topbar .bar-note.gb-note { background: #ffc24d26; border-color: var(--amber); color: var(--amber); }
+/* 공용 화면: 게임 고르기의 "이번 게임은 메인 매치 / 탈락 매치 / 준결승 / 결승" */
+.role-pick { display: flex; flex-wrap: wrap; align-items: center; gap: .5em; margin: 1em 0 .4em; padding: .6em .8em; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); }
+.role-pick > span { font-weight: 700; }
+.role-pick .hint { flex-basis: 100%; }
+/* 공용 화면: 갬빗 변동 발표. 지난 개수(gb-a)를 2초 보인 뒤 지금 개수(gb-b)로 숫자만 스르르 바뀐다(화살표·다시 세우기 없음) */
+.gb-show { background: #000e; }
+.gb-board { width: min(46em, 100%); max-height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: .8em; align-items: center; text-align: center; }
+.gb-board h2 { font-size: 2em; color: var(--amber); letter-spacing: .04em; }
+.gb-rows { width: 100%; display: grid; grid-template-columns: 1fr; gap: .35em; }
+.gb-rows.two { grid-template-columns: 1fr 1fr; column-gap: 1.2em; }
+.gb-rows li { display: flex; align-items: center; justify-content: space-between; gap: 1em; padding: .35em 1em; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); font-size: 1.3em; }
+.gb-rows .who { font-weight: 700; }
+.gb-num { position: relative; display: inline-block; min-width: 2.2em; height: 1.4em; font-variant-numeric: tabular-nums; }
+.gb-num b { position: absolute; inset: 0; text-align: right; font-size: 1.15em; color: var(--amber); }
+.gb-num .gb-a { animation: gb-out 1.4s ease 2s both; }
+.gb-num .gb-b { animation: gb-in 1.4s ease 2s both; }
+@keyframes gb-out { from { opacity: 1; filter: blur(0); } to { opacity: 0; filter: blur(4px); } }
+@keyframes gb-in { from { opacity: 0; filter: blur(4px); } to { opacity: 1; filter: blur(0); } }
+@media (prefers-reduced-motion: reduce) { .gb-num .gb-a, .gb-num .gb-b, .ta-pulse i { animation-duration: .01s; } }
+/* 폰 위쪽 띠에 "갬빗 N" 단추가 들어가면 좁은 폰(390px 안팎)에서 "연결됨"이 다음 줄로 넘어간다. 단추가 있을 때만 틈을 줄여 한 줄에 담는다. */
+.topbar:has(.me-btn) { gap: .4em; padding-inline: .7em; }
+.topbar:has(.me-btn) .me-btn { padding: .15em .65em; }

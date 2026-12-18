@@ -6,6 +6,7 @@
 // 근거: docs/ai/gpt/G-1213-204442-협력-배신-지시서.md 3절(화면과 안내).
 
 import { esc, attr, timer, countdown, urgent, demoHtml } from '../ui/dom.js';
+import { gbAskHtml, gbReduce } from '../ui/gb-view.js';
 import { createState, applyAction, PAY } from './trust-pairs.logic.js';
 
 /** 짝 번호마다 붙는 기호(최대 10짝 = 20명). 색은 CSS의 .tp-s1 ~ .tp-s10. */
@@ -140,8 +141,22 @@ export const localKey = (v) => `tp:${v.round}:${v.phase}`;
 
 /** 폰에서 고르는 중인 선택(폰에만 있고 "확정"을 눌러야 보내진다. 확정 전에는 바꿀 수 있다. 지시서). */
 export function reduceLocal(local, msg) {
-  if (msg.k === 'sel' && (msg.c === 'C' || msg.c === 'D')) return { c: msg.c };
+  const gb = gbReduce(local, msg);                                     // 갬빗 쓰기를 한 번 더 묻는 칸(고르던 선택은 그대로 둔다)
+  if (gb) return gb;
+  if (msg.k === 'sel' && (msg.c === 'C' || msg.c === 'D')) return { ...local, c: msg.c };
   return { c: null };
+}
+
+/**
+ * 갬빗으로 짝의 최근 협력 보기(메인 매치로 할 때만, core/gambit.js). 본 답은 이번 판 동안 짝 카드 아래에 남는다.
+ * 짝의 낸 기록이 세 번이 안 되면 버튼 대신 까닭만 보인다(갬빗이 빠지지 않는다).
+ */
+function peekHtml(v, pv, x) {
+  if (pv.peek) return `<p class="gb-use done">갬빗으로 확인: 이번 짝은 최근 세 번 가운데 ${pv.peek.yes ? '<b class="tp-c">두 번 이상 협력</b>했습니다' : '<b class="tp-d">협력이 한 번 이하</b>였습니다'}</p>`;
+  const item = x.gb && x.gb.item;
+  if (!item) return '';
+  if (!pv.peekable) return `<p class="gb-use off">갬빗 ${item.price}개로 짝의 최근 협력을 볼 수 있습니다 · 짝이 낸 기록이 아직 세 번이 안 됩니다</p>`;
+  return gbAskHtml({ item, label: `갬빗 ${item.price}개: 짝이 최근 세 번 중 두 번 이상 협력했는지 보기`, action: { t: 'gb', r: v.round }, local: x.local, busy: x.busy });
 }
 
 /** 내 지난 판들: 판마다 내 선택과 짝의 선택, 점수. 맨 위에 내 총점. */
@@ -175,7 +190,7 @@ export function phoneHtml(v, pv, x) {
     }
     const c = x.local.c || null;
     const btn = (k) => `<button class="tp-choice ${k === 'C' ? 'coop' : 'betray'} ${c === k ? 'on' : ''}" data-ui='${attr({ k: 'sel', c: k })}'>${WORD[k]}</button>`;
-    return `${urgent(v.deadline)}${status}${mateCard(v, pv)}
+    return `${urgent(v.deadline)}${status}${mateCard(v, pv)}${peekHtml(v, pv, x)}
       <div class="tp-choices">${btn('C')}${btn('D')}</div>
       <button class="btn primary tp-confirm" ${!c || x.busy ? 'disabled' : ''} data-send='${attr({ t: 'pick', r: v.round, c })}' data-clear="1">${c ? `${WORD[c]}으로 확정` : '협력이나 배신을 고르세요'}</button>
       <p class="hint center">확정하면 못 바꿉니다 · 안 내면 0점</p>

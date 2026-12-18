@@ -24,6 +24,7 @@ import { rngOf, seedFrom } from './rng.js';
 import { P, unpack, isDenied } from './room.js';
 import { cardOf } from './scorecard.js';
 import { check as checkPlan, savedOf as planSaved } from './day-plan.js';
+import { gbConfig, gbStart, gbInput, gbWindow, gbEarn, gbLose, gbRevive, reviveAmount, gbItemCtx, gbSpend, gbShow, gbSemi, gbPrivate, roleOf, ROLES } from './gambit.js';
 
 export const HOST = '@host';
 const ok = () => ({ ok: true });
@@ -35,6 +36,7 @@ export class HostEngine {
     this.code = code;
     this.games = games;                       // Map: id -> 규칙 모듈
     this.gameCfg = cfg.games || {};
+    this.gbCfg = gbConfig(cfg.gambit || {});      // 하루 화폐 갬빗(core/gambit.js). 탈락 기록을 켤 때 장부를 연다
     // confirmMs: 순서를 확정하기 전에 기다리는 기본 시간. confirmMaxMs·confirmMarginMs·lag*: 공용 화면의 인터넷이 느린 날 그만큼 더 기다리기(QUESTIONS 45-저-2, confirmWait)
     this.cfg = { confirmMs: 300, confirmMaxMs: 1500, confirmMarginMs: 150, lagKeep: 20, lagIgnoreMs: 5000, lagForgetMs: 600000,
       reconnectGraceMs: 1000, takeoverMs: 0, ackKeep: 4, dedupeKeep: 600, nameMax: 8, ...(cfg.engine || {}) };
@@ -87,6 +89,7 @@ export class HostEngine {
     const saved = unpack(await this.conn.get(P.hostSnap(this.code)));
     this.s = saved || freshState(this.code, this.sid);
     if (this.s.eve === undefined) this.s.eve = null;      // 탈락 기록이 생기기 전 판에서 저장한 방
+    if (this.s.gb === undefined) this.s.gb = null;        // 갬빗이 생기기 전 판에서 저장한 방(그 하루는 갬빗 없이 이어 간다)
     this.recovered = !!saved;
     this.savedN = saved ? this.s.n : 0;
     if (saved && resume && typeof resume.at === 'number' && this.s.phase === 'play' && this.s.game && !this.s.paused) {
@@ -220,6 +223,43 @@ export class HostEngine {
     if (!meta || meta.kind !== 'revive' || !this.s.eve) return this.aliveIds();
     const out = this.s.eve.out;
     return this.activeIds().filter((id) => out[id]);
+  }
+
+  // ----- 갬빗(core/gambit.js) -----
+  /** 갬빗을 주고받거나 받을 수 있는 사람: 명단에 있고(내보내지 않음) 탈락하지 않았다. */
+  gbAlive(uid) {
+    const r = this.s.roster[uid];
+    return !!r && !r.gone && !(this.s.eve && this.s.eve.out[uid]);
+  }
+
+  /** gambit.js 함수에 넘기는 공통 값. */
+  gbEnv(now) {
+    return { cfg: this.gbCfg, alive: (id) => this.gbAlive(id), now, nameOf: (id) => (this.s.roster[id] ? this.s.roster[id].name : '?') };
+  }
+
+  /** 지금 진행 중인(또는 고르는 중인) 게임의 규칙 모듈. 없으면 null. */
+  gbLogic() {
+    const s = this.s;
+    if (s.game) return this.games.get(s.game.id) || null;
+    return null;
+  }
+
+  /** 폰에 보이는 내 상태: 생존 / 감옥동 / 데스매치 / 탈락 / 탈주(명단에서 나감). 탈락 기록이 꺼져 있으면 null. */
+  gbStatus(uid) {
+    const s = this.s;
+    if (!s.eve) return null;
+    const r = s.roster[uid];
+    if (!r || r.gone) return '탈주';
+    if (s.eve.out[uid]) return '탈락';
+    // 탈락 매치에 나가 있는 동안(고르는 중, 규칙 안내, 게임 중, 결과)만 감옥동·데스매치. 끝나고 대기실로 오면 다시 생존.
+    const gameId = s.game ? s.game.id : s.setup && s.setup.gameId;
+    const role = s.game ? s.game.role : s.setup && s.setup.role;
+    const inIt = s.game ? s.game.players.includes(uid) : !!(s.setup && s.setup.picked.includes(uid));
+    if (gameId && role === 'elim' && inIt) {
+      const meta = this.games.get(gameId) && this.games.get(gameId).meta;
+      return meta && meta.kind === 'duel' ? '데스매치' : '감옥동';
+    }
+    return '생존';
   }
 
   // ----- 입력 받기 -----
@@ -433,6 +473,9 @@ export class HostEngine {
       return ok('점검 결과를 보냈습니다');
     }
     if (type === 'g') return this.gameInput(uid, payload, ctx);
+    if (type === 'gb.send' || type === 'gb.take' || type === 'gb.back') {   // 갬빗 보내기 / 받기 / 거두기(폰 오른쪽 위 "내 정보")
+      return gbInput(s, uid, type, payload, { ...this.gbEnv(ctx.now), win: gbWindow(s, this.gbLogic()) });
+    }
     return fail('알 수 없는 입력입니다');
   }
 
@@ -528,10 +571,18 @@ export class HostEngine {
     if (pausedAt(s, ctx.at)) return fail('일시정지 중입니다');
     if (uid !== HOST && !g.players.includes(uid)) return fail('이 게임의 참가자가 아닙니다');
     const draft = clone(g.st);
-    const result = this.logic().applyAction(draft, uid, payload.a || {}, ctx);
-    this.note({ k: 'a', uid, a: clone(payload.a || {}), now: ctx.now, ok: !!(result && result.ok), key: ctx.key || null, at: ctx.at || null });
+    // 갬빗을 쓰는 곳이 있는 게임이면 지금 이 사람이 쓸 수 있는지를 함께 넘긴다(ctx.gb, core/gambit.js gbItemCtx). 규칙 파일은 갬빗을 쓰는
+    // 입력을 can이 true일 때만 받고, 받았으면 결과에 gb: { spend }를 돌려준다. 다시 적용(시험의 replay)할 때 같은 답이 나오게 기록에도 남긴다.
+    const gb = uid !== HOST ? gbItemCtx(s, uid, this.gbEnv(ctx.now)) : null;
+    const actx = gb ? { ...ctx, gb } : ctx;
+    const result = this.logic().applyAction(draft, uid, payload.a || {}, actx);
+    this.note({ k: 'a', uid, a: clone(payload.a || {}), now: ctx.now, ok: !!(result && result.ok), key: ctx.key || null, at: ctx.at || null, ...(gb ? { gb: clone(gb) } : {}) });
     if (!result || !result.ok) return result || fail('처리하지 못했습니다');
     g.st = draft;
+    if (gb && result.gb && result.gb.spend > 0) {
+      if (!gb.can || result.gb.spend !== gb.price) throw new Error(`갬빗 사용이 맞지 않습니다(${g.id}: 값 ${gb.price}, 낸 것 ${result.gb.spend})`);   // 규칙 파일의 실수. crash로 멈춘다
+      gbSpend(s, uid, result.gb.spend, this.gbEnv(ctx.now));
+    }
     this.afterStep(ctx.now);
     return result;
   }
@@ -592,9 +643,18 @@ export class HostEngine {
       out,
       ...(Array.isArray(res.revived) ? { rv } : {}),             // 부활전 게임만(아무도 못 돌아왔으면 빈 배열)
       alive: this.aliveIds().length,                             // 아래에서 이 게임의 탈락을 반영하기 전에 센다
+      ...(s.game.role ? { role: s.game.role } : {}),             // 하루 안에서의 쓰임(메인 매치·탈락 매치·준결승·결승·부활전, core/gambit.js roleOf)
     });
     for (const id of out) if (!eve.out[id]) eve.out[id] = { n, at: now, by: 'game' };
     for (const id of rv) delete eve.out[id];
+    if (s.gb) {
+      // 갬빗: 탈락을 반영한 뒤에 셈한다. 메인 매치면 순위대로 주고(그 게임으로 탈락한 사람은 받지 않음), 탈락한 사람의 것은 사라지고,
+      // 부활전으로 돌아온 사람은 보상만큼 새로 받는다.
+      const env = this.gbEnv(now);
+      if (s.game.role === 'main') gbEarn(s, res.rankings, { ...env, gid: s.game.gid });
+      for (const id of out) gbLose(s, id, env);
+      for (const id of rv) gbRevive(s, id, reviveAmount(res, id), env);
+    }
   }
 
   crash(err) {
@@ -656,12 +716,14 @@ export class HostEngine {
         if (s.phase !== 'lobby') return fail('대기실에서만 시작할 수 있습니다');
         if (s.eve) return fail('이미 탈락을 기록하는 중입니다');
         s.eve = { at: ctx.now, games: 0, out: {}, log: [] };
+        if (this.gbCfg.on) gbStart(s, this.activeIds(), this.gbCfg, ctx.now);   // 하루 화폐 갬빗도 함께 시작한다(모두 1개)
         return ok();
       }
       case 'eve.end': {                                           // 탈락 기록을 끈다. 생존·탈락 표시와 지난 게임 기록이 지워진다
         if (s.phase !== 'lobby') return fail('대기실에서만 끝낼 수 있습니다');
         if (!s.eve) return fail('탈락을 기록하는 중이 아닙니다');
         s.eve = null;
+        s.gb = null;                                               // 갬빗 장부도 함께 닫는다
         return ok();
       }
       case 'eve.out': case 'eve.in': {                            // 공용 화면에서 손으로 고치기: 탈락 처리 / 되살리기
@@ -672,9 +734,11 @@ export class HostEngine {
         if (type === 'eve.out') {
           if (isOut) return fail('이미 탈락한 참가자입니다');
           s.eve.out[p.uid] = { n: s.eve.games, at: ctx.now, by: 'host' };
+          if (s.gb) gbLose(s, p.uid, this.gbEnv(ctx.now));         // 갬빗은 사라진다
         } else {
           if (!isOut) return fail('탈락한 참가자가 아닙니다');
           delete s.eve.out[p.uid];
+          if (s.gb) gbRevive(s, p.uid, 0, this.gbEnv(ctx.now));    // 손으로 되살리면 0개로 다시 시작한다(부활전 게임은 보상만큼)
         }
         s.eve.log.push({ k: type === 'eve.out' ? 'out' : 'in', uid: p.uid, n: s.eve.games, at: ctx.now });
         return ok();
@@ -700,7 +764,7 @@ export class HostEngine {
         const logic = this.games.get(p.id);
         if (!logic) return fail('없는 게임입니다');
         const ids = this.eligibleIds(logic.meta);                  // 탈락 기록 중에는 생존자만(부활전 게임은 탈락한 사람만) 미리 고른다
-        s.setup = { gameId: p.id, picked: !problemWith(logic.meta, ids.length) ? ids : [] };
+        s.setup = { gameId: p.id, picked: !problemWith(logic.meta, ids.length) ? ids : [], role: roleOf(logic.meta) };
         return ok();
       }
       case 'setup.toggle': {
@@ -711,6 +775,20 @@ export class HostEngine {
         if (s.eve && !revive && s.eve.out[p.uid]) return fail('탈락한 참가자입니다. 대기실에서 되살린 뒤에 고를 수 있습니다');
         const i = s.setup.picked.indexOf(p.uid);
         if (i >= 0) s.setup.picked.splice(i, 1); else s.setup.picked.push(p.uid);
+        return ok();
+      }
+      case 'setup.role': {                                         // 이번 게임을 하루 안에서 무엇으로 쓰는지(메인 매치·탈락 매치·준결승·결승). 부활전 게임은 바꾸지 않는다
+        if ((s.phase !== 'setup' && s.phase !== 'rules') || !s.setup || !s.setup.gameId) return fail('먼저 게임을 고르세요');
+        const meta = this.games.get(s.setup.gameId).meta;
+        if (meta.kind === 'revive') return fail('부활전 게임입니다');
+        if (!ROLES.has(p.role)) return fail('알 수 없는 쓰임입니다');
+        s.setup.role = p.role;
+        return ok();
+      }
+      case 'gb.show': {                                            // 갬빗 변동 발표(라운드가 끝날 때 공용 화면에서 누른다). 장부는 읽기만 한다
+        if (!s.gb) return fail('오늘은 갬빗을 쓰지 않습니다(탈락 기록을 켜면 시작합니다)');
+        if (s.phase !== 'lobby' && s.phase !== 'result') return fail('게임이 끝난 뒤에 발표할 수 있습니다');
+        gbShow(s, this.aliveIds(), this.gbEnv(ctx.now));
         return ok();
       }
       case 'setup.all': if (s.phase !== 'setup' || !s.setup.gameId) return fail('먼저 게임을 고르세요'); s.setup.picked = this.eligibleIds(this.games.get(s.setup.gameId).meta); return ok();
@@ -779,12 +857,18 @@ export class HostEngine {
     const rng = rngOf(s, 'rng');
     const logic = this.games.get(s.setup.gameId);
     const players = s.setup.picked.map((id) => ({ id, name: s.roster[id].name }));
-    const config = { ...(this.gameCfg[logic.meta.id] || {}), ...(extra || {}) };
+    // role: 하루 안에서의 쓰임(core/gambit.js roleOf). 게임 설정에도 넣어 규칙 파일이 메인 매치로 쓸 때의 규칙(시간 경매: 자체 꼴찌 탈락 없이 순위만)을 고르게 한다
+    const role = roleOf(logic.meta, s.setup.role);
+    const config = { ...(this.gameCfg[logic.meta.id] || {}), ...(extra || {}), role };
+    if (role === 'semi' && s.gb && s.eve) {                       // 준결승: 갬빗을 칩으로 바꿔 시작 칩에 더한다(칩을 받는 게임만, 1개 = 1칩)
+      const bonus = gbSemi(s, players.map((x) => x.id), { ...this.gbEnv(ctx.now), chips: !!logic.meta.gbChips });
+      if (bonus) config.bonus = bonus;
+    }
     const seed = rng.int(4294967296);
     const gid = String(100000 + rng.int(900000));
     const st = logic.createState({ players, config, seed, now: ctx.now });
     this.note({ k: 'start', id: logic.meta.id, players: clone(players), config: clone(config), seed, now: ctx.now });
-    s.game = { id: logic.meta.id, gid, players: players.map((x) => x.id), st };
+    s.game = { id: logic.meta.id, gid, players: players.map((x) => x.id), st, role };
     s.result = null; s.paused = null; s.lastError = null; s.rules = null;
     s.phase = 'play';
     this.afterStep(ctx.now);
@@ -814,6 +898,7 @@ export class HostEngine {
       // 탈락 기록: 폰에는 몇 번째 게임까지 했는지와 누가 어느 게임에서 탈락했는지만 보낸다(순위가 담긴 전체 기록은 공용 화면만 가진다).
       // 단, 우승자가 정해져 대기실로 돌아오면 스코어카드 재료(card)를 함께 보내 모든 폰에 오늘의 스코어카드가 뜨게 한다(QUESTIONS 48).
       eve: s.eve ? { n: s.eve.games, out: eveOut(s.eve), ...(this.finished() ? { card: cardOf(s.eve, s.roster, this.aliveIds()) } : {}) } : null,
+      gbOn: !!s.gb,                                 // 오늘 갬빗을 쓰는지만(개수는 넣지 않는다. 내 개수는 개인 정보 priv.gb로, 모두의 개수는 공용 화면의 변동 발표로만)
       check: s.check && {
         secret: s.check.secret && { shown: s.check.secret.shown, codes: s.check.secret.shown ? s.check.secret.codes : null },
         order: order && { open: order.open, n: order.n, taps: order.taps.map((t) => ({ id: t.uid, ms: t.at - order.taps[0].at })) },
@@ -831,11 +916,15 @@ export class HostEngine {
     const s = this.s;
     const g = s.game;
     const secret = s.check && s.check.secret ? s.check.secret.codes[uid] || null : null;
+    const env = this.gbEnv(s.lastAt);
     return {
       gid: g ? g.gid : null,
       view: g && g.players.includes(uid) ? this.logic().playerView(g.st, uid) : null,
       acks: s.acks[uid] || [],
       secret,
+      st: this.gbStatus(uid),                     // 내 상태(생존/감옥동/데스매치/탈락/탈주). 탈락 기록이 꺼져 있으면 null
+      // 내 갬빗(내 폰에만): 개수, 우체통, 보내 놓은 것, 지금 주고받을 수 있는지, 이 게임에서 쓰는 곳. 갬빗이 없는 날은 null
+      gb: s.gb ? gbPrivate(s, uid, { cfg: this.gbCfg, win: gbWindow(s, this.gbLogic()), item: g && g.players.includes(uid) ? gbItemCtx(s, uid, env) : null }) : null,
     };
   }
 

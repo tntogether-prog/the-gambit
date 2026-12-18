@@ -3,7 +3,8 @@
 import { CONFIG } from '../config.js';
 import { connect, transportName } from '../core/transport.js';
 import { HostEngine, problemWith, majorityOf } from '../core/engine.js';
-import { GAMES, GAME_LIST, rulesOf } from '../core/registry.js';
+import { GAMES, GAME_LIST, rulesForDay, ROLE_NAME } from '../core/registry.js';
+import { gbConfig } from '../core/gambit.js';
 import { createRoom, P, L, GRANT_HINT, readGrant, claimHost, takeRoom } from '../core/room.js';
 import { normalizeCode, SERVER_TS } from '../core/util.js';
 import { morph, esc, attr, timer, startTicker, keepAwake, browserSched, resultHtml, deviceLabel, leftText, BUILD } from './dom.js';
@@ -265,6 +266,49 @@ const screenNow = () => {
   return conn ? conn.serverNow() : Date.now();
 };
 const nameOf = (id) => { const r = engine && engine.s && engine.s.roster[id]; return r ? r.name : '?'; };
+
+// ----- 갬빗(core/gambit.js) -----
+// 공용 화면은 엔진 상태(engine.s.gb)를 직접 읽는다. 장부는 공개 기록(폰도 읽을 수 있는 곳)에 넣지 않기 때문이다.
+const GB = gbConfig(CONFIG.gambit || {});
+const GB_SHOW_MS = 15000;                                   // 갬빗 변동 발표를 띄워 두는 시간(그 전에 "닫기"로 닫을 수 있다)
+/** 하루 안에서의 쓰임을 고를 때 아래에 붙는 설명(공용 화면의 게임 고르기). */
+const ROLE_HINT = {
+  main: '갬빗을 받고 쓰는 게임입니다. 설명 시간과 판 사이에 갬빗을 주고받을 수 있고, 끝나면 단독 1등은 2개, 상위 3분의 1은 1개를 받습니다.',
+  elim: '갬빗을 받지도 쓰지도 않습니다(감옥동·데스매치).',
+  semi: '칩이 있는 게임이면 시작할 때 갬빗을 모두 칩으로 바꿔 시작 칩에 더합니다(1개 = 1칩). 칩이 없는 게임이면 갬빗은 그대로 둡니다.',
+  final: '갬빗 없이 합니다.',
+};
+
+/**
+ * 갬빗을 쓴 사람 알림(5초, 소리 없음). 위쪽 띠의 참가 주소 자리에 넣는다(ChatGPT G-1214-182108 6번: 다른 알림이 있으면 그것이 먼저).
+ * 서버 시각으로 5초가 지나면 사라진다(공용 화면을 새로고침해도 늘어나지 않는다). 사라질 때 화면을 다시 그리도록 숨은 마감 표시를 둔다.
+ */
+function gbNoticeHtml() {
+  const gb = engine && engine.s && engine.s.gb;
+  if (!gb || !gb.note || !gb.note.length) return '';
+  const now = screenNow();
+  const live = gb.note.filter((x) => now - x.at < GB.noticeMs);
+  if (!live.length) return '';
+  const names = [...new Set(live.map((x) => x.id))].map((id) => `${esc(nameOf(id))} 님`).join(', ');
+  const end = Math.max(...live.map((x) => x.at)) + GB.noticeMs;
+  return `<span class="bar-note gb-note" role="status">${names}이 갬빗을 썼습니다</span><i hidden data-until="${end}"></i>`;
+}
+
+/**
+ * 갬빗 변동 발표(공용 화면 전체에, 라운드가 끝날 때 "갬빗 변동 발표"를 누르면). 지난 발표 때 개수가 많은 순으로 이름을 세우고,
+ * 2초 동안 지난 개수를 보인 뒤 숫자만 지금 개수로 스르르 바뀐다(화살표 없음, 줄도 다시 세우지 않음. YS 12-14 18:11).
+ * 이때만 모두의 개수가 공개된다. 15초 뒤 저절로 닫히고 "닫기"로 먼저 닫을 수 있다(이 화면에서만).
+ */
+function gbShowHtml() {
+  const gb = engine && engine.s && engine.s.gb;
+  const show = gb && gb.show;
+  if (!show || ui.gbClosed === show.n || screenNow() - show.at >= GB_SHOW_MS) return '';
+  const many = show.rows.length > 9 ? 'two' : '';
+  const rows = show.rows.map((r) => `<li><span class="who">${esc(nameOf(r.id))}</span><span class="gb-num"><b class="gb-a">${r.a}</b><b class="gb-b">${r.b}</b></span></li>`).join('');
+  return `<div class="overlay gb-show" data-k="gbshow${show.n}"><div class="gb-board"><h2>갬빗 변동 발표</h2>
+    <ol class="gb-rows ${many}">${rows}</ol><p class="hint">생존 ${show.rows.length}명 · 지난 발표 때 많았던 순서</p>
+    <button class="btn" data-act="gb-show-close">닫기</button><i hidden data-until="${show.at + GB_SHOW_MS}"></i></div></div>`;
+}
 // 위쪽 띠에 잠깐 띄우는 알림. 방금 누른 버튼의 안내(toast)와 적용 때 안 된 까닭(엔진 notices)을 한 차례로 다룬다(ui/notice-queue.js, G-1214-022516 3a).
 const notices = noticeQueue({ after: (ms, fn) => setTimeout(fn, ms), onChange: () => render() });
 function toast(text) { notices.toast(text); render(); }
@@ -296,7 +340,10 @@ function readRules() {
   rulesKey = key;
   const meta = GAMES.get(pub.setup.gameId).meta;
   const done = () => setTimeout(() => { if (engine && engine.pub && engine.pub.rules && engine.pub.rules.n === r.n) { engine.command('rules.read', { n: r.n }); } }, 0);
-  const parts = [`${meta.name}. ${meta.summary}`, ...rulesOf(meta, pub.setup.picked.length, CONFIG.games[meta.id]), '설명을 마쳤습니다. 다 읽었으면 각자 폰에서 준비됐어요를 눌러 주세요.'];
+  // 하루 안에서의 쓰임(메인 매치면 "갬빗을 쓰는 곳" 한 줄, 시간 경매는 꼴찌 대신 순위)을 반영해 읽는다(core/registry.js rulesForDay)
+  const day = { role: pub.setup.role || null, gb: pub.gbOn ? GB : null };
+  const nego = pub.gbOn && pub.setup.role === 'main' ? ['지금은 협상 시간입니다. 폰 오른쪽 위에서 갬빗을 주고받을 수 있습니다.'] : [];
+  const parts = [`${meta.name}. ${meta.summary}`, ...rulesForDay(meta, pub.setup.picked.length, CONFIG.games[meta.id], day), ...nego, '설명을 마쳤습니다. 다 읽었으면 각자 폰에서 준비됐어요를 눌러 주세요.'];
   if (!sayAll(parts, () => { render(); done(); })) done();
 }
 
@@ -335,7 +382,8 @@ function html() {
     `<span class="pill quiet" title="올린 판 표시">버전 ${BUILD}</span>`,
     ui.awake ? '' : `<span class="pill hot" title="화면 꺼짐 방지가 걸리지 않았습니다. 이 기기의 화면이 꺼지면 게임 진행이 멈추니, 기기 설정에서 화면 자동 꺼짐을 꺼 두세요.">화면 꺼짐 주의</span>`,
   ].join('');
-  const bar = `<header class="topbar"><span class="brand">바보 중에 젤 똑똑이</span><span class="room">방 코드 <b class="code">${esc(code)}</b></span>${ui.toast ? `<span class="bar-note" role="status">${esc(ui.toast)}</span>` : `<span class="url">${esc(joinUrl())}</span>`}<span class="grow"></span>${status}</header>`;
+  const gbNote = ui.toast ? '' : gbNoticeHtml();      // 갬빗을 쓴 사람 알림은 다른 알림이 없을 때만 같은 자리에
+  const bar = `<header class="topbar"><span class="brand">바보 중에 젤 똑똑이</span><span class="room">방 코드 <b class="code">${esc(code)}</b></span>${ui.toast ? `<span class="bar-note" role="status">${esc(ui.toast)}</span>` : gbNote || `<span class="url">${esc(joinUrl())}</span>`}<span class="grow"></span>${status}</header>`;
   const saveLine = planSaveLine();
   const overlay = engine.yielded ? `<div class="overlay"><div class="panel center"><h2>이 창은 멈췄습니다</h2><p>같은 방의 공용 화면이 다른 창에서 열렸습니다.</p>${saveLine ? `<p class="plan-save-line">${esc(saveLine)}</p>` : ''}<a class="btn primary" href="?room=${esc(code)}">이 창에서 다시 맡기</a></div></div>` : '';
   const err = pub.err ? `<div class="banner bad">${esc(pub.err)} ${btn('닫기', 'error.clear', {}, 'small')}</div>` : '';
@@ -353,7 +401,7 @@ function html() {
   if (card) return `${ended}${err}${card}${toastHtml}${overlay}`;      // 스코어카드는 위쪽 띠 없이 화면 전체에(스크린샷 한 장에 들어가게)
   const plan = planScreen(pub);
   if (plan) return `${ended}${err}${plan}${toastHtml}${overlay}`;      // 오늘 게임 짜기도 위쪽 띠 없이 화면 전체에(세로 80%가 빈 스코어카드)
-  return `${bar}${ended}${err}${paused}<main class="stage phase-${pub.phase} ${engine.halted ? 'halted' : ''}">${phaseHtml(pub, x)}</main>${overlay}`;
+  return `${bar}${ended}${err}${paused}<main class="stage phase-${pub.phase} ${engine.halted ? 'halted' : ''}">${phaseHtml(pub, x)}</main>${gbShowHtml()}${overlay}`;
 }
 
 /**
@@ -713,7 +761,9 @@ function phaseHtml(pub, x) {
     // 오늘 게임 짜기(QUESTIONS 55): 저장한 틀이 있으면 버튼 안에 "17명 · 8라운드"를 작게. 참가자가 없어도 열 수 있다(미리 짜 두기)
     const sp = engine.s.plan;
     const planBtn = `<button class="btn small plan-open" data-act="plan-open" title="총 인원, 총 라운드, 라운드별 입장 인원, 감옥동/데스매치, 패자부활전, 결승 방식을 빈 스코어카드 위에서 정합니다">오늘 게임 짜기${planBtnSmall(sp)}</button>`;
-    const head = eve ? `<h2 class="roster-head">생존 ${alive}명 <small>(탈락 ${pub.roster.length - alive}명 · 접속 ${online}명)</small> ${planBtn}${scBtn}${eveBtn}</h2>` : `<h2 class="roster-head">참가자 ${pub.roster.length}명 <small>(접속 ${online}명)</small> ${planBtn}${eveBtn}</h2>`;
+    // 갬빗 변동 발표(갬빗을 쓰는 날, 라운드가 끝날 때 누른다): 모두의 개수를 지난 발표와 견주어 공용 화면에 띄운다
+    const gbBtn = pub.gbOn ? `<button class="btn small gb-show-btn" ${cmd('gb.show', {})} title="라운드가 끝날 때 누르세요. 생존자 모두의 갬빗 개수를 지난 발표와 견주어 공용 화면에 띄웁니다(이때만 모두에게 공개)">갬빗 변동 발표</button>` : '';
+    const head = eve ? `<h2 class="roster-head">생존 ${alive}명 <small>(탈락 ${pub.roster.length - alive}명 · 접속 ${online}명)</small> ${planBtn}${scBtn}${gbBtn}${eveBtn}</h2>` : `<h2 class="roster-head">참가자 ${pub.roster.length}명 <small>(접속 ${online}명)</small> ${planBtn}${eveBtn}</h2>`;
     const eveTip = eve ? '<p class="hint lobby-tip">게임이 끝나면 탈락한 사람이 아래 칸으로 내려가고 다음 게임의 참가자에서 빠집니다. 더 떨어뜨리거나 되돌릴 때는 이름 옆의 <b>탈락</b>, <b>되살리기</b>를 두 번 누르세요.</p>' : '';
     const body = `<section class="lobby"><div class="join-box ${qr ? 'has-qr' : ''} ${eve ? 'compact' : ''}">${qr ? `<div class="join-qr" data-url="${esc(joinUrl())}">${qr}</div>` : ''}<div class="join-text"><p>폰으로 들어오세요</p>${qr ? '<p class="hint">폰 카메라로 QR 코드를 찍거나, 방 코드를 넣으세요</p>' : ''}<p class="code xl">${esc(code)}</p><p class="url">${esc(joinUrl())}</p></div></div>
       ${head}${rosterHtml(pub, { kick: true })}${eveTip}
@@ -767,7 +817,11 @@ function phaseHtml(pub, x) {
     const reviveGroup = revives.length ? `<h3 class="cards-head">부활전 <small>${eve ? `탈락한 ${nOut}명 가운데 몇 명이 다시 살아날 기회를 두고 합니다` : '탈락 기록 중에는 탈락한 사람끼리 합니다'}</small></h3><div class="game-cards">${revives.map((g) => card(g, fitOf(g.meta))).join('')}</div>` : '';
     const cards = group('all', `${who} ${n}명이 모두 함께 하는 게임`) + group('some', `${n}명 가운데 몇 명만 골라서 하는 게임`) + reviveGroup + group('none', '지금 인원으로는 할 수 없는 게임');
     const revivePick = !!meta && isRevive(meta);
-    return `<section class="setup"><h2>게임 고르기</h2>${cards}
+    // 이번 게임을 하루 안에서 무엇으로 쓰는지(갬빗을 쓰는 날만). 고르지 않으면 게임의 원래 쓰임(메인 매치 게임 → 메인 매치, 나머지 → 탈락 매치).
+    // 딜러 진행(라운드마다 게임 고르기)이 생기면 그쪽이 채운다. 지금은 사람이 적은 라운드에 무거운 13·시간 경매를 메인 매치로 쓸 때 여기서 바꾼다
+    const role = pub.setup.role;
+    const rolePick = meta && !revivePick && pub.gbOn ? `<div class="role-pick"><span>이번 게임은</span>${['main', 'elim', 'semi', 'final'].map((r) => btn(ROLE_NAME[r], 'setup.role', { role: r }, `small ${role === r ? 'primary' : ''}`)).join('')}<small class="hint">${esc(ROLE_HINT[role] || '')}</small></div>` : '';
+    return `<section class="setup"><h2>게임 고르기</h2>${cards}${rolePick}
       ${meta ? `<h2>참가자 고르기 <small>${picked.length}명 선택</small> ${btn(eve ? (revivePick ? '탈락자 전원' : '생존자 전원') : '전원', 'setup.all', {}, 'small')}${btn('비우기', 'setup.none', {}, 'small')}</h2>${rosterHtml(pub, { pickable: picked, revive: revivePick })}` : ''}
       ${problem ? `<p class="hint bad">${esc(problem)}</p>` : ''}</section>
       <footer class="controls">${btn('취소', 'setup.close', {})}${btn('규칙 안내로', 'setup.rules', {}, 'primary', !!problem)}</footer>`;
@@ -777,10 +831,13 @@ function phaseHtml(pub, x) {
     // 인원에 따라 규칙이 다른 게임(나눌까 가질까 등)은 이번 참가 인원과 설정으로 문구와 예시를 만든다(core/registry.js rulesOf)
     const n = pub.setup.picked.length, gcfg = CONFIG.games[meta.id] || {};
     const example = VIEWS[meta.id].rulesHtml ? VIEWS[meta.id].rulesHtml(n, gcfg) : '';
-    const list = `<ol class="rule-list">${rulesOf(meta, n, gcfg).map((r) => `<li>${esc(r)}</li>`).join('')}</ol>`;
+    const day = { role: pub.setup.role || null, gb: pub.gbOn ? GB : null };   // 하루 안에서의 쓰임과 갬빗(core/registry.js rulesForDay)
+    const list = `<ol class="rule-list">${rulesForDay(meta, n, gcfg, day).map((r) => `<li>${esc(r)}</li>`).join('')}</ol>`;
+    const rolePill = pub.gbOn && day.role && day.role !== 'revive' ? `<span class="pill ${day.role === 'main' ? 'ok' : 'quiet'}">${esc(ROLE_NAME[day.role] || '')}</span>` : '';
+    const nego = pub.gbOn && day.role === 'main' ? '<p class="gb-nego">지금은 협상 시간입니다 · 각자 폰 오른쪽 위에서 갬빗을 주고받을 수 있습니다</p>' : '';
     // 예시가 있는 게임은 규칙을 왼쪽에, 예시를 오른쪽에 둔다. 준비한 사람 칸은 위쪽 오른편에 둔다(노트북 화면에서 규칙이 길어도 가려지지 않게)
     const body = example ? `<div class="rules-body split"><div class="rules-left">${list}</div>${example}</div>` : `<div class="rules-body">${list}</div>`;
-    return `<section class="rules"><div class="rules-top"><div class="rules-title"><div class="g-head"><h2>${esc(meta.name)}</h2>${voiceState(pub)}</div><p class="big">${esc(meta.summary)}</p></div>${readyHtml(pub)}</div>${body}</section>
+    return `<section class="rules"><div class="rules-top"><div class="rules-title"><div class="g-head"><h2>${esc(meta.name)}</h2>${rolePill}${voiceState(pub)}</div><p class="big">${esc(meta.summary)}</p>${nego}</div>${readyHtml(pub)}</div>${body}</section>
       <footer class="controls">${btn('뒤로', 'rules.back', {}, 'left')}${speech.supported && speech.on && pub.rules ? btn('설명 다시 읽기', 'rules.reread', {}) : ''}${btn('지금 시작', 'rules.start', {}, 'primary')}</footer>`;
   }
   if (pub.phase === 'play') {
@@ -808,6 +865,7 @@ app.addEventListener('click', (ev) => {
   }
   const pb = ev.target.closest('[data-act^="plan-"]');               // 오늘 게임 짜기: 열기, 설정 바꾸기, 저장, 닫기(planAct)
   if (pb) { if (!pb.disabled) planAct(pb); render(); return; }
+  if (ev.target.closest('[data-act="gb-show-close"]')) { const gb = engine && engine.s && engine.s.gb; ui.gbClosed = gb && gb.show ? gb.show.n : null; render(); return; }   // 갬빗 변동 발표 닫기(이 화면에서만)
   const logBtn = ev.target.closest('[data-act="log"]');
   if (logBtn) { const n = Number(logBtn.getAttribute('data-n')); ui.openLog = ui.openLog === n ? null : n; render(); return; }   // 지난 게임의 순위 보기/접기
   const ask = ev.target.closest('[data-ask]');

@@ -52,3 +52,26 @@ export function detailOf(meta, n, cfg) {
   // 인원을 모르면 그 게임이 정한 꼴로(나눌까 가질까는 2명판·3명판 줄을 둘 다, 숫자는 설정대로)
   return meta.detailFor ? meta.detailFor(n || 0, cfg || {}) : meta.detail;
 }
+
+/**
+ * 하루 안에서의 쓰임(role: 'main' 메인 매치, 'elim' 탈락 매치, 'semi' 준결승, 'final' 결승, 'revive' 부활전. core/gambit.js roleOf)과
+ * 갬빗을 반영한 읽는 문구. 공용 화면의 규칙 안내(읽기·화면)와 폰의 게임 설명이 같이 쓴다.
+ *  - 쓰임에 따라 규칙이 다른 게임(시간 경매를 메인 매치로 하면 꼴찌 대신 순위)은 설정에 role을 넣어 rulesOf로 만든다.
+ *  - 갬빗을 쓰는 날(gb: gbConfig 결과, 꺼져 있으면 null)이고 메인 매치면 그 게임에서 갬빗을 쓰는 곳 한 줄(meta.gbText)을 붙인다.
+ *  - 준결승이고 칩을 받는 게임(meta.gbChips)이면 갬빗이 칩으로 바뀐다는 한 줄을 붙인다.
+ */
+export function rulesForDay(meta, n, cfg, { role = null, gb = null } = {}) {
+  const list = [...rulesOf(meta, n, role ? { ...(cfg || {}), role } : cfg)];
+  const item = gb && gb.items && gb.items[meta.id];
+  if (gb && role === 'main' && meta.gbText && item && item.price > 0) list.push(meta.gbText.replace('{n}', String(item.price)));
+  if (gb && role === 'semi' && meta.gbChips) list.push(`가진 갬빗은 1개당 칩 ${gb.semiRate}개로 바뀌어 시작 칩에 더해집니다. 갬빗은 모두 0개가 됩니다.`);
+  return list;
+}
+
+/** 자세한 규칙의 쓰임 반영판(rulesForDay와 같은 까닭). 갬빗 줄은 읽는 문구에만 붙인다(같은 말을 두 번 하지 않게). */
+export function detailForDay(meta, n, cfg, { role = null } = {}) {
+  return detailOf(meta, n, role ? { ...(cfg || {}), role } : cfg);
+}
+
+/** 쓰임의 이름(화면 표시용). */
+export const ROLE_NAME = { main: '메인 매치', elim: '탈락 매치', semi: '준결승', final: '결승', revive: '부활전' };

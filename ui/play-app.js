@@ -3,7 +3,8 @@
 import { CONFIG } from '../config.js';
 import { connect } from '../core/transport.js';
 import { PlayerSession } from '../core/client.js';
-import { GAMES, rulesOf, detailOf } from '../core/registry.js';
+import { GAMES, rulesForDay, detailForDay, ROLE_NAME } from '../core/registry.js';
+import { gbConfig } from '../core/gambit.js';
 import { majorityOf } from '../core/util.js';
 import { normalizeCode } from '../core/util.js';
 import { morph, esc, attr, startTicker, keepAwake, browserSched, inAppBrowser, resultHtml, demoAlert, BUILD } from './dom.js';
@@ -13,7 +14,10 @@ import { computeScorecard, cardKey } from '../core/scorecard.js';
 import { scorecardHtml, ZOOMS, ZOOM_DEFAULT } from './scorecard-view.js';
 
 const app = document.getElementById('app');
-const ui = { stage: 'boot', error: null, local: {}, localKey: null, toast: null, toastKey: null, busyName: false, awake: false, sheet: false, more: false, scPage: 0, scHide: null, scZoom: loadZoom(), scWide: false };
+const ui = { stage: 'boot', error: null, local: {}, localKey: null, toast: null, toastKey: null, busyName: false, awake: false, sheet: false, more: false, scPage: 0, scHide: null, scZoom: loadZoom(), scWide: false,
+  me: false, gbTo: null, gbN: 1 };
+// me: 오른쪽 위 "내 정보" 창이 열려 있는지. gbTo·gbN: 그 창에서 갬빗을 보낼 사람과 개수(보내기 전에는 폰에만 있다).
+const GB = gbConfig(CONFIG.gambit || {});                   // 갬빗 설정(규칙 안내에 붙는 "갬빗을 쓰는 곳" 한 줄의 값)
 // scPage: 오늘의 스코어카드에서 보고 있는 쪽(0 라운드별, 1 특별상, 2 사람별). 폰마다 따로 넘긴다.
 // scHide: "대기실 화면으로"를 눌러 닫은 스코어카드 재료의 열쇠(cardKey: 저녁 시작 시각 + 기록 줄 수). 같은 결과는 다시 저절로 뜨지 않게 한다.
 //   되살렸다가 게임 없이 다시 한 명만 남기거나 새 저녁이 같은 게임 수로 끝나도 열쇠가 바뀌어 다시 뜬다(ChatGPT 검수 C1).
@@ -52,7 +56,8 @@ function render() {
   document.body.classList.toggle('is-paused', !!(session && session.pub && session.pub.paused));   // 멈춘 동안에는 마감 임박 경고도 멈춘다
   document.body.classList.toggle('is-holding', !!hold);
   if (ui.sheet && !(session && session.pub && session.pub.game && (session.pub.phase === 'play' || session.pub.phase === 'result'))) ui.sheet = false;   // 게임이 끝나 대기실로 가면 설명 창을 닫는다
-  document.body.classList.toggle('sheet-open', ui.sheet);
+  if (ui.me && !(session && session.priv && session.priv.st)) ui.me = false;   // 탈락 기록이 끝나면 내 정보 창을 닫는다
+  document.body.classList.toggle('sheet-open', ui.sheet || ui.me);
   if (ui.more && !ui.sheet && !(session && session.pub && session.pub.phase === 'rules')) ui.more = false;   // 설명을 닫거나 규칙 안내를 떠나면 자세한 규칙은 다시 접는다
   morph(app, html());
   settleHold();
@@ -126,19 +131,20 @@ function runHtml() {
   const nameOf = (id) => { const r = pub.roster.find((p) => p.id === id); return r ? r.name : '?'; };
   const net = !session.online ? `<span class="pill bad">연결 끊김 · 다시 붙는 중</span>` : session.slow ? `<span class="pill hot">전송 지연</span>` : session.busy ? `<span class="pill quiet">전송 중</span>` : `<span class="pill ok">연결됨</span>`;
   const awake = ui.awake ? '' : `<span class="pill quiet" title="화면 꺼짐 방지가 걸리지 않았습니다. 화면이 꺼지면 다시 켜 주세요.">화면 꺼짐 주의</span>`;
-  const bar = `<header class="topbar"><span class="who">${esc(mine ? mine.name : session.name)}</span>${mine && mine.out ? '<span class="tag bad">탈락</span>' : ''}<span class="room">방 <b class="code">${esc(code)}</b></span><span class="grow"></span>${awake}${net}</header>`;
+  const bar = `<header class="topbar"><span class="who">${esc(mine ? mine.name : session.name)}</span>${mine && mine.out ? '<span class="tag bad">탈락</span>' : ''}<span class="room">방 <b class="code">${esc(code)}</b></span><span class="grow"></span>${meButton(priv)}${awake}${net}</header>`;   // 내 정보(갬빗)는 오른쪽 위 첫 줄에 오도록 상태 표시보다 앞에 둔다(좁은 폰에서 상태 표시가 다음 줄로 넘어감)
   if (!mine) return `${bar}<main class="center-page"><h2>명단에 없습니다</h2><p>공용 화면에서 내보냈거나 아직 등록되지 않았습니다.</p><button class="btn primary" data-act="rejoin">다시 참가</button></main>`;
   const toastEarly = ui.toast ? `<div class="toast ${ui.toast.ok ? 'ok' : 'bad'}">${esc(ui.toast.msg)}</div>` : '';
   const card = scorecardScreen(pub, me);
   if (card) return `${card}${toastEarly}`;                    // 우승자가 정해지면 대기실 대신 오늘의 스코어카드(스크린샷 한 장에 들어가게 위쪽 띠 없이)
-  const x = { me, now: screenNow(), name: nameOf, local: ui.local, busy: session.busy };
+  const x = { me, now: screenNow(), name: nameOf, local: ui.local, busy: session.busy, gb: (priv && priv.gb) || null };   // gb: 내 갬빗(게임 화면의 "갬빗 쓰기"가 씀)
   const paused = pub.paused ? `<div class="banner hot">일시정지 중입니다</div>` : '';
   const toast = ui.toast ? `<div class="toast ${ui.toast.ok ? 'ok' : 'bad'}">${esc(ui.toast.msg)}</div>` : '';
   // 게임 중에는 위쪽에 게임 이름과 "게임 설명" 버튼을 둔다. 누르면 규칙 안내와 같은 내용이 화면 위에 열린다(게임은 그대로 흐른다)
   const meta = pub.game && (pub.phase === 'play' || pub.phase === 'result') ? GAMES.get(pub.game.id).meta : null;
   const gameBar = meta ? `<div class="gamebar"><b class="gname">${esc(meta.name)}</b><button class="btn small" data-act="sheet">게임 설명</button></div>` : '';
   const sheet = meta && ui.sheet ? `<div class="sheet" role="dialog" aria-label="${esc(meta.name)} 게임 설명"><div class="sheet-head"><b>${esc(meta.name)} 설명</b><button class="btn small" data-act="sheet-close">닫기</button></div>
-    ${rulesContent(meta, pub.game.players.length)}<button class="btn primary wide" data-act="sheet-close">닫고 게임으로</button></div>` : '';
+    ${rulesContent(meta, pub.game.players.length, pub)}<button class="btn primary wide" data-act="sheet-close">닫고 게임으로</button></div>`
+    : ui.me ? meSheet(pub, priv, x) : '';
   return `${bar}${gameBar}${paused}<main class="phone phase-${pub.phase}">${phaseHtml(pub, priv, x, mine)}</main>${sheet}${toast}`;
 }
 
@@ -166,14 +172,16 @@ function saveZoom(z) { try { localStorage.setItem(ZOOM_KEY, String(z)); } catch 
  * 게임 설명: 요약, 규칙 목록, 예시(있는 게임만). 규칙 안내 화면과 게임 중의 "게임 설명"이 같이 쓴다.
  * 맨 아래 "자세한 규칙 보기"를 누르면 읽어 주지 않는 전체 규칙(meta.detail, 인원에 따라 다르면 detailFor: 동점, 시간 초과, 한도 등)이 펼쳐진다.
  */
-function rulesContent(meta, n) {
+function rulesContent(meta, n, pub) {
   // n: 이번 참가 인원. 인원에 따라 규칙이 다른 게임(나눌까 가질까 등)은 그 인원의 문구와 예시를 보인다(core/registry.js rulesOf)
+  // 하루 안에서의 쓰임(메인 매치·탈락 매치·준결승…)과 갬빗을 쓰는 날인지도 반영한다(rulesForDay: 메인 매치면 "갬빗을 쓰는 곳" 한 줄)
   const gcfg = CONFIG.games[meta.id] || {};
+  const day = { role: (pub && pub.setup && pub.setup.role) || null, gb: pub && pub.gbOn ? GB : null };
   const example = VIEWS[meta.id].rulesHtml ? VIEWS[meta.id].rulesHtml(n, gcfg) : '';
-  const detail = detailOf(meta, n, gcfg);                                     // 인원·설정에 따라 다른 게임은 읽는 문구와 같은 값으로 만든다
+  const detail = detailForDay(meta, n, gcfg, day);                           // 인원·설정에 따라 다른 게임은 읽는 문구와 같은 값으로 만든다
   const more = !(detail && detail.length) ? '' : `<div class="rule-more"><button class="btn small" data-act="more" aria-expanded="${ui.more ? 'true' : 'false'}">${ui.more ? '자세한 규칙 접기' : '자세한 규칙 보기 (동점, 시간 초과 등)'}</button>
     ${ui.more ? `<ol class="rule-list rule-detail">${detail.map((r) => `<li>${esc(r)}</li>`).join('')}</ol>` : ''}</div>`;
-  return `<p>${esc(meta.summary)}</p><ol class="rule-list">${rulesOf(meta, n, gcfg).map((r) => `<li>${esc(r)}</li>`).join('')}</ol>${example}${more}`;
+  return `<p>${esc(meta.summary)}</p><ol class="rule-list">${rulesForDay(meta, n, gcfg, day).map((r) => `<li>${esc(r)}</li>`).join('')}</ol>${example}${more}`;
 }
 
 /** 규칙 안내의 "준비됐어요" 줄. 이번 게임 참가자에게만 버튼이 있고, 관전하는 사람은 명수만 본다. */
@@ -213,8 +221,11 @@ function phaseHtml(pub, priv, x, mine) {
     if (!meta) return `<div class="panel center"><p class="big">게임을 고르는 중</p><p class="hint">공용 화면을 봐 주세요</p></div>`;
     const inGame = pub.setup.picked.includes(x.me);
     if (pub.phase !== 'rules') return `<div class="panel"><p class="big">${esc(meta.name)}</p><p>${esc(meta.summary)}</p><p class="tag ${inGame ? 'ok' : ''}">${inGame ? '이번 게임 참가자입니다' : '이번 게임은 관전합니다'}</p></div>`;
-    return `<div class="panel"><p class="big">${esc(meta.name)}</p><p class="tag ${inGame ? 'ok' : ''}">${inGame ? '이번 게임 참가자입니다' : '이번 게임은 관전합니다'}</p>
-      ${rulesContent(meta, pub.setup.picked.length)}</div>${readyBar(pub, x, inGame)}`;
+    // 메인 매치 설명 시간은 갬빗을 주고받는 협상 시간이기도 하다(오른쪽 위 "내 정보"에서). 갬빗을 쓰는 날에만 한 줄 알린다
+    const nego = pub.gbOn && priv && priv.gb && priv.gb.open ? '<p class="gb-nego">지금은 협상 시간입니다 · 오른쪽 위 <b>내 정보</b>에서 갬빗을 주고받을 수 있습니다</p>' : '';
+    const role = pub.gbOn && pub.setup.role && pub.setup.role !== 'revive' ? `<span class="tag quiet">${esc(ROLE_NAME[pub.setup.role] || '')}</span>` : '';
+    return `<div class="panel"><p class="big">${esc(meta.name)} ${role}</p><p class="tag ${inGame ? 'ok' : ''}">${inGame ? '이번 게임 참가자입니다' : '이번 게임은 관전합니다'}</p>
+      ${nego}${rulesContent(meta, pub.setup.picked.length, pub)}</div>${readyBar(pub, x, inGame)}`;
   }
   if (pub.phase === 'play' || pub.phase === 'result') {
     const game = pub.game;
@@ -229,6 +240,53 @@ function phaseHtml(pub, priv, x, mine) {
     return `<div class="g-${game.id}">${safe(() => view.phoneHtml(game.view, priv.view, x))}</div>`;
   }
   return '';
+}
+
+/**
+ * 오른쪽 위 "내 정보" 버튼(탈락 기록 중에만). 갬빗을 쓰는 날이면 내 개수를 함께 보이고, 받을 갬빗이 와 있으면 점을 찍는다.
+ * 내 개수는 내 폰에만 있다(공용 화면과 다른 폰에는 가지 않는다. core/gambit.js gbPrivate).
+ */
+function meButton(priv) {
+  if (!priv || !priv.st) return '';
+  const gb = priv.gb;
+  const dot = gb && gb.in.length ? '<i class="me-dot" title="받을 갬빗이 있습니다"></i>' : '';
+  return `<button class="me-btn" data-act="me" aria-label="내 정보">${gb ? `갬빗 <b>${gb.n}</b>` : '내 정보'}${dot}</button>`;
+}
+
+const STATUS_TONE = { 생존: 'ok', 감옥동: 'hot', 데스매치: 'hot', 탈락: 'bad', 탈주: 'bad' };
+
+/**
+ * "내 정보" 창: 내 상태(생존/감옥동/데스매치/탈락/탈주), 갬빗 개수, 받을 갬빗(누구에게서 받기), 보내 놓은 갬빗(거두기), 보내기.
+ * 보내기는 메인 매치 설명 시간(협상 시간)과 메인 매치의 판 사이에만 열린다(엔진이 priv.gb.open으로 알려 준다).
+ * 받는 사람이 "받기"를 눌러야 그 사람 것이 되고, 그 전에는 보낸 사람이 거둘 수 있다(YS 12-14 18:11).
+ * 게임 설명 창처럼 게임 화면 위에 열리고, 게임은 그대로 흐른다.
+ */
+function meSheet(pub, priv, x) {
+  const st = priv && priv.st;
+  if (!st) return '';
+  const gb = priv.gb;
+  const head = `<div class="sheet-head"><b>내 정보</b><button class="btn small" data-act="me-close">닫기</button></div>`;
+  const status = `<p class="me-row"><span>상태</span><span class="tag ${STATUS_TONE[st] || ''}">${esc(st)}</span></p>`;
+  if (!gb) return `<div class="sheet me-sheet" role="dialog" aria-label="내 정보">${head}${status}<button class="btn primary wide" data-act="me-close">닫기</button></div>`;
+  const busy = x.busy ? 'disabled' : '';
+  const count = `<p class="me-row"><span>갬빗</span><span><b class="me-n">${gb.n}</b>개 <small class="hint">내 폰에만 보입니다</small></span></p>`;
+  const inbox = gb.in.length ? `<div class="me-box"><h4>받을 갬빗</h4><ul class="me-list">${gb.in.map((m) => `<li><span><b>${esc(x.name(m.from))}</b> 님이 ${m.n}개 보냄</span><button class="btn small primary" ${busy} data-act="gb-take" data-from="${esc(m.from)}" data-n="${m.n}">받기</button></li>`).join('')}</ul><p class="hint">받기를 눌러야 내 것이 됩니다. 받기 전에는 보낸 사람이 거둘 수 있어요.</p></div>` : '';
+  const outbox = gb.out.length ? `<div class="me-box"><h4>보냈지만 아직 안 받은 갬빗</h4><ul class="me-list">${gb.out.map((m) => `<li><span><b>${esc(x.name(m.to))}</b> 님에게 ${m.n}개</span>${gb.open ? `<button class="btn small" ${busy} data-act="gb-back" data-to="${esc(m.to)}" data-n="${m.n}">거두기</button>` : '<span class="hint">받기를 기다리는 중</span>'}</li>`).join('')}</ul></div>` : '';
+  let send;
+  if (st === '탈락' || st === '탈주') send = '<p class="hint">탈락해서 가진 갬빗이 모두 사라졌습니다.</p>';
+  else if (!gb.open) send = `<div class="me-box"><h4>보내기</h4><p class="hint">${esc(gb.why || '지금은 보낼 수 없습니다')}</p></div>`;
+  else if (gb.n < 1) send = '<div class="me-box"><h4>보내기</h4><p class="hint">보낼 갬빗이 없습니다.</p></div>';
+  else {
+    const others = pub.roster.filter((r) => !r.out && r.id !== x.me);
+    const to = others.some((r) => r.id === ui.gbTo) ? ui.gbTo : null;
+    const max = Math.min(gb.n, gb.max || gb.n);
+    const n = Math.min(Math.max(1, ui.gbN | 0), max);
+    const people = `<div class="me-people">${others.map((r) => `<button class="btn small ${r.id === to ? 'primary' : ''}" data-act="gb-to" data-to="${esc(r.id)}">${esc(r.name)}</button>`).join('')}</div>`;
+    const step = to ? `<div class="me-step"><button class="btn" data-act="gb-n" data-d="-1" ${n <= 1 ? 'disabled' : ''}>−</button><b class="me-n">${n}</b><span>개</span><button class="btn" data-act="gb-n" data-d="1" ${n >= max ? 'disabled' : ''}>+</button></div>
+      <button class="btn primary wide" ${busy} data-act="gb-send" data-to="${esc(to)}" data-n="${n}">${esc(x.name(to))} 님에게 ${n}개 보내기</button>` : '<p class="hint">받을 사람을 고르세요</p>';
+    send = `<div class="me-box"><h4>보내기 <small class="hint">지금은 주고받을 수 있는 시간입니다</small></h4>${people}${step}</div>`;
+  }
+  return `<div class="sheet me-sheet" role="dialog" aria-label="내 정보">${head}${status}${count}${inbox}${outbox}${send}<button class="btn wide" data-act="me-close">닫고 돌아가기</button></div>`;
 }
 
 /** 대기실의 내 상태(공용 화면이 탈락을 기록하는 동안만): 생존 중인지, 탈락했다면 몇 번째 게임에서였는지. */
@@ -302,8 +360,16 @@ app.addEventListener('click', (ev) => {
   if (kind === 'sc-zoom') { ui.scZoom = Math.min(Math.max(ui.scZoom + (Number(act.getAttribute('data-d')) || 0), 0), ZOOMS.length - 1); saveZoom(ui.scZoom); }
   if (kind === 'sc-wide') ui.scWide = true;                           // 사람별 표를 가로로 크게(화면 전체를 덮음)
   if (kind === 'sc-wide-close') ui.scWide = false;                    // 그 화면 아무 데나 누르면 닫힌다
-  if (kind === 'sheet') ui.sheet = true;
+  if (kind === 'sheet') { ui.sheet = true; ui.me = false; }
   if (kind === 'sheet-close') ui.sheet = false;
+  // 내 정보(갬빗): 창 열고 닫기, 보낼 사람·개수 고르기(폰에만), 보내기·받기·거두기(공용 화면으로 보냄)
+  if (kind === 'me') { ui.me = !ui.me; ui.sheet = false; }
+  if (kind === 'me-close') ui.me = false;
+  if (kind === 'gb-to') { ui.gbTo = act.getAttribute('data-to'); ui.gbN = 1; }
+  if (kind === 'gb-n') ui.gbN = Math.max(1, (ui.gbN | 0) + (Number(act.getAttribute('data-d')) || 0));
+  if (kind === 'gb-send' && !session.busy) { session.send('gb.send', { to: act.getAttribute('data-to'), n: Number(act.getAttribute('data-n')) }); ui.gbTo = null; ui.gbN = 1; }
+  if (kind === 'gb-take' && !session.busy) session.send('gb.take', { from: act.getAttribute('data-from'), n: Number(act.getAttribute('data-n')) });
+  if (kind === 'gb-back' && !session.busy) session.send('gb.back', { to: act.getAttribute('data-to'), n: Number(act.getAttribute('data-n')) });
   if (kind === 'more') ui.more = !ui.more;
   if (kind === 'tap') session.send('tap', {});
   if (kind === 'ring') demoAlert();                                   // 경고를 시험 삼아 울린다(깜빡임, 진동, 소리)

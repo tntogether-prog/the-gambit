@@ -1939,7 +1939,8 @@ test('수식 신호등: 무작위 자동 플레이(전체 2,000판), 비밀식�
  * 값이 null이면 끝까지 떼지 않는다(시간이 바닥나서 닫힌다). 그 경매의 기록(끝난 뒤에만 공개되는 것)을 돌려준다.
  */
 function taOpen(n, config = {}) {
-  const box = { st: ta.createState({ players: people(n), config, seed: 5, now: T0 }) };
+  // 매뉴얼 손계산과 맞추려고 각자 600초(매뉴얼 값)로 연다. 앱의 기본값은 300초다(YS 12-14, QUESTIONS 57)
+  const box = { st: ta.createState({ players: people(n), config: { budgetMs: 600000, ...config }, seed: 5, now: T0 }) };
   const api = {
     box,
     ready() { const t = nextTimer(ta, box.st); assert.match(t.id, /^gap/); tick(ta, box, t.id, t.at); assert.equal(box.st.phase, 'ready'); return box.st.startAt; },
@@ -1970,7 +1971,7 @@ test('시간 경매: 매뉴얼 손계산 (최고 8.4초 동률이면 유찰이�
   const pub = ta.publicView(g.box.st);
   assert.deepEqual(pub.hist, [{ round: 1, kind: 'tie', winner: null, top: 84 }]);
   assert.ok(!JSON.stringify(pub).includes('bids') && !('bal' in pub) && pub.final === null);
-  assert.deepEqual(ta.playerView(g.box.st, 'P1'), { holding: false, inPlayoff: true }); // 남은 시간은 본인에게도 주지 않는다
+  assert.deepEqual(ta.playerView(g.box.st, 'P1'), { holding: false, inPlayoff: true, hint: null, hintOpen: false }); // 남은 시간은 본인에게도 주지 않는다
   // 20초 대 21초
   const second = g.auction({ P1: 20000, P2: 21000 });
   assert.deepEqual([second.kind, second.winner, second.top], ['win', 'P2', 210]);
@@ -2051,7 +2052,7 @@ test('시간 경매: 꼴찌가 표식과 남은 시간까지 같으면 그들끼
   assert.deepEqual(c.box.st.playoff.ids, ['P1', 'P2']);
   c.ready();
   assert.equal(act(ta, c.box, 'P3', { t: 'down', r: 2 }, c.box.st.startAt - 500).ok, false);
-  assert.deepEqual(ta.playerView(c.box.st, 'P3'), { holding: false, inPlayoff: false });
+  assert.deepEqual(ta.playerView(c.box.st, 'P3'), { holding: false, inPlayoff: false, hint: null, hintOpen: false });
   // 6명, 1위가 한 명이면 피스 1개
   const d = taOpen(6, { rounds: 2 });
   d.auction({ P4: 1000, P5: 2000 }); d.auction({ P1: 500, P6: 400 });
@@ -2071,7 +2072,7 @@ test('시간 경매: 예고 중에 떼면 불참, 신호 뒤에는 못 누름, �
   assert.equal(act(ta, g.box, 'P3', { t: 'down', r: 7 }, start - 100).ok, false);      // 다른 경매 번호
   assert.equal(act(ta, g.box, 'X', { t: 'down', r: 1 }, start - 100).ok, false);       // 참가자가 아님
   assert.equal(act(ta, g.box, '@host', { t: 'force' }, start - 100).ok, false);        // 예고 중에는 대신 진행할 일이 없다
-  assert.deepEqual(ta.playerView(g.box.st, 'P1'), { holding: true, inPlayoff: true });
+  assert.deepEqual(ta.playerView(g.box.st, 'P1'), { holding: true, inPlayoff: true, hint: null, hintOpen: false });   // hint: 갬빗으로 본 답(메인 매치만)
   assert.ok(!JSON.stringify(ta.publicView(g.box.st)).includes('held'));                // 누가 누르고 있는지는 공개 정보에 없다
   tick(ta, g.box, 'go1', start);
   assert.deepEqual([g.box.st.phase, g.box.st.in], ['run', ['P1']]);
@@ -2090,10 +2091,10 @@ test('시간 경매: 예고 중에 떼면 불참, 신호 뒤에는 못 누름, �
   assert.equal(act(ta, g.box, 'P3', { t: 'up', r: 2 }, s2 + 1000).ok, true);
   assert.equal(act(ta, g.box, '@host', { t: 'force' }, s2 + 5000).ok, true);
   assert.deepEqual([g.box.st.log[1].bids, g.box.st.log[1].winner], [{ P2: 50, P3: 10 }, 'P2']);
-  assert.deepEqual(ta.playerView(g.box.st, 'P2'), { holding: false, inPlayoff: true }); // 닫히면 모두 뗀 것으로 돌아간다
+  assert.deepEqual(ta.playerView(g.box.st, 'P2'), { holding: false, inPlayoff: true, hint: null, hintOpen: false }); // 닫히면 모두 뗀 것으로 돌아간다
 });
 
-test('시간 경매: 무작위 자동 플레이(전체 3,000판), 표식은 19개를 넘지 않고 누구도 600.0초 넘게 쓰지 못하며 남은 시간과 참여 여부는 끝날 때까지 공개 정보에 없다', () => {
+test('시간 경매: 무작위 자동 플레이(전체 3,000판), 표식은 19개를 넘지 않고 누구도 각자 시간(기본 300.0초) 넘게 쓰지 못하며 남은 시간과 참여 여부는 끝날 때까지 공개 정보에 없다', () => {
   let playoffs = 0, ties = 0, piece = 0;
   for (let seed = 1; seed <= runs(3000); seed++) {
     const n = 2 + (seed % 5);
@@ -2102,12 +2103,13 @@ test('시간 경매: 무작위 자동 플레이(전체 3,000판), 표식은 19�
       assert.equal(Object.values(s.tokens).reduce((a, b) => a + b, 0), wins);
       assert.ok(wins <= 19 && s.log.filter((e) => e.kind !== 'playoff').length <= 19);
       for (const id of s.pids) {
-        assert.ok(s.bal[id] >= 0 && s.bal[id] <= 6000);
-        assert.equal(6000 - s.bal[id], s.log.filter((e) => e.kind !== 'playoff').reduce((a, e) => a + (e.bids[id] || 0), 0));   // 차감액 = 누른 시간의 합
+        assert.ok(s.bal[id] >= 0 && s.bal[id] <= s.cfg.budget);
+        assert.equal(s.cfg.budget - s.bal[id], s.log.filter((e) => e.kind !== 'playoff').reduce((a, e) => a + (e.bids[id] || 0), 0));   // 차감액 = 누른 시간의 합
       }
       if (s.phase === 'over') return;
       assert.ok(pub.final === null && pub.out === null && !JSON.stringify(pub).includes('bids'));
-      assert.deepEqual(Object.keys(ta.playerView(s, s.pids[0])).sort(), ['holding', 'inPlayoff']);
+      assert.deepEqual(Object.keys(ta.playerView(s, s.pids[0])).sort(), ['hint', 'hintOpen', 'holding', 'inPlayoff']);
+      assert.equal(ta.playerView(s, s.pids[0]).hint, null, '갬빗을 넘기지 않으면 답이 생기지 않는다');
     } });
     assert.equal(result.eliminated.length, 1);
     assert.equal(result.rankings.length, n);
