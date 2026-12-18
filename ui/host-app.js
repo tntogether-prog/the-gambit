@@ -548,7 +548,18 @@ function planAct(b) {
   else if (act === 'plan-revive-count' && p.revive) next = setRevive(p, { ...p.revive, count: p.revive.count + d });
   if (!next) return;
   const good = next.ok && Array.isArray(next.entries);
-  ui.plan = { plan: good ? next : p, msg: next.blocked || (good ? '' : next.reason || '바꿀 수 없습니다.'), note: next.notice || '' };
+  // 아래 안내 줄: 이번에 함께 바뀐 것(notice) + 틀의 총 인원이 지금 명단과 다르면 그 차이(55-더). 차이는 다를 동안 계속 보인다.
+  // 전에는 연 때만 보이고 아무 버튼이나 누르면 사라져, 같은 "없음"을 다시 눌러도 "지금 참가자 18명" 안내가 없어졌다(ChatGPT 3차 검수 G-1218-104759 2)
+  ui.plan = { plan: good ? next : p, msg: next.blocked || (good ? '' : next.reason || '바꿀 수 없습니다.'), note: [next.notice, planCountNote(good ? next : p)].filter(Boolean).join(' ') };
+}
+
+/** 틀의 총 인원이 지금 명단(탈락 기록 중이면 생존자)과 다를 때 안내 줄에 남길 말. 같으면 빈 글자(55-더: 저장은 막지 않음) */
+function planCountNote(plan) {
+  const pub = engine.pub;
+  if (!pub || !plan) return '';
+  const who = pub.eve ? '생존자' : '참가자';
+  const now = pub.roster.filter((r) => !r.out).length;
+  return plan.n !== now ? `이 틀은 ${plan.n}명 기준입니다(지금 ${who} ${now}명). 총 인원 ±로 맞출 수 있습니다.` : '';
 }
 
 /** 탈락한 사람 옆에 붙이는 말: 몇 번째 게임에서 탈락했는지. 공용 화면에서 손으로 처리했으면 "직접 처리". */
