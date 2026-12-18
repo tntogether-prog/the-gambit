@@ -1,5 +1,6 @@
 // 공용 화면(호스트). 이 창이 방의 진행과 판정을 맡는다.
 
+import { lobbyOutIds } from '../core/roster.js';
 import { CONFIG } from '../config.js';
 import { connect, transportName } from '../core/transport.js';
 import { HostEngine, problemWith, majorityOf } from '../core/engine.js';
@@ -582,10 +583,12 @@ const twoTap = (key, type, uid, label, askLabel, title) => `<button class="x ${l
  */
 // revive: 부활전 게임(meta.kind 'revive')의 참가자 고르기. 거꾸로 탈락한 사람만 고를 수 있고, 탈락 칸을 위에 둔다(QUESTIONS 56-바).
 function rosterHtml(pub, { kick = false, pickable = null, revive = false } = {}) {
-  if (pub.rosterLocked && !pub.roster.length) return '<p class="hint big">모두 나갔습니다. 새 모임은 새 방에서 시작해 주세요.</p>';
-  if (!pub.roster.length) return `<p class="hint big">아직 아무도 들어오지 않았습니다. 폰에서 위 주소를 열거나 방 코드를 입력하세요.</p>`;
+  const empty = pub.rosterLocked && !pub.roster.length ? '<p class="hint big">모두 나갔습니다. 새 모임은 새 방에서 시작해 주세요.</p>' : '';
+  if (!pub.roster.length && !empty) return `<p class="hint big">아직 아무도 들어오지 않았습니다. 폰에서 위 주소를 열거나 방 코드를 입력하세요.</p>`;
   const eve = pub.eve;
   const item = (r) => {
+    // 나간 사람은 명단에 기록만 남긴다. 접속 표시·되살리기·내보내기·선발 버튼은 붙이지 않는다.
+    if (r.departed) return `<li class="out"><span class="who">${esc(r.name)}</span><span class="tag bad">탈주</span></li>`;
     const on = ui.online[r.id];
     const picked = pickable && pickable.includes(r.id);
     const inner = `<i class="dot ${on ? 'on' : ''}" title="${on ? '접속 중' : '끊김'}"></i><span class="who">${esc(r.name)}</span>${r.ready && !r.out && !pub.rosterLocked ? '<span class="tag ok">준비</span>' : ''}${r.out ? `<span class="tag bad">${esc(outLabel(eve.out[r.id]))}</span>` : ''}`;
@@ -601,7 +604,12 @@ function rosterHtml(pub, { kick = false, pickable = null, revive = false } = {})
     return `<h3 class="roster-sub">탈락 ${outs.length}명 <small>부활전에 나올 사람을 고르세요</small></h3><ul class="roster eve outs revive">${outs.map(item).join('')}</ul>`
       + `<h3 class="roster-sub">생존 ${alive.length}명 <small>부활전에는 나오지 않습니다</small></h3><ul class="roster eve">${alive.map(item).join('')}</ul>`;
   }
-  return `<ul class="roster ${eve ? 'eve' : ''}">${alive.map(item).join('')}</ul>${outs.length ? `<h3 class="roster-sub">탈락 ${outs.length}명${pickable ? ' <small>고를 수 없습니다</small>' : ''}</h3><ul class="roster eve outs">${outs.map(item).join('')}</ul>` : ''}`;
+  if (kick && pub.rosterLocked) {
+    for (const id of lobbyOutIds(pub)) {
+      if (!pub.roster.some((r) => r.id === id)) outs.push({ name: nameOf(id), departed: true });
+    }
+  }
+  return `${empty}<ul class="roster ${eve ? 'eve' : ''}">${alive.map(item).join('')}</ul>${outs.length ? `<h3 class="roster-sub">탈락 ${outs.length}명${pickable ? ' <small>고를 수 없습니다</small>' : ''}</h3><ul class="roster eve outs">${outs.map(item).join('')}</ul>` : ''}`;
 }
 
 /**
@@ -749,11 +757,11 @@ function phaseHtml(pub, x) {
     // 오늘 게임 짜기(QUESTIONS 55): 저장한 틀이 있으면 버튼 안에 "17명 · 8라운드"를 작게. 참가자가 없어도 열 수 있다(미리 짜 두기)
     const sp = engine.s.plan;
     const planBtn = `<button class="btn small plan-open" data-act="plan-open" title="총 인원, 총 라운드, 라운드별 입장 인원, 감옥동/데스매치, 패자부활전, 결승 방식을 빈 스코어카드 위에서 정합니다">오늘 게임 짜기${planBtnSmall(sp)}</button>`;
-    const head = eve ? `<h2 class="roster-head">생존 ${alive}명 <small>(탈락 ${pub.roster.length - alive}명 · 접속 ${online}명)</small> ${planBtn}${scBtn}${eveBtn}</h2>` : `<h2 class="roster-head">참가자 ${pub.roster.length}명 <small>(접속 ${online}명)</small> ${planBtn}${eveBtn}</h2>`;
+    const head = eve ? `<h2 class="roster-head">생존 ${alive}명 <small>(탈락 ${lobbyOutIds(pub).length}명 · 접속 ${online}명)</small> ${planBtn}${scBtn}${eveBtn}</h2>` : `<h2 class="roster-head">참가자 ${pub.roster.length}명 <small>(접속 ${online}명)</small> ${planBtn}${eveBtn}</h2>`;
     const eveTip = eve ? '<p class="hint lobby-tip">게임이 끝나면 탈락한 사람이 아래 칸으로 내려가고 다음 게임의 참가자에서 빠집니다. 더 떨어뜨리거나 되돌릴 때는 이름 옆의 <b>탈락</b>, <b>되살리기</b>를 두 번 누르세요.</p>' : '';
     const rosterNote = pub.checkingRoster ? '준비한 분을 확인하고 있습니다…'
       : pub.rosterLocked ? `오늘 참가 명단이 정해졌습니다. ${planCountNote(sp)}`
-      : pub.rosterLocked === false ? `준비 ${pub.roster.filter((r) => r.ready).length}명 · 탈락 기록을 시작하거나 첫 게임 설명을 열면 준비한 분만 참가할 수 있습니다.` : '';
+      : pub.rosterLocked === false ? `준비 ${pub.roster.filter((r) => r.ready).length} / ${pub.roster.length}명 · 탈락 기록이나 첫 게임 설명이 시작되면 준비한 분만 오늘 참가합니다.` : '';
     const body = `<section class="lobby"><div class="join-box ${qr ? 'has-qr' : ''} ${eve ? 'compact' : ''}">${qr ? `<div class="join-qr" data-url="${esc(joinUrl())}">${qr}</div>` : ''}<div class="join-text"><p>${pub.rosterLocked ? '참가한 폰으로 다시 연결하세요' : '폰으로 들어오세요'}</p>${qr ? '<p class="hint">폰 카메라로 QR 코드를 찍거나, 방 코드를 넣으세요</p>' : ''}<p class="code xl">${esc(code)}</p><p class="url">${esc(joinUrl())}</p></div></div>
       ${head}${rosterNote ? `<p class="hint" role="status">${esc(rosterNote)}</p>` : ''}${rosterHtml(pub, { kick: true })}${eveTip}
       ${pub.roster.length && !pub.sensed ? '<p class="hint lobby-tip">게임을 시작하기 전에 <b>시작 전 점검</b>에서 각자 폰의 경고음 볼륨과 진동을 맞춰 주세요.</p>' : ''}${eveLogHtml()}</section>`;

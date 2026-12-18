@@ -985,7 +985,9 @@ export class HostEngine {
     const s = this.s;
     const g = s.game;
     if (s.rosterLock && !isActive(s, uid)) {
-      return { gid: null, view: null, secret: null, acks: s.acks[uid] || [], departed: !!s.roster[uid]?.departure };
+      // 확정 전에 등록을 취소한 사람과 처음 온 사람에게는 미준비 안내를 보내지 않는다.
+      const r = s.roster[uid];
+      return { gid: null, view: null, secret: null, acks: s.acks[uid] || [], departed: !!r?.departure, unready: !!r && !r.gone && !r.ready };
     }
     const secret = s.check && s.check.secret ? s.check.secret.codes[uid] || null : null;
     return {

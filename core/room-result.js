@@ -26,8 +26,12 @@ export function resultOf(snapNode) {
   const s = unpack(snapNode);
   if (!s || typeof s !== 'object' || !s.roster || typeof s.roster !== 'object') return null;
   const active = activeIds(s);
+  // 첫 게임 전에는 카드 없이 명단만 보인다. 이번 기록에 남은 탈주자도 원래 자리 순으로 센다.
+  const present = s.rosterLock && s.eve
+    ? s.rosterLock.members.filter((id) => active.includes(id) || (s.roster[id]?.departure && s.eve.out?.[id]))
+    : active;
   const base = {
-    names: active.map((id) => String(s.roster[id].name || '?')),
+    names: present.map((id) => String(s.roster[id].name || '?')),
     phase: typeof s.phase === 'string' ? s.phase : null,
     n: typeof s.n === 'number' ? s.n : null,
   };

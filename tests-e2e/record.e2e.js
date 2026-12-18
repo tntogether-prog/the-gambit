@@ -152,11 +152,21 @@ await hostClick('취소');
 
 // ───── 탈락 기록 시작 ─────
 await shot(host, 'host-lobby-off');
+const waiting = await (await browser.newContext()).newPage();
+watch(waiting, '미준비 폰');
+await waiting.goto(`${base}/play.html?room=${code}`);
+await waiting.fill('input[name=name]', '라온');
+await waiting.click('button:has-text("참가하기")');
+await host.waitForSelector(`.lobby [role=status]:has-text("준비 ${N} / ${N + 1}명")`);
 await hostClick('탈락 기록 시작');
 await host.waitForSelector('.pill:has-text("탈락 기록 중")');
 assert.ok((await hostText('.pill:has-text("탈락 기록 중")')).includes(`생존 ${N}명`));
 assert.ok((await hostText('.lobby h2')).includes(`생존 ${N}명`));
 assert.equal(await host.$$eval('.roster li button.mark', (els) => els.filter((e) => e.textContent === '탈락').length), N, '이름마다 "탈락" 버튼이 있다');
+await waiting.waitForSelector('text=준비를 누르지 않아');
+assert.equal(await waiting.textContent('.topbar .code'), code);
+assert.equal(await waiting.locator('button, input, .gamebar, .sc-open').count(), 0);
+await waiting.close();
 await phone.waitForSelector('.eve-me.ok');
 assert.ok((await phone.textContent('.eve-me')).includes('생존 중'));
 assert.ok((await phone.textContent('.eve-me')).includes(`생존 ${N}명 · 탈락 0명`));
@@ -354,6 +364,20 @@ assert.equal(await host.$('.eve-log'), null);
 await phone.waitForFunction(() => !document.querySelector('.eve-me'));
 assert.equal(await phone.$('.topbar .tag.bad'), null);
 log('기록 끝내기: 표시와 기록이 지워지고 참가자 명단은 그대로');
+
+// 같은 명단으로 새 기록을 켜고 한 명을 내보내도 대기실 탈락 칸과 폰 집계에 남아야 한다.
+await hostClick('탈락 기록 시작');
+await phone.waitForSelector('.eve-me.ok');
+const botRow = host.locator('.roster li:has(.who:text-is("연습1"))');
+await botRow.locator('button:text-is("×")').click();
+await botRow.locator('button:text-is("탈주 처리?")').click();
+await botRow.locator('.tag:text-is("탈주")').waitFor();
+assert.equal(await botRow.locator('button').count(), 0);
+assert.deepEqual(await outNames(), ['연습1']);
+assert.ok((await hostText('.roster-head')).includes(`생존 ${N - 1}명 (탈락 1명`));
+await phone.waitForSelector(`.eve-me:has-text("생존 ${N - 1}명 · 탈락 1명")`);
+await shot(host, 'host-departure');
+log('탈주 표시, 조작 버튼 없음, 공용·폰 집계 일치');
 
 assert.deepEqual(errors, [], '브라우저 오류가 없어야 한다');
 log('전부 통과');

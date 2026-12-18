@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { World, drive } from './helpers/world.js';
 import { P } from '../core/room.js';
 import { SERVER_TS } from '../core/util.js';
+import { lobbyOutIds } from '../core/roster.js';
 import { resultOf } from '../core/room-result.js';
 
 const ids = (n) => Array.from({ length: n }, (_, i) => 'U' + String(i + 1).padStart(2, '0'));
@@ -91,11 +92,12 @@ test('첫 두 명 경기에는 나머지 준비자도 남는다. 미준비·새 
   assert.deepEqual(w.s.setup.picked, ids(2));
   assert.equal(w.s.eve, null);
   assert.deepEqual(w.engine.activeIds(), ids(16));
-  assert.match(w.phone('U17').session.blocked, /이미 시작/);
+  assert.match(w.phone('U17').session.blocked, /준비를 누르지 않아.*공용 화면/);
   assert.equal(w.phone('U17').session.send('rulesOk', { on: true }), null);
   await assert.rejects(drive(w.sim, waiting.session.register('늦은 등록')), /이미 시작/);
   const late = await w.addPhone('U01');
-  assert.match(late.session.blocked, /이미 시작/);
+  assert.match(late.session.blocked, /이미 시작.*공용 화면/);
+  assert.match((await w.bootPhone(w.phone('U17'))).blocked, /준비를 누르지 않아/);
   assert.equal(late.session.registered, false);
   assert.equal(w.raw(P.players(w.code))[late.uid], undefined);
   // 구판 폰 또는 화면을 거치지 않은 입력도 엔진에서 막는다.
@@ -213,6 +215,8 @@ test('마지막 상대가 나가면 우승. 우승 뒤 퇴장·재시작에도 �
   const card = w.pub.eve.card;
   const [champ] = w.engine.aliveIds();
   assert.deepEqual(card.alive, [champ]);
+  assert.deepEqual(lobbyOutIds(w.pub).sort(), Object.keys(card.out).sort());
+  assert.deepEqual(saved(w).names, ids(3));
   assert.equal(card.names.U04, undefined);
   assert.deepEqual(saved(w).card, card);
   assert.deepEqual(w.phone(champ).session.pub.eve.card, card);
@@ -264,4 +268,44 @@ test('확정 직전 공용 연결이 끊기면 예전 조회를 버리고 복구
   await w.idle(3000);
   assert.deepEqual(w.s.rosterLock, { at, members: ids(2) });
   assert.equal(w.inboxSize(), 0);
+});
+
+test('첫 판 전 탈주는 대기실·폰·관리자에 한 번만 남고 부활 후보에는 들지 않는다', async () => {
+  const w = await room(4, 3);
+  await confirm(w);
+  w.phone('U03').session.send('leave', {});
+  await w.idle(600);
+  assert.deepEqual(w.pub.roster.map((r) => r.id), ids(2));
+  assert.deepEqual(lobbyOutIds(w.pub), ['U03']);
+  assert.deepEqual(lobbyOutIds(w.phone('U01').session.pub), ['U03']);
+  assert.deepEqual(saved(w).names, ids(3));
+  assert.equal(saved(w).card, null);
+  assert.deepEqual(w.engine.eligibleIds({ kind: 'revive' }), []);
+  must(w.cmd('eve.out', { uid: 'U02' }));
+  must(w.cmd('kick', { uid: 'U02' }));
+  await w.idle(500);
+  assert.equal(w.s.eve.out.U02.by, 'host');
+  assert.deepEqual(lobbyOutIds(w.pub).sort(), ['U02', 'U03']);
+  must(w.cmd('kick', { uid: 'U01' }));
+  await w.idle(500);
+  assert.equal(w.pub.roster.length, 0);
+  assert.deepEqual(lobbyOutIds(w.pub).sort(), ids(3));
+  assert.deepEqual(saved(w).names, ids(3));
+  must(w.cmd('eve.end'));
+  await w.idle(500);
+  assert.deepEqual(lobbyOutIds(w.pub), []);
+  assert.deepEqual(saved(w).names, []);
+});
+
+test('첫 명단 확인 뒤 과반 준비로 자동 시작하면 안내 화면이 사라져도 안내 번호가 남는다', async () => {
+  const w = await room(10);
+  pick(w, ids(10), 'square-count');
+  const before = w.s.rulesSeq;
+  await confirm(w, 'setup.rules');
+  assert.equal(w.s.phase, 'rules');
+  must(w.cmd('rules.read', { n: w.s.rules.n }));
+  for (const uid of ids(10).slice(1)) w.phone(uid).session.send('rulesOk', { on: true, g: w.s.rules.g });
+  await w.idle(600);
+  assert.ok(w.s.rulesSeq > before);
+  assert.equal(w.s.phase, 'play');
 });

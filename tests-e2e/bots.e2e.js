@@ -106,13 +106,21 @@ async function playGame(title, pick, capSec) {
   await host.click(`.game-card:has(h3:text-is("${title}"))`);
   await hostClick('비우기');
   for (const name of pick) await host.click(`.roster .pick:has(.who:text-is("${name}"))`);
+  // 첫 명단 확인 뒤 연습 상대가 곧바로 과반 준비하면 두 화면 조회 사이에 안내가 끝날 수 있다.
+  // 안내를 열 때 올라가는 번호와 자동 시작을 함께 확인한다. 첫 게임에는 시작 버튼을 누르지 않는다.
+  const before = autoSeen ? null : await host.evaluate(() => window.__engine.s.rulesSeq);
   await hostClick('규칙 안내로');
-  await host.waitForSelector('.rule-list');
-  if (!autoSeen) {                                                             // 첫 게임: 연습 상대가 "준비됐어요"를 눌러 과반이 되면 저절로 시작한다
-    await host.waitForFunction(() => window.__engine.s.phase === 'play', null, { timeout: 60000 });
+  if (!autoSeen) {
+    await host.waitForFunction((seq) => {
+      const s = window.__engine.s;
+      return s.rulesSeq > seq && s.phase === 'play';
+    }, before, { timeout: 60000 });
     autoSeen = true;
     log(`${title}: 규칙 안내에서 연습 상대가 준비 → 자동 시작`);
-  } else await host.click('button:has-text("지금 시작")', { timeout: 5000 }).catch(() => {});   // 그사이 연습 상대가 준비해서 시작됐으면 버튼이 없다
+  } else {
+    await host.waitForSelector('.rule-list');
+    await host.click('button:has-text("지금 시작")', { timeout: 5000 }).catch(() => {});   // 그사이 연습 상대가 준비해서 시작됐으면 버튼이 없다
+  }
   await host.waitForFunction(() => window.__engine.s.phase === 'play');
   const t0 = Date.now();
   let shotDone = false;
@@ -219,6 +227,7 @@ assert.equal(await botsPage.isDisabled('[data-act="add"]'), true, '확정 뒤 �
 const late = await (await browser.newContext()).newPage();
 await late.goto(`${base}/play.html?room=${code}`);
 await late.waitForSelector('text=이미 시작한 모임이에요');
+assert.equal(await late.textContent('.topbar .code'), code);
 assert.equal(await late.locator('button, input, .gamebar, .sc-open').count(), 0);
 await late.close();
 await botsPage.click('button:has-text("모두 내보내기")');

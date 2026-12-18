@@ -1,5 +1,6 @@
 // 참가자 폰 화면. 자기에게 보여도 되는 정보만 받아서 그리고, 누른 것은 입력함으로 보낸다.
 
+import { lobbyOutIds } from '../core/roster.js';
 import { CONFIG } from '../config.js';
 import { connect } from '../core/transport.js';
 import { PlayerSession } from '../core/client.js';
@@ -105,7 +106,7 @@ function html() {
   if (ui.stage === 'noroom') return shell(`<main class="center-page"><h1>들어갈 수 없습니다</h1><p>맞는 코드가 아니거나 이미 끝난 코드입니다.</p><a class="btn primary" href="index.html?code=1">코드 다시 넣기</a></main>`);
   if (ui.stage === 'error') return shell(`<main class="center-page"><h1>연결 실패</h1><p>${esc(ui.error)}</p><a class="btn primary" href="${esc(location.href)}">다시 시도</a></main>`);
   // 명단 밖의 폰에는 재참가·관전·점수표를 그리기 전에 안내 한 화면만 보인다.
-  if (session?.blocked && !session.closed) return `<main class="center-page"><h1>참가 마감</h1><p>${esc(session.blocked)}</p></main>`;
+  if (session?.blocked && !session.closed) return `<header class="topbar"><span class="room">방 <b class="code">${esc(code)}</b></span></header><main class="center-page"><h1>참가 마감</h1><p>${esc(session.blocked)}</p></main>`;
   if (ui.stage === 'name') return shell(`<main class="center-page"><h1>방 ${esc(code)}</h1>
     <form data-form="name" class="stack"><label>닉네임<input name="name" maxlength="${CONFIG.engine.nameMax}" autocomplete="off" placeholder="${CONFIG.engine.nameMax}자까지" required></label>
     <button class="btn primary wide" ${ui.busyName ? 'disabled' : ''}>참가하기</button>${ui.error ? `<p class="hint bad">${esc(ui.error)}</p>` : ''}</form></main>`);
@@ -246,7 +247,7 @@ function phaseHtml(pub, priv, x, mine) {
 function eveStatus(pub, me) {
   if (!pub.eve) return '';
   const alive = pub.roster.filter((r) => !r.out).length;
-  const count = `생존 ${alive}명 · 탈락 ${pub.roster.length - alive}명`;
+  const count = `생존 ${alive}명 · 탈락 ${lobbyOutIds(pub).length}명`;
   const out = pub.eve.out[me];
   if (!out) return `<p class="eve-me ok"><b>생존 중</b><small>${count}</small></p>`;
   return `<p class="eve-me bad"><b>탈락</b><small>${out.g ? `${out.n}번째 게임 ${esc(out.g)}에서 탈락했습니다` : '공용 화면에서 탈락 처리했습니다'} · 이제부터 관전합니다</small><small>${count}</small></p>`;
