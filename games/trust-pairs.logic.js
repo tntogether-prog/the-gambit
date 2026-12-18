@@ -1,11 +1,11 @@
 // 협력과 배신 (새 게임, 12월 13일. 8명 이상이 함께 하는 메인 매치용, 짝 지어 하는 고전 "죄수의 딜레마"를 여럿이 돌아가며) 규칙.
 // 판마다 정해진 짝과 이야기한 뒤 "협력" 또는 "배신"을 몰래 확정한다. 둘 다 협력 3점씩, 둘 다 배신 1점씩, 혼자 배신하면 나 5점·짝 0점.
-// 열두 판 동안 짝이 바뀌며(같은 짝을 다시 만나지 않게 돌림), 모은 점수가 많은 순. 같으면 둘 다 협력한 판이 많은 순, 그래도 같으면 추첨.
+// 인원에 따라 7~12판 동안 짝이 바뀌며(같은 짝을 다시 만나지 않게 돌림), 모은 점수가 많은 순. 같으면 둘 다 협력한 판이 많은 순, 그래도 같으면 추첨.
 //
 // 근거와 세부안: docs/ai/gpt/G-1213-204442-협력-배신-지시서.md (ChatGPT 지시서, "자료 판정: 충분").
 //   점수표 3·1·0·5는 Axelrod의 기본 점수표를 따른다(지시서의 출처). 12판·쉼 2점·정보 범위·동점 처리는 지시서의 앱 제안이다.
 //   - 지시서를 그대로 따른 것: 시작할 때 순서를 섞고 홀수면 빈자리를 끝에 더해 원형으로 돌리는 대진(첫 자리 고정, 나머지를 한 칸씩 오른쪽으로),
-//     M−1판 뒤에는 같은 순서로 다시, 12판, 미입력 0점·제출한 짝은 선택과 관계없이 2점·둘 다 안 내면 0점씩, 쉼 2점(둘 다 협력 횟수에는 안 셈),
+//     인원별 판 수·대화 시간은 12월 19일 시연 후 조절. 미입력 0점·제출한 짝은 선택과 관계없이 2점·둘 다 안 내면 0점씩, 쉼 2점(둘 다 협력 횟수에는 안 셈),
 //     아무도 안 낸 판은 쉼도 0점, 처음부터 끝까지 아무도 안 내면 순위 없음, 마감 전에 빠지면 그 짝만 취소하고 남은 사람은 쉼(둘의 선택은 공개하지 않음),
 //     마감 뒤에 빠지면 소급하지 않음, 빠진 사람이 생긴 뒤로는 "쉼이 가장 적은 사람 중 추첨으로 쉼 + 지금까지 만난 횟수 합이 가장 작은 짝짓기",
 //     2명까지 진행·1명이면 그 사람이 1등·0명이면 중지, 총점 → 둘 다 협력 횟수 → 저장한 추첨(연장전 없음),
@@ -14,40 +14,62 @@
 
 import { rngOf } from '../core/rng.js';
 
+// 원형 대진 한 바퀴까지만, 최대 열두 판. 인원은 시작할 때 고정하고 재접속·중도 이탈로 줄이지 않는다.
+export function pace(n, cfg = {}) {
+  const cycle = n + n % 2 - 1;
+  return {
+    rounds: cfg.rounds ?? (n >= 8 ? Math.min(12, cycle) : 12),
+    pickMs: cfg.pickMs ?? (n <= 12 ? 120000 : n <= 16 ? 150000 : 180000),
+  };
+}
+
+export function duration(ms) {
+  const seconds = Math.ceil(ms / 1000);
+  return [seconds >= 60 && Math.floor(seconds / 60) + '분', seconds % 60 && seconds % 60 + '초'].filter(Boolean).join(' ') || '0초';
+}
+
+function tableRule(n, cfg) {
+  const { rounds, pickMs } = pace(n, cfg);
+  return `총 ${rounds}판입니다. 한 판에 최대 ${duration(pickMs)} 동안 짝을 찾고 대화한 뒤 선택하세요. 모두 확정하면 바로 공개합니다.`;
+}
+
 export const meta = {
   id: 'trust-pairs', name: '협력과 배신', kind: 'main', source: '새 게임',
   minPlayers: 8, maxPlayers: 20, parity: 'any', needsOrder: true,
   away: true,                 // 자리 비움은 표시만 하고 마감까지 기다린다(앞의 두 게임과 같음)
   drop: true,                 // 공용 화면의 "참가자 빼기"만 받는다
-  summary: '열두 판 동안 짝과 약속하고, 협력이나 배신을 몰래 골라 점수를 가장 많이 모으세요.',
+  summary: '짝과 약속한 뒤, 협력할지 배신할지 몰래 고르세요. 점수 합이 가장 높은 사람이 이깁니다.',
   rules: [
-    '판마다 정해진 짝과 이야기한 뒤 협력이나 배신을 몰래 확정하세요. 안 내면 0점입니다.',
-    '둘 다 협력하면 3점씩, 둘 다 배신하면 1점씩, 혼자 배신하면 나는 5점이고 짝은 0점입니다.',
+    '공용 화면에서 내 이름과 같은 기호의 짝을 찾으세요. 확정한 선택은 바꿀 수 없어요.',
+    '함께 협력하면 둘 다 3점씩 받아요. 둘 다 배신하면 1점씩 받아요.',
+    '한 사람만 배신하면 배신한 사람은 5점, 협력한 사람은 0점이에요. 안 내면 0점이에요.',
   ],
   detail: [
     '판마다 공용 화면과 폰에 내 짝이 나옵니다. 같은 기호를 찾아 짝과 이야기한 뒤, 폰에서 협력이나 배신을 몰래 고르고 확정하세요. 확정하면 바꿀 수 없습니다.',
     '둘 다 협력하면 3점씩, 둘 다 배신하면 1점씩, 한 사람만 배신하면 배신한 사람이 5점, 협력한 사람은 0점입니다.',
     '안 내면 0점이고, 그때 낸 짝은 무엇을 냈든 2점입니다. 둘 다 안 내면 둘 다 0점입니다.',
     '사람 수가 홀수면 판마다 한 명이 쉬고 2점을 받습니다. 아무도 내지 않은 판은 쉰 사람도 0점입니다.',
-    '한 판은 90초입니다. 모두 확정하면 바로 공개합니다. 공개 때 공용 화면에는 전체에서 협력·배신이 몇 번 나왔는지만 나오고, 내 짝과의 결과와 내 점수는 내 폰에만 나옵니다.',
+    '판이 끝나면 공용 화면에 전체 선택 수와 둘 다 협력한 짝의 수가 나옵니다. 내 짝과의 결과와 내 점수는 내 폰에서 확인하세요.',
     '새 짝을 만나면 그 사람이 바로 전 대결에서 무엇을 냈는지 내 폰에 나옵니다(안 낸 판은 빼고).',
-    '열두 판 동안 같은 짝은 될 수 있는 한 다시 만나지 않습니다. 끝나면 모두의 점수와 선택을 공개합니다.',
+    '같은 짝은 될 수 있는 한 다시 만나지 않습니다. 끝나면 모두의 점수와 선택을 공개합니다.',
     '총점이 많은 순서입니다. 같으면 둘 다 협력한 판이 많은 사람이 앞서고, 그래도 같으면 추첨입니다. 중간에 빠진 사람은 순위에서 빠집니다.',
   ],
   rulesFor(n, cfg = {}) {
-    return cfg.gbEnabled ? [...meta.rules, '확정 전 갬빗 1개로 내 짝이 최근 세 번 중 두 번 이상 협력했는지 한 번 볼 수 있습니다.'] : meta.rules;
+    const rules = [tableRule(n, cfg), ...meta.rules];
+    return cfg.gbEnabled ? [...rules, '확정 전 갬빗 1개로 내 짝이 최근 세 번 중 두 번 이상 협력했는지 한 번 볼 수 있습니다.'] : rules;
   },
   detailFor(n, cfg = {}) {
-    return cfg.gbEnabled ? [...meta.detail,
+    const detail = [tableRule(n, cfg), ...meta.detail];
+    return cfg.gbEnabled ? [...detail,
       '한 게임에 한 번, 내 선택을 확정하기 전에 갬빗 1개로 이번 짝이 최근 세 번 중 두 번 이상 협력했는지만 봅니다. 결과는 내 폰에만 나옵니다.',
       '짝이 직접 협력이나 배신을 낸 기록만 셉니다. 쉼, 취소, 안 낸 판은 건너뛰고 기록이 세 번보다 적으면 살 수 없습니다.',
-    ] : meta.detail;
+    ] : detail;
   },
 };
 
-// rounds: 판 수(지시서: 12판). pickMs: 짝을 찾아 이야기하고 확정하는 시간(90초). showMs: 공개를 보여 주는 시간(20초, 마지막 countMs 동안 3, 2, 1).
+// rounds와 pickMs는 pace에서 정한다. showMs: 공개를 보여 주는 시간(20초, 마지막 countMs 동안 3, 2, 1).
 // minPickMs: 모두 확정해도 이 시간이 지나야 공개(지시서는 60초, 기본 0 = 바로 공개. QUESTIONS 52-가). rest: 쉴 때와 짝이 안 냈을 때 받는 점수(지시서: 2).
-const DEFAULTS = { rounds: 12, pickMs: 90000, showMs: 20000, countMs: 3000, minPickMs: 0, rest: 2 };
+const DEFAULTS = { showMs: 20000, countMs: 3000, minPickMs: 0, rest: 2 };
 
 /** 점수표: [내 선택][짝 선택] → 내 점수. C = 협력, D = 배신. */
 export const PAY = { C: { C: 3, D: 0 }, D: { C: 5, D: 1 } };
@@ -62,7 +84,7 @@ const ok = (note) => ({ ok: true, note });
 const fail = (error) => ({ ok: false, error });
 
 export function createState({ players, config = {}, seed = 1, now }) {
-  const cfg = { ...DEFAULTS, ...config };
+  const cfg = { ...DEFAULTS, ...config, ...pace(players.length, config) };
   const pids = players.map((p) => p.id);
   const st = {
     cfg: {
@@ -383,7 +405,7 @@ export function publicView(st) {
   const seatOf = (i) => st.order.indexOf(i) + 1;
   const ranked = !(st.end === 'none' || (!anyPick(st) && st.end !== 'one'));   // getResult가 순위를 내는 경기인지(같은 조건)
   return {
-    phase: st.phase, round: st.round, rounds: st.cfg.rounds, rest: st.cfg.rest,
+    phase: st.phase, round: st.round, rounds: st.cfg.rounds, pickMs: st.cfg.pickMs, rest: st.cfg.rest,
     minPickMs: st.cfg.minPickMs,   // 모두 내도 이 시간까지는 공개하지 않음(기본 0). 화면의 "모두 내면 바로 공개" 문구를 맞추려고(GPT 재검수 G-1214-001441 C2)
     deadline: st.phase === 'pick' ? st.until : null,
     until: st.phase === 'pick' ? null : st.until,

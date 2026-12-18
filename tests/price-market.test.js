@@ -352,3 +352,10 @@ test('최저가 시장 · 공용 화면과 폰 재시작 뒤 확정 복원, 관�
   assert.equal(w.s.game.st.hist.length, 10);
   assert.ok(w.s.game.st.hist.every((h) => h.offers.filter(Boolean).length === 10));
 });
+
+test('최저가 시장은 자리 번호가 아닌 첫 번째부터 세 번째 시장까지 순서로 말한다', () => {
+  const markets = [{ n: 2, low: 4 }, { n: 0 }, { n: 7, low: 10 }];
+  const text = view.announce({ phase: 'show', round: 2, last: { markets } }).text;
+  assert.match(text, /첫 번째 시장은 최저가 4.*두 번째 시장은 거래가 없습니다.*세 번째 시장은 최저가 10/);
+  assert.doesNotMatch(text, /번 시장/);
+});

@@ -5,7 +5,7 @@ import { beep, primeSound } from './sound.js';
 export { esc };
 
 /** 올린 판을 구분하는 표시. 공용 화면 오른쪽 위에 보인다. 새로 올린 뒤 이 값이 바뀌어 보이면 새 파일이 열린 것이다. */
-export const BUILD = '12.18-13';
+export const BUILD = '12.19-1';
 
 /**
  * 움직이는 예시(규칙 안내와 폰의 "게임 설명"에 붙인다). 장면 [{ html, caption }]을 sec초씩 차례로 되풀이해 보여 준다.
@@ -45,11 +45,57 @@ export function demoHtml(scenes, { sec = 2.8, title = '움직이는 예시', hea
 /** 객체를 HTML 속성에 넣을 수 있는 글자로. */
 export const attr = (obj) => esc(JSON.stringify(obj));
 
+// 예시의 쪽과 재생 상태는 기기마다 별개다. 준비 인원 등이 바뀌어 화면을 다시 그려도 유지한다.
+// 진행 막대의 CSS 애니메이션이 끝나면 다음 쪽으로 넘어간다. 창을 닫으면 함께 사라진다.
+const demoPages = new WeakMap();
+function syncDemoPages(deck) {
+  let state = demoPages.get(deck);
+  if (!state) {
+    state = { index: 0, paused: false };
+    demoPages.set(deck, state);
+    const move = (delta) => {
+      const count = deck.querySelectorAll('.demo-scene').length;
+      state.index = (state.index + count + delta) % count;
+      syncDemoPages(deck);
+    };
+    deck.addEventListener('click', (ev) => {
+      const button = ev.target.closest('[data-step]');
+      if (!button) return;
+      const delta = Number(button.dataset.step);
+      state.paused = delta ? true : !state.paused;
+      move(delta);
+    });
+    deck.addEventListener('animationend', (ev) => {
+      if (ev.animationName === 'demo-page-time' && !state.paused && ev.target.closest('.is-current')) move(1);
+    });
+  }
+  deck.querySelectorAll('.demo-scene').forEach((scene, i) => {
+    scene.classList.toggle('is-current', state.index === i);
+  });
+  deck.classList.toggle('is-paused', state.paused);
+  const toggle = deck.querySelector('[data-step="0"]');
+  toggle.textContent = state.paused ? '자동 재생' : '멈춤';
+}
+
+export function pagedDemoHtml(scenes, title) {
+  const body = scenes.map((s, k) => `<div class="demo-scene" style="--page-sec:${s.sec}s">
+    ${s.html}<p class="demo-cap"><b>${k + 1}/${scenes.length}</b> ${esc(s.caption)}</p>
+    <i class="demo-progress" aria-hidden="true"></i></div>`).join('');
+  return `<figure class="demo demo-pages" data-k="${esc(title)}"><figcaption class="demo-title">${esc(title)}</figcaption>
+    <div class="demo-stage">${body}</div>
+    <div class="demo-nav" role="group" aria-label="예시 넘기기">
+      <button type="button" class="btn small" data-step="-1">이전</button>
+      <button type="button" class="btn small" data-step="0">멈춤</button>
+      <button type="button" class="btn small" data-step="1">다음</button>
+    </div></figure>`;
+}
+
 /** 새 HTML과 달라진 부분만 고친다. 눌리는 중인 버튼이나 입력 칸이 통째로 갈아 끼워지지 않게 하려는 것이다. */
 export function morph(root, html) {
   const tpl = document.createElement('template');
   tpl.innerHTML = html;
   patchChildren(root, tpl.content);
+  if (html.includes('demo-pages')) root.querySelectorAll('.demo-pages').forEach(syncDemoPages);
 }
 
 function patchChildren(a, b) {

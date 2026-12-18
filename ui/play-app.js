@@ -7,7 +7,8 @@ import { PlayerSession } from '../core/client.js';
 import { GAMES, rulesOf, detailOf } from '../core/registry.js';
 import { majorityOf } from '../core/util.js';
 import { normalizeCode } from '../core/util.js';
-import { connectionBanner, morph, esc, attr, startTicker, keepAwake, browserSched, inAppBrowser, resultHtml, demoAlert, BUILD } from './dom.js';
+import { exampleHtml, resultBanner, drawHtml } from './dealer-view.js';
+import { connectionBanner, morph, esc, attr, timer, startTicker, keepAwake, browserSched, inAppBrowser, resultHtml, demoAlert, BUILD } from './dom.js';
 import { sound, primeSound } from './sound.js';
 import { walletButton, walletHtml, walletAction, syncWallet } from './gambit-view.js';
 import { VIEWS } from './views.js';
@@ -214,7 +215,7 @@ function rulesContent(meta, n) {
   const detail = detailOf(meta, n, gcfg);                                     // 인원·설정에 따라 다른 게임은 읽는 문구와 같은 값으로 만든다
   const more = !(detail && detail.length) ? '' : `<div class="rule-more"><button class="btn small" data-act="more" aria-expanded="${ui.more ? 'true' : 'false'}">${ui.more ? '자세한 규칙 접기' : '자세한 규칙 보기 (동점, 시간 초과 등)'}</button>
     ${ui.more ? `<ol class="rule-list rule-detail">${detail.map((r) => `<li>${esc(r)}</li>`).join('')}</ol>` : ''}</div>`;
-  return `<p>${esc(meta.summary)}</p><ol class="rule-list">${rulesOf(meta, n, gcfg).map((r) => `<li>${esc(r)}</li>`).join('')}</ol>${example}${more}`;
+  return `<p>${esc(meta.summary)}</p><ol class="rule-list">${rulesOf(meta, n, gcfg).map((r) => `<li>${esc(r)}</li>`).join('')}</ol>${exampleHtml(meta.id, n)}${example}${more}`;
 }
 
 /** 규칙 안내의 "준비됐어요" 줄. 이번 게임 참가자에게만 버튼이 있고, 관전하는 사람은 명수만 본다. */
@@ -223,7 +224,9 @@ function readyBar(pub, x, inGame) {
   if (!r) return '';
   const total = pub.setup.picked.length, ok = r.ok.length, need = majorityOf(total);
   const mine = r.ok.includes(x.me);
-  const note = !r.read ? `공용 화면에서 설명을 읽는 중 · 다 읽은 뒤 ${need}명 이상 준비되면 시작합니다`
+  const note = r.talkUntil ? `자유 상의 ${timer(r.talkUntil, x.now)} · 끝난 뒤 ${need}명 이상 준비하면 시작해요`
+    : !r.read && r.talkMs ? '설명과 예시 뒤에 자유 상의 시간이 있어요'
+    : !r.read ? `공용 화면에서 설명을 읽는 중 · 다 읽은 뒤 ${need}명 이상 준비되면 시작합니다`
     : ok >= need ? '곧 시작합니다' : `${need - ok}명 더 준비되면 시작합니다`;
   const button = inGame ? `<button class="btn ${mine ? 'ok' : 'primary'} wide" ${x.busy ? 'disabled' : ''} data-act="rulesOk">${mine ? '준비 완료 (누르면 취소)' : '설명 확인, 준비됐어요'}</button>` : '';
   return `<div class="ready-bar">${button}<p class="hint center"><b>준비 ${ok} / ${total}명</b> · ${note}</p></div>`;
@@ -256,6 +259,7 @@ function phaseHtml(pub, priv, x, mine) {
     const parts = [needTap ? tap : '', needSense ? sense : '', secret, needTap ? '' : tap, needSense ? '' : sense];
     return parts.join('') || '<div class="panel center"><p class="big">시작 전 점검</p><p class="hint">공용 화면의 안내를 따라 주세요</p></div>';
   }
+  if (pub.phase === 'setup' && pub.dealer) return drawHtml(pub.dealer, x);
   if (pub.phase === 'setup' || pub.phase === 'rules') {
     const meta = pub.setup && pub.setup.gameId ? GAMES.get(pub.setup.gameId).meta : null;
     if (!meta) return `<div class="panel center"><p class="big">게임을 고르는 중</p><p class="hint">공용 화면을 봐 주세요</p></div>`;
@@ -267,7 +271,7 @@ function phaseHtml(pub, priv, x, mine) {
   if (pub.phase === 'play' || pub.phase === 'result') {
     const game = pub.game;
     const view = VIEWS[game.id];
-    const result = pub.phase === 'result' ? resultHtml(pub.result, x.name, x.me) : '';
+    const result = pub.phase === 'result' ? resultBanner(pub, x) + resultHtml(pub.result, x.name, x.me) : '';
     if (!game.players.includes(x.me) || pub.phase === 'result') {
       return `${result}${pub.phase === 'play' ? '<p class="tag">관전 중</p>' : ''}<div class="spectate g-${game.id}">${safe(() => view.publicHtml(game.view, x))}</div>`;
     }

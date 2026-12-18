@@ -145,7 +145,7 @@ export function planHtml(plan, { msg = '', note = '', actions = true, saving = '
     : locked ? `<span class="bad">${esc(locked)}</span>`
     : saving ? `<span class="pl-note">${esc(saving)}</span>`
     : notes.length ? `<span class="pl-note">${notes.join(' ')}</span>`
-    : '감옥동·데스매치 인원과 탈락 수는 딜러의 추천이고, 고른 게임에 따라 바뀔 수 있습니다. 시간은 어림입니다.';
+    : '탈락 수를 바꾸면 다음 라운드 입장 인원도 바뀝니다. 저장 후 대기실에서 ‘계획대로 자동 추첨’을 눌러 주세요.';
   const buttons = !actions ? null
     : locked ? '<button class="btn" data-act="plan-close">닫기</button>'
     : saving ? '<button class="btn" data-act="plan-close">닫기</button><button class="btn primary" disabled>저장하는 중…</button>'
@@ -221,7 +221,11 @@ function bandHtml(cols, { plan, small = false, fill = 1, tight = false, R = 0, f
   for (const col of cols) {
     if (col.kind === 'final') continue;
     if (col.kind === 'revive') { c.push(`<div class="pl-tot rv"><b>+${col.r.count}명</b></div>`); continue; }
-    c.push(`<div class="pl-tot${col.r.k > DROP_WARN ? ' over' : ''}"><b>${col.r.k}명</b></div>`);   // 4명 이상이면 노랗게 두름
+    const r = col.r;
+    // 탈락 인원을 하나 늘리면 다음 라운드 입장이 하나 줄어든다. 준결승의 결승 진출은 항상 두 명이다.
+    const drop = d => r.semi ? '' : btn('plan-drop', { r: r.no, d }, d > 0 ? '+' : '−',
+      canAdjust(plan, r.no + 1, -d), `${r.no}라운드 탈락 인원 ${d > 0 ? '늘리기' : '줄이기'}`);
+    c.push(`<div class="pl-tot${r.k > DROP_WARN ? ' over' : ''}"><span class="pl-ch-n">${drop(-1)}<b>${r.k}명</b>${drop(1)}</span></div>`);
   }
   // --pl-u: 이 줄의 열 너비 합(라운드 열 = 1). 폰 세로처럼 좁은 화면에서 열이 너무 좁아지지 않게 최소 너비를 잡는 데 쓴다(style.css).
   const u = cols.reduce((s, col) => s + (col.kind === 'revive' ? REVIVE_FR : 1), 0);

@@ -5,8 +5,8 @@
 //   공개 뒤에는 내 짝과의 결과와 내 총점. 내 기록은 내 폰에만 나온다.
 // 근거: docs/ai/gpt/G-1213-204442-협력-배신-지시서.md 3절(화면과 안내).
 
-import { esc, attr, timer, countdown, urgent, demoHtml } from '../ui/dom.js';
-import { createState, applyAction, PAY } from './trust-pairs.logic.js';
+import { esc, attr, timer, countdown, urgent, pagedDemoHtml } from '../ui/dom.js';
+import { createState, applyAction, PAY, duration } from './trust-pairs.logic.js';
 
 /** 짝 번호마다 붙는 기호(최대 10짝 = 20명). 색은 CSS의 .tp-s1 ~ .tp-s10. */
 export const SYMS = ['★', '●', '▲', '◆', '♥', '♣', '♠', '■', '✚', '☾'];
@@ -45,10 +45,14 @@ function pickStatus(v) {
 
 /** 점수표(둘 다 협력 3·3, 혼자 배신 5·0, 둘 다 배신 1·1, 안 냄·쉼 2). */
 function payHtml(v, small = false) {
-  return `<table class="tp-pay ${small ? 'small' : ''}"><thead><tr><th></th><th>짝 협력</th><th>짝 배신</th></tr></thead><tbody>
-    <tr><th>나 협력</th><td class="cc">${PAY.C.C} · ${PAY.C.C}</td><td class="cd">${PAY.C.D} · ${PAY.D.C}</td></tr>
-    <tr><th>나 배신</th><td class="dc">${PAY.D.C} · ${PAY.C.D}</td><td class="dd">${PAY.D.D} · ${PAY.D.D}</td></tr></tbody></table>
-    <p class="hint tp-pay-note">칸마다 "나 · 짝" 점수 · 짝만 안 내면 나 ${v.rest}점 · 쉬면 ${v.rest}점 · 아무도 안 낸 판은 모두 0점</p>`;
+  return `<section class="tp-guide ${small ? 'small' : ''}">
+    <h3>각자 몇 점을 받을까요?</h3>
+    <p><span>둘 다 협력하면</span><strong class="tp-c">둘 다 ${PAY.C.C}점씩</strong></p>
+    <p><span>나만 배신하면</span><strong>나는 ${PAY.D.C}점, 짝은 ${PAY.C.D}점</strong></p>
+    <p><span>짝만 배신하면</span><strong>나는 ${PAY.C.D}점, 짝은 ${PAY.D.C}점</strong></p>
+    <p><span>둘 다 배신하면</span><strong class="tp-d">둘 다 ${PAY.D.D}점씩</strong></p>
+    <small>내가 안 내면 0점이에요. 짝만 안 내거나 내가 쉬면 ${v.rest}점을 받아요. 아무도 안 낸 판은 모두 0점이에요.</small>
+  </section>`;
 }
 
 /** 짝 목록(두 열). 내는 중에는 확정 여부만, 공개 화면에서도 누가 무엇을 냈는지는 없다. */
@@ -65,7 +69,7 @@ function pairsHtml(v, x) {
 /** 공개한 판의 요약: "협력 11 · 배신 5 · 둘 다 협력 4짝 · 안 냄 1". */
 function sumLine(r) {
   if (!r.C && !r.D) return '아무도 내지 않았습니다 · 이번 판은 모두 0점';
-  return `협력 <b class="tp-c">${r.C}</b> · 배신 <b class="tp-d">${r.D}</b> · 둘 다 협력한 짝 <b>${r.both}</b>${r.miss ? ` · 안 냄 ${r.miss}` : ''}`;
+  return `협력 <b class="tp-c">${r.C}명</b> · 배신 <b class="tp-d">${r.D}명</b>${r.miss ? ` · 안 냄 ${r.miss}명` : ''}<br>두 사람 모두 협력한 팀은 <b>${r.both}팀</b>입니다.`;
 }
 
 /** 판 사이와 첫 판 앞의 3, 2, 1. */
@@ -104,10 +108,10 @@ export function publicHtml(v, x) {
     stage = `<div class="panel center tt-stage tt-reveal tp-reveal"><p class="hint">${v.last.round}판 공개</p><p class="tp-big">${sumLine(v.last)}</p><p class="hint">내 짝과의 결과와 내 점수는 각자 폰에서 · 모두의 점수는 끝나고 공개합니다</p></div>${pairsHtml(v, x)}`;
     aside = payHtml(v);
   } else {
-    stage = `<div class="panel center tt-stage"><p class="big">곧 첫 판을 시작합니다</p><p class="hint">모두 ${v.rounds}판 · 판마다 짝이 바뀝니다 · 90초 안에 협력이나 배신</p></div>`;
+    stage = `<div class="panel center tt-stage"><p class="big">곧 첫 판을 시작합니다</p><p class="hint">모두 ${v.rounds}판 · 판마다 짝이 바뀝니다 · ${duration(v.pickMs || 90000)} 안에 협력이나 배신</p></div>`;
     aside = payHtml(v);
   }
-  const head = `<header class="g-head"><h2>협력과 배신</h2>${roundPill(v)}${v.phase === 'show' ? `<span class="pill quiet">${v.round}판 공개</span>` : ''}<span class="pill quiet">내 점수는 각자 폰에서</span></header>`;
+  const head = `<header class="g-head"><h2>협력과 배신</h2>${roundPill(v)}${v.phase === 'show' ? `<span class="pill quiet">${v.round}판 공개</span><span>다음 판까지 ${timer(v.until, x.now)}</span>` : ''}<span class="pill quiet">내 점수는 각자 폰에서</span></header>`;
   return `${head}<div class="g-cols"><div>${stage}</div><aside>${aside}</aside></div>${nextCount(v, x)}`;
 }
 
@@ -117,7 +121,7 @@ export function announce(v) {
   if (v.phase === 'pick' && v.round > 1) return { key: `p${v.round}`, text: `${v.round}판, 새 짝을 찾으세요.` };
   if (v.phase === 'show' && v.last) {
     const r = v.last;
-    return { key: `r${r.round}`, text: !r.C && !r.D ? '아무도 선택을 내지 않았습니다.' : `${r.round}판, 협력 ${r.C}, 배신 ${r.D}입니다.` };
+    return { key: `r${r.round}`, text: !r.C && !r.D ? '아무도 선택을 내지 않았습니다.' : `${r.round}판, ${r.C}명이 협력하고 ${r.D}명이 배신했습니다.` };
   }
   return null;
 }
@@ -171,7 +175,7 @@ function mateCard(v, pv, x) {
 
 export function phoneHtml(v, pv, x) {
   if (pv.quit) return `<div class="panel center"><p class="big">이 게임에서 빠졌습니다</p><p class="hint">남은 사람들이 끝날 때까지 기다려 주세요 · 다음 게임에는 그대로 참가할 수 있습니다</p></div>`;
-  const status = `<p class="status">${roundPill(v)}${v.phase === 'pick' ? timer(v.deadline, x.now) : ''}</p>`;
+  const status = `<p class="status">${roundPill(v)}${v.phase === 'pick' ? timer(v.deadline, x.now) : v.phase === 'show' ? `다음 판까지 ${timer(v.until, x.now)}` : ''}</p>`;
   if (v.phase === 'pick') {
     if (pv.resting) return `${status}<div class="panel center"><p class="big">이번 판은 쉽니다</p><p class="hint">${restPts(v)} · ${v.round >= v.rounds ? '이번 판이 끝나면 최종 결과가 나옵니다' : '다음 판까지 기다려 주세요'}</p></div>${myHistHtml(v, pv)}`;
     if (!pv.pair) return `${status}<div class="panel center"><p class="big">잠시만 기다려 주세요</p></div>`;
@@ -221,7 +225,7 @@ export function rulesHtml() {
   const two = (l, r, pl, pr, cls = '') => `<div class="tp-demo-pair ${cls}"><span class="tp-demo-card">${l}</span><span class="tp-demo-card">${r}</span></div><p class="tp-demo-pts demo-after"><b>+${pl}</b><b>+${pr}</b></p>`;
   const card = (c) => (c ? `<span class="${c === 'C' ? 'tp-c' : 'tp-d'}">${WORD[c]}</span>` : '<span class="quiet">안 냄</span>');
   const back = (c) => `<span class="demo-swap"><span class="demo-out">?</span><span class="demo-late">${card(c)}</span></span>`;
-  return demoHtml([
+  return pagedDemoHtml([
     { caption: '판마다 짝이 정해집니다. 공용 화면과 폰의 같은 기호를 보고 짝을 찾아 이야기하세요.',
       html: `<div class="tp-demo-find">${sym(3)}<span class="tp-who"><span class="tp-seat">2</span>지아</span><span class="tp-who"><span class="tp-seat">17</span>민수</span></div><p class="hint center">이야기한 뒤 각자 폰에서 몰래 확정</p>` },
     { caption: `둘 다 협력하면 ${cc[0]}점씩입니다.`, html: `<p class="tt-demo-head">둘 다 협력</p>${two(back('C'), back('C'), cc[0], cc[1])}` },
@@ -230,5 +234,5 @@ export function rulesHtml() {
     { caption: `짝이 안 내면 낸 사람은 ${cm[0]}점, 안 낸 사람은 0점입니다.`, html: `<p class="tt-demo-head">짝이 안 냄</p>${two(back('C'), back(null), cm[0], cm[1])}` },
     { caption: `다음 판에는 새 짝을 만납니다. 사람 수가 홀수면 한 명이 쉬고 ${cm[0]}점을 받습니다.`,
       html: `<div class="tp-demo-find">${sym(5)}<span class="tp-who"><span class="tp-seat">2</span>지아</span><span class="tp-who"><span class="tp-seat">9</span>하준</span></div><p class="tp-rest center">쉼 · <span class="tp-who"><span class="tp-seat">1</span>서연</span> <span class="quiet">(+${cm[0]}점)</span></p>` },
-  ], { sec: 4, title: '움직이는 예시 · 실제 게임에서는 내 짝과의 결과가 내 폰에만 나옵니다' });
+  ].map(scene => ({ ...scene, sec: 8 })), '움직이는 예시 · 실제 게임에서는 내 짝과의 결과가 내 폰에만 나옵니다');
 }

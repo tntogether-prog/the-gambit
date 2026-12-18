@@ -188,8 +188,11 @@ test('갬빗 · 협력 기록 세 번 미만, 쉼·취소·미제출·미참가�
 
 test('갬빗 · 규칙 설명과 자세한 설명 모두 활성인 경우에만 기재', () => {
   for (const { meta } of [square, trust]) {
-    assert.deepEqual(meta.rulesFor(8, {}), meta.rules);
-    assert.deepEqual(meta.detailFor(8, {}), meta.detail);
+    // 협력과 배신은 맨 앞에 실제 인원에 맞는 판 수·시간 한 줄이 붙는다. 기본 안내에는 갬빗이 없다.
+    const intro = meta === trust.meta ? ['총 7판입니다. 한 판에 최대 2분 동안 짝을 찾고 대화한 뒤 선택하세요. 모두 확정하면 바로 공개합니다.'] : [];
+    assert.deepEqual(meta.rulesFor(8, {}), [...intro, ...meta.rules]);
+    assert.deepEqual(meta.detailFor(8, {}), intro.length ? [...intro, ...meta.detail] : meta.detail);
+    assert.doesNotMatch(meta.rulesFor(8, {}).concat(meta.detailFor(8, {})).join(' '), /갬빗/);
     assert.match(meta.rulesFor(8, { gbEnabled: true }).join(' '), /갬빗/);
     assert.match(meta.detailFor(8, { gbEnabled: true }).join(' '), /갬빗/);
     assert.ok(meta.rulesFor(8, { gbEnabled: true }).every((line) => line.length <= 80));

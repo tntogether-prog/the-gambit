@@ -1,12 +1,12 @@
 // 평균의 3분의 2 화면. 규칙 파일이 추려 준 정보(공개 정보 v, 개인 정보 pv)만으로 그린다.
 // 공용 화면: 판·남은 시간, 가운데에 지난 판의 숫자 분포(누가 냈는지 없이 점만), 옆에 이름과 "냄/생각 중" 상태. 누적 차이와 순위는 끝날 때까지 없다.
-// 폰: 숫자판으로 0~100을 적고 "이 숫자로 확정"(한 번뿐). 아래에 판마다 내 숫자·목표·차이와 내 차이 합. 내 기록은 내 폰에만 나온다.
+// 폰: 숫자판으로 0~100을 적고 "이 숫자로 확정"(한 번뿐). 아래에 판마다 내 숫자·기준점·차이와 내 차이 합. 내 기록은 내 폰에만 나온다.
 
-import { esc, attr, timer, countdown, urgent, demoHtml } from '../ui/dom.js';
+import { esc, attr, timer, countdown, urgent, pagedDemoHtml } from '../ui/dom.js';
 import { createState, applyAction, scaledDist, MISS, MAX_PICK, UNIT, shown } from './two-thirds.logic.js';
 
 const fix2 = (n) => n.toFixed(2);
-/** 목표(평균의 3분의 2)와 평균. 낸 사람이 없으면 null. 화면용 소수이고, 판정은 규칙 파일이 정수로 한다. */
+/** 기준점(평균의 3분의 2)와 평균. 낸 사람이 없으면 null. 화면용 소수이고, 판정은 규칙 파일이 정수로 한다. */
 const targetOf = (r) => (r && r.n ? (2 * r.sum) / (3 * r.n) : null);
 const avgOf = (r) => (r && r.n ? r.sum / r.n : null);
 /** 소리로 읽을 때: 끝의 0을 떼어 "20" 또는 "20.33"으로. */
@@ -15,7 +15,7 @@ const nameOf = (v, id) => { const p = v.players.find((q) => q.id === id); return
 
 /**
  * 0~100 수직선 위의 점 분포. 같은 숫자는 위로 쌓고, 다섯 개가 넘으면 맨 위에 개수를 적는다(지시서 3절: 겹친 점은 개수 표시).
- * 평균은 점선, 목표는 굵은 선과 숫자. opts.mark: 강조할 숫자(폰에서 내 숫자), opts.small: 폰·예시용 작은 크기.
+ * 평균은 점선, 기준점은 굵은 선과 숫자. opts.mark: 강조할 숫자(폰에서 내 숫자), opts.small: 폰·예시용 작은 크기.
  * 이름은 붙이지 않는다(첫 판부터 표적이 되지 않게. 지시서 3절).
  */
 export function lineHtml(r, opts = {}) {
@@ -37,13 +37,13 @@ export function lineHtml(r, opts = {}) {
   }).join('');
   const crowdLine = crowded.size ? `<p class="tt-crowd">${[...crowded].map((x) => `${x}에 ${counts.get(x)}명`).join(' · ')}</p>` : '';
   const ticks = [0, 20, 40, 60, 80, 100].map((x) => `<span class="tt-tick" style="left:${x}%">${x}</span>`).join('');
-  // 이름표가 화면 밖으로 나가지 않게: 평균이 오른쪽 끝 가까이면 이름표를 선 왼쪽에, 목표가 왼쪽 끝 가까이면 이름표를 선 오른쪽으로 붙인다.
+  // 이름표가 화면 밖으로 나가지 않게: 평균이 오른쪽 끝 가까이면 이름표를 선 왼쪽에, 기준점이 왼쪽 끝 가까이면 이름표를 선 오른쪽으로 붙인다.
   const avgLine = avg === null ? '' : `<span class="tt-avg ${avg > 72 ? 'flip' : ''} ${opts.avgCls || ''}" style="left:${avg}%"><em>평균 ${fix2(avg)}</em></span>`;
-  const tLine = t === null ? '' : `<span class="tt-target ${t < 8 ? 'lo' : ''} ${opts.targetCls || ''}" style="left:${t}%"><em>목표 ${fix2(t)}</em></span>`;
+  const tLine = t === null ? '' : `<span class="tt-target ${t < 8 ? 'lo' : ''} ${opts.targetCls || ''}" style="left:${t}%"><em>기준점 ${fix2(t)}</em></span>`;
   return `<div class="tt-line ${opts.small ? 'small' : ''}"><div class="tt-track">${cols}${avgLine}${tLine}</div><div class="tt-ticks">${ticks}</div>${crowdLine}</div>`;
 }
 
-/** 목표에 가장 가까운 숫자(들)와 그 숫자를 낸 사람 수. 이름은 없다. 같은 거리에 두 숫자가 있으면 둘 다(예: 목표 20.5에 20과 21). */
+/** 기준점에 가장 가까운 숫자(들)와 그 숫자를 낸 사람 수. 이름은 없다. 같은 거리에 두 숫자가 있으면 둘 다(예: 기준점 20.5에 20과 21). */
 function nearest(r) {
   const t = targetOf(r);
   if (t === null || !r.dots.length) return null;
@@ -51,12 +51,12 @@ function nearest(r) {
   const xs = [...new Set(r.dots.filter((x) => Math.abs(Math.abs(x - t) - best) < 1e-9))];
   return { xs, count: r.dots.filter((x) => xs.includes(x)).length };
 }
-const nearText = (r) => { const n = nearest(r); return n ? `목표에 가장 가까운 숫자 <b>${n.xs.join('·')}</b> (${n.count}명)` : ''; };
+const nearText = (r) => { const n = nearest(r); return n ? `기준점에 가장 가까운 숫자 <b>${n.xs.join('·')}</b> (${n.count}명)` : ''; };
 
-/** 공개한 판의 한 줄 요약: "평균 30.00 × 3분의 2 = 목표 20.00 · 16명 냄, 1명 안 냄(차이 101)". */
+/** 공개한 판의 한 줄 요약: "평균 30.00 × 3분의 2 = 기준점 20.00 · 16명 냄, 1명 안 냄(벌점 101점)". */
 function sumLine(r) {
-  if (!r.n) return `아무도 내지 않아 목표가 없습니다 · 모두 차이 ${MISS}`;
-  return `평균 ${fix2(avgOf(r))}의 3분의 2 = 목표 <b>${fix2(targetOf(r))}</b> · ${r.n}명 냄${r.miss ? `, ${r.miss}명 안 냄(차이 ${MISS})` : ''}`;
+  if (!r.n) return `아무도 내지 않아 기준점이 없습니다 · 모두 벌점 ${MISS}점`;
+  return `평균 ${fix2(avgOf(r))}의 3분의 2 = 기준점 <b>${fix2(targetOf(r))}</b> · ${r.n}명 냄${r.miss ? `, ${r.miss}명 안 냄(벌점 ${MISS}점)` : ''}`;
 }
 
 /** 이름과 상태(2열). 내는 중에는 "냄"만 보이고 숫자는 어디에도 없다. */
@@ -70,6 +70,17 @@ function playersHtml(v, x) {
 const roundPill = (v) => `<span class="pill">${Math.max(1, Math.min(v.round, v.rounds))} / ${v.rounds}판</span>`;
 const doneCount = (v) => { const live = v.players.filter((p) => !p.quit); return `${live.filter((p) => p.done).length} / ${live.length}`; };
 
+/** 폰과 공용 화면 모두 같은 마감 시각을 쓴다. 숫자를 낸 뒤에도 공개 전까지 남은 시간을 보여 준다. */
+function pickClock(v, x) {
+  return `<div class="tt-clock" role="timer" aria-label="남은 시간"><span>남은 시간</span>${timer(v.deadline, x.now)}</div>`;
+}
+
+/** 공개가 끝나면 다음 판이 열리는 시각을 그대로 쓴다. 마지막 결과에는 다음 판이 없다. */
+function nextClock(v, x) {
+  if (v.phase !== 'show') return '';
+  return `<span class="tt-next" role="timer">다음 판까지 ${timer(v.until, x.now, 'calm')}</span>`;
+}
+
 /** 판 사이와 첫 판 앞의 3, 2, 1. */
 function nextCount(v, x) {
   if (v.phase === 'gap') return countdown(v.until, v.countMs, x.now, `첫 판 · 모두 ${v.rounds}판`);
@@ -77,12 +88,12 @@ function nextCount(v, x) {
   return '';
 }
 
-/** 끝난 뒤: 판마다 목표와, 사람마다 낸 숫자. 그 판에서 목표에 가장 가까운 숫자는 색으로 칠한다. 순위와 차이 합은 결과 목록에 있다. */
+/** 끝난 뒤: 판마다 기준점과, 사람마다 낸 숫자. 그 판에서 기준점에 가장 가까운 숫자는 색으로 칠한다. 순위와 차이 합은 결과 목록에 있다. */
 function finalHtml(v, x) {
   const f = v.final;
   const head = f.rounds.map((h) => `<th>${h.round}</th>`).join('');
   const tRow = f.rounds.map((h) => `<td class="quiet">${h.n ? fix2(targetOf(h)) : '–'}</td>`).join('');
-  // 판마다 목표에 가장 가까운 숫자(near)는 규칙 쪽이 판을 닫을 때의 모두로 구해 보낸다. 화면이 남은 사람만 보고 다시 구하면
+  // 판마다 기준점에 가장 가까운 숫자(near)는 규칙 쪽이 판을 닫을 때의 모두로 구해 보낸다. 화면이 남은 사람만 보고 다시 구하면
   // 가장 가까웠던 사람이 뒤에 빠졌을 때 다른 칸이 칠해지기 때문이다(GPT 검수 G-1213-215619 E). 같은 거리면 여럿을 칠한다.
   // 순위(rank)가 없으면(아무도 한 번도 안 낸 경기) 순위 자리에 '–'를 적는다(같은 검수 D: 결과 목록에는 순위가 없는데 표에만 순위가 나오던 것).
   const rows = f.table.map((r) => `<tr class="${r.id === x.me ? 'me' : ''}"><th>${r.rank ? `${r.rank}.` : '–'} ${esc(nameOf(v, r.id))}</th>${r.xs.map((p, i) => {
@@ -93,8 +104,8 @@ function finalHtml(v, x) {
   const lastH = v.last;
   return `<header class="g-head"><h2>평균의 3분의 2</h2><span class="pill">전체 공개</span></header>
     ${lastH && lastH.n ? `<div class="tt-final-last"><p class="hint">${lastH.round}판 · ${sumLine(lastH)}</p>${lineHtml(lastH, { small: true })}</div>` : ''}
-    <div class="tt-scroll"><table class="tt-final"><thead><tr><th>판</th>${head}<th>합</th></tr><tr><th class="quiet">목표</th>${tRow}<td></td></tr></thead><tbody>${rows}</tbody></table></div>
-    <p class="hint">숫자는 그 판에 낸 숫자입니다. – 는 안 냄(차이 ${MISS}), 색이 있는 칸은 그 판에서 목표에 가장 가까운 숫자입니다. 빠진 사람은 표에 없습니다.</p>`;
+    <div class="tt-scroll"><table class="tt-final"><thead><tr><th>판</th>${head}<th>누적 벌점</th></tr><tr><th class="quiet">기준점</th>${tRow}<td></td></tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="hint">각 칸은 그 판에 낸 숫자입니다. 색이 있는 칸은 기준점에 가장 가까운 숫자이고, – 는 안 낸 판입니다(벌점 ${MISS}점). 게임에서 빠진 사람은 표에 없습니다.</p>`;
 }
 
 export function publicHtml(v, x) {
@@ -102,29 +113,34 @@ export function publicHtml(v, x) {
   let stage;
   if (v.phase === 'pick') {
     const prev = v.last ? `<div class="tt-prev"><p class="hint">${v.last.round}판 결과 · ${sumLine(v.last)}</p>${lineHtml(v.last, { small: true })}</div>` : '';
-    stage = `<div class="panel center tt-stage"><p class="hint">0부터 100까지 정수 하나를 폰으로 몰래 내세요</p>
-      <p class="tt-clock">${timer(v.deadline, x.now, 'xl')}</p>
-      <p class="big">낸 사람 ${doneCount(v)}</p><p class="hint">목표는 낸 숫자들 평균의 3분의 2 · 모두 내면 바로 공개합니다</p></div>${prev}`;
+    stage = `<div class="panel center tt-stage"><p>폰에서 0부터 100까지 숫자 하나를 고르세요.</p>
+      <p class="hint">내 숫자도 평균에 들어가요. 그 평균의 3분의 2에 가까울수록 유리해요.</p>
+      <p><b class="big">낸 사람 ${doneCount(v)}</b><span class="hint"> · 모두 내면 바로 공개해요.</span></p>
+      ${pickClock(v, x)}</div>${prev}`;
   } else if (v.phase === 'show' && v.last) {
     stage = `<div class="panel tt-stage tt-reveal"><p class="tt-sum">${sumLine(v.last)}</p>${lineHtml(v.last)}<p class="tt-near">${nearText(v.last)}</p></div>`;
   } else {
-    stage = `<div class="panel center tt-stage"><p class="big">곧 첫 판을 시작합니다</p><p class="hint">모두 ${v.rounds}판 · 판마다 100초 안에 숫자 하나</p></div>`;
+    stage = `<div class="panel center tt-stage"><p class="big">곧 첫 판을 시작합니다</p><p class="hint">모두 ${v.rounds}판 · 판마다 1분 40초 안에 숫자 하나</p></div>`;
   }
-  const head = `<header class="g-head"><h2>평균의 3분의 2</h2>${roundPill(v)}${v.phase === 'show' ? `<span class="pill quiet">${v.round}판 공개</span>` : ''}<span class="pill quiet">내 차이 합은 각자 폰에서</span></header>`;
+  const head = `<header class="g-head"><h2>평균의 3분의 2</h2>${roundPill(v)}${nextClock(v, x)}<span class="pill quiet">내 벌점은 각자 폰에서 · 순위는 마지막에 공개</span></header>`;
   return `${head}<div class="g-cols"><div>${stage}</div><aside>${playersHtml(v, x)}</aside></div>${nextCount(v, x)}`;
 }
 
-/**
- * 공용 화면이 소리 내어 읽을 안내. 시작과, 판마다 공개할 때의 목표.
- * 마지막 판은 공개 화면 없이 곧바로 결과로 가므로 목표는 결과 화면의 표에서 본다.
- */
+/** 판마다 공개된 평균과 기준점만 읽는다. 중간 순위나 사람별 숫자는 말하지 않는다. */
+function roundAnnouncement(r) {
+  if (!r) return null;
+  const text = r.n ? `${r.round}판 평균은 ${spoken(avgOf(r))}입니다. 평균의 3분의 2를 계산한 이번 판 기준점은 ${spoken(targetOf(r))}입니다.` : '아무도 숫자를 내지 않았습니다.';
+  return { key: `r${r.round}`, text };
+}
+
 export function announce(v) {
   if (v.phase === 'gap' && v.round === 0) return { key: 'start', text: '평균의 3분의 2를 시작합니다.' };
-  if (v.phase === 'show' && v.last) {
-    const t = targetOf(v.last);
-    return { key: `r${v.last.round}`, text: t === null ? '아무도 숫자를 내지 않았습니다.' : `${v.last.round}판 목표는 ${spoken(t)}입니다.` };
-  }
-  return null;
+  return v.phase === 'show' ? roundAnnouncement(v.last) : null;
+}
+
+// 여덟째 판은 공개 화면을 건너뛴다. 중도 종료로 직전 판을 다시 읽지 않는다.
+export function announceResult(v) {
+  return v.phase === 'over' && v.end === 'done' ? roundAnnouncement(v.last) : null;
 }
 
 /** 공용 화면의 "참가자 빼기"에 띄울 사람들: 아직 빠지지 않은 사람. */
@@ -151,42 +167,42 @@ export function reduceLocal(local, msg) {
   return { n: '' };
 }
 
-/** 내 지난 판들: 판마다 내 숫자, 그 판의 목표, 차이. 맨 아래에 내 차이 합. */
+/** 내 지난 판들. 판마다 내 숫자와 벌점, 위에 누적 벌점. */
 function myHistHtml(v, pv) {
   if (!pv.hist.length) return '';
-  const rows = pv.hist.slice().reverse().map((h) => `<li><span class="quiet">${h.round}판</span><span>${h.x === null ? '안 냄' : `낸 숫자 <b>${h.x}</b>`}</span><span class="tt-d">차이 ${shown(h.d)}</span></li>`).join('');
-  return `<div class="panel tt-mine"><p>내 차이 합 <b class="tt-total">${shown(pv.total)}</b><span class="hint"> · 작을수록 앞섭니다</span></p><ol class="tt-hist">${rows}</ol></div>`;
+  const rows = pv.hist.slice().reverse().map((h) => `<li><span class="quiet">${h.round}판</span><span>${h.x === null ? '안 냄' : `낸 숫자 <b>${h.x}</b>`}</span><span class="tt-d">벌점 ${shown(h.d)}점</span></li>`).join('');
+  return `<div class="panel tt-mine"><p>내 누적 벌점 <b class="tt-total">${shown(pv.total)}점</b><span class="hint"> · 적을수록 유리해요</span></p><ol class="tt-hist">${rows}</ol></div>`;
 }
 
 export function phoneHtml(v, pv, x) {
   if (pv.quit) return `<div class="panel center"><p class="big">이 게임에서 빠졌습니다</p><p class="hint">남은 사람들이 끝날 때까지 기다려 주세요 · 다음 게임에는 그대로 참가할 수 있습니다</p></div>`;
-  const status = `<p class="status">${roundPill(v)}${v.phase === 'pick' ? timer(v.deadline, x.now) : ''}</p>`;
+  const status = `<p class="status">${roundPill(v)}${nextClock(v, x)}</p>`;
   if (v.phase === 'pick') {
     if (pv.mine !== null) {
       return `${status}<div class="panel center tt-done"><p class="hint">${v.round}판에 낸 숫자</p><p class="tt-big">${pv.mine}</p>
-        <p class="hint">모두 내거나 시간이 끝나면 공개합니다 · 낸 사람 ${doneCount(v)}</p></div>${myHistHtml(v, pv)}`;
+        <p class="hint">낸 사람 ${doneCount(v)} · 모두 내거나 시간이 끝나면 공개해요.</p></div>${pickClock(v, x)}${myHistHtml(v, pv)}`;
     }
     const n = x.local.n || '';
     const over = n !== '' && Number(n) > MAX_PICK;
     const key = (d) => `<button class="key" data-ui='${attr({ k: 'd', d })}'>${d}</button>`;
     return `${urgent(v.deadline)}${status}
-      <p class="hint center">0~100 중 하나 · 목표는 평균의 3분의 2</p>
-      <div class="sq-entry tt-entry"><output class="sq-n">${n === '' ? '<i>숫자</i>' : esc(n)}</output>
+      <p class="center tt-guide">모두가 낼 숫자의 평균을 예상해 보세요.<br>기준점은 그 평균의 <b>3분의 2</b>예요.</p>
+      <div class="sq-entry tt-entry"><output class="sq-n">${n === '' ? '<i>0~100</i>' : esc(n)}</output>
         <button class="btn primary" ${n === '' || over || x.busy ? 'disabled' : ''} data-send='${attr({ t: 'pick', r: v.round, x: Number(n) })}' data-clear="1">이 숫자로 확정</button></div>
-      ${over ? '<p class="hint bad center">100보다 클 수 없습니다</p>' : '<p class="hint center">확정하면 못 바꿉니다 · 안 내면 차이 101</p>'}
+      ${over ? '<p class="hint bad center">100보다 클 수 없습니다</p>' : `<p class="hint center">확정하면 바꿀 수 없어요 · 안 내면 벌점 ${MISS}점</p>`}
       <div class="keypad">${['1', '2', '3', '4', '5'].map(key).join('')}<button class="key" data-ui='${attr({ k: 'bs' })}'>←</button>${['6', '7', '8', '9', '0'].map(key).join('')}<button class="key word" data-ui='${attr({ k: 'clr' })}'>지움</button></div>
-      ${myHistHtml(v, pv)}`;
+      ${pickClock(v, x)}${myHistHtml(v, pv)}`;
   }
   if (v.phase === 'show' && v.last) {
     const me = pv.hist.length ? pv.hist[pv.hist.length - 1] : null;
-    const mine = me && me.round === v.last.round ? (me.x === null ? `안 냈습니다 · 차이 ${MISS}` : `내 숫자 <b>${me.x}</b> · 차이 <b>${shown(me.d)}</b>`) : '';
+    const mine = me && me.round === v.last.round ? (me.x === null ? `안 냈습니다 · 벌점 ${MISS}점` : `내 숫자 <b>${me.x}</b> · 벌점 <b>${shown(me.d)}점</b>`) : '';
     return `${status}<div class="panel tt-reveal"><p class="hint">${v.last.round}판 공개</p><p>${sumLine(v.last)}</p>${lineHtml(v.last, { small: true, mark: me && me.round === v.last.round ? me.x : null })}<p class="tt-near">${nearText(v.last)}</p>${mine ? `<p class="big center">${mine}</p>` : ''}</div>${myHistHtml(v, pv)}${nextCount(v, x)}`;
   }
-  return `${status}<div class="panel center"><p class="big">곧 첫 판을 시작합니다</p><p class="hint">모두 ${v.rounds}판 · 판마다 100초 안에 0부터 100까지 숫자 하나</p></div>${nextCount(v, x)}`;
+  return `${status}<div class="panel center"><p class="big">곧 첫 판을 시작합니다</p><p class="hint">모두 ${v.rounds}판 · 판마다 1분 40초 안에 0부터 100까지 숫자 하나</p></div>${nextCount(v, x)}`;
 }
 
-// 규칙 안내의 움직이는 예시. 여덟 명이 10·15·20·25·30·35·45·60을 낸 한 판을 규칙 파일로 그대로 채점한다(지시서 4절의 예).
-const DEMO = [10, 15, 20, 25, 30, 35, 45, 60];
+// 읽어 주는 예시와 같은 한 판을 실제 게임 규칙으로 채점한다. 평균 60, 기준점 40.
+const DEMO = [35, 40, 45, 60, 65, 70, 75, 90];
 
 function demoRound() {
   const players = DEMO.map((_, i) => ({ id: 'p' + i, name: String.fromCharCode(65 + i) }));
@@ -200,19 +216,19 @@ function demoRound() {
 export function rulesHtml() {
   const h = demoRound();
   const r = { n: h.n, sum: h.sum, miss: 0, dots: h.xs.slice().sort((a, b) => a - b) };
-  const d20 = scaledDist(20, h.n, h.sum) / UNIT, d25 = scaledDist(25, h.n, h.sum) / UNIT;
-  if (h.sum !== 240 || targetOf(r) !== 20 || d20 !== 0 || d25 !== 5) throw new Error('평균의 3분의 2 예시: 결과가 어긋남');
+  const points = (x) => scaledDist(x, h.n, h.sum) / UNIT;
+  if (avgOf(r) !== 60 || targetOf(r) !== 40 || points(40) !== 0 || points(35) !== 5 || points(45) !== 5) throw new Error('평균의 3분의 2 예시: 결과가 어긋남');
   const prev = 7;
-  return demoHtml([
-    { caption: '모두 0부터 100까지 숫자 하나를 몰래 냅니다. 누가 냈는지는 나오지 않습니다.',
-      html: `<p class="tt-demo-head">한 판 · 여덟 명이 낸 숫자</p>${lineHtml({ ...r, n: 0 }, { small: true, dotCls: 'demo-in' })}` },
-    { caption: `낸 숫자의 평균: ${DEMO.join('+')} = ${h.sum}, ÷ ${h.n} = ${fix2(avgOf(r))}`,
-      html: `<p class="tt-demo-head">평균 = ${h.sum} ÷ ${h.n} = <b>${spoken(avgOf(r))}</b></p>${lineHtml({ ...r }, { small: true, avgCls: 'demo-late', targetCls: 'tt-hide' })}` },
-    { caption: `목표는 평균의 3분의 2: ${spoken(avgOf(r))} × 2/3 = ${spoken(targetOf(r))}`,
-      html: `<p class="tt-demo-head">목표 = ${spoken(avgOf(r))} × 2/3 = <b>${spoken(targetOf(r))}</b></p>${lineHtml(r, { small: true, targetCls: 'demo-late' })}` },
-    { caption: `20을 낸 사람은 차이 ${d20}, 25를 낸 사람은 차이 ${d25}입니다.`,
-      html: `<p class="tt-demo-head">목표 20과 내 숫자의 차이</p>${lineHtml(r, { small: true, mark: 25 })}<p class="tt-demo-d"><span>20 → 차이 <b>${d20}</b></span><span class="me">25 → 차이 <b>${d25}</b></span></p>` },
-    { caption: `여덟 판의 차이를 더해 합이 작을수록 앞섭니다. 안 내면 그 판은 ${MISS}입니다.`,
-      html: `<p class="tt-demo-head">25를 낸 사람의 차이 합</p><p class="tt-demo-sum">지난 판까지 ${prev} <span class="demo-after">+ ${d25} = <b>${prev + d25}</b></span></p><p class="hint center">안 낸 판은 차이 ${MISS} · 아무 숫자라도 내는 편이 낫습니다</p>` },
-  ], { sec: 4, title: '움직이는 예시 · 실제 게임에서는 내 차이가 내 폰에만 나옵니다' });
+  return pagedDemoHtml([
+    { sec: 6, caption: '0부터 100까지 숫자를 하나씩 골랐어요. 점 하나가 한 사람이 낸 숫자예요.',
+      html: `<p class="tt-demo-head">여덟 명이 낸 숫자</p>${lineHtml({ ...r, n: 0 }, { small: true, dotCls: 'demo-in' })}` },
+    { sec: 7, caption: '내 숫자까지 모두 더하면 480이에요. 여덟 명이 냈으니 8로 나누면 평균은 60이에요.',
+      html: `<p class="tt-demo-head">평균은 ${h.sum} ÷ ${h.n} = <b>${spoken(avgOf(r))}</b></p>${lineHtml(r, { small: true, avgCls: 'demo-late', targetCls: 'tt-hide' })}` },
+    { sec: 9, caption: '60을 3으로 나누면 20이에요. 여기에 2를 곱한 40이 기준점이에요.',
+      html: `<p class="tt-demo-head">기준점은 ${spoken(avgOf(r))} ÷ 3 × 2 = <b>${spoken(targetOf(r))}</b></p>${lineHtml(r, { small: true, targetCls: 'demo-late' })}` },
+    { sec: 12, caption: '내가 낸 45는 기준점 40보다 5만큼 커요. 이번 판에 받은 벌점은 5점이에요.',
+      html: `<p class="tt-demo-head">내 숫자 45 − 기준점 40 = <b>벌점 ${points(45)}점</b></p>${lineHtml(r, { small: true, mark: 45 })}<p class="tt-demo-d"><span>35 → ${points(35)}점</span><span>40 → ${points(40)}점</span><span class="me">45 → ${points(45)}점</span></p>` },
+    { sec: 12, caption: '지난 판까지 7점에 이번 판 5점을 더해요. 여덟 판을 마치면 벌점 합계가 가장 적은 사람이 이겨요.',
+      html: `<p class="tt-demo-head">내 벌점은 지금까지 몇 점일까요?</p><p class="tt-demo-sum">지난 판까지 ${prev}점<br>+ 이번 판 ${points(45)}점<br><b class="demo-after">누적 벌점 ${prev + points(45)}점</b></p>` },
+  ], '움직이는 예시 · 내가 45를 냈다면?');
 }

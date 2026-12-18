@@ -1,5 +1,7 @@
 // 공용 화면(호스트). 이 창이 방의 진행과 판정을 맡는다.
 
+import { exampleHtml, readGuide, preview, drawHtml, resultLine, resultBanner, narration } from './dealer-view.js';
+import { primeSound, drawChime, stopChime } from './sound.js';
 import { lobbyOutIds } from '../core/roster.js';
 import { CONFIG } from '../config.js';
 import { connect, transportName } from '../core/transport.js';
@@ -285,7 +287,7 @@ function render() {
   if (notes.length) notices.notes(notes);
   planSaveCheck();                                    // 오늘 게임 틀 저장이 서버에 닿았는지(닿았으면 알림을 띄우고 화면을 닫음)
   ui.toast = notices.text;
-  morph(app, html()); announce(); readRules(); beat();
+  morph(app, html()); readRules(); announce(); beat();
 }
 
 /**
@@ -303,21 +305,39 @@ function readRules() {
   const meta = GAMES.get(pub.setup.gameId).meta;
   const done = () => setTimeout(() => { if (engine && engine.pub && engine.pub.rules && engine.pub.rules.n === r.n) { engine.command('rules.read', { n: r.n }); } }, 0);
   const cfg = { ...CONFIG.games[meta.id], role: pub.setup.role, gbEnabled: pub.setup.gbEnabled };
-  const parts = [`${meta.name}. ${meta.summary}`, ...rulesOf(meta, pub.setup.picked.length, cfg), '설명을 마쳤습니다. 다 읽었으면 각자 폰에서 준비됐어요를 눌러 주세요.'];
-  if (!sayAll(parts, () => { render(); done(); })) done();
+  const n = pub.setup.picked.length;
+  const lines = readGuide(meta, n, rulesOf(meta, n, cfg), r.talkMs);
+  if (!sayAll(lines, () => { render(); done(); })) done();
 }
 
 /** 게임 화면이 정해 둔 안내 문장을 소리 내어 읽는다. 같은 안내는 한 번만 읽는다. */
 let spokenKey = null;
+let drawn = null;
 function announce() {
   const pub = engine && engine.pub;
-  if (!pub || pub.phase !== 'play' || !pub.game || pub.paused || engine.yielded || engine.halted) return;
+  if (!pub || pub.paused || engine.yielded || engine.halted) return;
+  if (pub.phase !== 'setup' || !speech.on || !pub.dealer) stopChime();
+  if (pub.phase === 'setup' && pub.dealer && !pub.dealer.issue && pub.dealer.serial !== drawn) {
+    drawn = pub.dealer.serial;
+    if (speech.on) drawChime(pub.dealer.at, screenNow(), pub.dealer.order.length);
+  }
+  if (!pub.game || !['play','result'].includes(pub.phase)) return;
   const view = VIEWS[pub.game.id];
-  const a = view && view.announce ? view.announce(pub.game.view) : null;
-  const key = a ? `${pub.game.gid}:${a.key}` : null;
+  // 마지막 판이 바로 결과로 넘어가는 게임은 별도의 결과 안내를 등록할 수 있다.
+  const read = pub.phase === 'play' ? view?.announce : pub.phase === 'result' ? view?.announceResult : null;
+  const viewState = pub.game.view;
+  const a = read?.(viewState);
+  const end = pub.phase === 'result';
+  if (!end && !a) return;
+  const key = pub.game.gid + ':' + (end ? 'end' : a.key);
   if (key === spokenKey) return;
   spokenKey = key;
-  if (a) say(a.text);
+  const message = a ? narration(pub.game.id, viewState, a.text, screenNow()) : '';
+  if (end) {
+    const line = resultLine(pub, nameOf);
+    const endLine = pub.game.id === 'two-thirds' && viewState.end === 'done' && viewState.round === 8 ? '여덟 판을 모두 마쳤습니다.' : pub.result.name + ', 여기서 마무리할게요.';
+    say([message, endLine, line.win, line.next].filter(Boolean).join(' '));
+  } else say(message);
 }
 
 function html() {
@@ -553,6 +573,7 @@ function planAct(b) {
   if (act === 'plan-players') next = setPlayers(p, p.n + d);
   else if (act === 'plan-rounds') next = setRounds(p, p.R + d);
   else if (act === 'plan-entry') next = adjustEntry(p, r, d);
+  else if (act === 'plan-drop') next = adjustEntry(p, r + 1, -d);
   else if (act === 'plan-kind') next = setKind(p, r, p.kinds[r - 1] === 'prison' ? 'death' : 'prison');
   else if (act === 'plan-final') next = setFinal(p, p.final === 'bo3' ? 'one' : 'bo3');
   else if (act === 'plan-revive') { const a = Number(b.getAttribute('data-after')); next = setRevive(p, a ? { after: a, count: p.revive ? p.revive.count : 1 } : null); }
@@ -716,7 +737,9 @@ function readyHtml(pub) {
   if (!r) return `<p class="hint">참가자 ${picked.length}명: ${esc(picked.map(nameOf).join(', '))}</p>`;
   const ok = new Set(r.ok);
   const need = majorityOf(picked.length);
-  const note = !r.read ? `설명이 끝난 뒤 ${need}명 이상 준비되면 시작합니다`
+  const note = r.talkUntil ? `자유 상의 ${timer(r.talkUntil, screenNow())} · 시간이 끝난 뒤 ${need}명 이상 준비하면 시작해요`
+    : !r.read && r.talkMs ? '설명과 예시를 들은 뒤 자유롭게 상의할 시간이 있어요'
+    : !r.read ? `설명이 끝난 뒤 ${need}명 이상 준비되면 시작합니다`
     : ok.size >= need ? '곧 시작합니다' : `${need - ok.size}명 더 준비되면 시작합니다`;
   return `<div class="ready-box"><p class="ready-count"><b>준비 ${ok.size} / ${picked.length}명</b> <span class="hint">${note}</span></p>
     <ul class="ready-list">${picked.map((id) => `<li class="${ok.has(id) ? 'ok' : ''}"><i class="dot ${ui.online[id] ? 'on' : ''}"></i>${esc(nameOf(id))}${ok.has(id) ? '<b>✓</b>' : ''}</li>`).join('')}</ul></div>`;
@@ -749,6 +772,8 @@ function eveNoteHtml() {
   return `<p class="hint left eve-note"><b>${last.n}번째 게임으로 기록했습니다.</b> ${what}${fin}</p>`;
 }
 
+const newRoom = '<a class="btn small" href="?new=1" title="새 코드로 친구를 초대합니다. 지금 방과 기록은 남습니다.">새 방 만들기</a>';
+
 function phaseHtml(pub, x) {
   const online = pub.roster.filter((r) => ui.online[r.id]).length;
   if (pub.phase === 'lobby') {
@@ -764,6 +789,7 @@ function phaseHtml(pub, x) {
     const scBtn = eve && eve.n ? `<button class="btn small sc-open" data-act="sc-open" title="오늘 지금까지의 라운드별 결과, 특별상, 사람별 성적을 공용 화면에 띄웁니다">오늘 결과 보기</button>` : '';
     // 오늘 게임 짜기(QUESTIONS 55): 저장한 틀이 있으면 버튼 안에 "17명 · 8라운드"를 작게. 참가자가 없어도 열 수 있다(미리 짜 두기)
     const sp = engine.s.plan;
+    const dealBtn = sp ? btn('계획대로 자동 추첨', 'dealer.start', {}, 'primary', !!pub.checkingRoster || !pub.roster.length) : '';
     const planBtn = `<button class="btn small plan-open" data-act="plan-open" title="총 인원, 총 라운드, 라운드별 입장 인원, 감옥동/데스매치, 패자부활전, 결승 방식을 빈 스코어카드 위에서 정합니다">오늘 게임 짜기${planBtnSmall(sp)}</button>`;
     const head = eve ? `<h2 class="roster-head">생존 ${alive}명 <small>(탈락 ${lobbyOutIds(pub).length}명 · 접속 ${online}명)</small> ${planBtn}${scBtn}${settlementControl(gb, btn)}${eveBtn}</h2>` : `<h2 class="roster-head">참가자 ${pub.roster.length}명 <small>(접속 ${online}명)</small> ${planBtn}${eveBtn}</h2>`;
     const eveTip = eve ? '<p class="hint lobby-tip">게임이 끝나면 탈락한 사람이 아래 칸으로 내려가고 다음 게임의 참가자에서 빠집니다. 더 떨어뜨리거나 되돌릴 때는 이름 옆의 <b>탈락</b>, <b>되살리기</b>를 두 번 누르세요.</p>' : '';
@@ -771,7 +797,7 @@ function phaseHtml(pub, x) {
       : pub.rosterLocked ? `오늘 참가 명단이 정해졌습니다. ${planCountNote(sp)}`
       : pub.rosterLocked === false ? `준비 ${pub.roster.filter((r) => r.ready).length} / ${pub.roster.length}명 · 탈락 기록이나 첫 게임 설명이 시작되면 준비한 분만 오늘 참가합니다.` : '';
     const body = `<section class="lobby"><div class="join-box ${qr ? 'has-qr' : ''} ${eve ? 'compact' : ''}">${qr ? `<div class="join-qr" data-url="${esc(joinUrl())}">${qr}</div>` : ''}<div class="join-text"><p>${pub.rosterLocked ? '참가한 폰으로 다시 연결하세요' : '폰으로 들어오세요'}</p>${qr ? '<p class="hint">폰 카메라로 QR 코드를 찍거나, 방 코드를 넣으세요</p>' : ''}<p class="code xl">${esc(code)}</p><p class="url">${esc(joinUrl())}</p></div></div>
-      ${head}${rosterNote ? `<p class="hint" role="status">${esc(rosterNote)}</p>` : ''}${rosterHtml(pub, { kick: true })}${eveTip}
+      ${head}${sp ? preview(sp, problemWith) : ''}${pub.rosterLocked ? '<p class="hint">지금 명단으로 계속할 수 있어요. 친구를 바꾸려면 새 방을 만들어 새 코드를 알려 주세요.</p>' : ''}${rosterNote ? `<p class="hint" role="status">${esc(rosterNote)}</p>` : ''}${rosterHtml(pub, { kick: true })}${eveTip}
       ${pub.roster.length && !pub.sensed ? '<p class="hint lobby-tip">게임을 시작하기 전에 <b>시작 전 점검</b>에서 각자 폰의 경고음 볼륨과 진동을 맞춰 주세요.</p>' : ''}${eveLogHtml()}</section>`;
     if (ui.confirm && ui.confirm.key === 'eveEnd' && !eve) ui.confirm = null;
     if (ui.confirm && ui.confirm.key === 'eveEnd') {
@@ -779,7 +805,7 @@ function phaseHtml(pub, x) {
       <footer class="controls ask"><p class="ask-text"><b>탈락 기록을 끝낼까요?</b> 생존·탈락 표시와 지난 게임 기록${gb ? ', 갬빗' : ''}이 지워집니다. 참가자 명단은 그대로입니다.</p>${btn('취소', 'ui.cancel', {})}${btn('기록 끝내기', 'eve.end', {}, 'danger')}</footer>`;
     }
     return `${body}
-      <footer class="controls"><a class="btn ghost left" href="bots.html?room=${esc(code)}" target="_blank" rel="noopener" title="혼자 시험할 때 쓰는 연습 상대를 새 창에서 들여보냅니다">연습 상대<span class="wide"> (혼자 시험용)</span></a>${btn('시작 전 점검', 'check.open', {}, '', !pub.roster.length)}${btn('게임 고르기', 'setup.open', {}, 'primary', !pub.roster.length)}</footer>`;
+      <footer class="controls"><a class="btn ghost left" href="bots.html?room=${esc(code)}" target="_blank" rel="noopener" title="혼자 시험할 때 쓰는 연습 상대를 새 창에서 들여보냅니다">연습 상대<span class="wide"> (혼자 시험용)</span></a>${btn('시작 전 점검', 'check.open', {}, '', !pub.roster.length)}${newRoom}${btn('게임 고르기', 'setup.open', {}, sp ? '' : 'primary', !pub.roster.length)}${dealBtn}</footer>`;
   }
   if (pub.phase === 'check') {
     const secret = pub.check.secret, order = pub.check.order;
@@ -794,6 +820,8 @@ function phaseHtml(pub, x) {
       <footer class="controls">${btn('대기실로', 'check.close', {})}</footer>`;
   }
   if (pub.phase === 'setup') {
+    if (pub.dealer) return drawHtml(pub.dealer, x) +
+      `<footer class="controls">${btn('추첨 취소 · 대기실로', 'setup.close', {})}${btn('바로 규칙 보기', 'dealer.advance', { serial: pub.dealer.serial }, 'primary', !!pub.dealer.issue)}</footer>`;
     const picked = pub.setup.picked;
     const meta = pub.setup.gameId ? GAMES.get(pub.setup.gameId).meta : null;
     const problem = meta ? problemWith(meta, picked.length) ||
@@ -837,9 +865,9 @@ function phaseHtml(pub, x) {
     const example = VIEWS[meta.id].rulesHtml ? VIEWS[meta.id].rulesHtml(n, gcfg) : '';
     const list = `<ol class="rule-list">${rulesOf(meta, n, gcfg).map((r) => `<li>${esc(r)}</li>`).join('')}</ol>`;
     // 예시가 있는 게임은 규칙을 왼쪽에, 예시를 오른쪽에 둔다. 준비한 사람 칸은 위쪽 오른편에 둔다(노트북 화면에서 규칙이 길어도 가려지지 않게)
-    const body = example ? `<div class="rules-body split"><div class="rules-left">${list}</div>${example}</div>` : `<div class="rules-body">${list}</div>`;
+    const body = example ? `<div class="rules-body split"><div class="rules-left">${list}${exampleHtml(meta.id, n)}</div>${example}</div>` : `<div class="rules-body">${list}</div>`;
     return `<section class="rules"><div class="rules-top"><div class="rules-title"><div class="g-head"><h2>${esc(meta.name)}</h2>${voiceState(pub)}</div><p class="big">${esc(meta.summary)}</p></div>${readyHtml(pub)}</div>${body}</section>
-      <footer class="controls">${btn('뒤로', 'rules.back', {}, 'left')}${speech.supported && speech.on && pub.rules ? btn('설명 다시 읽기', 'rules.reread', {}) : ''}${btn('지금 시작', 'rules.start', {}, 'primary', !!pub.wait)}</footer>`;
+      <footer class="controls">${btn(pub.dealer ? '자동 종료 · 직접 고르기' : '뒤로', 'rules.back', {}, 'left')}${speech.supported && speech.on && pub.rules ? btn('설명 다시 읽기', 'rules.reread', {}) : ''}${btn('지금 시작', 'rules.start', {}, 'primary', !!pub.wait)}</footer>`;
   }
   if (pub.phase === 'play') {
     const view = VIEWS[pub.game.id];
@@ -850,13 +878,18 @@ function phaseHtml(pub, x) {
   }
   if (pub.phase === 'result') {
     const view = VIEWS[pub.game.id];
-    return `<section class="game g-cols even">${resultHtml(pub.result, nameOf)}<div class="final g-${pub.game.id}">${view.publicHtml(pub.game.view, x)}</div></section>
-      <footer class="controls">${eveNoteHtml()}${btn('대기실로', 'result.close', {}, 'primary')}</footer>`;
+    const d = pub.dealer;
+    const auto = d && !d.issue;
+    const forward = auto ? btn(d.until ? '결과 더 보기' : '자동 진행 재개', 'dealer.hold', { serial: d.serial }) +
+      btn(d.champion ? '오늘의 기록 보기' : '지금 추첨', 'dealer.advance', { serial: d.serial }, 'primary') : '';
+    return `${resultBanner(pub, x)}<section class="game g-cols even">${resultHtml(pub.result, nameOf)}<div class="final g-${pub.game.id}">${view.publicHtml(pub.game.view, x)}</div></section>
+      <footer class="controls">${eveNoteHtml()}${auto ? '' : newRoom}${btn(auto ? '자동 종료 · 대기실로' : '대기실로', 'result.close', {}, auto ? '' : 'primary')}${forward}</footer>`;
   }
   return '';
 }
 
 app.addEventListener('click', (ev) => {
+  primeSound();
   primeSpeech();                                                      // 브라우저는 화면을 누른 뒤에만 소리를 내게 한다
   if (ev.target.closest('[data-act="voice"]')) { if (toggleSpeech() && !isReading()) say('음성 안내를 켰습니다.'); render(); return; }
   const sc = ev.target.closest('[data-act^="sc-"]');                // 오늘의 스코어카드: 열기, 쪽 넘기기, 닫기(이 화면 안에서만 바뀐다)

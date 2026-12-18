@@ -66,7 +66,7 @@ export function scorecardHtml(sc, card, { phone = false, page = 0, me = null, cl
       <footer class="sc-foot">${zoomBtns}<button class="btn wide" data-act="sc-close">${esc(close)}</button></footer>${page === 2 && wide ? wideHtml(ctx, card) : ''}</div>`;
   }
   return `<div class="sc">${head}<main class="sc-body">${body}</main>
-    <footer class="sc-foot"><span class="hint">${HINTS[page]}</span>${tabs}<button class="btn" data-act="sc-close">${esc(close)}</button></footer></div>`;
+    <footer class="sc-foot"><span class="hint">${HINTS[page]}</span>${tabs}${close === '대기실로' ? '<a href="?new=1" class="btn small">새 방 만들기</a>' : ''}<button class="btn" data-act="sc-close">${esc(close)}</button></footer></div>`;
 }
 
 /**
