@@ -16,8 +16,6 @@ export const meta = {
   minPlayers: 2, maxPlayers: 20, parity: 'any', needsOrder: true,
   away: true,                 // 폰 연결이 오래 끊긴 참가자를 공용 화면이 알려 주면(입력 'away') 그 사람을 기다리지 않는다
   drop: true,                 // 게임 도중 공용 화면에서 참가자를 이 게임에서 뺄 수 있다(입력 'quit'에 pid를 적어 보낸다)
-  // 메인 매치로 할 때 갬빗을 쓰는 곳(규칙 안내 끝에 붙는 한 줄). {n}은 값(config.js gambit.items)
-  gbText: '갬빗 {n}개로 한 문제에 예비 답을 함께 낼 수 있습니다. 첫 답이 틀리면 예비 답을 대신 채점하고, 첫 답이 맞으면 갬빗은 그대로입니다(한 게임에 한 번).',
   // 설명은 세 문장 안팎이다(요약 한 줄 + 규칙 두 줄). 사용자 결정 12/11: 플레이어 입장에서 필요한 것만 짧게.
   // 판이 어떻게 만들어지는지, 문제 수, 제한시간, 풀이를 보여 주는 시간은 적지 않는다(화면에 그때그때 나온다).
   summary: '숫자판에서 합이 목표 숫자가 되는 네모가 모두 몇 개인지 세어, 폰에 개수를 입력하세요.',
@@ -40,7 +38,6 @@ export const meta = {
 //       바꾸려면 { from: 12, every: 6, kinds: ['ones', 'neg'] }처럼 적는다.
 // ramp: 몸풀기 판(3×3, 4×4)이 끝나는 문제 번호 [3×3의 끝, 4×4의 끝]. 비워 두면 인원에 맞춰 정한다(square-count.gen.js의 planFor).
 // kinds: 몸풀기 뒤에 나오는 "구조가 있는 판"의 순서. 비워 두면 1 가득 → 곱셈 → 음수 → 덩어리 → 같은 숫자 묶음(square-count.gen.js의 KINDS).
-// 메인 매치로 할 때 갬빗을 쓰는 곳(규칙 안내 끝에 붙는 한 줄)은 meta.gbText에 있다.
 const DEFAULTS = { qMs: 300000, attempts: 1, lockMs: 30000, need: 2, gapMs: 18000, countMs: 3000, mainCount: 30, passCount: null, source: 'gen', order: 'easy', easy: null, hard: null, ramp: null, kinds: null };
 
 /** 규칙 안내에 보여 줄 예시 문제(매뉴얼 부록 1번 판). 본게임에는 나오지 않는다. */
@@ -242,59 +239,30 @@ export function applyAction(st, pid, a, ctx) {
   if (isOut(st, unit)) return fail('이 문제에는 이미 답을 냈습니다');
   if ((st.lock[unit] || 0) > ctx.now) return fail(`오답 잠금 중입니다 (${Math.ceil((st.lock[unit] - ctx.now) / 1000)}초 남음)`);
   if (!Number.isInteger(a.n) || a.n < 0 || a.n > 9999) return fail('0 이상의 정수를 입력해 주세요');
-  // 갬빗 예비 답(하루 화폐, core/gambit.js. YS 12-14 18:11 "네모 세기 2개로 예비 답 하나 좋음", ChatGPT G-1214-131232):
-  // 메인 매치로 할 때, 답을 낼 때 예비 답 하나를 함께 내 둘 수 있다. 첫 답이 맞으면 예비 답은 버리고 갬빗도 빠지지 않는다.
-  // 첫 답이 틀리면 예비 답을 그 자리에서 대신 채점하고(기회를 따로 쓰지 않는다) 갬빗이 빠진다. 혼자 하는 판(사람마다 한 칸)에서만.
-  // 쓸 수 있는지(메인 매치, 한 게임에 한 번, 개수)는 엔진이 ctx.gb로 알려 준다. 첫 답과 같은 숫자는 받지 않는다(헛돈을 막음).
-  let n = a.n, spend = 0, firstWrong = null;
-  if (a.alt !== undefined && a.alt !== null) {
-    const gb = ctx && ctx.gb;
-    if (!gb) return fail('이 게임에서는 갬빗을 쓸 수 없습니다');
-    if (!gb.can) return fail(gb.why);
-    const u = st.units.find((x) => x.id === unit);
-    if (!u || u.members.length !== 1) return fail('예비 답은 혼자 하는 판에서만 쓸 수 있습니다');
-    if (!Number.isInteger(a.alt) || a.alt < 0 || a.alt > 9999) return fail('예비 답도 0 이상의 정수로 넣어 주세요');
-    if (a.alt === a.n) return fail('예비 답은 첫 답과 다른 숫자여야 합니다');
-    if (a.n !== st.q.answer) { firstWrong = a.n; n = a.alt; spend = gb.price; }
-  }
-  const paid = (r) => (spend ? { ...r, gb: { spend } } : r);
-  const altNote = firstWrong === null ? '' : `첫 답 ${firstWrong}${eunNeun(firstWrong)} 틀려서 예비 답 ${n}${eulReul(n)} 채점했습니다(갬빗 ${spend}개). `;
   if ((st.away || {})[pid]) delete st.away[pid];                     // 답을 냈다는 것은 돌아왔다는 뜻이다
 
-  if (n !== st.q.answer) {
-    st.tries[pid] = { qi: st.qi, n, ok: false, ...(firstWrong !== null ? { first: firstWrong } : {}) };
+  if (a.n !== st.q.answer) {
+    st.tries[pid] = { qi: st.qi, n: a.n, ok: false };
     if (!st.cfg.attempts) {                                          // 예전 방식: 잠갔다가 다시 받는다
       st.lock[unit] = ctx.now + st.cfg.lockMs;
-      return paid(wrong(`${altNote}오답입니다. ${Math.round(st.cfg.lockMs / 1000)}초 뒤에 다시 낼 수 있습니다`));
+      return wrong(`오답입니다. ${Math.round(st.cfg.lockMs / 1000)}초 뒤에 다시 낼 수 있습니다`);
     }
     st.used = st.used || {};
     st.used[unit] = (st.used[unit] || 0) + 1;
     if (playing(st).every((u) => isOut(st, u.id))) {                 // 아직 겨루는 사람이 모두 기회를 썼다(그만둔 사람과 자리를 비운 사람은 기다리지 않는다)
       closeQuestion(st, ctx.now, null, null, 'allwrong');
-      return paid(wrong(`${altNote}오답입니다. 모두 틀려서 정답을 공개합니다`));
+      return wrong('오답입니다. 모두 틀려서 정답을 공개합니다');
     }
     const left = st.cfg.attempts - st.used[unit];
-    return paid(wrong(`${altNote}${left > 0 ? `오답입니다. 이 문제에 ${left}번 더 낼 수 있습니다` : '오답입니다. 이 문제에는 다시 낼 수 없습니다'}`));
+    return wrong(left > 0 ? `오답입니다. 이 문제에 ${left}번 더 낼 수 있습니다` : '오답입니다. 이 문제에는 다시 낼 수 없습니다');
   }
-  st.tries[pid] = { qi: st.qi, n, ok: true, ...(firstWrong !== null ? { first: firstWrong } : {}) };
+  st.tries[pid] = { qi: st.qi, n: a.n, ok: true };
   st.score[unit]++;
   st.tsum[unit] += ctx.now - st.q.openAt;
   if (st.score[unit] >= st.cfg.need) st.passed.push(unit);
   closeQuestion(st, ctx.now, unit, pid, 'correct');
-  return paid(ok(`${altNote}정답입니다`));
+  return ok('정답입니다');
 }
-
-/** 갬빗을 주고받을 수 있는 "판 사이": 문제와 문제 사이(풀이를 보여 주는 동안). 엔진(core/gambit.js gbWindow)이 묻는다. */
-export const gbBreak = (st) => st.phase === 'gap';
-
-/** 받침에 맞는 조사(숫자를 읽은 소리 기준). 0 영, 1 일, 3 삼, 6 육, 7 칠, 8 팔, 10 십 …은 받침이 있다. */
-function batchim(n) {
-  const last = String(n).slice(-1);
-  if (n % 10 === 0 && n > 0) return true;                             // 십·백·천은 모두 받침이 있다
-  return '013678'.includes(last);
-}
-function eunNeun(n) { return batchim(n) ? '은' : '는'; }
-function eulReul(n) { return batchim(n) ? '을' : '를'; }
 
 export function timers(st) {
   if (st.phase === 'q') return [{ id: 'q' + st.qi, at: st.q.deadline }];

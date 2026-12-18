@@ -202,9 +202,6 @@ export function applyAction(st, pid, a, ctx) {
   return ok("확정했습니다");
 }
 
-/** 갬빗(core/gambit.js)을 주고받을 수 있는 "판 사이": 첫 판 앞과 공개를 보여 주는 동안. 메인 매치로 할 때 엔진이 묻는다. */
-export const gbBreak = (st) => st.phase === 'gap' || st.phase === 'show';
-
 export function timers(st) {
   if (st.phase === 'gap') return [{ id: 'go', at: st.until }];
   if (st.phase === 'pick') return [{ id: 'p' + st.round, at: st.until }];

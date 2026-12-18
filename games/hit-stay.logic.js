@@ -8,9 +8,6 @@ import { rngOf } from '../core/rng.js';
 export const meta = {
   id: 'hit-stay', name: '힛스테이', kind: 'main', source: '매뉴얼 08',
   minPlayers: 2, maxPlayers: 5, parity: 'any', needsOrder: false,
-  // 준결승으로 쓸 때 갬빗을 칩으로 바꿔 시작 칩에 더한다(core/gambit.js gbSemi, YS 12-14: 데블스 플랜 시즌 3처럼 1개 = 1칩).
-  // 엔진이 config.bonus = { 사람: 더할 칩 }으로 넘긴다.
-  gbChips: true,
   summary: '카드 합이 한계 숫자를 넘지 않으면서 가장 큰 사람이 판돈을 가져갑니다.',
   rules: [
     '판마다 기본금을 내고 한계 숫자가 정해집니다. 카드 세 장을 받아 한 장만 공개합니다. 카드는 −1과 1~7입니다.',
@@ -52,8 +49,7 @@ export function createState({ players, config = {}, seed = 1, now }) {
   Object.assign(st, {
     cfg: { chips: cfg.chips, ante: cfg.ante, anteEvery: cfg.anteEvery, anteStep: cfg.anteStep, maxHands: cfg.maxHands, openMs: cfg.openMs, turnMs: cfg.turnMs, showMs: cfg.showMs },
     seats, names: Object.fromEntries(players.map((p) => [p.id, p.name])),
-    // 시작 칩. 준결승이면 갬빗을 바꾼 칩(config.bonus)을 사람마다 더한다(위 meta.gbChips). 음수·소수는 버린다
-    stack: Object.fromEntries(seats.map((id) => [id, cfg.chips + Math.max(0, Math.floor((cfg.bonus && cfg.bonus[id]) || 0))])),
+    stack: Object.fromEntries(seats.map((id) => [id, cfg.chips])),
     outs: [], outAt: {},                                               // 칩을 모두 잃은 사람(잃은 순서)과 그 판 번호
     hand: 0, dealer: 0, limit: null, ante: 0, anteFull: 0, deck: [],
     start: {},                                                         // 이번 판을 시작할 때의 칩(같이 파산했을 때와 80판 뒤의 순위에 쓴다)
@@ -267,9 +263,6 @@ export function applyAction(st, pid, a, ctx) {
 }
 
 const timerId = (st) => (st.phase === 'show' ? `s${st.seq}` : `${st.phase[0]}${st.hand}.${st.k}`);
-
-/** 갬빗(core/gambit.js)을 주고받을 수 있는 "판 사이": 판 결과를 보여 주는 동안. 메인 매치로 할 때 엔진이 묻는다. */
-export const gbBreak = (st) => st.phase === 'show';
 
 export function timers(st) { return st.phase === 'over' ? [] : [{ id: timerId(st), at: st.deadline }]; }
 

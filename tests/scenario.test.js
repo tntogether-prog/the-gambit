@@ -25,7 +25,7 @@ function replay(journal) {
   for (const e of journal.slice(from + 1)) {
     if (e.k === 'a') {
       const draft = clone(st);
-      const r = logic.applyAction(draft, e.uid, e.a, { now: e.now, ...(e.gb ? { gb: e.gb } : {}) });   // 갬빗을 넘긴 입력은 그 값 그대로(core/gambit.js)
+      const r = logic.applyAction(draft, e.uid, e.a, { now: e.now });
       assert.equal(!!(r && r.ok), e.ok, '다시 적용했을 때 접수 여부가 달라졌습니다');
       if (e.ok) st = draft;
     } else if (e.k === 't') { const draft = clone(st); logic.onTimer(draft, e.id, { now: e.now }); st = draft; }

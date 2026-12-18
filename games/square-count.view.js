@@ -151,24 +151,12 @@ export function rulesHtml() {
 
 export const localKey = (v) => `sq:${v.qNo}:${v.phase}`;
 
-/**
- * 폰에서 넣는 중인 답(제출 전에는 폰에만 있다).
- * n: 첫 답, alt: 갬빗 예비 답(on이 true일 때만), f: 숫자판이 채우는 칸('n' 또는 'alt').
- * 예비 답 칸은 메인 매치로 할 때 갬빗을 쓸 수 있는 사람에게만 나온다(core/gambit.js, 아래 phoneHtml).
- */
 export function reduceLocal(local, msg) {
   const n = local.n || '';
-  const alt = local.alt || '';
-  const keep = { n, ...(local.on ? { on: true, alt, f: local.f || 'n' } : {}) };
-  const edit = (fn) => (keep.on && keep.f === 'alt' ? { ...keep, alt: fn(alt) } : { ...keep, n: fn(n) });
-  if (msg.k === 'quit?') return { ...keep, ask: true };                // "이 게임 그만하기"를 눌렀다: 한 번 더 묻는다
-  if (msg.k === 'quit-no') return keep;
-  if (msg.k === 'alt-on') return { n, on: true, alt: '', f: n === '' ? 'n' : 'alt' };   // 예비 답 칸을 연다(첫 답을 넣었으면 바로 예비 답 칸으로)
-  if (msg.k === 'alt-off') return { n };
-  if (msg.k === 'f' && keep.on) return { ...keep, f: msg.f === 'alt' ? 'alt' : 'n' };
-  if (msg.k === 'd') return edit((s) => (s.length >= 3 ? s : s === '0' ? msg.d : s + msg.d));
-  if (msg.k === 'bs') return edit((s) => s.slice(0, -1));
-  if (msg.k === 'clr') return edit(() => '');
+  if (msg.k === 'quit?') return { n, ask: true };                       // "이 게임 그만하기"를 눌렀다: 한 번 더 묻는다
+  if (msg.k === 'quit-no') return { n };
+  if (msg.k === 'd') return { n: n.length >= 3 ? n : n === '0' ? msg.d : n + msg.d };
+  if (msg.k === 'bs') return { n: n.slice(0, -1) };
   return { n: '' };
 }
 
@@ -180,35 +168,6 @@ function quitHtml(x) {
   if (!x.local.ask) return `<button class="btn ghost small sq-quit" data-ui='${attr({ k: 'quit?' })}'>이 게임 그만하기</button>`;
   return `<div class="panel sq-quit-ask"><p>이 게임을 그만할까요? 그만두면 이 게임에는 다시 들어올 수 없고, 통과하지 못한 것으로 끝납니다.</p>
     <div class="row"><button class="btn" data-ui='${attr({ k: 'quit-no' })}'>계속하기</button><button class="btn danger" ${x.busy ? 'disabled' : ''} data-send='${attr({ t: 'quit' })}' data-clear="1">그만하기</button></div></div>`;
-}
-
-/**
- * 답 넣는 칸과 제출 버튼. 갬빗 예비 답(메인 매치로 할 때, core/gambit.js)을 쓸 수 있으면 아래에 "예비 답 함께 내기"가 나오고,
- * 누르면 첫 답·예비 답 두 칸이 된다(칸을 눌러 숫자판이 채울 칸을 고른다). 첫 답이 맞으면 갬빗은 빠지지 않는다.
- * 혼자 하는 판이 아니면(두 명이 한 칸) 예비 답을 내지 않는다(규칙 파일이 거절한다).
- */
-function entryHtml(v, x, n, locked, mine) {
-  const item = x.gb && x.gb.item;
-  const solo = mine && mine.members && mine.members.length === 1;
-  const send = (a) => `data-send='${attr(a)}' data-clear="1"`;
-  const L = x.local;
-  if (!(item && solo && L.on)) {
-    const plain = `<div class="sq-entry"><output class="sq-n">${n === '' ? '<i>개수</i>' : esc(n)}</output>
-      <button class="btn primary" ${n === '' || locked || x.busy ? 'disabled' : ''} ${send({ t: 'answer', q: v.qNo - 1, n: Number(n) })}>제출</button></div>`;
-    if (!item || !solo || locked) return plain;
-    const more = item.can ? `<button class="btn small gb-use sq-alt-on" data-ui='${attr({ k: 'alt-on' })}'>갬빗 ${item.price}개로 예비 답 함께 내기</button>`
-      : `<p class="gb-use off">예비 답(갬빗 ${item.price}개) · ${esc(item.why)}</p>`;
-    return `${plain}${more}`;
-  }
-  const alt = L.alt || '';
-  const f = L.f || 'n';
-  const box = (k, label, val) => `<button class="sq-n sq-box ${f === k ? 'on' : ''}" data-ui='${attr({ k: 'f', f: k })}'><small>${label}</small>${val === '' ? '<i>개수</i>' : esc(val)}</button>`;
-  const same = n !== '' && alt !== '' && n === alt;
-  const ready = n !== '' && alt !== '' && !same && !locked && !x.busy;
-  return `<div class="sq-entry sq-two">${box('n', '첫 답', n)}${box('alt', '예비 답', alt)}</div>
-    <button class="btn primary wide" ${ready ? '' : 'disabled'} ${send({ t: 'answer', q: v.qNo - 1, n: Number(n), alt: Number(alt) })}>둘 다 제출</button>
-    <p class="hint center gb-note">${same ? '예비 답은 첫 답과 다른 숫자로 넣어 주세요' : `첫 답이 틀리면 예비 답을 채점하고 갬빗 ${item.price}개가 빠집니다 · 첫 답이 맞으면 그대로`}
-      · <button class="link" data-ui='${attr({ k: 'alt-off' })}'>예비 답 빼기</button></p>`;
 }
 
 export function phoneHtml(v, pv, x) {
@@ -231,9 +190,7 @@ export function phoneHtml(v, pv, x) {
   const key = (d) => `<button class="key" data-ui='${attr({ k: 'd', d })}'>${d}</button>`;
   const head = `<div class="sq-target">문제 ${v.qNo} / ${v.total} · 목표 <b>${v.q.target}</b>${timer(v.q.deadline, x.now)}</div>${gridHtml(v.q.grid)}`;
   if (out) {
-    const t = pv.lastTry && pv.lastTry.qi === v.qNo - 1 && !pv.lastTry.ok ? pv.lastTry : null;
-    // 갬빗 예비 답을 함께 냈으면 두 숫자를 다 보여 준다(t.first: 틀린 첫 답, t.n: 채점한 예비 답)
-    const tried = !t ? '' : t.first !== undefined ? `첫 답 ${t.first}, 예비 답 ${t.n} 모두 ` : `낸 답 ${t.n}${eunNeun(t.n)} `;
+    const tried = pv.lastTry && pv.lastTry.qi === v.qNo - 1 && !pv.lastTry.ok ? `낸 답 ${pv.lastTry.n}${eunNeun(pv.lastTry.n)} ` : '';
     return `<div class="sq-phone">${head}
       <div class="panel bad center"><p>${tried}오답입니다. 이 문제에는 다시 낼 수 없습니다</p></div>
       <p class="hint center">누가 맞히거나 남은 사람이 모두 틀리면 다음 문제로 넘어갑니다 · 내 정답 ${mine.score} / ${v.need}</p>${quitHtml(x)}</div>`;
@@ -243,7 +200,8 @@ export function phoneHtml(v, pv, x) {
     ${head}
     ${locked ? `<div class="panel bad center"><p>오답입니다. ${timer(pv.lockUntil, x.now)} 뒤에 다시 낼 수 있습니다</p></div>`
     : `<p class="hint center">합이 ${v.q.target}${iGa(v.q.target)} 되는 직사각형은 모두 몇 개? · ${v.attempts === 1 ? '기회는 한 번 · ' : ''}내 정답 ${mine.score} / ${v.need}</p>`}
-    ${entryHtml(v, x, n, locked, mine)}
+    <div class="sq-entry"><output class="sq-n">${n === '' ? '<i>개수</i>' : esc(n)}</output>
+      <button class="btn primary" ${n === '' || locked || x.busy ? 'disabled' : ''} data-send='${attr({ t: 'answer', q: v.qNo - 1, n: Number(n) })}' data-clear="1">제출</button></div>
     <div class="keypad">${['1', '2', '3', '4', '5'].map(key).join('')}<button class="key" data-ui='${attr({ k: 'bs' })}'>←</button>${['6', '7', '8', '9', '0'].map(key).join('')}<button class="key word" data-ui='${attr({ k: 'clr' })}'>지움</button></div>
     ${quitHtml(x)}
   </div>`;
