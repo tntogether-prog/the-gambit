@@ -1,4 +1,4 @@
-// 최저가 시장. 공용 화면은 닫힌 판에서만 자리별 거래를 보여 준다.
+// 최저가 시장. 고르는 동안에는 직전 판에 공개한 시장과 가격만 다시 보여 준다.
 import { esc, attr, timer, countdown, urgent, demoHtml } from '../ui/dom.js';
 import { amount, settle } from './price-market.logic.js';
 
@@ -25,7 +25,9 @@ function seats(v, x) {
   const rows = v.players.map((p, i) => {
     const offer = v.last?.offers?.[i];
     const away = p.quit ? '빠짐' : p.away ? '자리 비움' : '';
-    const previous = v.last?.prices ? `<small>직전 ${v.last.prices[i] ?? '미출품'}</small>` : '';
+    const price = v.last?.prices?.[i], market = v.last?.marketBySeat?.[i];
+    const tag = Number.isInteger(market) ? `${marketTag(market)} ` : '';
+    const previous = v.last?.prices ? `<small>직전 ${price == null ? '미출품' : tag + price}</small>` : '';
     let detail = '';
     if (offer) detail = `${marketTag(offer.market)}<span>가격 ${offer.price}</span><b class="pm-profit">+${amount(offer.earned)}</b>`;
     else if (!p.quit) detail = v.phase === 'show' ? '<span class="quiet">미출품 · 0</span>'
@@ -128,7 +130,7 @@ export function phoneHtml(v, pv, x) {
       <p class="big">${marketTag(mine.market)} 가격 ${mine.price}</p><p>이 가격은 ${pv.remaining[mine.price - 1]}회 남았습니다.</p>
       <p class="hint">${progress(v)} · 모두 확정하거나 시간이 끝나면 공개합니다.</p></div>`;
   } else body = chooser(v, pv, x);
-  const previous = v.last?.prices ? `<details><summary>직전 판 자리별 가격</summary>${seats(v, x)}</details>` : '';
+  const previous = v.last?.prices ? `<details><summary>직전 판 자리별 시장과 가격</summary>${seats(v, x)}</details>` : '';
   return `<section class="pm-phone">${status}${body}${previous}</section>`;
 }
 

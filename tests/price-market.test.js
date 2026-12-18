@@ -154,11 +154,27 @@ test('최저가 시장 · 공개 전에는 시장과 가격, 남은 횟수와 �
   assert.equal(game.publicView(a).last.offers, null);
   const previous = show.last.offers.map((o) => o?.price ?? null);
   assert.deepEqual(game.publicView(a).last.prices, previous);
+  const other = clone(a);
+  pick(other, 0, 2, 1);
   pick(a, 0, 7, 0);
   const v = game.publicView(a);
+  assert.deepEqual(v, game.publicView(other));
+  assert.deepEqual(mine(a, 1), mine(other, 1));
   assert.deepEqual(v.last.prices, previous);
-  assert.match(view.publicHtml(v, { now: T0 }), /직전 9</);
-  assert.match(view.phoneHtml(v, mine(a, 0), { now: T0 }), /직전 판 자리별 가격/);
+  assert.equal(v.last.offers, null);
+  const checkPrevious = (pub, expected) => {
+    const phone = view.phoneHtml(pub, mine(a, 1), { now: T0 });
+    assert.match(phone, /직전 판 자리별 시장과 가격/);
+    for (const html of [view.publicHtml(pub, { now: T0 }), phone]) {
+      const text = html.replace(/<[^>]+>/g, '');
+      assert.ok(text.includes(expected));
+      assert.match(text, /직전 미출품/);
+    }
+  };
+  checkPrevious(v, '직전 3시장 9');
+  tick(a);
+  tick(a);
+  checkPrevious(game.publicView(a), '직전 1시장 7');
 });
 
 test('최저가 시장 · 자리 비움은 입력 유지, 공개 전 탈주 취소, 공개 후 탈주 보존, 시장 수 변경은 다음 판에', () => {

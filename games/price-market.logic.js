@@ -20,7 +20,7 @@ function detailFor(n, cfg) {
     '가격은 1부터 12까지입니다. 각 가격은 시장을 통틀어 한 사람당 두 번까지 쓸 수 있습니다. 안 팔려도 한 번을 씁니다.',
     '시장마다 출품한 사람이 한 개씩 물건을 보탭니다. 가장 싼 가격에 모두 팔고, 그 가격을 낸 사람끼리 매출을 똑같이 나눕니다.',
     '예를 들어 다섯 명 중 혼자 7을 가장 싸게 내면 35를 벌고, 두 명이 7을 내면 17과 2분의 1씩 법니다. 시장에 혼자 가면 자기 가격만큼 법니다.',
-    `모두 확정하거나 시간이 끝나면 ${showMs / 1000}초 동안 각자의 시장과 가격, 이번 매출을 공개합니다. 다음 판에는 직전 판의 자리별 가격을 다시 볼 수 있습니다. 누계는 끝날 때까지 본인만 봅니다.`,
+    `모두 확정하거나 시간이 끝나면 ${showMs / 1000}초 동안 각자의 시장과 가격, 이번 매출을 공개합니다. 다음 판에는 직전 판의 자리별 시장과 가격을 다시 볼 수 있습니다. 누계는 끝날 때까지 본인만 봅니다.`,
     '시간 안에 확정하지 않으면 매출은 0이고 가격 횟수는 그대로입니다. 폰이 끊겨도 확정한 값은 남습니다.',
     '열 판 매출이 같으면 혼자 최저가로 판 횟수, 출품한 횟수가 많은 순입니다. 그래도 같으면 시작할 때 뽑아 둔 순서로 정합니다.',
     '중간에 빠지면 순위에서 빠지고 공개 전의 출품도 취소됩니다. 두 명만 남으면 이미 공개한 판으로 끝냅니다. 한 번도 거래가 없으면 순위를 매기지 않습니다.',
@@ -202,6 +202,7 @@ export function publicView(st) {
     last: last ? {
       round: last.round, markets: last.markets, offers: st.phase === 'show' ? last.offers : null,
       prices: st.phase === 'pick' ? last.offers.map((o) => o?.price ?? null) : null,
+      marketBySeat: st.phase === 'pick' ? last.offers.map((o) => o?.market ?? null) : null,
     } : null,
     final: isOver(st) ? { table: standings(st), played: st.hist.length, end: st.end } : null,
   };

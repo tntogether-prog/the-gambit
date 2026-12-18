@@ -149,9 +149,21 @@ test('의심 베팅 · 실제 수와 같은 선언은 참, 방향별 손익과 �
     tick(next);
     assert.equal(next.score[0], -2 * UNIT / (n - 1));
     assert.equal(points(next.score[0]), ['-0.4', '-0.3', '-0.3', '-0.3', '-0.2'][n - 6]);
-    assert.match(view.publicHtml(publicView(next), ctx()), new RegExp('판 시작 시 베팅자 ' + (n - 1) + '명'));
+    assert.match(view.publicHtml(publicView(next), ctx()), /틀린 0명, 맞힌 1명 → 선언자 /);
     assert.equal(next.score[2], -2 * UNIT);
     assert.equal(next.valid[2], 0);
+  }
+});
+
+test('의심 베팅 · 공용 화면과 폰에 선언자의 점수 근거를 말로 보여 준다', () => {
+  const st = start(8);
+  st.hands = st.hands.map(() => [0, 1, 2]);
+  declare(st);
+  for (let i = 1; i < 8; i++) bet(st, i, i !== 7);
+  const v = publicView(st);
+  for (const html of [view.publicHtml(v, ctx()), view.phoneHtml(v, playerView(st, 'p1'), ctx('p1'))]) {
+    assert.match(html.replace(/<[^>]+>/g, ''), /틀린 1명, 맞힌 6명 → 선언자 -1\.4점/);
+    assert.doesNotMatch(html, /× 2 ÷/);
   }
 });
 
