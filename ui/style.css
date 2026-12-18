@@ -1487,6 +1487,14 @@ body.host .tt-reveal .ln-bars:not(.small) .ln-barbox { height: 15em; }
   .pl-grid > div.ch { padding-left: .05em; padding-right: .05em; }
   .pl .pl-ch-n { gap: 0; } .pl .pl-ch-n .btn.step { min-width: 1.25em; }
 }
+/* 낮고 좁은 가로 화면(작은 폰을 가로로 든 560×320, 작은 폰에서 "가로로 보기"로 돌린 화면 550×360 등): 너비가 560 이하라 위의
+   폰 세로 규칙이 입장 인원 ±를 숨겼다. 55-버는 "폰 세로에서는 ±를 숨기고, 바꾸려면 가로로 보기"인데, 작은 폰은 돌려도 ±가 없어
+   바꿀 길이 없었다(ChatGPT 2차 검수 G-1218-095810 4). 이 화면 자신이 가로(너비 > 높이)일 때만 ±를 다시 보이고, 열마다 최소 너비를
+   넓혀 모자라면 표를 옆으로 밀어 본다(폰 세로 규칙의 옆으로 밀기를 그대로 씀). 폰 세로(이 화면이 세로)는 12-14에 보신 모양 그대로 숨김. */
+@container plan (max-width: 560px) and (orientation: landscape) {
+  .pl .pl-ch-n .btn.step { display: inline-flex; }
+  .pl-grid { min-width: calc(2.3em + var(--pl-u, 6) * 3.9em); }
+}
 
 /* 열 하나의 너비로 판단(ChatGPT 검수 G-1214-191727 4번). 화면 너비만 보던 위 규칙들은 폰 세로(560 이하)와 노트북 사이,
    곧 태블릿 세로(600~820)처럼 중간 너비에 라운드가 많을 때 라운드 머리 칸의 "− 17명 +"가 칸 밖으로 넘쳤다.
