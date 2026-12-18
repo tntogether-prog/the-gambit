@@ -760,10 +760,11 @@ function voiceState(pub) {
 const SENSE_SPEECH = '소리와 진동을 점검합니다. 각자 폰에서 경고 울려 보기를 눌러 주세요. 경고음이 본인에게 들릴 만큼만 볼륨을 맞추고, 진동이 오는지 확인해 주세요. 아이폰은 진동이 되지 않아 소리와 화면 깜빡임으로만 알립니다. 확인했으면 폰에서 결과를 눌러 주세요.';
 
 /** 결과 화면 아래 줄의 안내(탈락 기록 중일 때): 이 게임이 몇 번째로 남았고 누가 탈락으로 들어갔는지. */
-function eveNoteHtml() {
+function eveNoteHtml(auto) {
   const eve = engine.s.eve;
   const last = eve ? eve.log.filter((e) => e.k === 'game').pop() : null;
   if (!last) return '';
+  if (auto) return `<p class="hint left eve-note">오늘 ${last.n}번째 경기 · 탈락 ${last.out.length}명</p>`;
   // 한 명만 남았으면(우승자가 정해졌으면) 대기실로 가는 순간 스코어카드가 공용 화면과 모든 폰에 뜬다는 것을 미리 알린다
   const fin = engine.cardAlive().length === 1 ? ' <b>대기실로를 누르면 오늘의 스코어카드가 공용 화면과 모든 폰에 뜹니다.</b>' : ' 더 떨어뜨리거나 되돌릴 사람은 대기실 명단에서 고칩니다.';
   // 부활전(기록 줄에 rv가 있음)은 탈락 대신 누가 돌아왔는지를 쓴다
@@ -797,7 +798,7 @@ function phaseHtml(pub, x) {
       : pub.rosterLocked ? `오늘 참가 명단이 정해졌습니다. ${planCountNote(sp)}`
       : pub.rosterLocked === false ? `준비 ${pub.roster.filter((r) => r.ready).length} / ${pub.roster.length}명 · 탈락 기록이나 첫 게임 설명이 시작되면 준비한 분만 오늘 참가합니다.` : '';
     const body = `<section class="lobby"><div class="join-box ${qr ? 'has-qr' : ''} ${eve ? 'compact' : ''}">${qr ? `<div class="join-qr" data-url="${esc(joinUrl())}">${qr}</div>` : ''}<div class="join-text"><p>${pub.rosterLocked ? '참가한 폰으로 다시 연결하세요' : '폰으로 들어오세요'}</p>${qr ? '<p class="hint">폰 카메라로 QR 코드를 찍거나, 방 코드를 넣으세요</p>' : ''}<p class="code xl">${esc(code)}</p><p class="url">${esc(joinUrl())}</p></div></div>
-      ${head}${sp ? preview(sp, problemWith) : ''}${pub.rosterLocked ? '<p class="hint">지금 명단으로 계속할 수 있어요. 친구를 바꾸려면 새 방을 만들어 새 코드를 알려 주세요.</p>' : ''}${rosterNote ? `<p class="hint" role="status">${esc(rosterNote)}</p>` : ''}${rosterHtml(pub, { kick: true })}${eveTip}
+      ${head}${sp ? preview(sp, problemWith, engine.s.eve?.log) : ''}${pub.rosterLocked ? '<p class="hint">지금 명단으로 계속할 수 있어요. 친구를 바꾸려면 새 방을 만들어 새 코드를 알려 주세요.</p>' : ''}${rosterNote ? `<p class="hint" role="status">${esc(rosterNote)}</p>` : ''}${rosterHtml(pub, { kick: true })}${eveTip}
       ${pub.roster.length && !pub.sensed ? '<p class="hint lobby-tip">게임을 시작하기 전에 <b>시작 전 점검</b>에서 각자 폰의 경고음 볼륨과 진동을 맞춰 주세요.</p>' : ''}${eveLogHtml()}</section>`;
     if (ui.confirm && ui.confirm.key === 'eveEnd' && !eve) ui.confirm = null;
     if (ui.confirm && ui.confirm.key === 'eveEnd') {
@@ -883,7 +884,7 @@ function phaseHtml(pub, x) {
     const forward = auto ? btn(d.until ? '결과 더 보기' : '자동 진행 재개', 'dealer.hold', { serial: d.serial }) +
       btn(d.champion ? '오늘의 기록 보기' : '지금 추첨', 'dealer.advance', { serial: d.serial }, 'primary') : '';
     return `${resultBanner(pub, x)}<section class="game g-cols even">${resultHtml(pub.result, nameOf)}<div class="final g-${pub.game.id}">${view.publicHtml(pub.game.view, x)}</div></section>
-      <footer class="controls">${eveNoteHtml()}${auto ? '' : newRoom}${btn(auto ? '자동 종료 · 대기실로' : '대기실로', 'result.close', {}, auto ? '' : 'primary')}${forward}</footer>`;
+      <footer class="controls">${eveNoteHtml(auto)}${auto ? '' : newRoom}${btn(auto ? '자동 종료 · 대기실로' : '대기실로', 'result.close', {}, auto ? '' : 'primary')}${forward}</footer>`;
   }
   return '';
 }

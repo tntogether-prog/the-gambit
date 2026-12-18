@@ -61,6 +61,10 @@ test('저장한 8명 계획을 추첨부터 우승까지 이어서 진행한다.
     await w.idle(9000);
     assert.equal(w.s.phase, 'rules', w.s.dealer?.issue);
     const step = w.s.dealer.step;
+    if (step.kind === 'main' && i > 0) {
+      const first = w.s.eve.log.find(e => e.k === 'game');
+      assert.ok(!w.s.dealer.order.includes(first.id), '두 번째 메인 추첨에 첫 게임이 없어야 한다');
+    }
     sizes.push(w.s.setup.picked.length);
     const res = await play(w);
     assert.ok(!w.s.dealer.issue, w.s.dealer.issue);
@@ -197,4 +201,42 @@ test('추첨 전 예고는 감옥동과 탈락 인원을 구분하고 직접 진
   for (let n = 5; n <= 20; n++) assert.doesNotMatch(view(n), /직접 진행/, String(n));
   assert.match(view(17, 8, { after: 5, count: 2 }), /패자부활전부터는.*직접 진행/);
   assert.match(view(8, 1), /1라운드에 자동 추첨할 수 없는 대진/);
+});
+
+test('다른 후보가 남아 있으면 오늘 한 게임은 다시 안 뽑힘. 전부 했으면 최소 횟수끼리만 추첨한다', () => {
+  const game = id => ({ k: 'game', id });
+  const pick = (kind, n, log, left, used) =>
+    candidates(GAMES, { kind, players: Array(n), left, used }, problemWith, log);
+  for (const [kind, n, left] of [['main', 6], ['prison', 4, 1], ['death', 2]]) {
+    const all = pick(kind, n, [], left);
+    assert.ok(all.length > 2);
+    const log = [game(all[0]), { k: 'out', id: all[1] }, { k: 'in', id: all[2] }];
+    assert.deepEqual(pick(kind, n, log, left), all.slice(1));
+    assert.deepEqual(pick(kind, n, log.concat(all.map(game)), left), all.slice(1));
+    assert.deepEqual(pick(kind, n, [], left), all);
+  }
+  const market = [game('price-market')];
+  assert.ok(pick('main', 6, []).includes('price-market'));
+  assert.ok(!pick('main', 6, market).includes('price-market'));
+  const plan = savedOf(defaultPlan(8));
+  assert.match(preview(plan, problemWith), /최저가 시장/);
+  assert.doesNotMatch(preview(plan, problemWith, market), /최저가 시장/);
+  // 한 번에 두 명을 탈락시킬 종목을 이미 썼다면 한 명씩 두 경기 가능한 후보를 쓴다.
+  assert.deepEqual(pick('prison', 6, [game('russian-roulette')], 2), ['heavy13', 'time-auction']);
+  assert.deepEqual(pick('prison', 3, [game('gradation')], 2), ['gradation']);
+  const finals = pick('final', 2, []);
+  assert.deepEqual(pick('final', 2, [game(finals[1])], undefined, [finals[0]]), finals.slice(1));
+});
+
+test('감옥동·데스매치 결과는 확정된 탈락자를 먼저 알리고 결승에서는 우승자를 알린다', () => {
+  const result = { res: { rankings: [{ rank: 1, ids: ['A'] }], eliminated: ['B', 'C'] } };
+  const line = dealer => resultLine({ dealer, result }, id => '참가자' + id).win;
+  for (const kind of ['death', 'prison']) {
+    const dealer = { step: { kind }, issue: '다음 대진 확인' };
+    assert.match(line(dealer), /참가자B, 참가자C 님이 탈락/);
+    assert.doesNotMatch(line(dealer), /1위/);
+  }
+  assert.match(line({ step: { kind: 'final' }, champion: 'A' }), /우승자는 참가자A/);
+  result.res.eliminated = [];
+  assert.doesNotMatch(line({ step: { kind: 'death' }, issue: '판정 확인' }), /탈락/);
 });

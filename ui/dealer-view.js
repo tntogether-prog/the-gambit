@@ -6,11 +6,11 @@ const game = id => GAMES.get(id).meta.name;
 const place = { main: '메인 매치', semi: '준결승', prison: '감옥동', death: '데스매치', final: '결승' };
 const namesOf = (step, name) => step.players.map(id => name(id)).join(', ');
 
-export function preview(saved, problemWith) {
+export function preview(saved, problemWith, log = []) {
   const p = readPlan(saved);
   if (!p.ok) return '';
   const step = seats(p, 0, Array.from({ length: p.n }, (_, i) => i));
-  const list = candidates(GAMES, step, problemWith);
+  const list = candidates(GAMES, step, problemWith, log);
   const how = p.rounds[0];
   // 시작 전에 이미 알 수 있는 수동 구간은 추첨을 누르기 전에 알린다.
   let note = '';
@@ -55,7 +55,12 @@ export function resultLine(pub, name) {
   const rows = (pub.result.res.rankings || []).filter(r => r.rank === 1);
   const first = rows.length === 1 && rows[0].ids.length === 1 ? name(rows[0].ids[0]) : null;
   const d = pub.dealer;
-  const win = first ? `${first} 님이 1위를 차지했습니다!` : '모두 수고하셨습니다.';
+  // 실제로 확정한 탈락자만 호명한다. 결승 첫 패배나 판정 보류 때는 추측하지 않는다.
+  const elim = d ? ['death', 'prison'].includes(d.step.kind) : pub.setup?.role === 'elim';
+  const out = pub.result.res.eliminated || [];
+  const win = elim && out.length
+    ? `이번 경기에서 ${out.map(id => name(id)).join(', ')} 님이 탈락했습니다.`
+    : first ? `${first} 님이 1위를 차지했습니다!` : '모두 수고하셨습니다.';
   if (!d) return { win, next: '결과를 확인한 뒤 대기실에서 다음 게임을 골라 주세요.' };
   if (d.champion) return { win: `오늘의 우승자는 ${name(d.champion)} 님입니다! 축하합니다.`, next: '이제 오늘의 기록을 함께 볼게요.' };
   if (d.issue) return { win, next: d.issue };

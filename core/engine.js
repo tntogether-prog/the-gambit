@@ -948,7 +948,7 @@ export class HostEngine {
     if (step.issue) return fail(step.issue);
     const alive = this.aliveIds();
     if (![...step.players, ...(step.queue || [])].every(id => alive.includes(id))) return fail('명단이 바뀌어 추첨을 멈췄습니다.');
-    const ids = candidates(this.games, step, problemWith);
+    const ids = candidates(this.games, step, problemWith, s.eve?.log);
     if (!ids.length) return fail(`${summarize(step)} 조건에 맞는 자동 대진이 없습니다. 대기실에서 직접 진행해 주세요.`);
     const order = rngOf(s, 'rng').shuffle(ids);
     const gameId = order[order.length - 1], role = roleOf(step.kind);

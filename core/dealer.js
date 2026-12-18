@@ -20,7 +20,19 @@ export function prisonOut(id, n) {
   return id === 'gradation' || id === 'russian-roulette' || (id === 'heavy13' && n === 7) ? 2 : 1;
 }
 
-export function candidates(games, step, problemWith) {
+// 오늘의 기록을 그대로 센다. 취소한 추첨, 수동 탈락·복귀는 경기 횟수에 넣지 않는다.
+// 사용 횟수가 0인 후보가 있으면 그것만, 모두 해 봤으면 가장 적게 한 것만 남긴다.
+function leastPlayed(ids, log) {
+  if (ids.length < 2 || !log.length) return ids;
+  const counts = new Map(ids.map(id => [id, 0]));
+  for (const entry of log) {
+    if (entry.k === 'game' && counts.has(entry.id)) counts.set(entry.id, counts.get(entry.id) + 1);
+  }
+  const min = Math.min(...counts.values());
+  return ids.filter(id => counts.get(id) === min);
+}
+
+export function candidates(games, step, problemWith, log = []) {
   const { kind, players, left } = step;
   const n = players.length, role = roleOf(kind);
   const choices = [...games.values()].map(g => g.meta).filter(m =>
@@ -29,19 +41,24 @@ export function candidates(games, step, problemWith) {
     // 인원만 맞는 게임을 뽑았다가 한 명을 더 떨어뜨리거나 다음 판을 못 여는 일이 없도록 끝까지 확인한다.
     if (n < 3 || left < 1 || left >= n) return [];
     const ids = choices.filter(m => prison.has(m.id)).map(m => m.id);
-    const exact = ids.filter(id => prisonOut(id, n) === left);
-    if (exact.length) return exact;
-    return ids.filter(id => {
+    // 같은 횟수라면 기존처럼 한 번에 끝나는 대진 우선. 이미 한 게임만 한 번에
+    // 끝낼 수 있다면, 여러 번에 나눠도 정확히 끝낼 수 있는 새 게임부터 뽑는다.
+    const viable = ids.filter(id => {
       const k = prisonOut(id, n);
-      return k < left && candidates(games, { kind, players: players.slice(k), left: left - k }, problemWith).length;
+      return k === left || (k < left && candidates(games, { kind, players: players.slice(k), left: left - k }, problemWith).length > 0);
     });
+    const pool = leastPlayed(viable, log);
+    const exact = pool.filter(id => prisonOut(id, n) === left);
+    return exact.length ? exact : pool;
   }
   const ids = choices.filter(m => {
     if (kind === 'semi') return m.id === 'hit-stay';
     if (kind === 'main') return ranked.has(m.id);
     return (kind === 'death' || kind === 'final') && m.kind === 'duel' && n === 2;
   }).map(m => m.id);
-  return ids.filter(id => !step.used?.includes(id));
+  // 결승은 오늘의 다른 대진과 분리하고 결승에서 이미 쓴 종목만 제외한다.
+  if (kind === 'final') return ids.filter(id => !step.used?.includes(id));
+  return leastPlayed(ids, log);
 }
 
 export const readPlan = saved => check(saved && Array.isArray(saved.picked) && Number.isInteger(saved.R)
