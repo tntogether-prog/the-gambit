@@ -22,7 +22,7 @@
 import { SERVER_TS, clone, pushId, majorityOf } from './util.js';
 import { rngOf, seedFrom } from './rng.js';
 import { P, unpack, isDenied } from './room.js';
-import { cardOf } from './scorecard.js';
+import { cardOf, wonOf } from './scorecard.js';
 import { check as checkPlan, savedOf as planSaved } from './day-plan.js';
 
 export const HOST = '@host';
@@ -202,7 +202,33 @@ export class HostEngine {
    */
   finished() {
     const s = this.s;
-    return !!s.eve && s.eve.games > 0 && s.phase === 'lobby' && this.aliveIds().length === 1;
+    if (!s.eve || !(s.eve.games > 0) || s.phase !== 'lobby') return false;
+    return !!wonOf(s.eve, s.roster) || this.aliveIds().length === 1;
+  }
+
+  /**
+   * 우승자를 붙잡아 둔다(ChatGPT 검수 G-1218-013400 B·C, 12-18). 한 명이 남아 우승자가 정해진 뒤에
+   *  - B: 새 사람이 QR로 들어오거나(새 uid는 탈락 기록이 없어 "생존"으로 셈),
+   *  - C: 결승 전에 공용 화면이 내보낸 사람(집에 감 = 탈주, 48-거)이 폰에서 "다시 참가"를 누르면
+   * 살아 있는 사람이 둘이 되어 우승이 풀리고, 사진으로 남기려던 스코어카드가 공용 화면과 모든 폰에서 사라졌다.
+   * 그래서 한 명이 남는 순간의 우승자를 s.eve.won에 남기고, 그 뒤 명단에 사람이 들어오거나 돌아와도 우승은 그대로 둔다.
+   * 공용 화면에서 일부러 고치는 것(손으로 탈락·되살리기 = 기록 줄이 늘어남, 새 게임 = 게임 수가 늘어남, 우승자를 내보냄)은
+   * 지금처럼 결과를 바꾼다(scorecard.js wonOf가 그때 붙잡은 것을 무효로 봄). 우승 전(하루 도중)의 늦은 참가·다시 참가는 그대로다(QUESTIONS 59-다).
+   * commit 때마다 부른다(기록을 보내기 직전, 바뀐 것이 있을 때만).
+   */
+  noteWinner() {
+    const s = this.s, eve = s.eve;
+    if (!eve || !(eve.games > 0) || s.phase !== 'lobby') return;
+    if (wonOf(eve, s.roster)) return;                               // 붙잡아 둔 우승자가 그대로 맞음
+    const alive = this.aliveIds();
+    if (alive.length === 1) eve.won = { uid: alive[0], games: eve.games, log: eve.log.length };
+    else if (eve.won) delete eve.won;                               // 일부러 고쳐 무효가 된 것은 지운다
+  }
+
+  /** 스코어카드에 넘길 살아 있는 사람: 붙잡아 둔 우승자가 있으면 그 한 사람, 없으면 지금 살아 있는 사람 */
+  cardAlive() {
+    const w = this.s.eve ? wonOf(this.s.eve, this.s.roster) : null;
+    return w ? [w] : this.aliveIds();
   }
 
   /** 다음 게임에 나갈 수 있는 사람들. 탈락 기록이 켜져 있으면 탈락하지 않은 사람만, 꺼져 있으면 명단 전원이다. */
@@ -410,6 +436,12 @@ export class HostEngine {
     if (type === 'rulesOk') {                                       // 규칙 안내: "설명 확인, 준비됐어요"
       if (s.phase !== 'rules' || !s.rules) return fail('규칙 안내 중이 아닙니다');
       if (!s.setup.picked.includes(uid)) return fail('이번 게임 참가자가 아닙니다');
+      // 어느 안내에 대한 "준비"인지(g, ChatGPT 검수 G-1218-013400 A, 12-18). 폰이 흑과 백 설명에서 누른 "준비"가 늦게 닿는 사이
+      // 공용 화면이 뒤로 가서 같은 사람들로 다른 게임(인디언 포커) 설명을 열면, 예전에는 그 늦은 "준비"가 새 게임의 과반에 세어져
+      // 게임이 시작됐다(안내 번호가 뒤로 가면 다시 1부터였고, 폰은 번호를 보내지 않았다). 이제 안내마다 방 안에서 겹치지 않는 번호를
+      // 주고(setup.rules의 rulesSeq) 폰이 그 번호를 함께 보낸다. 번호가 다르면 받지 않는다.
+      // 번호가 없는 입력은 받는다: 이 판을 올리기 전에 열어 둔 폰(새로고침 전)이 준비를 못 누르는 일이 없게(그런 폰만 예전과 같다).
+      if (payload && payload.g != null && s.rules.g != null && payload.g !== s.rules.g) return fail('지난 게임 설명에 누른 준비라 받지 않았습니다. 지금 설명을 보고 다시 눌러 주세요');
       if (payload && payload.on) s.rules.ok[uid] = true; else delete s.rules.ok[uid];
       return this.autoStart(ctx) ? { ok: true, note: '준비한 사람이 과반이 되어 게임을 시작합니다' } : ok();
     }
@@ -722,7 +754,11 @@ export class HostEngine {
         const problem = problemWith(this.games.get(s.setup.gameId).meta, s.setup.picked.length);
         if (problem) return fail(problem);
         s.phase = 'rules';
-        s.rules = { n: ((s.rules && s.rules.n) || 0) + 1, read: false, ok: {} };   // n: 몇 번째 읽기인지(공용 화면이 같은 안내를 두 번 읽지 않게), ok: 준비한 참가자
+        // n: 몇 번째 읽기인지(공용 화면이 같은 안내를 두 번 읽지 않게, "다 읽음"이 다른 안내에 붙지 않게), g: 이 안내(게임 설명 한 번)의 번호,
+        // ok: 준비한 참가자. 둘 다 방 안에서 줄지 않는 rulesSeq에서 받는다(예전에는 뒤로 갔다 다시 열면 n이 1부터라, 앞 안내의
+        // "다 읽음"·"준비"가 새 안내에 붙을 수 있었다. ChatGPT 검수 G-1218-013400 A). g는 "다시 읽기"에도 그대로다(같은 설명).
+        s.rulesSeq = Math.max(s.rulesSeq || 0, (s.rules && s.rules.n) || 0) + 1;
+        s.rules = { n: s.rulesSeq, g: s.rulesSeq, read: false, ok: {} };
         return ok();
       }
       case 'rules.back': if (s.phase !== 'rules') return fail('규칙 안내 화면이 아닙니다'); s.phase = 'setup'; s.rules = null; return ok();
@@ -735,7 +771,8 @@ export class HostEngine {
       }
       case 'rules.reread': {                                       // 다시 읽기: 다 읽을 때까지 자동 시작을 미룬다
         if (s.phase !== 'rules' || !s.rules) return fail('규칙 안내 화면이 아닙니다');
-        s.rules.n++; s.rules.read = false;
+        s.rulesSeq = Math.max(s.rulesSeq || 0, s.rules.n || 0) + 1;   // 읽기 번호도 방 안에서 줄지 않게(위 setup.rules)
+        s.rules.n = s.rulesSeq; s.rules.read = false;
         return ok();
       }
       case 'rules.start': {
@@ -813,14 +850,14 @@ export class HostEngine {
       roster: this.activeIds().map((id) => ({ id, name: s.roster[id].name, ready: !!s.roster[id].ready, ...(s.eve && s.eve.out[id] ? { out: 1 } : {}) })),
       // 탈락 기록: 폰에는 몇 번째 게임까지 했는지와 누가 어느 게임에서 탈락했는지만 보낸다(순위가 담긴 전체 기록은 공용 화면만 가진다).
       // 단, 우승자가 정해져 대기실로 돌아오면 스코어카드 재료(card)를 함께 보내 모든 폰에 오늘의 스코어카드가 뜨게 한다(QUESTIONS 48).
-      eve: s.eve ? { n: s.eve.games, out: eveOut(s.eve), ...(this.finished() ? { card: cardOf(s.eve, s.roster, this.aliveIds()) } : {}) } : null,
+      eve: s.eve ? { n: s.eve.games, out: eveOut(s.eve), ...(this.finished() ? { card: cardOf(s.eve, s.roster, this.cardAlive()) } : {}) } : null,
       check: s.check && {
         secret: s.check.secret && { shown: s.check.secret.shown, codes: s.check.secret.shown ? s.check.secret.codes : null },
         order: order && { open: order.open, n: order.n, taps: order.taps.map((t) => ({ id: t.uid, ms: t.at - order.taps[0].at })) },
         sense: s.check.sense ? { n: s.check.sense.n, got: s.check.sense.got } : null,
       },
       setup: s.setup,
-      rules: s.phase === 'rules' && s.rules ? { n: s.rules.n, read: s.rules.read, ok: s.setup.picked.filter((id) => s.rules.ok[id]) } : null,
+      rules: s.phase === 'rules' && s.rules ? { n: s.rules.n, ...(s.rules.g != null ? { g: s.rules.g } : {}), read: s.rules.read, ok: s.setup.picked.filter((id) => s.rules.ok[id]) } : null,
       game: g && { id: g.id, gid: g.gid, players: g.players, view: logic.publicView(g.st) },
       result: s.result,
       err: s.lastError || null,
@@ -846,6 +883,7 @@ export class HostEngine {
    */
   commit() {
     const s = this.s;
+    this.noteWinner();                                  // 우승자가 정해졌으면 붙잡아 둔다(위 noteWinner)
     if (this.inflight || this.cancelRetry) {          // 앞의 기록이 끝나거나(성공하면 이어서 보낸다) 다시 보낼 때가 되면 보낸다
       this.dirty = true;
       this.pub = this.buildPublic();
@@ -990,7 +1028,7 @@ function freshState(code, salt) {
   return {
     ver: 1, code, n: 0, phase: 'lobby',
     roster: {}, joinSeq: 0,
-    check: null, setup: null, rules: null, game: null, result: null, paused: null,
+    check: null, setup: null, rules: null, rulesSeq: 0, game: null, result: null, paused: null,   // rulesSeq: 규칙 안내 번호(방 안에서 줄지 않음)
     eve: null,                                           // 탈락 기록(켜기 전에는 null)
     plan: null,                                          // 오늘 게임 짜기에서 저장한 틀(core/day-plan.js의 일곱 값 + 저장 시각 at). 저장 전에는 null
     acks: {}, recent: [], lastAt: 0, lastError: null, pauseReq: null, hostQ: [],

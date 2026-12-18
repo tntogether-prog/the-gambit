@@ -295,7 +295,8 @@ app.addEventListener('click', (ev) => {
   if (!act || act.disabled) return;
   const kind = act.getAttribute('data-act');
   if (kind === 'ready') { const mine = session.pub.roster.find((r) => r.id === session.uid); session.send('ready', { on: !(mine && mine.ready) }); }
-  if (kind === 'rulesOk' && session.pub.rules) session.send('rulesOk', { on: !session.pub.rules.ok.includes(session.uid) });
+  // g: 어느 게임 설명에 누른 준비인지(엔진이 다른 설명의 늦은 준비를 거절함, G-1218-013400 A)
+  if (kind === 'rulesOk' && session.pub.rules) session.send('rulesOk', { on: !session.pub.rules.ok.includes(session.uid), g: session.pub.rules.g });
   if (kind === 'sc-page') { ui.scPage = Number(act.getAttribute('data-p')) || 0; ui.scWide = false; }
   if (kind === 'sc-close') { ui.scHide = session.pub && session.pub.eve ? cardKey(session.pub.eve.card) : null; ui.scWide = false; }
   if (kind === 'sc-open') { ui.scHide = null; ui.scPage = 0; ui.scWide = false; }

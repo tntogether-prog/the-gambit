@@ -57,6 +57,21 @@ export function cardOf(eve, roster, alive) {
 }
 
 /**
+ * 붙잡아 둔 우승자(엔진 noteWinner가 남긴 eve.won)가 지금도 맞으면 그 uid, 아니면 null(ChatGPT 검수 G-1218-013400 B·C, 12-18).
+ * 우승이 정해진 뒤 게임을 더 했거나(games가 다름), 공용 화면에서 손으로 탈락·되살리기를 했거나(기록 줄 수가 다름),
+ * 우승자가 명단에서 빠졌거나 탈락으로 바뀌었으면 맞지 않는 것으로 본다(그때는 지금 살아 있는 사람으로 다시 센다).
+ * 새 사람이 들어오거나 내보낸 사람이 다시 들어온 것만으로는 바뀌지 않는다.
+ */
+export function wonOf(eve, roster) {
+  const w = eve && eve.won;
+  if (!w || typeof w !== 'object' || typeof w.uid !== 'string') return null;
+  if (w.games !== eve.games || !Array.isArray(eve.log) || w.log !== eve.log.length) return null;
+  const r = roster && roster[w.uid];
+  if (!r || r.gone || (eve.out && eve.out[w.uid])) return null;
+  return w.uid;
+}
+
+/**
  * 스코어카드 재료 하나를 가리키는 열쇠(C1). 저녁 시작 시각, 기록 줄 수, 지금 살아 있는 사람(uid)으로 만든다.
  *  - 공용 화면과 폰이 "이 결과를 이미 띄웠다(닫았다)"를 기억할 때 쓴다.
  *  - 게임을 더 하거나, 손으로 탈락·되살리기를 하면 기록 줄이 늘어 열쇠가 바뀐다. 새 저녁은 시작 시각이 달라 열쇠가 바뀐다.

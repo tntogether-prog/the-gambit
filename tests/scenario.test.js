@@ -292,7 +292,8 @@ test('규칙 안내: 참가자가 폰에서 준비하면 명단에 모이고, �
   for (const uid of picked) w.cmd('setup.toggle', { uid });
   assert.equal(w.cmd('setup.rules').ok, true);
   await w.idle(1000);
-  assert.deepEqual(w.pub.rules, { n: 1, read: false, ok: [] });
+  // g = 이 안내 묶음의 번호(다시 읽기에도 그대로). 폰은 준비를 보낼 때 g를 같이 보내고, 엔진은 다른 g의 준비를 받지 않는다
+  assert.deepEqual(w.pub.rules, { n: 1, g: 1, read: false, ok: [] });
   const phone = (uid) => w.phones.find((p) => p.uid === uid).session;
   // 관전하는 사람은 준비할 수 없다
   phone(ids[4]).send('rulesOk', { on: true });
@@ -331,8 +332,11 @@ test('규칙 안내: 참가자가 폰에서 준비하면 명단에 모이고, �
   await w.idle(1500);
   assert.equal(w.cmd('rules.back').ok, true);
   assert.equal(w.cmd('setup.rules').ok, true);
-  assert.deepEqual(w.pub.rules, { n: 1, read: false, ok: [] }, '다시 들어오면 준비를 처음부터 받는다');
-  assert.equal(w.cmd('rules.read', { n: 1 }).ok, true);
+  // 안내 번호는 방 안에서 줄지 않는다(12.18-2): 처음 안내 1, 다시 읽기 2, 두 번째 안내 3, 뒤로 갔다 다시 들어온 지금 4.
+  // 예전에는 다시 들어오면 1로 돌아가서, 늦게 닿은 지난 안내의 준비·끝 알림이 새 안내에 섞일 수 있었다
+  assert.deepEqual(w.pub.rules, { n: 4, g: 4, read: false, ok: [] }, '다시 들어오면 준비를 처음부터 받는다');
+  assert.equal(w.cmd('rules.read', { n: 3 }).ok, false, '뒤로 가기 전 안내의 끝 알림은 받지 않는다');
+  assert.equal(w.cmd('rules.read', { n: 4 }).ok, true);
   for (const uid of picked.slice(0, 2)) phone(uid).send('rulesOk', { on: true });
   await w.idle(1500);
   assert.equal(w.s.phase, 'rules');
