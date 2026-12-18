@@ -661,3 +661,22 @@ test('오늘 게임 틀(ChatGPT 2차 검수 G-1218-095810 2): 부활전 자리 �
   }
   assert.ok(shown > 150, `자리 버튼 ${shown}개`);
 });
+
+test('오늘 게임 틀(ChatGPT 3차 검수 G-1218-104759 1): 손으로 바꾼 입장 인원이 부활전을 바꿔 다시 나뉘면 알린다', () => {
+  const rv = setRevive(defaultPlan(17), { after: 4, count: 1 });               // 17명 8라운드, 4·5 사이 1명
+  assert.doesNotMatch(rv.notice || '', /손으로/, '기본 나눔에서 바꾸면 알릴 것 없음');
+  const mine = adjustEntry(rv, 2, -1);                                           // 2라운드 15 → 14명
+  assert.equal(mine.entries[1], 14);
+  const moved = setRevive(mine, { after: 5, count: 1 });                         // 자리만 옮김: 8라운드 그대로, 인원은 다시 나눔
+  assert.equal(moved.R, 8);
+  assert.equal(moved.entries[1], 15);
+  assert.match(moved.notice, /손으로 바꾼 라운드 입장 인원은 새 틀에 맞춰 다시 나눴습니다/);
+  // 빼거나 인원을 바꿔도 같은 알림(라운드 수 알림과 함께)
+  assert.match(setRevive(mine, null).notice, /추천 라운드가 7개라.*손으로 바꾼/);
+  assert.match(setRevive(mine, { after: 4, count: 2 }).notice, /손으로 바꾼/);
+  // 같은 설정 다시 누르기는 여전히 그대로(알림 없음)
+  assert.equal(setRevive(mine, { after: 4, count: 1 }).notice, undefined);
+  // 감옥동/데스매치만 바꾼 틀은 손으로 바꾼 인원이 아니다
+  const k = setKind(rv, 1, rv.kinds[0] === 'prison' ? 'death' : 'prison');
+  if (k.ok && !k.blocked) assert.doesNotMatch(setRevive(k, { after: 5, count: 1 }).notice || '', /손으로/);
+});

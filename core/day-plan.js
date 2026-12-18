@@ -480,6 +480,11 @@ export function setRevive(plan, revive) {
   const bad = reviveError(revive);                                              // 모양과 인원만(자리 범위는 아래에서 쓰일 라운드 수로)
   if (bad) return keep(plan, bad);
   if (sameRevive(cur.revive, revive)) return cur;                               // 같은 것을 다시 누름: 그대로(지적 1)
+  // 라운드 머리 칸의 ±로 입장 인원을 손으로 바꿔 둔 틀인가(지금 틀이 같은 조건의 기본 나눔과 다름). 부활전을 바꾸면 인원을 기본으로
+  // 다시 나누므로 손으로 바꾼 인원이 사라진다. 전에는 말없이 사라져(17명 8라운드 4·5 사이에서 2라운드 15→14명으로 바꾼 뒤 5·6 사이로
+  // 옮기면 다시 15명) 알아채기 어려웠다. 다시 나눌 때 알린다(ChatGPT 3차 검수 G-1218-104759 1).
+  const base = defaultPlan(cur.n, cur.R, cur.revive, cur.picked, cur.final, cur.fixedR);
+  const manual = base.ok && base.entries.some((x, i) => x !== cur.entries[i]);
   let fail = '';
   for (const { R, why } of reviveTries(cur, revive)) {
     const notes = why ? [why] : [];
@@ -497,6 +502,7 @@ export function setRevive(plan, revive) {
     }
     const next = defaultPlan(cur.n, R, rv, cur.picked, cur.final, cur.fixedR);  // 라운드 수를 직접 정했는지는 그대로
     if (!next.ok) { fail = next.reason; continue; }                             // 마지막(지금 라운드 수로 해 본) 까닭을 보여 준다
+    if (manual) notes.push('손으로 바꾼 라운드 입장 인원은 새 틀에 맞춰 다시 나눴습니다.');
     return notes.length ? { ...next, notice: notes.join(' ') } : next;
   }
   return keep(plan, fail);

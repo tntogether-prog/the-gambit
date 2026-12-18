@@ -1495,6 +1495,14 @@ body.host .tt-reveal .ln-bars:not(.small) .ln-barbox { height: 15em; }
   .pl .pl-ch-n .btn.step { display: inline-flex; }
   .pl-grid { min-width: calc(2.3em + var(--pl-u, 6) * 3.9em); }
 }
+/* "가로로 보기"로 돌린 화면은 너비 560 이하에서 가로가 아니어도(540×540처럼 너비와 높이가 같은 화면을 돌리면 이 화면도 정사각형)
+   ±를 보인다. 돌린 것은 ±를 누르려는 것이기 때문이다(ChatGPT 3차 검수 G-1218-104759 3). 돌림은 폰 세로에서만 먹으므로 같은 조건 안에 둔다 */
+@media (orientation: portrait) and (max-width: 760px) {
+  @container plan (max-width: 560px) {
+    .pl.rot .pl-ch-n .btn.step { display: inline-flex; }
+    .pl.rot .pl-grid { min-width: calc(2.3em + var(--pl-u, 6) * 3.9em); }
+  }
+}
 
 /* 열 하나의 너비로 판단(ChatGPT 검수 G-1214-191727 4번). 화면 너비만 보던 위 규칙들은 폰 세로(560 이하)와 노트북 사이,
    곧 태블릿 세로(600~820)처럼 중간 너비에 라운드가 많을 때 라운드 머리 칸의 "− 17명 +"가 칸 밖으로 넘쳤다.
