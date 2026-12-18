@@ -192,3 +192,169 @@ test('붙잡아 둔 우승(G-1218-013400 B·C): 새 게임을 하면 풀리고, 
   assert.equal(w.s.eve.won.games, 2);
   assert.deepEqual(w.log, [], '엔진 오류 기록');
 });
+
+// ----- ChatGPT 재검수 G-1218-102409(12.18-2를 본 검수)로 고친 것(12.18-4) -----
+import { pack, unpack } from '../core/room.js';
+import { cardOf, computeScorecard } from '../core/scorecard.js';
+
+/** 공용 화면(ui/host-app.js scorecardScreen)이 그리는 것과 같은 재료: 엔진의 cardAlive()로 만든 스코어카드 */
+const hostCard = (w) => computeScorecard(cardOf(w.s.eve, w.s.roster, w.engine.cardAlive()));
+
+test('우승 뒤 새 사람(G-1218-102409 첫째): 공용 화면도 폰·관리자와 같은 우승자로 그린다', async () => {
+  const w = await open(161, 5);
+  must(w.cmd('eve.start'));
+  for (const uid of ['U03', 'U04', 'U05']) must(w.cmd('eve.out', { uid }));
+  pick(w, 'black-white', ['U01', 'U02']);
+  await playOut(w, 'black-white', ['U01', 'U02']);
+  const champ = w.s.eve.won.uid;
+  const before = JSON.stringify(hostCard(w));
+  await w.addPhone('늦은친구');
+  await w.idle(3000);
+  assert.equal(w.engine.aliveIds().length, 2);
+  assert.deepEqual(w.engine.cardAlive(), [champ], '공용 화면이 쓰는 살아 있는 사람도 우승자 한 명');
+  assert.equal(JSON.stringify(hostCard(w)), before, '새 사람이 들어와도 공용 화면 스코어카드는 그대로');
+  assert.deepEqual(w.pub.eve.card.alive, [champ]);
+  assert.deepEqual(resultOf(w.raw(`rooms/${w.code}/host/snap`)).card.alive, [champ]);
+  await w.bootHost();                                // 공용 화면을 다시 열어도 같다
+  await w.idle(2000);
+  assert.deepEqual(w.engine.cardAlive(), [champ]);
+  assert.equal(JSON.stringify(hostCard(w)), before);
+});
+
+test('결과 화면에서 새 사람(G-1218-102409 둘째): 마지막 게임 결과를 닫기 전에 들어와도 대기실로 가면 우승이 뜬다', async () => {
+  const w = await open(162, 5);
+  must(w.cmd('eve.start'));
+  for (const uid of ['U03', 'U04', 'U05']) must(w.cmd('eve.out', { uid }));
+  pick(w, 'black-white', ['U01', 'U02']);
+  must(w.cmd('rules.start'));
+  const bot = BOTS['black-white'];
+  while (w.s.phase === 'play') {
+    await w.sim.advance(150 + w.rng.int(600));
+    for (const uid of ['U01', 'U02']) {
+      const s = w.phone(uid).session;
+      if (!s.pub || !s.pub.game || s.pub.phase !== 'play' || w.rng.next() < 0.4) continue;
+      const a = bot(s.pub.game.view, s.priv && s.priv.view, uid, w.rng, w.phone(uid).conn.serverNow());
+      if (a) s.sendGame(a);
+    }
+  }
+  await w.idle(2000);
+  assert.equal(w.s.phase, 'result');
+  const champ = w.engine.aliveIds()[0];
+  assert.equal(w.s.eve.won.uid, champ, '결과 화면에서 이미 붙잡는다');
+  assert.equal(w.engine.finished(), false, '보여 주는 것은 대기실로 갈 때(48-다)');
+  await w.addPhone('늦은친구');                     // "대기실로"를 누르기 전에 들어옴
+  await w.idle(3000);
+  must(w.cmd('result.close'));
+  await w.idle(2000);
+  assert.equal(w.engine.aliveIds().length, 2);
+  assert.equal(w.engine.finished(), true);
+  assert.deepEqual(w.pub.eve.card.alive, [champ]);
+  assert.deepEqual(w.phone('U06').session.pub.eve.card.alive, [champ]);
+  assert.deepEqual(resultOf(w.raw(`rooms/${w.code}/host/snap`)).card.alive, [champ]);
+});
+
+test('결과 화면에서 다시 연 방(G-1218-102409 둘째): 우승자를 붙잡기 전 판이 남긴 기록이어도 새 사람을 받기 전에 붙잡는다', async () => {
+  const w = await open(163, 4);
+  must(w.cmd('eve.start'));
+  for (const uid of ['U03', 'U04']) must(w.cmd('eve.out', { uid }));
+  pick(w, 'black-white', ['U01', 'U02']);
+  must(w.cmd('rules.start'));
+  const bot = BOTS['black-white'];
+  while (w.s.phase === 'play') {
+    await w.sim.advance(150 + w.rng.int(600));
+    for (const uid of ['U01', 'U02']) {
+      const s = w.phone(uid).session;
+      if (!s.pub || !s.pub.game || s.pub.phase !== 'play' || w.rng.next() < 0.4) continue;
+      const a = bot(s.pub.game.view, s.priv && s.priv.view, uid, w.rng, w.phone(uid).conn.serverNow());
+      if (a) s.sendGame(a);
+    }
+  }
+  await w.idle(2000);
+  const champ = w.engine.aliveIds()[0];
+  // 공용 화면이 꺼짐. 방의 기록을 12.18-2 이전 판처럼(eve.won 없음) 바꿔 두고, 꺼진 사이 새 사람이 들어온다
+  w.engine.stop();
+  const path = `rooms/${w.code}/host/snap`;
+  const node = w.raw(path);
+  const snap = unpack(node);
+  delete snap.eve.won;
+  w.hub.seed(path, pack(snap, node.v));
+  await w.addPhone('늦은친구');
+  await w.idle(1000);
+  await w.bootHost();
+  await w.idle(3000);
+  assert.equal(w.s.eve.won.uid, champ);
+  must(w.cmd('result.close'));
+  await w.idle(2000);
+  assert.equal(w.engine.finished(), true);
+  assert.deepEqual(w.pub.eve.card.alive, [champ]);
+});
+
+test('우승 뒤 손 탈락(G-1218-102409 넷째): 새로 온 두 사람 중 한 명만 탈락시켜도 우승은 그대로, 되살리기·우승자 탈락은 다시 센다', async () => {
+  const w = await open(164, 4);
+  must(w.cmd('eve.start'));
+  for (const uid of ['U03', 'U04']) must(w.cmd('eve.out', { uid }));
+  pick(w, 'black-white', ['U01', 'U02']);
+  await playOut(w, 'black-white', ['U01', 'U02']);
+  const champ = w.s.eve.won.uid;
+  const loser = ['U01', 'U02'].find((id) => id !== champ);
+  await w.addPhone('늦은1');
+  await w.addPhone('늦은2');
+  await w.idle(3000);
+  must(w.cmd('eve.out', { uid: 'U05' }));            // 새 사람 한 명만 손으로 탈락(12.18-2에서는 여기서 우승이 사라짐)
+  await w.idle(1000);
+  assert.equal(w.engine.aliveIds().length, 2, '우승자와 늦은2');
+  assert.equal(w.engine.finished(), true);
+  assert.deepEqual(w.pub.eve.card.alive, [champ]);
+  // 진 사람을 되살리면 우승이 풀린다(48-거)
+  must(w.cmd('eve.in', { uid: loser }));
+  await w.idle(1000);
+  assert.equal(w.engine.finished(), false);
+  // 다시 그 사람과 늦은2를 탈락시키면 다시 한 명 → 우승(새로 붙잡음)
+  must(w.cmd('eve.out', { uid: loser }));
+  must(w.cmd('eve.out', { uid: 'U06' }));
+  await w.idle(1000);
+  assert.equal(w.engine.finished(), true);
+  assert.deepEqual(w.pub.eve.card.alive, [champ]);
+  // 우승자를 손으로 탈락시키면 붙잡은 우승은 무효: 살아 있는 사람이 없으니 우승도 없다
+  must(w.cmd('eve.out', { uid: champ }));
+  await w.idle(1000);
+  assert.equal(w.engine.finished(), false);
+  assert.equal(w.s.eve.won, undefined);
+  assert.deepEqual(w.log, [], '엔진 오류 기록');
+});
+
+test('안내 번호가 없던 판의 방(G-1218-102409 셋째): 다시 열면 번호를 이어 세고 진행 중인 안내에 번호를 준다', async () => {
+  const w = await open(165, 4);
+  pick(w, 'black-white', ['U01', 'U02']);
+  await w.idle(1500);
+  // 12.18-1 판이 남긴 것처럼 바꾼다: rulesSeq도 g도 없고 n은 1
+  w.engine.stop();
+  const path = `rooms/${w.code}/host/snap`;
+  const node = w.raw(path);
+  const snap = unpack(node);
+  delete snap.rulesSeq; snap.rules = { n: 1, read: false, ok: {} };
+  w.hub.seed(path, pack(snap, node.v));
+  await w.bootHost();
+  await w.idle(2000);
+  assert.equal(w.s.rules.n, 1);
+  assert.ok(w.s.rules.g > 1, '진행 중인 안내에 새 번호');
+  assert.equal(w.pub.rules.g, w.s.rules.g);
+  // U02의 준비가 늦게 닿는 사이 뒤로 가서 다른 게임: 새 안내는 앞 번호보다 크다
+  const p2 = w.phone('U02');
+  const keep = p2.conn.latency;
+  p2.conn.latency = () => 10000;
+  readyFrom(p2);
+  p2.conn.latency = keep;
+  await w.idle(500);
+  must(w.cmd('rules.back'));
+  w.cmd('setup.close');
+  pick(w, 'indian-poker', ['U01', 'U02']);
+  assert.ok(w.s.rules.n > 1 && w.s.rules.g > snap.rules.n);
+  assert.equal(w.cmd('rules.read', { n: 1 }).ok, false, '앞 안내의 "다 읽음"(n 1)은 받지 않는다');
+  must(w.cmd('rules.read', { n: w.s.rules.n }));
+  await w.idle(1000);
+  readyFrom(w.phone('U01'));
+  await w.idle(10000);
+  assert.equal(w.s.phase, 'rules', '늦게 닿은 지난 준비는 세지 않는다');
+  assert.deepEqual(w.pub.rules.ok, ['U01']);
+});
