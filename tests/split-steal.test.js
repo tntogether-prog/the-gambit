@@ -331,7 +331,7 @@ async function playToEnd(w, id, uids, choose) {
 
 test('나눌까 가질까 + 탈락 기록: 탈락한 사람만 고를 수 있고, 끝나면 부활한 사람이 생존으로 돌아가며 스코어카드에 부활전 줄이 생긴다', async () => {
   const w = await openRoom(31);
-  assert.equal(w.cmd('eve.start').ok, true);
+  assert.equal((await w.readyCommand('eve.start')).ok, true);
   await w.idle(1000);
   // 손으로 셋을 탈락시킨다(게임으로 떨어진 것과 같은 상태)
   const [a, b, c] = ['U01', 'U02', 'U03'];
@@ -347,7 +347,7 @@ test('나눌까 가질까 + 탈락 기록: 탈락한 사람만 고를 수 있고
   assert.equal(w.cmd('setup.game', { id: 'black-white' }).ok, true);
   assert.equal(w.cmd('setup.toggle', { uid: a }).ok, false);
   assert.equal(w.cmd('setup.game', { id: 'split-steal' }).ok, true);
-  assert.equal(w.cmd('setup.rules').ok, true);
+  assert.equal((await w.readyCommand('setup.rules')).ok, true);
   assert.equal(w.cmd('rules.start').ok, true);
   assert.equal(w.s.phase, 'play');
   // a만 나만 갖기 → a만 10개 들고 부활
@@ -391,7 +391,7 @@ test('나눌까 가질까 + 탈락 기록: 탈락한 사람만 고를 수 있고
 
 test('나눌까 가질까 + 탈락 기록: 탈락한 사람이 모자라면 시작할 수 없고, 아무도 부활 못 하면 그대로', async () => {
   const w = await openRoom(32);
-  assert.equal(w.cmd('eve.start').ok, true);
+  assert.equal((await w.readyCommand('eve.start')).ok, true);
   assert.equal(w.cmd('eve.out', { uid: 'U01' }).ok, true);
   await w.idle(1000);
   assert.equal(w.cmd('setup.open').ok, true);
@@ -403,7 +403,7 @@ test('나눌까 가질까 + 탈락 기록: 탈락한 사람이 모자라면 시�
   await w.idle(500);
   assert.equal(w.cmd('setup.open').ok, true);
   assert.equal(w.cmd('setup.game', { id: 'split-steal' }).ok, true);
-  assert.equal(w.cmd('setup.rules').ok, true);
+  assert.equal((await w.readyCommand('setup.rules')).ok, true);
   assert.equal(w.cmd('rules.start').ok, true);
   const res = await playToEnd(w, 'split-steal', ['U01', 'U02'], () => 'T');
   assert.deepEqual(res.revived, []);
@@ -422,7 +422,7 @@ test('나눌까 가질까: 탈락 기록을 켜지 않으면 누구나 고를 �
   assert.equal(w.cmd('setup.toggle', { uid: 'U04' }).ok, true);
   assert.equal(w.cmd('setup.rules').ok, false, '4명은 안 된다');
   assert.equal(w.cmd('setup.toggle', { uid: 'U04' }).ok, true);
-  assert.equal(w.cmd('setup.rules').ok, true);
+  assert.equal((await w.readyCommand('setup.rules')).ok, true);
   assert.equal(w.cmd('rules.start').ok, true);
   const res = await playToEnd(w, 'split-steal', ['U01', 'U02', 'U03']);
   assert.equal(w.s.eve, null);

@@ -65,6 +65,9 @@ for (const [name, device] of [['가온', android], ['상대', iphone]]) {
   phones.push({ name, page, uid: await page.evaluate(() => window.__session.uid) });
 }
 const [me, you] = phones;
+await Promise.all(phones.map((p) => p.page.click('[data-act="ready"]')));
+await host.waitForFunction(() => document.querySelectorAll('.roster .tag.ok').length === 2);
+await Promise.all(phones.map((p) => p.page.waitForSelector('[data-act="ready"]:has-text("준비 완료")')));
 const isUrgent = (p) => p.page.evaluate(() => document.body.classList.contains('urgent'));
 
 // ───── 화면 꺼짐 방지 표시 ─────

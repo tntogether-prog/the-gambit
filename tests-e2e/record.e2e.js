@@ -68,6 +68,7 @@ await phone.goto(`${base}/play.html?room=${code}`);
 await phone.fill('input[name=name]', '가온');
 await phone.click('button:has-text("참가하기")');
 await phone.waitForSelector('text=대기실');
+await phone.click('[data-act="ready"]');
 
 const botsPage = await (await browser.newContext({ viewport: { width: 420, height: 900 } })).newPage();
 watch(botsPage, '연습 상대');
@@ -75,6 +76,7 @@ await botsPage.goto(`${base}/bots.html?room=${code}&n=${BOTS}&speed=turbo`);
 await botsPage.waitForFunction((n) => window.__bots.list.filter((b) => b.bot).length === n, BOTS, { timeout: 30000 });
 await host.waitForFunction((n) => document.querySelectorAll('.roster li').length === n, BOTS + 1);
 const N = BOTS + 1;
+await host.waitForFunction((n) => document.querySelectorAll('.roster .tag.ok').length === n, N);
 const roster = await host.evaluate(() => Object.fromEntries(Object.entries(window.__engine.s.roster).map(([id, r]) => [id, r.name])));
 const nameOf = (id) => roster[id];
 const me = Object.keys(roster).find((id) => roster[id] === '가온');

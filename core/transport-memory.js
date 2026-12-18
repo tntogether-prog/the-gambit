@@ -34,6 +34,7 @@ export class MemoryConn {
     this.wanted = true;
     if (this.online || this.connecting) return this.connecting || Promise.resolve();
     const epoch = ++this.epoch;
+    const sentAt = this.local();
     this.connecting = new Promise((resolve) => {
       this.up(() => {
         if (epoch !== this.epoch || !this.wanted) return resolve();
@@ -43,7 +44,9 @@ export class MemoryConn {
           this.cid = cid;
           this.online = true;
           this.connecting = null;
-          this.offset = serverTime - this.local();
+          // 로컬 중계 서버와 같은 왕복 중간값. 수신 시각만 빼면 대칭 50ms 지연에서도
+          // 공용 시계가 50ms 느려져, 이미 서버에 닿은 준비를 마감 뒤로 잘못 판정한다.
+          this.offset = serverTime - (sentAt + this.local()) / 2;
           for (const op of this.onDisc) this.sendOnDisconnect(op);
           for (const [id, sub] of this.subs) this.sendSubscribe(id, sub);
           const resend = this.outbox.splice(0);

@@ -53,6 +53,7 @@ async function addBot() {
     const session = new PlayerSession({ conn: entry.conn, code: ui.code, sched, onChange: () => {} });
     const info = await session.open();
     if (!info.exists) throw new Error(`방 ${ui.code}을(를) 찾을 수 없습니다`);
+    if (info.blocked) { entry.error = info.blocked; entry.conn.close(); render(); return; }
     await session.register(entry.name);                                          // 이미 들어와 있었으면 그대로, 내보내진 뒤였으면 다시 들어간다
     session.start();
     entry.session = session;
@@ -113,12 +114,13 @@ function html() {
   const phase = pub ? ({ lobby: '대기실', check: '시작 전 점검', setup: '게임 고르는 중', rules: '규칙 안내', play: '게임 진행 중', result: '결과 화면' }[pub.pub.phase] || '') : '';
   return `<header class="topbar"><span class="who">연습 상대 ${bots.filter((b) => b.bot).length}명</span><span class="room">방 <b class="code">${esc(ui.code)}</b></span><span class="grow"></span><span class="pill quiet">${esc(phase)}</span></header>
     <main class="bots">
+      ${pub?.pub.rosterLocked ? '<p class="hint">명단이 확정되어 새로 추가하거나 나간 뒤 다시 참가할 수 없습니다.</p>' : ''}
       <p class="hint">공용 화면에서 평소처럼 게임을 고르고 시작하면 됩니다. 이 창은 닫지 말고 따로 띄워 두세요. 창이 다른 창에 완전히 가려지거나 최소화되면 브라우저가 이 창을 느리게 돌릴 수 있습니다.</p>
       <ul class="bot-list">${rows}</ul>
-      ${ui.stage === 'left' ? `<div class="panel center"><p>모두 내보내고 연결을 끊었습니다.</p><a class="btn primary" href="${esc(location.pathname)}?room=${esc(ui.code)}">다시 들여보내기</a></div>` : `
+      ${ui.stage === 'left' ? `<div class="panel center"><p>모두 내보내고 연결을 끊었습니다.</p>${pub?.pub.rosterLocked ? '' : `<a class="btn primary" href="${esc(location.pathname)}?room=${esc(ui.code)}">다시 들여보내기</a>`}</div>` : `
       <div class="row">
         <label>빠르기<select data-act="speed">${speedOptions}</select></label>
-        <button class="btn" data-act="add" ${ui.busy || bots.length >= MAX ? 'disabled' : ''}>한 명 더</button>
+        <button class="btn" data-act="add" ${ui.busy || pub?.pub.rosterLocked || bots.length >= MAX ? 'disabled' : ''}>한 명 더</button>
         <button class="btn" data-act="leave" ${ui.busy ? 'disabled' : ''}>모두 내보내기</button>
       </div>
       <p class="hint">"모두 내보내기"는 대기실 화면일 때만 명단에서 빠집니다. 게임 도중에 이 창을 닫으면 연습 상대는 명단에 남고(끊김 표시), 그 게임에서는 시간 초과로 처리됩니다.</p>`}

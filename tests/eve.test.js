@@ -18,12 +18,12 @@ async function open(seed, count = 6) {
   return w;
 }
 
-function start(w, id, uids) {
+async function start(w, id, uids) {
   assert.equal(w.cmd('setup.open').ok, true);
   assert.equal(w.cmd('setup.game', { id }).ok, true);
   w.cmd('setup.none');
   for (const uid of uids) { const r = w.cmd('setup.toggle', { uid }); assert.equal(r.ok, true, r.error); }
-  const r = w.cmd('setup.rules');
+  const r = await w.readyCommand('setup.rules');
   assert.equal(r.ok, true, r.error);
   assert.equal(w.cmd('rules.start').ok, true);
   assert.equal(w.s.phase, 'play');
@@ -31,7 +31,7 @@ function start(w, id, uids) {
 
 /** 게임 하나를 가상 참가자들로 끝까지 돌리고 결과를 돌려준다(결과 화면에 머문다). */
 async function play(w, id, uids, capMs = 6 * 3600e3) {
-  start(w, id, uids);
+  await start(w, id, uids);
   const bot = BOTS[id];
   const began = w.sim.now;
   while (w.s.phase === 'play') {
@@ -75,7 +75,7 @@ test('탈락 기록: 꺼져 있으면 아무것도 남지 않고, 탈락한 사�
 
 test('탈락 기록: 켜면 끝난 게임의 참가자·순위·탈락이 남고, 탈락한 사람은 명단에 표시되어 다음 게임에서 빠진다', async () => {
   const w = await open(12);
-  assert.equal(w.cmd('eve.start').ok, true);
+  assert.equal((await w.readyCommand('eve.start')).ok, true);
   assert.equal(w.cmd('eve.start').ok, false, '두 번 켤 수 없다');
   await w.idle(1000);
   assert.deepEqual(w.pub.eve, { n: 0, out: {} });
@@ -123,7 +123,7 @@ test('탈락 기록: 켜면 끝난 게임의 참가자·순위·탈락이 남고
   await close(w);
 
   // 중단한 게임은 남지 않는다
-  start(w, 'black-white', alive.slice(0, 2));
+  await start(w, 'black-white', alive.slice(0, 2));
   assert.equal(w.cmd('game.abort').ok, true);
   assert.equal(w.s.eve.games, 2);
   assert.equal(w.s.eve.log.length, 2);
@@ -133,7 +133,7 @@ test('탈락 기록: 켜면 끝난 게임의 참가자·순위·탈락이 남고
 
 test('탈락 기록: 공용 화면에서 손으로 탈락시키고 되살릴 수 있고, 공용 화면을 껐다 켜도 이어지며, 끝내면 지워진다', async () => {
   const w = await open(13);
-  assert.equal(w.cmd('eve.start').ok, true);
+  assert.equal((await w.readyCommand('eve.start')).ok, true);
   const r1 = await play(w, 'black-white', ['U03', 'U04']);
   const loser = r1.eliminated[0];
   await close(w);
@@ -166,13 +166,15 @@ test('탈락 기록: 공용 화면에서 손으로 탈락시키고 되살릴 수
   assert.equal(w.cmd('setup.toggle', { uid: loser }).ok, true, '되살린 사람은 다시 고를 수 있다');
   assert.equal(w.cmd('setup.close').ok, true);
 
-  // 나갔다가 다시 들어와도 탈락은 그대로다
+  // 이미 탈락한 뒤 나가면 재등록은 막되 원래 탈락 기록은 그대로다
   assert.equal(w.cmd('kick', { uid: 'U05' }).ok, true);
   await w.idle(1000);
   assert.ok(!w.pub.roster.some((r) => r.id === 'U05'));
-  await drive(w.sim, w.phone('U05').session.register('도윤'));
+  await assert.rejects(drive(w.sim, w.phone('U05').session.register('도윤')), /다시 참가할 수 없/);
   await w.idle(2000);
-  assert.deepEqual(outIds(w), ['U05']);
+  assert.deepEqual(outIds(w), []);
+  assert.equal(w.s.eve.out.U05.by, 'host');
+  assert.equal(w.s.eve.log.filter((e) => e.uid === 'U05').length, 1);
 
   // 끝내기: 표시와 기록이 지워지고 전처럼 돌아간다
   assert.equal(w.cmd('eve.end').ok, true);
@@ -192,7 +194,7 @@ test('탈락 기록: 이 기능이 없던 판에서 저장한 방을 이어서 �
   await w.idle(2000);
   assert.equal(w.s.eve, null);
   assert.equal(w.pub.eve, null);
-  assert.equal(w.cmd('eve.start').ok, true);
+  assert.equal((await w.readyCommand('eve.start')).ok, true);
   await w.idle(1000);
   assert.deepEqual(w.pub.eve, { n: 0, out: {} });
 });

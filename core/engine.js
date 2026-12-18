@@ -22,6 +22,7 @@
 import { SERVER_TS, clone, pushId, majorityOf } from './util.js';
 import { rngOf, seedFrom } from './rng.js';
 import { P, unpack, isDenied } from './room.js';
+import { activeIds, isActive, leaveRoster } from './roster.js';
 import { finalCardOf, wonOf } from './scorecard.js';
 import { check as checkPlan, savedOf as planSaved } from './day-plan.js';
 
@@ -44,6 +45,8 @@ export class HostEngine {
     this.sid = pushId(sched.wall ? sched.wall() : Date.now(), sched.rnd || Math.random);   // 이 창의 표식
     this.s = null;
     this.pending = new Map();
+    this.lockRead = null;                     // 확정 직전의 재조회. 끊긴 연결이나 지난 창의 답은 버린다
+    this.waitingPlayers = null;              // 명단을 확인하는 도중 도착한 등록. 확정 실패 시 대기실에 반영
     this.done = [];
     this.recent = new Set();
     this.written = { pub: null, priv: {} };
@@ -168,16 +171,19 @@ export class HostEngine {
 
   onConnection(on) {
     this.connected = on;
+    if (!on) this.lockRead = null;
     if (on) { this.resumeAt = this.conn.serverNow() + this.cfg.reconnectGraceMs; this.pump(); }
     this.onChange();
   }
 
   // ----- 참가자 명단 -----
-  onPlayers(players) {
-    if (this.halted || this.stopped) return;
+  onPlayers(players, defer = false) {
+    if (this.halted || this.stopped || this.s.rosterLock) return;  // 확정한 이름·자리·탈주 상태를 재등록으로 덮지 않는다
     const s = this.s;
+    if (s.lockRequest && !defer) this.waitingPlayers = players;
     for (const [uid, p] of Object.entries(players)) {
       if (!p || typeof p.name !== 'string' || uid === HOST) continue;   // 공용 화면의 예약 ID는 참가자가 될 수 없다
+      if (s.lockRequest && p.joinedAt > s.lockRequest.at) continue;
       const raw = p.name.trim().slice(0, this.cfg.nameMax) || '이름없음';
       const cur = s.roster[uid];
       if (!cur) {
@@ -189,7 +195,7 @@ export class HostEngine {
         if (cur.raw !== raw && s.phase === 'lobby') { cur.raw = raw; cur.name = this.uniqueName(raw, uid); this.dirty = true; }
       }
     }
-    if (this.dirty) this.pump();
+    if (this.dirty && !defer) this.pump();
   }
 
   uniqueName(raw, uid) {
@@ -198,8 +204,58 @@ export class HostEngine {
     for (let n = 2; ; n++) if (!taken.has(raw + n)) return raw + n;
   }
 
-  activeIds() {
-    return Object.entries(this.s.roster).filter(([, r]) => !r.gone).sort((a, b) => a[1].seat - b[1].seat).map(([id]) => id);
+  activeIds() { return activeIds(this.s); }
+
+  // 서버에 들어온 준비·취소가 아직 공용 화면에 닿지 않았을 수 있다. 버튼 시각을 복구 기록에도
+  // 남기고, 순서 확인 뒤 입력함을 다시 읽는다. 그동안의 새 입력도 같은 줄에 모아 시각·키 순으로
+  // 처리한다. 조회가 실패하면 추측으로 확정하지 않는다. 명단과 첫 단계는 같은 기록에 담긴다.
+  checkRoster(req) {
+    if (this.lockRead) return;
+    const token = this.lockRead = {};
+    const finish = (data) => {
+      if (this.lockRead !== token || this.stopped || this.halted || this.s.lockRequest !== req) return;
+      this.lockRead = null;
+      cancel();
+      if (!this.connected) return;
+      if (this.grantUntil !== null && this.conn.serverNow() >= this.grantUntil) return this.halt('grant');
+      const s = this.s;
+      let result = fail('준비 상태를 확인하지 못했습니다. 다시 시작해 주세요.');
+      if (data) {
+        const [players, inbox] = data;
+        this.onPlayers(players || {}, true);
+        for (const [key, entry] of Object.entries(inbox || {})) {
+          if (!this.recent.has(key)) this.onInbox(key, entry, true);
+        }
+        for (let first; (first = this.firstPending()) && first.at <= req.at;) {
+          this.pending.delete(first.key);
+          this.applyEntry(first);
+        }
+      }
+      s.lockRequest = null;
+      if (data) {
+        const members = this.activeIds().filter((id) => s.roster[id].ready);
+        if (members.length < 2) result = fail('두 명 이상 대기실에서 준비를 눌러 주세요.');
+        else {
+          try {
+            result = this.hostCommand(req.type, {}, { now: req.at, members });
+          } catch (err) { result = this.crash(err); }
+        }
+      }
+      if (!result.ok) {
+        // 게임 선택 중에는 폰에 준비 버튼이 없다. 실패하면 다시 준비할 수 있게 한다.
+        if (s.phase === 'setup') { s.phase = 'lobby'; s.setup = null; }
+        this.notices.push(result.error);
+        // 확인 도중 들어온 사람도 실패한 시도 뒤에는 대기실에서 준비할 수 있다.
+        const latest = this.waitingPlayers || data?.[0];
+        if (latest) this.onPlayers(latest, true);
+      }
+      this.waitingPlayers = null;
+      this.dirty = true;
+      this.pump();
+    };
+    const cancel = this.sched.after(8000, () => finish(null));
+    Promise.all([this.conn.get(P.players(this.code)), this.conn.get(P.inbox(this.code))])
+      .then(finish, () => finish(null));
   }
 
   /**
@@ -220,7 +276,7 @@ export class HostEngine {
    * 살아 있는 사람이 둘이 되어 우승이 풀리고, 사진으로 남기려던 스코어카드가 공용 화면과 모든 폰에서 사라졌다.
    * 그래서 한 명이 남는 순간의 우승자를 s.eve.won에 남기고, 그 뒤 명단에 사람이 들어오거나 돌아와도 우승은 그대로 둔다.
    * 공용 화면에서 일부러 고치는 것(손으로 되살리기, 새 게임 = 게임 수가 늘어남, 우승자를 내보내거나 탈락시킴)은
-   * 지금처럼 결과를 바꾼다(scorecard.js wonOf가 그때 붙잡은 것을 무효로 봄). 우승 전(하루 도중)의 늦은 참가·다시 참가는 그대로다(QUESTIONS 59-다).
+   * 지금처럼 결과를 바꾼다(scorecard.js wonOf가 그때 붙잡은 것을 무효로 봄). 구판 방은 예전처럼 처리한다. 새 방은 확정 뒤 새 참가·재참가도 막는다(59-다).
    * 붙잡는 때: 대기실뿐 아니라 결과 화면에서도(ChatGPT 검수 G-1218-102409 둘째, 12.18-4). 마지막 게임이 끝나 한 명이 남은 결과 화면에서
    * "대기실로"를 누르기 전에 새 사람이 들어오면, 대기실에 왔을 때 이미 생존 2명이라 우승이 안 떴다. 결과 화면에서 붙잡아 두고
    * 보여 주는 것만 대기실로 미룬다(48-다, finished()가 대기실만 봄).
@@ -259,12 +315,12 @@ export class HostEngine {
   }
 
   // ----- 입력 받기 -----
-  onInbox(key, entry) {
+  onInbox(key, entry, defer = false) {
     if (this.stopped || this.halted || !entry || typeof entry !== 'object') return;
-    if (typeof entry.uid !== 'string' || typeof entry.type !== 'string' || typeof entry.at !== 'number') { this.done.push(key); this.dirty = true; return this.pump(); }
-    this.noteLag(entry.at);
+    if (typeof entry.uid !== 'string' || typeof entry.type !== 'string' || typeof entry.at !== 'number') { this.done.push(key); this.dirty = true; if (!defer) this.pump(); return; }
+    if (!defer) this.noteLag(entry.at);
     this.pending.set(key, { key, uid: entry.uid, type: entry.type, at: entry.at, j: entry.j });
-    this.pump();
+    if (!defer) this.pump();
   }
 
   /**
@@ -337,7 +393,10 @@ export class HostEngine {
     const now = this.conn.serverNow();
     if (this.grantUntil !== null && now >= this.grantUntil) return this.halt('grant');   // 허락이 끝난 뒤의 처리는 서버에 남지 않는다(노트북이 잠들었다 깨는 경우 등)
     const wait = this.confirmWait(now);                  // 보통 0.3초. 공용 화면의 인터넷이 느린 날은 최대 1.5초(45-저-2)
-    if (this.connected && now >= this.resumeAt) {
+    if (this.connected && now >= this.resumeAt && this.s.lockRequest) {
+      const req = this.s.lockRequest;
+      if (now >= req.at + wait) this.checkRoster(req);
+    } else if (this.connected && now >= this.resumeAt) {
       for (let guard = 0; guard < 100000; guard++) {
         const timer = this.nextTimer();
         const first = this.firstPending();
@@ -394,7 +453,9 @@ export class HostEngine {
     const timer = this.nextTimer();
     if (timer) at = Math.min(at, timer.at + wait);
     const first = this.firstPending();
-    if (first) at = Math.min(at, first.at + wait);
+    if (this.s.lockRequest) {
+      if (!this.lockRead) at = this.s.lockRequest.at + wait;
+    } else if (first) at = Math.min(at, first.at + wait);
     const pz = this.pendingPause();
     if (pz) at = Math.min(at, pz.at + wait);
     const hq = this.nextHostAction();
@@ -412,6 +473,11 @@ export class HostEngine {
     this.dirty = true;
     if (this.recent.has(e.key)) return;                             // 재전송된 같은 입력
     this.remember(e.key);
+    // 명단 밖의 입력은 게임 시계도 움직이지 않는다. 마감과 경쟁하는 게임에 영향을 주지 않게 한다.
+    if (s.rosterLock && !isActive(s, e.uid)) {
+      if (s.roster[e.uid]) this.ack(e.uid, e.key, fail('오늘 참가 명단에 없습니다'));
+      return;
+    }
     // 게임 시계는 뒤로 가지 않는다(s.lastAt). 다만 일시정지 중에는 멈춘 시각에서 더 나아가지 않는다. 멈춘 뒤에 누른 입력(거절됨)이
     // 시계를 밀어 두면, 멈추기 전에 누르고 늦게 도착한 입력이 그 밀린 시각으로 판정되기 때문이다(재검수 3차 ①).
     const cut = s.phase === 'play' && s.paused ? s.paused.at : Infinity;
@@ -441,8 +507,17 @@ export class HostEngine {
   handle(uid, type, payload, ctx) {
     const s = this.s;
     const me = s.roster[uid];
-    if (!me || me.gone) return fail('명단에 없는 참가자입니다');
-    if (type === 'ready') { me.ready = !!(payload && payload.on); return ok(); }
+    if (!isActive(s, uid)) return fail('명단에 없는 참가자입니다');
+    if (type === 'ready') {
+      if (s.rosterLock) return fail('오늘 참가 명단이 이미 정해졌습니다');
+      // 늦게 도착한 이전 준비가 취소를 덮어쓰거나 재등록 전의 준비가 살아나지 않게 한다.
+      const prev = me.readyOrder;
+      const older = prev && (ctx.at < prev.at || (ctx.at === prev.at && ctx.key <= prev.key));
+      if (s.ver >= 2 && (ctx.at < me.j || older)) return fail('지난 준비 요청입니다');
+      me.readyOrder = { at: ctx.at, key: ctx.key };
+      me.ready = !!payload?.on;
+      return ok();
+    }
     if (type === 'rulesOk') {                                       // 규칙 안내: "설명 확인, 준비됐어요"
       if (s.phase !== 'rules' || !s.rules) return fail('규칙 안내 중이 아닙니다');
       if (!s.setup.picked.includes(uid)) return fail('이번 게임 참가자가 아닙니다');
@@ -455,9 +530,9 @@ export class HostEngine {
       if (payload && payload.on) s.rules.ok[uid] = true; else delete s.rules.ok[uid];
       return this.autoStart(ctx) ? { ok: true, note: '준비한 사람이 과반이 되어 게임을 시작합니다' } : ok();
     }
-    if (type === 'leave') {                                         // 스스로 나가기. 내보내기와 같고, 다시 참가하면 돌아온다
+    if (type === 'leave') {                                         // 대기실에서만. 확정 뒤에는 당일 탈주
       if (s.phase !== 'lobby') return fail('대기실에서만 나갈 수 있습니다');
-      me.gone = true; me.ready = false;
+      leaveRoster(s, uid, ctx.now, 'leave');
       return ok();
     }
     if (type === 'tap') {
@@ -629,7 +704,7 @@ export class HostEngine {
     // 부활전 게임(나눌까 가질까 등)이 되살린 사람: 지금 탈락 상태인 사람만. 게임 기록 한 줄에 rv로 남기고 탈락 표시를 지운다(QUESTIONS 56-바).
     // 손으로 되살리기(eve.in)와 달리 따로 'in' 줄을 쓰지 않는다. 스코어카드가 이 줄의 rv로 부활전임을 알고 사람 수를 맞춘다(core/scorecard.js).
     // 지난 탈락 이력은 이전 게임 줄의 out에 그대로 남는다. 다시 떨어지면 새로 out에 들어간다.
-    const rv = (res.revived || []).filter((id) => s.roster[id] && eve.out[id]);
+    const rv = (res.revived || []).filter((id) => isActive(s, id) && eve.out[id]);
     const line = {
       k: 'game', n, id: s.result.gameId, name: s.result.name, at: now, players: [...s.game.players],
       ranks: [...(res.rankings || []).map((r) => row(r, r.rank)), ...(res.unranked || []).map((r) => row(r, null))],
@@ -657,6 +732,23 @@ export class HostEngine {
     if (this.halted) return fail('공용 화면 사용 기간이 끝나 진행을 멈췄습니다');
     const s = this.s;
     const now = Math.max(this.conn.serverNow(), s.lastAt);
+    if (s.lockRequest) return fail('참가 명단을 확인하고 있습니다');
+    // 이미 진행 중인 구판 방(ver 1)의 명단을 현재 준비 표시로 추측하지 않는다.
+    if (s.ver >= 2 && !s.rosterLock && (type === 'eve.start' || type === 'setup.rules')) {
+      if (!this.connected) return fail('연결된 뒤 다시 눌러 주세요');
+      if (this.grantUntil !== null && now >= this.grantUntil) return fail('공용 화면 사용 기간이 끝났습니다');
+      if (type === 'eve.start' && (s.phase !== 'lobby' || s.eve)) return fail('대기실에서만 시작할 수 있습니다');
+      if (type === 'setup.rules' && (s.phase !== 'setup' || !s.setup.gameId)) return fail('먼저 게임을 고르세요');
+      if (type === 'setup.rules') {
+        // 선택 자체가 불가능한 경우에는 기존처럼 선택 화면에서 바로 고친다.
+        const problem = problemWith(this.games.get(s.setup.gameId).meta, s.setup.picked.length);
+        if (problem) return fail(problem);
+      }
+      s.lockRequest = { type, at: now };
+      this.dirty = true;
+      this.pump();
+      return { ok: true, pending: true };
+    }
     // 일시정지를 누를 때, 게임에 넘기는 공용 화면 버튼(대신 진행·참가자 빼기·자리 비움)을 누를 때, 멈춰 있는 동안에는 게임 시계(s.lastAt)를
     // 지금으로 당기지 않는다. 누르기 전에 서버에 들어온 입력이 늦게 도착해도 들어온 시각 그대로 판정하기 위해서다(재검수 3차 ①,
     // 평균의 3분의 2 검수 A). 이 버튼들은 누른 시각에 줄을 세웠다가 pump가 시각 순서대로 처리한다. 재개는 시계를 지금으로 옮긴다.
@@ -671,6 +763,9 @@ export class HostEngine {
 
   hostCommand(type, p, ctx) {
     const s = this.s;
+    if (s.ver >= 2 && !s.rosterLock && !ctx.members && (type === 'eve.start' || type === 'setup.rules')) {
+      return fail('먼저 참가 명단을 확인해 주세요');
+    }
     const rng = rngOf(s, 'rng');
     switch (type) {
       case 'check.open': if (s.phase !== 'lobby') return fail('대기실에서만 열 수 있습니다'); s.phase = 'check'; s.check = { secret: null, order: null, sense: null, rounds: 0 }; return ok();
@@ -694,13 +789,14 @@ export class HostEngine {
       case 'check.close': if (s.phase !== 'check') return fail('점검 화면이 아닙니다'); s.phase = 'lobby'; s.check = null; return ok();
       case 'kick': {
         if (s.phase !== 'lobby') return fail('대기실에서만 내보낼 수 있습니다');
-        if (!s.roster[p.uid]) return fail('명단에 없습니다');
-        s.roster[p.uid].gone = true; s.roster[p.uid].ready = false;
+        if (!isActive(s, p.uid)) return fail('명단에 없습니다');
+        leaveRoster(s, p.uid, ctx.now, 'kick');
         return ok();
       }
       case 'eve.start': {                                         // 탈락 기록을 켠다. 지금 명단의 모두가 생존자로 시작한다
         if (s.phase !== 'lobby') return fail('대기실에서만 시작할 수 있습니다');
         if (s.eve) return fail('이미 탈락을 기록하는 중입니다');
+        if (ctx.members) s.rosterLock = { at: ctx.now, members: ctx.members };
         s.eve = { at: ctx.now, games: 0, out: {}, log: [] };
         return ok();
       }
@@ -713,7 +809,7 @@ export class HostEngine {
       case 'eve.out': case 'eve.in': {                            // 공용 화면에서 손으로 고치기: 탈락 처리 / 되살리기
         if (s.phase !== 'lobby') return fail('대기실에서만 고칠 수 있습니다');
         if (!s.eve) return fail('탈락을 기록하는 중이 아닙니다');
-        if (!s.roster[p.uid] || s.roster[p.uid].gone) return fail('명단에 없습니다');
+        if (!isActive(s, p.uid)) return fail('명단에 없습니다');
         const isOut = !!s.eve.out[p.uid];
         if (type === 'eve.out') {
           if (isOut) return fail('이미 탈락한 참가자입니다');
@@ -764,9 +860,11 @@ export class HostEngine {
       case 'setup.rules': {
         if (s.phase !== 'setup' || !s.setup.gameId) return fail('먼저 게임을 고르세요');
         const active = this.eligibleIds(this.games.get(s.setup.gameId).meta);   // 그사이 탈락·되살리기가 바뀌었으면 나갈 수 없는 사람을 뺀다
-        s.setup.picked = active.filter((id) => s.setup.picked.includes(id));
-        const problem = problemWith(this.games.get(s.setup.gameId).meta, s.setup.picked.length);
-        if (problem) return fail(problem);
+        const picked = active.filter((id) => s.setup.picked.includes(id) && (!ctx.members || ctx.members.includes(id)));
+        const problem = problemWith(this.games.get(s.setup.gameId).meta, picked.length);
+        if (problem) return fail(ctx.members ? '준비한 사람만 세면 ' + problem + '. 대기실에서 다시 준비해 주세요.' : problem);
+        s.setup.picked = picked;
+        if (ctx.members) s.rosterLock = { at: ctx.now, members: ctx.members };
         s.phase = 'rules';
         // n: 몇 번째 읽기인지(공용 화면이 같은 안내를 두 번 읽지 않게, "다 읽음"이 다른 안내에 붙지 않게), g: 이 안내(게임 설명 한 번)의 번호,
         // ok: 준비한 참가자. 둘 다 방 안에서 줄지 않는 rulesSeq에서 받는다(예전에는 뒤로 갔다 다시 열면 n이 1부터라, 앞 안내의
@@ -791,8 +889,7 @@ export class HostEngine {
       }
       case 'rules.start': {
         if (s.phase !== 'rules') return fail('규칙 안내 화면이 아닙니다');
-        this.startGame(ctx, p.config);
-        return ok();
+        return this.startGame(ctx, p.config);
       }
       case 'game.pause':                                  // 바로 멈추지 않고 누른 시각을 적어 둔다. pump가 그보다 이른 입력·마감을 먼저 처리한 뒤 멈춘다(R1)
         if (s.phase !== 'play' || s.paused || this.pendingPause()) return fail('진행 중일 때만 멈출 수 있습니다');
@@ -829,6 +926,11 @@ export class HostEngine {
     const s = this.s;
     const rng = rngOf(s, 'rng');
     const logic = this.games.get(s.setup.gameId);
+    const eligible = this.eligibleIds(logic.meta);
+    if (s.setup.picked.some((id) => !eligible.includes(id)) || new Set(s.setup.picked).size !== s.setup.picked.length ||
+        problemWith(logic.meta, s.setup.picked.length)) {
+      return fail('참가 명단을 다시 확인해 주세요');
+    }
     const players = s.setup.picked.map((id) => ({ id, name: s.roster[id].name }));
     const config = { ...(this.gameCfg[logic.meta.id] || {}), ...(extra || {}) };
     const seed = rng.int(4294967296);
@@ -839,6 +941,7 @@ export class HostEngine {
     s.result = null; s.paused = null; s.lastError = null; s.rules = null;
     s.phase = 'play';
     this.afterStep(ctx.now);
+    return ok();
   }
 
   /** 규칙 안내의 자동 시작: 설명을 다 읽었고 이번 게임 참가자의 과반(절반 초과)이 준비했으면 시작한다. 시작했으면 true. */
@@ -847,8 +950,7 @@ export class HostEngine {
     if (s.phase !== 'rules' || !s.rules || !s.rules.read) return false;
     const picked = s.setup.picked;
     if (readyCount(s) * 2 <= picked.length) return false;
-    this.startGame(ctx);
-    return true;
+    return this.startGame(ctx).ok;
   }
 
   // ----- 기록 -----
@@ -861,6 +963,7 @@ export class HostEngine {
       phase: s.phase, code: s.code, paused: !!s.paused, pausedAt: s.paused ? s.paused.at : null, pausedBy: s.paused && s.paused.by ? s.paused.by : null, sensed: !!s.sensed,
       pausing: !!(s.pauseReq && s.phase === 'play' && !s.paused),   // 일시정지를 눌렀고 먼저 온 입력을 처리하는 중(공용 화면이 "멈추는 중…"으로 보여 준다)
       until: this.grantUntil,                       // 공용 화면 허락이 끝나는 서버 시각. 폰은 이때 "방이 닫혔습니다"를 띄운다(잠금이 없으면 null)
+      ...(s.ver >= 2 ? { rosterLocked: !!s.rosterLock, checkingRoster: !!s.lockRequest } : {}),
       roster: this.activeIds().map((id) => ({ id, name: s.roster[id].name, ready: !!s.roster[id].ready, ...(s.eve && s.eve.out[id] ? { out: 1 } : {}) })),
       // 탈락 기록: 폰에는 몇 번째 게임까지 했는지와 누가 어느 게임에서 탈락했는지만 보낸다(순위가 담긴 전체 기록은 공용 화면만 가진다).
       // 단, 우승자가 정해져 대기실로 돌아오면 스코어카드 재료(card)를 함께 보내 모든 폰에 오늘의 스코어카드가 뜨게 한다(QUESTIONS 48).
@@ -881,6 +984,9 @@ export class HostEngine {
   buildPrivate(uid) {
     const s = this.s;
     const g = s.game;
+    if (s.rosterLock && !isActive(s, uid)) {
+      return { gid: null, view: null, secret: null, acks: s.acks[uid] || [], departed: !!s.roster[uid]?.departure };
+    }
     const secret = s.check && s.check.secret ? s.check.secret.codes[uid] || null : null;
     return {
       gid: g ? g.gid : null,
@@ -1040,7 +1146,7 @@ function pausedAt(s, at) {
 
 function freshState(code, salt) {
   return {
-    ver: 1, code, n: 0, phase: 'lobby',
+    ver: 2, code, n: 0, phase: 'lobby', rosterLock: null, lockRequest: null,
     roster: {}, joinSeq: 0,
     check: null, setup: null, rules: null, rulesSeq: 0, game: null, result: null, paused: null,   // rulesSeq: 규칙 안내 번호(방 안에서 줄지 않음)
     eve: null,                                           // 탈락 기록(켜기 전에는 null)

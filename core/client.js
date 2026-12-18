@@ -12,6 +12,7 @@
 //    기억해 두고, 확인할 때마다 같은지 본다. 다르면 예전 방이 지워진 것이다. 연결이 끊겼다 다시 붙을 때도 바로 확인한다.
 //    구독이 거절됐을 때도 방 정보를 한 번 읽어, 방이 없으면 "지워졌습니다"로 안내한다.
 
+import { admissionMessage } from './roster.js';
 import { SERVER_TS, pushId } from './util.js';
 import { P, unpack, isDenied } from './room.js';
 
@@ -44,13 +45,30 @@ export class PlayerSession {
     try { meta = await this.conn.get(P.meta(this.code)); } catch (err) { if (!isDenied(err)) throw err; }   // 공용 화면의 허락이 끝난 방은 서버가 읽기를 거절한다. 없는 방과 똑같이 다룬다
     if (!meta) return { exists: false, registered: false };
     this.createdAt = typeof meta.createdAt === 'number' ? meta.createdAt : null;
-    const mine = await this.conn.get(`${P.players(this.code)}/${this.uid}`);
+    const [mine, node] = await Promise.all([
+      this.conn.get(`${P.players(this.code)}/${this.uid}`), this.conn.get(P.pub(this.code)),
+    ]);
+    const pub = unpack(node);
+    if (admissionMessage(pub, null, this.uid)) {
+      this.pub = pub;
+      if (mine) this.priv = unpack(await this.conn.get(P.priv(this.code, this.uid)));
+      return { exists: true, registered: false, blocked: this.blocked };
+    }
     this.registered = !!mine;
     this.name = mine ? mine.name : '';
     return { exists: true, registered: this.registered, name: this.name };
   }
 
+  get blocked() { return admissionMessage(this.pub, this.priv, this.uid); }
+
   async register(name) {
+    if (this.blocked) throw new Error(this.blocked);
+    // 이름을 입력하는 동안 이미 시작했을 수도 있다. 이 조회와 쓰기 사이의 경합은 엔진이 막는다.
+    const pub = unpack(await this.conn.get(P.pub(this.code)));
+    if (admissionMessage(pub, this.priv, this.uid)) {
+      this.pub = pub;
+      throw new Error(this.blocked);
+    }
     const clean = String(name || '').trim().slice(0, 12);
     if (!clean) throw new Error('닉네임을 입력해 주세요');
     await this.conn.set(`${P.players(this.code)}/${this.uid}`, { name: clean, joinedAt: SERVER_TS });
@@ -171,7 +189,7 @@ export class PlayerSession {
 
   /** 입력을 보낸다. 보낸 사람과 서버 시각은 전송 계층과 규칙이 강제한다. */
   send(type, payload) {
-    if (this.closed) return null;
+    if (this.closed || this.blocked) return null;
     const { key, done } = this.conn.push(P.inbox(this.code), { uid: this.uid, type, at: SERVER_TS, j: JSON.stringify(payload ?? null) });
     const item = { key, type, slow: false };
     this.pending.set(key, item);

@@ -3,6 +3,7 @@
 // 그 방을 만든 노트북이 아니어도, 공용 화면의 사용 기간이 끝났어도 이 기록에서 스코어카드 재료를 다시 만들 수 있다.
 // 상태를 바꾸지 않는 순수 함수만 둔다. 계산은 공용 화면·폰과 같은 core/scorecard.js를 쓴다.
 
+import { activeIds } from './roster.js';
 import { unpack } from './room.js';
 import { finalCardOf } from './scorecard.js';
 
@@ -15,7 +16,7 @@ import { finalCardOf } from './scorecard.js';
  *   phase: 마지막 단계(lobby, play …), n: 기록 번호
  * 살아 있는 사람은 엔진의 aliveIds()와 같은 방법으로 센다: 명단에서 내보내지 않았고(gone 없음) 탈락하지 않은 사람, 자리 순서.
  * 다만 엔진이 붙잡아 둔 우승자(eve.won, scorecard.js wonOf)가 맞으면 우승이 정해진 때의 기록으로 만든다(scorecard.js finalCardOf, 엔진과 같게).
- * 엔진을 띄우지 않고 읽기만 하려고 그 몇 줄을 여기에 옮겼다. 엔진(core/engine.js의 activeIds, aliveIds)을 바꾸면 여기도 맞춘다.
+ * 확정 명단과 탈주자는 공용 화면과 같은 함수로 거른다(core/roster.js).
  *
  * 2026-12-14 ChatGPT 검수(G-1213-205027-2의 R2): 명단과 게임 수는 있는데 log에 빈 줄(null)이 있거나 게임 줄에 순위표(ranks)가 빠진 기록이면
  * cardOf가 예외를 던져 "결과 보기"가 아무것도 열지 못했다. 이제 기록 줄의 모양을 먼저 보고, 깨졌으면 card 없이 broken: true와 명단을 돌려준다
@@ -24,8 +25,7 @@ import { finalCardOf } from './scorecard.js';
 export function resultOf(snapNode) {
   const s = unpack(snapNode);
   if (!s || typeof s !== 'object' || !s.roster || typeof s.roster !== 'object') return null;
-  const seatOf = (r) => (r && typeof r.seat === 'number' ? r.seat : 0);
-  const active = Object.entries(s.roster).filter(([, r]) => r && !r.gone).sort((a, b) => seatOf(a[1]) - seatOf(b[1])).map(([id]) => id);
+  const active = activeIds(s);
   const base = {
     names: active.map((id) => String(s.roster[id].name || '?')),
     phase: typeof s.phase === 'string' ? s.phase : null,

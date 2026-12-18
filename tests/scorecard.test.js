@@ -297,7 +297,7 @@ async function playGame(w, id, uids) {
   assert.equal(w.cmd('setup.game', { id }).ok, true);
   w.cmd('setup.none');
   for (const uid of uids) assert.equal(w.cmd('setup.toggle', { uid }).ok, true);
-  assert.equal(w.cmd('setup.rules').ok, true);
+  assert.equal((await w.readyCommand('setup.rules')).ok, true);
   assert.equal(w.cmd('rules.start').ok, true);
   const began = w.sim.now;
   while (w.s.phase === 'play') {
@@ -444,7 +444,7 @@ test('스코어카드(엔진): 한 명이 남아 대기실로 돌아오면 공�
   await w.openRoom();
   for (const nm of ['민수', '지은', '서준']) await w.addPhone(nm);
   await w.idle(3000);
-  assert.equal(w.cmd('eve.start').ok, true);
+  assert.equal((await w.readyCommand('eve.start')).ok, true);
   assert.equal(w.cmd('eve.out', { uid: 'U03' }).ok, true);     // 한 명은 손으로 탈락(집에 감)
   await w.idle(1000);
   assert.equal(w.pub.eve.card, undefined, '살아 있는 사람이 둘이면 아직 없다');

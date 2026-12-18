@@ -72,9 +72,26 @@ export class World {
     phone.conn = new MemoryConn({ hub: this.hub, sim: this.sim, uid: phone.uid, latency: phone.latency, skew: phone.skew, rnd: this.rng.next, detectMs: this.opts.detectMs });
     phone.session = new PlayerSession({ conn: phone.conn, code: this.code, sched: this.sched });
     const info = await drive(this.sim, phone.session.open());
-    if (!info.registered && name) await drive(this.sim, phone.session.register(name));
+    if (!info.registered && !info.blocked && name) await drive(this.sim, phone.session.register(name));
     if (phone.session.registered) phone.session.start();
     return info;
+  }
+
+  // 시작 절차 자체가 시험 대상이 아닌 회귀 시험용. 폰의 실제 입력 경로로 전원을
+  // 준비시키고, 첫 명령이면 엔진이 서버 입력함을 재확인할 때까지 가상 시간을 돌린다.
+  async readyCommand(type) {
+    if (this.s.ver >= 2 && !this.s.rosterLock) {
+      for (const p of this.phones) {
+        const r = this.s.roster[p.uid];
+        if (r && !r.gone && !r.ready) p.session.send('ready', { on: true });
+      }
+      await this.idle(1500);
+    }
+    const result = this.cmd(type);
+    if (!result.pending) return result;
+    for (let i = 0; this.s.lockRequest && i < 600; i++) await this.idle(20);
+    if (!this.s.rosterLock) throw new Error('첫 명단 확인 실패 ' + this.engine.takeNotices().join(' '));
+    return { ok: true };
   }
 
   cmd(type, payload) { return this.engine.command(type, payload); }

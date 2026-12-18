@@ -32,6 +32,7 @@ async function boot() {
     session = new PlayerSession({ conn, code, sched: browserSched, onChange: render });
     const info = await session.open();
     if (!info.exists) ui.stage = 'noroom';
+    else if (info.blocked) ui.stage = 'blocked';
     else if (info.registered) { session.start(); ui.stage = 'run'; }
     else ui.stage = 'name';
     window.__session = session;                           // 점검용
@@ -48,6 +49,7 @@ async function boot() {
 const screenNow = () => { const pub = session && session.pub; return pub && pub.paused && pub.pausedAt ? pub.pausedAt : conn ? conn.serverNow() : Date.now(); };
 
 function render() {
+  if (session?.pub?.phase !== 'lobby' || !session?.online) ui.leave = false;
   showAck();
   document.body.classList.toggle('is-paused', !!(session && session.pub && session.pub.paused));   // 멈춘 동안에는 마감 임박 경고도 멈춘다
   document.body.classList.toggle('is-holding', !!hold);
@@ -102,6 +104,8 @@ function html() {
   if (ui.stage === 'code') return shell(`<main class="center-page"><p class="hint">첫 화면으로 가는 중…</p></main>`);
   if (ui.stage === 'noroom') return shell(`<main class="center-page"><h1>들어갈 수 없습니다</h1><p>맞는 코드가 아니거나 이미 끝난 코드입니다.</p><a class="btn primary" href="index.html?code=1">코드 다시 넣기</a></main>`);
   if (ui.stage === 'error') return shell(`<main class="center-page"><h1>연결 실패</h1><p>${esc(ui.error)}</p><a class="btn primary" href="${esc(location.href)}">다시 시도</a></main>`);
+  // 명단 밖의 폰에는 재참가·관전·점수표를 그리기 전에 안내 한 화면만 보인다.
+  if (session?.blocked && !session.closed) return `<main class="center-page"><h1>참가 마감</h1><p>${esc(session.blocked)}</p></main>`;
   if (ui.stage === 'name') return shell(`<main class="center-page"><h1>방 ${esc(code)}</h1>
     <form data-form="name" class="stack"><label>닉네임<input name="name" maxlength="${CONFIG.engine.nameMax}" autocomplete="off" placeholder="${CONFIG.engine.nameMax}자까지" required></label>
     <button class="btn primary wide" ${ui.busyName ? 'disabled' : ''}>참가하기</button>${ui.error ? `<p class="hint bad">${esc(ui.error)}</p>` : ''}</form></main>`);
@@ -190,9 +194,16 @@ function readyBar(pub, x, inGame) {
 
 function phaseHtml(pub, priv, x, mine) {
   if (pub.phase === 'lobby') {
+    const sending = [...session.pending.values()].some((p) => p.type === 'ready');
+    const ready = pub.rosterLocked ? '<p class="tag ok">오늘 참가가 확정됐습니다</p>'
+      : `<button class="btn ${mine.ready ? 'ok' : 'primary'} wide" data-act="ready" ${sending || !session.online || pub.checkingRoster ? 'disabled' : ''}>${sending ? '준비 전송 중…' : pub.checkingRoster ? '명단 확인 중…' : mine.ready ? '준비 완료 (누르면 취소)' : '준비됐어요'}</button>
+        ${pub.rosterLocked === false ? '<p class="hint">처음에 준비를 누른 분만 오늘 게임에 참가할 수 있어요.</p>' : ''}`;
+    const leave = pub.rosterLocked && !pub.eve?.card ? (ui.leave
+      ? `<p>나가면 오늘은 다시 참가할 수 없어요.</p><button class="btn" data-act="stay">취소</button> <button class="btn danger" data-act="leave" ${x.busy || !session.online ? 'disabled' : ''}>나가기 확정</button>`
+      : '<p><button class="btn small ghost" data-act="ask-leave">오늘 모임 나가기</button></p>') : '';
     const scBtn = pub.eve && pub.eve.card ? '<button class="btn wide sc-open" data-act="sc-open">오늘의 스코어카드 보기</button>' : '';   // 닫은 스코어카드를 다시 연다
     return `<div class="panel center"><p class="big">대기실</p>${eveStatus(pub, x.me)}${scBtn}<p class="hint">참가자 ${pub.roster.length}명 · 공용 화면에서 시작하면 여기 화면이 바뀝니다</p>
-      <button class="btn ${mine.ready ? 'ok' : 'primary'} wide" data-act="ready">${mine.ready ? '준비 완료 (누르면 취소)' : '준비됐어요'}</button></div>
+      ${ready}${leave}</div>
       <p class="hint center">버전 ${BUILD}</p>`;
   }
   if (pub.phase === 'check') {
@@ -294,6 +305,12 @@ app.addEventListener('click', (ev) => {
   const act = ev.target.closest('[data-act]');
   if (!act || act.disabled) return;
   const kind = act.getAttribute('data-act');
+  if (kind === 'ask-leave') ui.leave = true;
+  if (kind === 'stay') ui.leave = false;
+  if (kind === 'leave' && ui.leave && session.online && session.pub.phase === 'lobby') {
+    ui.leave = false;
+    session.send('leave', {});
+  }
   if (kind === 'ready') { const mine = session.pub.roster.find((r) => r.id === session.uid); session.send('ready', { on: !(mine && mine.ready) }); }
   // g: 어느 게임 설명에 누른 준비인지(엔진이 다른 설명의 늦은 준비를 거절함, G-1218-013400 A)
   if (kind === 'rulesOk' && session.pub.rules) session.send('rulesOk', { on: !session.pub.rules.ok.includes(session.uid), g: session.pub.rules.g });

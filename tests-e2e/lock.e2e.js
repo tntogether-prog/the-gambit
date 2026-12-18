@@ -440,13 +440,17 @@ try {
   await late.fill('form[data-form=name] input', '나래');
   await late.click('form[data-form=name] button');
   await laptop.waitForSelector('text=나래');
+  await Promise.all([phone, late].map((page) => page.click('[data-act="ready"]')));
+  await laptop.waitForFunction(() => document.querySelectorAll('.roster .tag.ok').length === 2);
   const eng = (fn, arg) => laptop.evaluate(fn, arg);
   await eng(() => {                                                // 게임 고르기는 다른 시험이 화면으로 눌러 본다. 여기서는 엔진에 바로 시킨다
     const e = window.__engine, ids = e.activeIds();
     for (const [t, p] of [['setup.open'], ['setup.game', { id: 'black-white' }], ['setup.none']]) e.command(t, p);
     for (const uid of ids) e.command('setup.toggle', { uid });
-    e.command('setup.rules'); e.command('rules.start');
+    e.command('setup.rules');
   });
+  await laptop.waitForFunction(() => window.__engine.s.phase === 'rules');
+  await eng(() => window.__engine.command('rules.start'));
   await phone.waitForSelector('.gamebar');
   await late.waitForSelector('.gamebar');
   const hostUid2 = relay.hub.root.rooms[room].meta.hostUid;

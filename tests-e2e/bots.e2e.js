@@ -1,5 +1,5 @@
 // 연습 상대 화면 시험. 로컬 시험 서버를 띄우고 크롬에서 공용 화면 1개, 연습 상대 화면 1개(연습 상대 9명), 사람 역할 폰 1개를 연다.
-// 사람 역할 폰은 아무것도 누르지 않는다. 연습 상대만으로 준비 표시 → 시작 전 점검 → 만든 게임 모두(지금 29개)가 끝까지 진행되는지 본다.
+// 사람 역할 폰은 첫 대기실 준비만 누른다. 연습 상대만으로 준비 표시 → 시작 전 점검 → 만든 게임 모두(지금 29개)가 끝까지 진행되는지 본다.
 //   node tests-e2e/bots.e2e.js        SHOTS=폴더 CHROME=크롬경로 로 바꿀 수 있다
 
 import assert from 'node:assert/strict';
@@ -83,6 +83,8 @@ assert.equal(new Set(botUids).size, BOTS, '연습 상대마다 다른 접속자�
 await host.waitForFunction((n) => document.querySelectorAll('.roster li').length === n, BOTS + 1);
 await host.waitForFunction((n) => document.querySelectorAll('.roster .tag.ok').length === n, BOTS);     // 연습 상대는 스스로 준비 표시를 한다
 log(`방 ${code}: 사람 역할 폰 1대 + 연습 상대 ${BOTS}명 입장, 연습 상대 전원 준비 표시`);
+await phone.click('[data-act="ready"]');
+await host.waitForFunction((n) => document.querySelectorAll('.roster .tag.ok').length === n, BOTS + 1);
 await shot(host, 'host-lobby'); await shot(botsPage, 'bots-lobby');
 
 // ───── 시작 전 점검: 소리·진동 점검과 순서 점검에 연습 상대가 응답한다 ─────
@@ -213,19 +215,23 @@ assert.equal(r19.eliminated.length, 1);
 // ───── 빠르기 바꾸기, 한 명 더, 모두 내보내기 ─────
 await botsPage.selectOption('select[data-act=speed]', 'normal');
 assert.equal(await botsPage.evaluate(() => window.__bots.list[0].bot.speed), 1);
-await botsPage.click('button:has-text("한 명 더")');
-await host.waitForFunction((n) => document.querySelectorAll('.roster li').length === n, BOTS + 2);
+assert.equal(await botsPage.isDisabled('[data-act="add"]'), true, '확정 뒤 추가 불가');
+const late = await (await browser.newContext()).newPage();
+await late.goto(`${base}/play.html?room=${code}`);
+await late.waitForSelector('text=이미 시작한 모임이에요');
+assert.equal(await late.locator('button, input, .gamebar, .sc-open').count(), 0);
+await late.close();
 await botsPage.click('button:has-text("모두 내보내기")');
 await host.waitForFunction(() => document.querySelectorAll('.roster li').length === 1, null, { timeout: 15000 });
 assert.deepEqual(await host.$$eval('.roster .who', (els) => els.map((e) => e.textContent)), ['가온']);
 await botsPage.waitForSelector('text=모두 내보내고 연결을 끊었습니다');
-log('빠르기 변경, 한 명 추가, 모두 내보내기 확인 (명단에 사람 역할 폰만 남음)');
-// 다시 들여보내면 같은 접속자로 돌아온다
+log('빠르기 변경, 확정 후 새 참가 차단, 모두 내보내기 확인');
+// 당일 탈주 후에는 같은 브라우저로도 돌아오지 못한다.
 await botsPage.goto(`${base}/bots.html?room=${code}&n=2&speed=turbo`);
-await botsPage.waitForFunction(() => window.__bots.list.filter((b) => b.bot).length === 2, null, { timeout: 30000 });
-await host.waitForFunction(() => document.querySelectorAll('.roster li').length === 3);
-assert.deepEqual(await botsPage.evaluate(() => window.__bots.list.map((b) => b.session.uid)), botUids.slice(0, 2), '다시 들여보내면 같은 접속자여야 한다');
-log('다시 들여보내기: 같은 접속자로 복귀');
+await botsPage.waitForSelector('text=오늘 모임에서 나갔어요');
+assert.equal(await botsPage.evaluate(() => window.__bots.list.filter((b) => b.bot).length), 0);
+assert.deepEqual(await host.$$eval('.roster .who', (els) => els.map((e) => e.textContent)), ['가온']);
+log('탈주한 연습 상대 재참가 거절');
 
 assert.deepEqual(errors, [], '브라우저 오류가 없어야 한다');
 log('전부 통과');
