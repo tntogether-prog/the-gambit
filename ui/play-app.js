@@ -54,6 +54,9 @@ function render() {
   if (session?.pub?.phase !== 'lobby' || !session?.online) ui.leave = false;
   showAck();
   document.body.classList.toggle('is-paused', !!(session && session.pub && session.pub.paused));   // 멈춘 동안에는 마감 임박 경고도 멈춘다
+  const pub = session?.pub;
+  if (hold && (!session?.online || hold.gid !== pub?.game?.gid || hold.r !== pub?.game?.view.round ||
+      (pub.pausedBy === 'connection' && (!hold.goAt || hold.goAt !== pub.wait?.goAt)))) hold = null;
   document.body.classList.toggle('is-holding', !!hold);
   if (ui.sheet && (!session?.online || session.pub?.wait)) ui.sheet = false;
   if (ui.sheet && !(session && session.pub && session.pub.game && (session.pub.phase === 'play' || session.pub.phase === 'result'))) ui.sheet = false;   // 게임이 끝나 대기실로 가면 설명 창을 닫는다
@@ -67,23 +70,45 @@ function render() {
 }
 
 // ----- 누르고 있는 버튼(data-hold) -----
-// 누르는 순간에 data-hold의 입력을, 손을 떼는 순간에 data-hold-up의 입력을 보낸다(시간 경매).
+// 처음 누른 게임과 경매 번호를 기억해 다음 경매로 손 뗌이 넘어가지 않게 한다.
 // 손을 뗀 것을 놓치면 시간이 계속 흐르므로, 화면을 벗어나거나 창이 가려질 때도 뗀 것으로 본다.
-let hold = null;                                                      // 지금 누르고 있는 손가락 { id }
+let hold = null; // 포인터와 경매 번호, 재개 확인을 보낸 예고 시각
 function holdDown(ev) {
   const el = ev.target.closest && ev.target.closest('[data-hold]');
   if (!el || el.disabled || hold || !session) return;
   ev.preventDefault();
   primeSound();
-  hold = { id: ev.pointerId };
-  session.sendGame(JSON.parse(el.getAttribute('data-hold')));
+  const a = JSON.parse(el.getAttribute('data-hold'));
+  const game = session.pub?.game;
+  if (!game || !session.online) return;
+  hold = { id: ev.pointerId, gid: game.gid, inputNo: game.inputNo, r: a.r, goAt: a.goAt ?? null };
+  if (a.t === 'rehold') sendRehold(hold, true);
+  else session.sendGame(a);
   render();
 }
+function sendRehold(h, on) {
+  session.send('g', { gid: h.gid, inputNo: h.inputNo, a: { t: 'rehold', r: h.r, goAt: h.goAt, on } });
+}
+
+function auctionPrompt(pub, priv) {
+  const game = pub.game;
+  if (!session.online || game?.id !== 'time-auction' || priv?.gid !== game.gid || !priv.view?.holding) return '';
+  const goAt = pub.wait?.goAt;
+  if (!goAt) return '<p>모두 돌아오면 다시 눌러 주세요. 누르지 않으면 멈춘 순간에 손을 뗀 것으로 봅니다.</p>';
+  const data = attr({ t: 'rehold', r: game.view.round, goAt });
+  return `<button class="ta-hold" data-k="rehold" data-hold='${data}'><b>${hold ? '계속 누르는 중' : '이어서 누르기'}</b>
+    <span>재개할 때까지 다시 꾹 누르세요. 누르지 않으면 멈춘 순간에 손을 뗀 것으로 봅니다.</span></button>`;
+}
+
 function holdUp(ev) {
   if (!hold || (ev && ev.pointerId !== undefined && ev.pointerId !== hold.id)) return;
+  const h = hold;
   hold = null;
-  const el = app.querySelector('[data-hold-up]');                     // 지금 화면의 버튼이 가진 입력을 보낸다(그사이 경매 번호가 바뀌었을 수 있다)
-  if (el && session) session.sendGame(JSON.parse(el.getAttribute('data-hold-up')));
+  const pub = session?.pub;
+  if (session?.online && pub?.game?.gid === h.gid && pub.game.view.round === h.r) {
+    if (h.goAt && pub.wait?.goAt === h.goAt) sendRehold(h, false);
+    else if (!pub.paused && !pub.pausing) session.sendGame({ t: 'up', r: h.r });
+  }
   render();
 }
 /** 서버는 누르고 있다고 아는데 실제로는 누르고 있지 않으면(새로고침, 일시정지 중에 뗌, 전송 실패) 뗀 것으로 알린다. */
@@ -145,7 +170,7 @@ function runHtml() {
   // 끊긴 폰은 정지 통지도 받을 수 없다. 마지막 문제와 입력 버튼부터 숨긴다.
   if ((pub.phase === 'play' && pub.pausedBy === 'connection') || (!session.online && ['rules', 'play'].includes(pub.phase))) {
     const message = session.online ? connectionBanner(pub, conn.serverNow()) : '<div class="banner hot">연결이 끊겼어요. 이 화면을 열어 두세요.</div>';
-    return `${bar}${message}<main class="phone center-page"><h2>${pub.phase === 'play' ? '게임을 잠시 멈췄어요' : '시작 준비 중'}</h2></main>`;
+    return `${bar}${message}<main class="phone center-page"><h2>${pub.phase === 'play' ? '게임을 잠시 멈췄어요' : '시작 준비 중'}</h2>${auctionPrompt(pub, priv)}</main>`;
   }
   const paused = pub.wait ? connectionBanner(pub, conn.serverNow()) : pub.paused ? `<div class="banner hot">일시정지 중입니다</div>` : '';
   const toast = ui.toast ? `<div class="toast ${ui.toast.ok ? 'ok' : 'bad'}">${esc(ui.toast.msg)}</div>` : '';
@@ -305,7 +330,9 @@ app.addEventListener('click', (ev) => {
   const wallet = ev.target.closest('[data-wallet]');
   if (wallet) {
     if (wallet.disabled || !session) return;
-    walletAction(ui, session, JSON.parse(wallet.dataset.wallet));
+    const action = JSON.parse(wallet.dataset.wallet);
+    walletAction(ui, session, action);
+    if (action.op === 'confirm') setTimeout(render, 510);
     return render();
   }
   if (ui.wallet) return;

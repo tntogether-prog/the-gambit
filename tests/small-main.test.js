@@ -212,3 +212,25 @@ test('시간 경매 · 실제 엔진에서 거래로 받은 갬빗으로 힌트�
   assert.equal(b.session.priv.view.gbHint, true);
   assert.equal(b.session.priv.gb.bal, 0);
 });
+
+
+test('갬빗 메인 10회 뒤에만 최소 15초 안내, 구매 결과와 차감은 한 번', () => {
+  for (const cfg of [withHint, main, {}, { ...withHint, gapMs: 22000 }]) {
+    const st = open(auction, 5, cfg);
+    for (let n = 1; n <= 11; n++) {
+      const go = st.until + st.cfg.readyMs;
+      bid(st);
+      const hint = n === 10 && !!cfg.gbEnabled;
+      assert.equal(st.until - go, hint ? Math.max(15000, st.cfg.gapMs) : st.cfg.gapMs);
+      const html = auctionView.publicHtml(auction.publicView(st), { ...x, now: go });
+      assert.equal(html.includes('갬빗 2개로'), hint);
+      if (!hint) continue;
+      const buy = () => auction.applyAction(st, 'P0', { t: 'gb', r: 10 }, { now: go + 14000, gb: 2 });
+      const result = buy();
+      assert.equal(result.gbCost, 2);
+      assert.match(result.note, /결과는 아래/);
+      assert.equal(buy().ok, false);
+      assert.equal(auction.playerView(st, 'P1').gbHint, undefined);
+    }
+  }
+});

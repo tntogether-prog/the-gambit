@@ -32,6 +32,7 @@ function instructions(config, detail) {
   if (detail) {
     lines.push(
       '누르는 동안 시계는 보이지 않습니다. 예고가 끝난 때부터 손을 뗄 때까지 내 시간이 줄어듭니다(남은 시간까지만). 낙찰받지 못해도 돌아오지 않습니다.',
+      '연결이 끊겨 자동으로 멈추면, 누르던 사람은 재개 예고 때 다시 꾹 누르세요. 확인이 없으면 멈춘 순간까지 계산합니다.',
       '가장 오래 누른 한 사람이 표식 1개를 받습니다. 0.1초 미만은 버리고, 가장 긴 시간이 같으면 유찰입니다.',
       '경매 뒤에는 낙찰자와 가장 긴 시간만 알려 줍니다. 누가 참여했는지와 각자 쓴 시간은 끝날 때까지 숨깁니다.',
       '아무도 참여하지 않으면 표식은 버립니다. 남은 시간이 0인 사람은 눌러도 낙찰받지 못합니다.',
@@ -82,7 +83,8 @@ const field = (st) => (st.playoff ? { ids: st.playoff.ids, bal: st.playoff.bal }
 
 function openGap(st, now) {
   st.phase = 'gap';
-  st.until = now + st.cfg.gapMs;
+  // 갬빗 메인 10회 직후에만 힌트와 주고받기 시간을 보장한다.
+  st.until = now + (hintOpen(st) ? Math.max(15000, st.cfg.gapMs) : st.cfg.gapMs);
   st.startAt = null;
 }
 
@@ -174,7 +176,7 @@ export function applyAction(st, pid, a, ctx) {
     if (Object.hasOwn(st.gbHints, pid)) return fail('이미 시간 힌트를 확인했습니다');
     if (!Number.isInteger(ctx.gb) || ctx.gb < 2) return fail('갬빗 2개가 필요합니다');
     st.gbHints[pid] = st.bal[pid] * 2 >= st.cfg.budget;
-    return { ...ok('내 폰에서 힌트를 확인하세요'), gbCost: 2 };
+    return { ...ok('확인했습니다. 결과는 아래에 있습니다.'), gbCost: 2 };
   }
   if (a.t !== 'down' && a.t !== 'up') return fail('알 수 없는 입력입니다');
   if (st.phase === 'over') return fail('게임이 끝났습니다');
@@ -216,8 +218,8 @@ export function onTimer(st, id, ctx) {
 }
 
 export function shiftTime(st, ms) {
-  if (st.until) st.until += ms;
-  if (st.startAt) st.startAt += ms;
+  if (st.until != null) st.until += ms;
+  if (st.startAt != null) st.startAt += ms;
 }
 
 /** 순위: 표식이 많은 순, 같으면 시간이 많이 남은 순. 둘 다 같으면 같은 순위이고, 단판이나 추첨으로 정해진 꼴찌만 맨 아래로 간다. */

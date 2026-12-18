@@ -468,7 +468,7 @@ export class HostEngine {
   applyPause(pz) {
     const s = this.s;
     s.pauseReq = null;
-    s.paused = pz.by === 'connection' ? pz : { at: pz.at, ...(pz.by === 'grant' ? { by: 'grant' } : {}) };
+    s.paused = pz.by === 'connection' ? pz : { at: pz.at, ...(pz.by === 'grant' ? { by: 'grant' } : {}), ...(pz.releaseAuction ? { releaseAuction: true } : {}) };
     this.note({ k: 'pause', now: pz.at });
     this.dirty = true;
   }
@@ -477,7 +477,7 @@ export class HostEngine {
     const s = this.s;
     const w = s.paused;
     s.game.waited = Math.min(this.cfg.connectionWaitMs, s.game.waited + Math.max(0, now - w.at));
-    s.paused = { at: w.at, by: 'grant' };
+    s.paused = { at: w.at, by: 'grant', ...(s.game.id === 'time-auction' ? { releaseAuction: true } : {}) };
     this.dirty = true;
   }
 
@@ -526,9 +526,14 @@ export class HostEngine {
       return;
     }
     const w = s.paused;
-    const state = updateWait(w, missing, now);
+    // 누가 누르고 있는지 드러나지 않게 시간 경매는 빠른 복귀에도 모두 같은 예고를 본다.
+    const auction = g.id === 'time-auction';
+    const state = updateWait(w, missing, now, auction);
+    if (auction && missing.length) delete w.keep;
     if (state !== 'same') this.dirty = true;
     if (state !== 'end') return;
+    // 재개 직전 서버에 들어와 순서를 기다리는 확인·취소를 먼저 처리한다.
+    if (auction && this.firstPending()?.at < Math.min(w.until, w.goAt ?? Infinity)) return;
     g.waited = Math.min(limit, g.waited + Math.max(0, now - w.at));
     // 재개 시각을 한 번만 적용한다. 쌓인 입력은 원래 서버 시각과 입력 번호로 검사한다.
     s.lastAt = Math.max(now, s.lastAt);
@@ -544,7 +549,10 @@ export class HostEngine {
     const wait = this.confirmWait(now);
     let at = Infinity;
     const w = currentWait(this.s);
-    if (this.online && w) at = Math.min(w.until, w.goAt ?? Infinity);
+    if (this.online && w) {
+      const end = Math.min(w.until, w.goAt ?? Infinity);
+      if (!(end <= now && this.s.game?.id === 'time-auction' && this.firstPending()?.at < end)) at = end;
+    }
     if (this.online && this.resumeAt > now && ['play', 'rules'].includes(this.s.phase)) at = Math.min(at, this.resumeAt);
     const timer = this.nextTimer();
     if (timer) at = Math.min(at, timer.at + wait);
@@ -662,6 +670,16 @@ export class HostEngine {
     if (uid === HOST) return fail('공용 화면의 이름으로는 보낼 수 없습니다');
     const a = (payload && payload.a) || {};
     if (HOST_ONLY.has(a.t) || (a.t === 'quit' && a.pid !== undefined && a.pid !== uid)) return fail('공용 화면에서만 할 수 있습니다');
+    // 정지 중에는 일반 게임 입력을 열지 않는다. 이 예고에 한해 원래 누르던 본인만 확인한다.
+    if (a.t === 'rehold') {
+      const { game: g, paused: w } = this.s;
+      if (this.s.phase !== 'play' || g?.id !== 'time-auction' || w?.by !== 'connection' ||
+          w.goAt == null || a.goAt !== w.goAt || ctx.at < w.goAt - 3000 || ctx.at >= Math.min(w.until, w.goAt) ||
+          payload.gid !== g.gid || payload.inputNo !== g.inputNo || a.r !== g.st.round ||
+          !g.players.includes(uid) || !g.st.held[uid] || typeof a.on !== 'boolean') return fail('지금은 이어서 누를 수 없습니다');
+      (w.keep ??= {})[uid] = a.on;
+      return ok();
+    }
     return this.gameAction(uid, payload, ctx);
   }
 
@@ -1062,7 +1080,7 @@ export class HostEngine {
       case 'game.pause':                                  // 바로 멈추지 않고 누른 시각을 적어 둔다. pump가 그보다 이른 입력·마감을 먼저 처리한 뒤 멈춘다(R1)
         if (s.phase === 'play' && p.by === 'grant') {
           if (s.paused?.by === 'connection') { this.holdForGrant(ctx.now); return ok(); }
-          if (s.pauseReq?.by === 'connection') { s.pauseReq = { at: s.pauseReq.at, by: 'grant' }; return ok(); }
+          if (s.pauseReq?.by === 'connection') { s.pauseReq = { at: s.pauseReq.at, by: 'grant', releaseAuction: s.game.id === 'time-auction' }; return ok(); }
         }
         if (s.phase !== 'play' || s.paused || this.pendingPause()) return fail('진행 중일 때만 멈출 수 있습니다');
         s.pauseReq = { at: ctx.now, by: p.by === 'grant' ? 'grant' : null };
@@ -1090,6 +1108,8 @@ export class HostEngine {
   resumeGame(now) {
     const s = this.s;
     const gap = Math.max(0, now - s.paused.at);
+    const auctionWait = s.game.id === 'time-auction' && (s.paused.by === 'connection' || s.paused.releaseAuction);
+    const release = auctionWait ? s.game.players.filter(id => s.game.st.held[id] && !s.paused.keep?.[id]) : [];
     const draft = clone(s.game.st);
     this.logic().shiftTime(draft, gap);
     this.note({ k: 'shift', ms: gap, now });
@@ -1103,6 +1123,13 @@ export class HostEngine {
     if (s.game.inputNo != null) s.game.inputNo++;
     tradeWindow(s, false);
     if (s.gb) tradeWindow(s, s.game.role === 'main' && this.logic().gbBreak?.(draft), now);
+    // 시작 시각을 밀고 같은 시각에 손을 떼면 정지 직전까지만 센다.
+    // 기존 입력 경로로 정산·단판·결과 기록과 재생을 일치시킨다.
+    const { gid, inputNo, st: { round } } = s.game;
+    for (const uid of release) {
+      if (s.phase !== 'play' || s.game.st.round !== round) break;
+      this.gameAction(uid, { gid, inputNo, a: { t: 'up', r: round } }, { now, at: now, key: null });
+    }
   }
 
   /** 고른 게임을 시작한다(규칙 안내의 "지금 시작"이나 자동 시작). */
