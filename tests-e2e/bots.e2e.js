@@ -1,6 +1,6 @@
 // 연습 상대 화면 시험. 로컬 시험 서버를 띄우고 크롬에서 공용 화면 1개, 연습 상대 화면 1개(연습 상대 9명), 사람 역할 폰 1개를 연다.
-// 사람 역할 폰은 첫 대기실 준비만 누른다. 연습 상대만으로 준비 표시 → 시작 전 점검 → 만든 게임 모두(지금 29개)가 끝까지 진행되는지 본다.
-//   node tests-e2e/bots.e2e.js        SHOTS=폴더 CHROME=크롬경로 로 바꿀 수 있다
+// 사람 역할 폰은 첫 대기실 준비만 누른다. 연습 상대만으로 준비 표시 → 시작 전 점검 → 만든 게임 모두(지금 32개)가 끝까지 진행되는지 본다.
+//   node tests-e2e/bots.e2e.js        --new-main은 새 메인 세 게임만. SHOTS=폴더 CHROME=크롬경로 로 바꿀 수 있다
 
 import assert from 'node:assert/strict';
 import { readFile, mkdir } from 'node:fs/promises';
@@ -32,6 +32,9 @@ const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 1500, cou
   .replace("'two-thirds': { rounds: 8, pickMs: 100000, showMs: 20000, countMs: 3000, minPickMs: 0 }", "'two-thirds': { rounds: 3, pickMs: 100000, showMs: 1500, countMs: 700, minPickMs: 0 }")
   .replace("'lone-number': { rounds: 10, pickMs: 85000, showMs: 20000, countMs: 3000, minPickMs: 0, playMs: 45000, playShowMs: 15000, spread: 5 }", "'lone-number': { rounds: 3, pickMs: 85000, showMs: 1500, countMs: 700, minPickMs: 0, playMs: 45000, playShowMs: 1500, spread: 5 }")
   .replace("'trust-pairs': { rounds: 12, pickMs: 90000, showMs: 20000, countMs: 3000, minPickMs: 0, rest: 2 }", "'trust-pairs': { rounds: 3, pickMs: 90000, showMs: 1500, countMs: 700, minPickMs: 0, rest: 2 }")
+  .replace("'price-market': { pickMs: 100000, showMs: 20000, countMs: 3000 }", "'price-market': { pickMs: 15000, showMs: 1000, countMs: 400 }")
+  .replace("'doubt-bet': {}", "'doubt-bet': { declareMs: 7000, betMs: 8000, showMs: 1200, countMs: 400 }")
+  .replace("'bluff-relay': {}", "'bluff-relay': { laps: 1, sendMs: 7000, judgeMs: 6000, relayMs: 5000, finalMs: 5000, showMs: 1000 }")
   .replace("'split-steal': { talkMs2: 60000, talkMs3: 90000, pickMs: 20000, gapMs: 3000, openMs: 3000,", "'split-steal': { talkMs2: 20000, talkMs3: 20000, pickMs: 20000, gapMs: 700, openMs: 700,");   // 협력과 배신도 12판을 3판으로   // 혼자 숫자도 10판을 3판으로   // 평균의 3분의 2는 8판을 3판으로, 공개를 보여 주는 20초를 1.5초로
 assert.ok(config.includes('showMs: 800, maxHands: 8 }'), '힛스테이 설정을 줄이지 못했습니다');
 assert.ok(config.includes("'two-thirds': { rounds: 3,"), '평균의 3분의 2 설정을 줄이지 못했습니다');
@@ -39,6 +42,9 @@ assert.ok(config.includes("'lone-number': { rounds: 3,"), '혼자 숫자 설정�
 assert.ok(config.includes("'trust-pairs': { rounds: 3,"), '협력과 배신 설정을 줄이지 못했습니다');
 assert.ok(config.includes("'split-steal': { talkMs2: 20000,"), '나눌까 가질까 설정을 줄이지 못했습니다');   // 부활전: 이야기 1분·1분 30초를 20초로, 시작 전·공개 전 3초를 0.7초로
 assert.ok(config.includes('gapMs: 1500, countMs: 700') && config.includes('gapMs: 900') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes('doubtMs: 1500, maxTurns: 8 }') && config.includes('placeMs: 90000, showMs: 800 }') && config.includes('showMs: 500, betweenMs: 800 }') && config.includes('showMs: 700 }') && config.includes('turnMs: 90000, showMs: 900 }') && config.includes('showMs: 600, maxHands: 12 }') && config.includes('showMs: 600, goal: 3, maxProblems: 8 }') && config.includes("'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 800 }") && config.includes("'double-sided-poker': { betMs: 60000, showMs: 700, maxHands: 30 }"), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
+for (const part of ["'price-market': { pickMs: 15000,", "'doubt-bet': { declareMs: 7000,", "'bluff-relay': { laps: 1,"]) {
+  assert.ok(config.includes(part), '새 메인 시험 설정을 확인하세요 ' + part);
+}
 const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
 const base = `http://127.0.0.1:${relay.port}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
@@ -99,7 +105,7 @@ await host.waitForFunction((n) => document.querySelectorAll('.taps li').length =
 log(`순서 점검: 연습 상대 ${BOTS}명 응답`);
 await hostClick('대기실로');
 
-// ───── 게임 29개 ─────
+// ───── 게임 32개 ─────
 let autoSeen = false;
 async function playGame(title, pick, capSec) {
   await hostClick('게임 고르기');
@@ -139,6 +145,7 @@ async function playGame(title, pick, capSec) {
   return result;
 }
 const bot = (n) => `연습${n}`;
+if (!process.argv.includes('--new-main')) {
 const r1 = await playGame('네모 세기', ['가온', ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(bot)], 240);      // 사람 역할 폰은 누르지 않는다
 assert.equal(r1.rankings.length, 5, '10명 중 5명이 통과하면 끝나야 한다');
 assert.ok(r1.unranked.some((r) => r.name === '가온'), '아무것도 누르지 않은 사람은 통과하지 못한다');
@@ -219,6 +226,12 @@ assert.equal(r18.eliminated.length, 1);
 const r19 = await playGame('수식의 탑', [6, 7, 8].map(bot), 300);              // 문제 결과를 보여 주는 12초를 0.6초로, 7점을 3점으로, 20문제를 8문제로 줄였다
 assert.equal(r19.rankings.length, 3);
 assert.equal(r19.eliminated.length, 1);
+}
+for (const [name, n] of [['최저가 시장', 5], ['의심 베팅', 8], ['거짓말 전달', 9]]) {
+  const res = await playGame(name, Array.from({ length: n }, (_, i) => bot(i + 1)), 210);
+  assert.equal(res.eliminated.length, 0, name + ' 메인에서는 바로 탈락하지 않는다');
+  assert.equal(new Set(res.rankings.flatMap((row) => row.ids)).size, n, name + ' 전원 순위를 정한다');
+}
 
 // ───── 빠르기 바꾸기, 한 명 더, 모두 내보내기 ─────
 await botsPage.selectOption('select[data-act=speed]', 'normal');
