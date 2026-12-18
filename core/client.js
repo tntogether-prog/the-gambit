@@ -84,8 +84,7 @@ export class PlayerSession {
         if (on) {                                   // 연결될 때마다 새 표식을 달고, 끊기면 서버가 그 표식만 지운다
           this.connKey = pushId(this.sched.wall ? this.sched.wall() : Date.now(), this.sched.rnd || Math.random);
           const path = `${P.presence(code)}/${uid}/${this.connKey}`;
-          conn.onDisconnectSet(path, null);
-          conn.set(path, { at: SERVER_TS }).catch(() => {});
+          this.markConnected(path, this.connKey);
           if (this.wasOnline) this.verify();        // 끊긴 동안 방이 닫히거나 지워지고 새로 생겼을 수 있다(R4, R6)
           this.wasOnline = true;
         }
@@ -103,7 +102,30 @@ export class PlayerSession {
     this.scheduleCheck();
   }
 
+  // 복귀는 통신이 열렸다는 신호만으로 세지 않는다. 현재 경기의 공개·개인
+  // 기록을 모두 읽고 종료 시 삭제도 예약한 뒤 이 연결 하나만 표시한다.
+  async markConnected(path, key) {
+    const current = () => this.online && !this.closed && key === this.connKey;
+    try {
+      const [pub, priv] = await Promise.all([
+        this.conn.get(P.pub(this.code)), this.conn.get(P.priv(this.code, this.uid)),
+        this.conn.onDisconnectSet(path, null),
+      ]);
+      if (!current()) return;
+      const view = unpack(pub);
+      if (view?.phase === 'play' && view.game.players.includes(this.uid) && unpack(priv)?.gid !== view.game.gid) {
+        throw new Error('경기 정보 갱신 중');
+      }
+      await this.conn.set(path, { at: SERVER_TS });
+      // 연결을 잃기 직전 쓰기가 재전송되면 이전 탭 표식을 남기지 않는다.
+      if (!current()) await this.conn.set(path, null);
+    } catch (err) {
+      if (current() && !isDenied(err)) this.sched.after(1000, () => { if (current()) this.markConnected(path, key); });
+    }
+  }
+
   stop() {
+    this.connKey = null;
     for (const off of this.unsubs) off();
     this.unsubs = [];
     for (const k of Object.keys(this.timers)) { if (this.timers[k]) this.timers[k](); this.timers[k] = null; }
@@ -215,8 +237,14 @@ export class PlayerSession {
   }
 
   sendGame(action) {
-    const gid = this.pub && this.pub.game ? this.pub.game.gid : null;
-    return this.send('g', { gid, a: action });
+    const game = this.pub?.game;
+    // 오프라인 쓰기 큐에 넣지 않는다. 이미 전송 중이던 입력도 엔진이 번호로 한 번 더 거른다.
+    if (!this.online || this.pub?.paused || this.pub?.pausing) {
+      this.lastAck = { key: pushId(), type: 'g', ok: false, msg: this.online ? '일시정지 중입니다' : '연결 뒤 다시 눌러 주세요' };
+      this.onChange();
+      return null;
+    }
+    return this.send('g', { gid: game?.gid ?? null, inputNo: game?.inputNo, a: action });
   }
 
   readAcks() {

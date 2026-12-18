@@ -22,6 +22,7 @@
 import { SERVER_TS, clone, pushId, majorityOf } from './util.js';
 import { rngOf, seedFrom } from './rng.js';
 import { P, unpack, isDenied } from './room.js';
+import { currentWait, missingPlayers, updateWait, waitView } from './connection-wait.js';
 import { activeIds, isActive, leaveRoster } from './roster.js';
 import { finalCardOf, wonOf } from './scorecard.js';
 import { check as checkPlan, savedOf as planSaved } from './day-plan.js';
@@ -38,7 +39,7 @@ export class HostEngine {
     this.gameCfg = cfg.games || {};
     // confirmMs: 순서를 확정하기 전에 기다리는 기본 시간. confirmMaxMs·confirmMarginMs·lag*: 공용 화면의 인터넷이 느린 날 그만큼 더 기다리기(QUESTIONS 45-저-2, confirmWait)
     this.cfg = { confirmMs: 300, confirmMaxMs: 1500, confirmMarginMs: 150, lagKeep: 20, lagIgnoreMs: 5000, lagForgetMs: 600000,
-      reconnectGraceMs: 1000, takeoverMs: 0, ackKeep: 4, dedupeKeep: 600, nameMax: 8, ...(cfg.engine || {}) };
+      connectionWaitMs: 120000, reconnectGraceMs: 1000, takeoverMs: 0, ackKeep: 4, dedupeKeep: 600, nameMax: 8, ...(cfg.engine || {}) };
     this.sched = sched;                       // { after(ms, fn) -> 취소 함수 }
     this.onChange = onChange;
     this.log = log;
@@ -51,6 +52,8 @@ export class HostEngine {
     this.recent = new Set();
     this.written = { pub: null, priv: {} };
     this.connected = false;
+    this.online = null;   // null은 아직 모름. 빈 접속 목록과 다르다.
+    this.offPresence = null;
     this.resumeAt = 0;
     this.dirty = false;
     this.stopped = false;
@@ -99,9 +102,13 @@ export class HostEngine {
     this.noteWinner();                                    // 끝난 결과 화면·대기실에서 다시 열었으면 새 참가자를 받기 전에 우승자를 붙잡는다
     this.recovered = !!saved;
     this.savedN = saved ? this.s.n : 0;
-    if (saved && resume && typeof resume.at === 'number' && this.s.phase === 'play' && this.s.game && !this.s.paused) {
-      this.s.paused = { at: Math.max(resume.at, this.s.lastAt || 0), by: resume.by === 'lost' ? 'lost' : 'halt' };
-      this.resumedFromHalt = true;
+    if (saved && resume && typeof resume.at === 'number' && this.s.phase === 'play' && this.s.game) {
+      // 사용 기간 만료가 연결 대기와 겹치면 새 허락을 받은 뒤에도 손으로 재개한다.
+      if (this.s.paused?.by === 'connection') this.holdForGrant(resume.at);
+      else if (!this.s.paused) {
+        this.s.paused = { at: Math.max(resume.at, this.s.lastAt || 0), by: resume.by === 'lost' ? 'lost' : 'halt' };
+        this.resumedFromHalt = true;
+      }
     }
     if (this.journal) {                        // 이전 실행이 처리만 하고 기록하지 못한 일은 없던 일이다(테스트용 기록 정리)
       const kept = this.journal.filter((e) => e.n <= this.s.n);
@@ -130,6 +137,7 @@ export class HostEngine {
 
   stop() {
     this.stopped = true;
+    this.offPresence?.();
     if (this.cancelRetry) { this.cancelRetry(); this.cancelRetry = null; }
     if (this.cancelWake) this.cancelWake();
     for (const off of this.unsubs) off();
@@ -155,6 +163,7 @@ export class HostEngine {
     this.halted = { reason, at, n: this.savedN };
     if (this.cancelWake) { this.cancelWake(); this.cancelWake = null; }
     if (this.cancelRetry) { this.cancelRetry(); this.cancelRetry = null; }
+    this.offPresence?.();
     for (const off of this.unsubs) off();             // 명단·입력함도 더 듣지 않는다(멈춘 뒤 화면 속 상태가 바뀌지 않게, R5)
     this.unsubs = [];
     this.log('공용 화면을 멈춤', reason);
@@ -171,8 +180,20 @@ export class HostEngine {
 
   onConnection(on) {
     this.connected = on;
+    this.offPresence?.();
+    this.online = null;
     if (!on) this.lockRead = null;
-    if (on) { this.resumeAt = this.conn.serverNow() + this.cfg.reconnectGraceMs; this.pump(); }
+    if (on) {
+      this.resumeAt = this.conn.serverNow() + this.cfg.reconnectGraceMs;
+      // 공용 화면 재접속 때도 같은 값이 다시 오도록 구독을 새로 연다.
+      this.offPresence = this.conn.onValue(P.presence(this.code), (map) => {
+        if (!this.connected || this.stopped || this.halted) return;
+        this.online = Object.fromEntries(Object.entries(map || {}).map(([uid, v]) => [uid, !!v && Object.keys(v).length > 0]));
+        this.pump();
+        this.onChange();
+      }, () => this.halt('denied'));
+      this.pump();
+    }
     this.onChange();
   }
 
@@ -398,6 +419,9 @@ export class HostEngine {
       if (now >= req.at + wait) this.checkRoster(req);
     } else if (this.connected && now >= this.resumeAt) {
       for (let guard = 0; guard < 100000; guard++) {
+        // 선수의 마지막 연결이 사라진 시각을 기존 순서 처리에 넣는다. 확정 전
+        // 들어온 수·그만하기·마감이 대상을 바꿀 수도 있어 매 단계 다시 본다.
+        try { this.checkConnections(now); } catch (err) { this.crash(err); }
         const timer = this.nextTimer();
         const first = this.firstPending();
         const pz = this.pendingPause();
@@ -440,9 +464,73 @@ export class HostEngine {
   applyPause(pz) {
     const s = this.s;
     s.pauseReq = null;
-    s.paused = { at: pz.at, ...(pz.by === 'grant' ? { by: 'grant' } : {}) };   // by: 'grant'는 허락이 끝나기 직전에 공용 화면이 스스로 멈춘 것
+    s.paused = pz.by === 'connection' ? pz : { at: pz.at, ...(pz.by === 'grant' ? { by: 'grant' } : {}) };
     this.note({ k: 'pause', now: pz.at });
     this.dirty = true;
+  }
+
+  holdForGrant(now) {
+    const s = this.s;
+    const w = s.paused;
+    s.game.waited = Math.min(this.cfg.connectionWaitMs, s.game.waited + Math.max(0, now - w.at));
+    s.paused = { at: w.at, by: 'grant' };
+    this.dirty = true;
+  }
+
+  checkConnections(now) {
+    const s = this.s;
+    if (!this.online || !s.rosterLock) return;
+    const limit = this.cfg.connectionWaitMs;
+    if (s.phase === 'rules') {
+      const r = s.rules;
+      const missing = s.setup.picked.filter((uid) => !this.online[uid]);
+      if (!r.wait && missing.length) {
+        r.wait = { at: now, until: now + limit, missing, goAt: null };
+        this.dirty = true;
+      }
+      // 공용 화면이 재연결되는 동안 읽기와 준비가 먼저 도착했을 수도 있다.
+      if (!r.wait) {
+        if (this.autoStart({ now })) { s.lastAt = now; this.dirty = true; }
+        return;
+      }
+      const state = updateWait(r.wait, missing, now);
+      if (state !== 'same') this.dirty = true;
+      if (state === 'end') {
+        delete r.wait;
+        if (missing.length) {
+          // 선수를 대신 정하거나 탈락시키지 않는다. 새 조합은 새 안내를 거친다.
+          s.phase = 'setup';
+          s.rules = null;
+          s.setup.picked = [];
+          this.notices.push('연결 대기가 끝났습니다. 이번 판 참가자를 다시 골라 주세요.');
+        } else if (this.autoStart({ now })) s.lastAt = now;
+      }
+      return;
+    }
+    const g = s.game;
+    if (s.phase !== 'play' || g?.inputNo == null || s.pauseReq) return;
+    if (s.paused && s.paused.by !== 'connection') return;
+    if (!s.paused && g.waited >= limit) return;
+    const missing = missingPlayers(g, this.online);
+    if (!s.paused) {
+      if (missing.length) {
+        const at = Math.max(now, s.lastAt);
+        s.pauseReq = { at, by: 'connection', until: at + limit - g.waited, missing, goAt: null };
+        this.dirty = true;
+      }
+      return;
+    }
+    const w = s.paused;
+    const state = updateWait(w, missing, now);
+    if (state !== 'same') this.dirty = true;
+    if (state !== 'end') return;
+    g.waited = Math.min(limit, g.waited + Math.max(0, now - w.at));
+    // 재개 시각을 한 번만 적용한다. 쌓인 입력은 원래 서버 시각과 입력 번호로 검사한다.
+    s.lastAt = Math.max(now, s.lastAt);
+    this.resumeGame(s.lastAt);
+    if (g.waited >= limit && this.logic().meta.away) {
+      for (const uid of missing) this.queueHostAction('game.away', { uid, on: true }, s.lastAt);
+    }
   }
 
   scheduleWake() {
@@ -450,6 +538,9 @@ export class HostEngine {
     const now = this.conn.serverNow();
     const wait = this.confirmWait(now);
     let at = Infinity;
+    const w = currentWait(this.s);
+    if (this.online && w) at = Math.min(w.until, w.goAt ?? Infinity);
+    if (this.online && this.resumeAt > now && ['play', 'rules'].includes(this.s.phase)) at = Math.min(at, this.resumeAt);
     const timer = this.nextTimer();
     if (timer) at = Math.min(at, timer.at + wait);
     const first = this.firstPending();
@@ -643,6 +734,9 @@ export class HostEngine {
     if (s.phase !== 'play' || !g) return fail('진행 중인 게임이 없습니다');
     if (!payload || payload.gid !== g.gid) return fail('지난 게임의 입력입니다');
     if (pausedAt(s, ctx.at)) return fail('일시정지 중입니다');
+    if (uid !== HOST && g.inputNo != null && payload.inputNo !== g.inputNo) {
+      return fail(payload.inputNo == null ? '새로고침한 뒤 다시 눌러 주세요' : '재개 전 입력입니다. 다시 눌러 주세요');
+    }
     if (uid !== HOST && !g.players.includes(uid)) return fail('이 게임의 참가자가 아닙니다');
     const draft = clone(g.st);
     const result = this.logic().applyAction(draft, uid, payload.a || {}, ctx);
@@ -733,6 +827,7 @@ export class HostEngine {
     const s = this.s;
     const now = Math.max(this.conn.serverNow(), s.lastAt);
     if (s.lockRequest) return fail('참가 명단을 확인하고 있습니다');
+    if (type === 'game.resume' && currentWait(s)) return fail('연결을 기다리고 있습니다');
     // 이미 진행 중인 구판 방(ver 1)의 명단을 현재 준비 표시로 추측하지 않는다.
     if (s.ver >= 2 && !s.rosterLock && (type === 'eve.start' || type === 'setup.rules')) {
       if (!this.connected) return fail('연결된 뒤 다시 눌러 주세요');
@@ -892,22 +987,16 @@ export class HostEngine {
         return this.startGame(ctx, p.config);
       }
       case 'game.pause':                                  // 바로 멈추지 않고 누른 시각을 적어 둔다. pump가 그보다 이른 입력·마감을 먼저 처리한 뒤 멈춘다(R1)
+        if (s.phase === 'play' && p.by === 'grant') {
+          if (s.paused?.by === 'connection') { this.holdForGrant(ctx.now); return ok(); }
+          if (s.pauseReq?.by === 'connection') { s.pauseReq = { at: s.pauseReq.at, by: 'grant' }; return ok(); }
+        }
         if (s.phase !== 'play' || s.paused || this.pendingPause()) return fail('진행 중일 때만 멈출 수 있습니다');
         s.pauseReq = { at: ctx.now, by: p.by === 'grant' ? 'grant' : null };
         return ok();
       case 'game.resume': {
         if (s.phase !== 'play' || !s.paused) return fail(this.pendingPause() ? '아직 멈추는 중입니다' : '멈춰 있지 않습니다');
-        const gap = Math.max(0, ctx.now - s.paused.at);
-        const draft = clone(s.game.st);
-        this.logic().shiftTime(draft, gap);
-        this.note({ k: 'shift', ms: gap, now: ctx.now });
-        // 멈춰 있던 구간을 게임에 남긴다(기록에 저장됨). 그 구간에 서버에 들어온 입력은 재개 뒤에 늦게 도착해도 거절한다(재검수 3차 ②).
-        const spans = [...(s.game.pauses || []), { a: s.paused.at, b: ctx.now }];
-        // 오래된 구간은 버리되, 버린 구간 가운데 마지막 재개 시각(pauseFloor)보다 이른 입력은 받지 않는다. 버린 구간 안에 들어온
-        // 입력이 아주 늦게 도착해도 정답이 되지 않게(ChatGPT 4차 ②a: 9번째 재개 뒤에 첫 일시정지 중의 정답이 도착한 경우)
-        if (spans.length > PAUSE_KEEP) s.game.pauseFloor = spans[spans.length - PAUSE_KEEP - 1].b;
-        s.game.pauses = spans.slice(-PAUSE_KEEP);
-        s.game.st = draft; s.paused = null;
+        this.resumeGame(ctx.now);
         return ok();
       }
       case 'game.force':                                           // 공용 화면의 "대신 진행"
@@ -921,9 +1010,26 @@ export class HostEngine {
     }
   }
 
+  resumeGame(now) {
+    const s = this.s;
+    const gap = Math.max(0, now - s.paused.at);
+    const draft = clone(s.game.st);
+    this.logic().shiftTime(draft, gap);
+    this.note({ k: 'shift', ms: gap, now });
+    // 멈춰 있던 구간을 게임에 남긴다(기록에 저장됨). 그 구간에 서버에 들어온 입력은 재개 뒤에 늦게 도착해도 거절한다(재검수 3차 ②).
+    const spans = [...(s.game.pauses || []), { a: s.paused.at, b: now }];
+    // 오래된 구간은 버리되, 버린 구간 가운데 마지막 재개 시각(pauseFloor)보다 이른 입력은 받지 않는다. 버린 구간 안에 들어온
+    // 입력이 아주 늦게 도착해도 정답이 되지 않게(ChatGPT 4차 ②a: 9번째 재개 뒤에 첫 일시정지 중의 정답이 도착한 경우)
+    if (spans.length > PAUSE_KEEP) s.game.pauseFloor = spans[spans.length - PAUSE_KEEP - 1].b;
+    s.game.pauses = spans.slice(-PAUSE_KEEP);
+    s.game.st = draft; s.paused = null;
+    if (s.game.inputNo != null) s.game.inputNo++;
+  }
+
   /** 고른 게임을 시작한다(규칙 안내의 "지금 시작"이나 자동 시작). */
   startGame(ctx, extra) {
     const s = this.s;
+    if (s.rosterLock && (!this.online || s.rules.wait || s.setup.picked.some((uid) => !this.online[uid]))) return fail('참가자의 연결을 기다리고 있습니다');
     const rng = rngOf(s, 'rng');
     const logic = this.games.get(s.setup.gameId);
     const eligible = this.eligibleIds(logic.meta);
@@ -938,6 +1044,8 @@ export class HostEngine {
     const st = logic.createState({ players, config, seed, now: ctx.now });
     this.note({ k: 'start', id: logic.meta.id, players: clone(players), config: clone(config), seed, now: ctx.now });
     s.game = { id: logic.meta.id, gid, players: players.map((x) => x.id), st };
+    // 이미 진행 중이던 구판 경기에는 새 입력 형식을 소급하지 않는다.
+    if (s.rosterLock) Object.assign(s.game, { inputNo: 0, waited: 0 });
     s.result = null; s.paused = null; s.lastError = null; s.rules = null;
     s.phase = 'play';
     this.afterStep(ctx.now);
@@ -975,7 +1083,9 @@ export class HostEngine {
       },
       setup: s.setup,
       rules: s.phase === 'rules' && s.rules ? { n: s.rules.n, ...(s.rules.g != null ? { g: s.rules.g } : {}), read: s.rules.read, ok: s.setup.picked.filter((id) => s.rules.ok[id]) } : null,
-      game: g && { id: g.id, gid: g.gid, players: g.players, view: logic.publicView(g.st) },
+      wait: waitView(s),
+      game: g && { id: g.id, gid: g.gid, players: g.players, view: logic.publicView(g.st),
+        ...(g.inputNo != null ? { inputNo: g.inputNo, waitUsed: g.waited >= this.cfg.connectionWaitMs } : {}) },
       result: s.result,
       err: s.lastError || null,
     };
