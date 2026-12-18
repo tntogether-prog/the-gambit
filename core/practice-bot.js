@@ -284,7 +284,7 @@ export class PracticeBot {
       if (r.ok.includes(s.uid)) { this.key = null; this.say('규칙 안내 · 준비 완료'); return false; }
       if (!this.due(`rules${r.n}`, now, { range: sec(3, 12) })) { this.say('규칙 안내 · 설명 읽는 중'); return false; }
       this.key = null;
-      s.send('rulesOk', { on: true });
+      s.send('rulesOk', { on: true, g: r.g });                       // g: 이 설명의 번호(엔진이 다른 설명의 늦은 준비를 거절함)
       return this.acted('설명 확인, 준비 표시');
     }
     if (pub.phase !== 'play' || !pub.game) { this.key = null; this.say(pub.phase === 'result' ? '결과 화면' : '게임 고르는 중'); return false; }
