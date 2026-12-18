@@ -91,7 +91,7 @@ try {
   await b.reload();
   await balance(b, 2);
   assert.ok(await b.evaluate(() => !window.__session.pub.gb && !Object.keys(window.__session.priv.gb.incoming).length));
-  console.log('지갑에서 회수, 재발송, 수령, 새로고침 후 잔액 유지 확인');
+  console.log('내 정보에서 거두기, 다시 보내기, 받기, 새로고침 후 잔액 유지 확인');
   await click('지금 시작');
   await phase('declare');
   const caller = await actor('caller');
@@ -186,7 +186,7 @@ try {
   await check(host, 'semifinal');
   await abort();
   assert.deepEqual(await host.evaluate(() => window.__engine.s.gb.bal), book);
-  console.log('탈락전 후 수동 정산과 공용 발표, 준결승 칩 전환 및 중단 복원 확인');
+  console.log('탈락전 후 "갬빗 변동 발표" 한 번으로 지급과 발표, 준결승 칩 전환 및 중단 복원 확인');
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();
