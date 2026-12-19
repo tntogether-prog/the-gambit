@@ -53,6 +53,9 @@ function mount(root, r, controls) {
   const picture = get('.lesson-picture'), track = get('.lesson-track'), clip = get('.lesson-clip');
   clip.querySelectorAll('.demo-nav,.demo-progress').forEach(node => node.remove());
   root.dataset.game = id;
+  const figure = clip.querySelector('.demo');
+  // 상의 중에는 이미 공개된 규칙만 다시 보여 준다. 협력과 배신은 점수표가 마지막 장면이다.
+  const card = details.querySelector('.rules-card'), rules = card.querySelector('.rule-list');
   const pages = [...clip.querySelectorAll('.demo-scene')];
   const captions = pages.map(page => {
     const caption = page.querySelector('.demo-cap');
@@ -60,7 +63,7 @@ function mount(root, r, controls) {
     caption.remove();
     if (id === 'time-auction') page.insertAdjacentHTML('afterbegin', '<small class="clock-caution">실제로는 시계 없음</small>');
     // 이 표시는 설명 그림에만 붙고 실제 게임의 공개 정보에는 닿지 않는다.
-    page.querySelectorAll('.hid,.bw-tile.big,.gr-mine .gr-cup,.rr-card,.pb-demo-in,.db-hidden,.ip-card.back,.cj-hand').forEach(el => {
+    page.querySelectorAll('.hid,.bw-tile.big,.gr-mine .gr-cup,.rr-card,.pb-demo-in,.db-hidden,.ip-card.back,.cj-hand,.bfr-scene > .demo-pulse .bfr-mark').forEach(el => {
       el.classList.add('lesson-secret');
       el.setAttribute('title', '예시에서만 표시 · 실전에서는 가려져요');
     });
@@ -69,13 +72,16 @@ function mount(root, r, controls) {
   const frames = guideFrames(meta, n, cfg, captions, r?.talkMs, sequence === null);
   // 장면마다 크기가 다르다. 가로·세로 중 먼저 닿는 쪽까지만 확대한다.
   function fit() {
-    if (clip.hidden || !picture.clientWidth || !clip.scrollHeight) return;
-    const scale = Math.min((picture.clientWidth - 12) / clip.scrollWidth, (picture.clientHeight - 12) / clip.scrollHeight, 1.3);
-    clip.style.transform = 'scale(' + Math.max(.1, scale) + ')';
+    // clip은 그림 칸 전체 폭이다. 숨긴 장면은 배치에서 빠지므로 figure에는 제목과 현재 장면만 남는다.
+    if (clip.hidden || !picture.clientWidth || !figure?.offsetHeight) return;
+    const width = Math.max(figure.offsetWidth, figure.scrollWidth);
+    const height = Math.max(figure.offsetHeight, figure.scrollHeight);
+    const scale = Math.min((picture.clientWidth - 12) / width, (picture.clientHeight - 12) / height, 1.3);
+    figure.style.transform = 'scale(' + Math.max(.1, scale) + ')';
   }
   const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null;
   resize?.observe(picture);
-  resize?.observe(clip);
+  if (figure) resize?.observe(figure);
   const button = key => get('[data-guide="' + key + '"]');
   const bar = get('.lesson-progress');
   let released = !!r?.read;
@@ -110,7 +116,14 @@ function mount(root, r, controls) {
           }
           page.classList.toggle('is-current', !page.hidden);
         });
-        track.hidden = !step.graphic;
+        const review = host && !!r?.talkMs && ended && clip.hidden;
+        if (review !== details.hidden) {
+          details.hidden = review;
+          details.open = false;
+          rules.classList.toggle('lesson-recap', review);
+          (review ? picture : card).append(rules);
+        }
+        track.hidden = review || !step.graphic;
         track.innerHTML = step.graphic ? step.graphic.split('|').map((s, k) =>
           '<b style="--part:' + k + '">' + esc(s) + '</b>').join('') : '';
         fit();

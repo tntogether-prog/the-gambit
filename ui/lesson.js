@@ -79,7 +79,7 @@ export function guideFrames(meta, n, cfg, captions, talkMs, inGame = false) {
   const frames = [{ ...slide('게임 목표', meta.name, goal), line: meta.name + '. ' + goal }];
   if (id === 'heavy13') frames.push(slide('내기', '0 ~ 6|색 칩 하나|7라운드 뒤 보충', '숫자 한 장과 색 칩 하나를 몰래 내요. 일곱 라운드 뒤 다시 받아요.'));
   captions.forEach(([text, sec], demo) => {
-    frames.push({ title: '플레이 예시 ' + (demo + 1) + ' / ' + captions.length, demo, sec, text, line: text });
+    frames.push({ title: '플레이 예시', demo, sec, text, line: text });
     if (!demo && ['twelve-janggi', 'monorail', 'nine-mens-morris', 'laser-janggi'].includes(id)) {
       const time = id === 'laser-janggi' ? '60초' : '90초';
       frames.push(slide('한 차례', time + ' 초과|패배', '한 차례에 ' + time + '를 넘기면 그 판을 져요.'));
@@ -111,7 +111,8 @@ export function guideFrames(meta, n, cfg, captions, talkMs, inGame = false) {
 const order = ['첫', '두', '세', '네', '다섯'];
 export function voiceLines({ line }) {
   // 한 장면마다 음성 한 건. 점수는 한국어로 읽고 소수점과 참가자 번호를 구분한다.
-  return [line.replace(/(?<![\d.])(\d{1,3})점(?!\d)/g, (_, num) => {
+  const signed = line.replace(/([+−-])\s*(?=\d{1,3}점(?!\d))/g, (_, sign) => sign === '+' ? '플러스 ' : '마이너스 ');
+  return [signed.replace(/(?<![\d.])(\d{1,3})점(?!\d)/g, (_, num) => {
     const v = Number(num), k = '영일이삼사오육칠팔구';
     const unit = (a, suffix) => a ? (a === 1 ? '' : k[a]) + suffix : '';
     return (unit(Math.floor(v / 100), '백') + unit(Math.floor(v / 10) % 10, '십') + (v % 10 || !v ? k[v % 10] : '')) + ' 점';

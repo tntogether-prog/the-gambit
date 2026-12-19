@@ -1792,6 +1792,9 @@ body.phone .rule-story { margin: .7em 0; }
 .lesson-clip .demo-scene > small { display: block; font-weight: 650; }
 .lesson-clip .demo-scene .lesson-secret { outline: 2px dashed var(--amber); outline-offset: -2px; }
 .lesson-secret::before { content: "🔒"; font-size: .6rem; line-height: 1; vertical-align: top; }
+.lesson-clip .bfr-scene .demo-pulse:has(.lesson-secret)::after {
+  display: block; content: "예시에서만 보임"; color: var(--amber); font-size: max(.62em, 14px); white-space: nowrap;
+}
 .lesson-clip .clock-caution { font-size: .95em; color: var(--amber); }
 .lesson-clip .sh-hole:has(small) { border: 2px dashed var(--mint); padding: .15em; border-radius: .35em; }
 .lesson-clip .sh-hole small { display: inline-block; white-space: nowrap; font-size: .72em; color: var(--mint); }
@@ -1846,7 +1849,9 @@ body.host .showcase { padding: 0; gap: 0; }
 body.host .lesson-picture { min-height: 0; height: 55dvh; font-size: clamp(15px, 3.2dvh, 47px); }
 body.host .discussing .lesson-picture { height: 39dvh; }
 body.host .lesson-track { font-size: 1.6em; }
-body.host .rules .lesson-clip .demo { --demo-w: 16em; width: min(100%, 24em); }
+body.host .rules .lesson-clip .demo { --demo-w: 16em; width: min(100%, 30em); }
+body.host .rules .lesson-recap { position: absolute; inset: .6em 5%; overflow: auto; font-size: .86em;
+  justify-content: safe center; word-break: keep-all; }
 body.host .rules .lesson[data-game="lone-number"] .demo, body.host .rules .lesson[data-game="two-thirds"] .demo { width: min(100%, 37em); }
 body.host .lesson-script { display: grid; grid-template-columns: 8em minmax(0,1fr) 17em; gap: .22em .85em; align-items: center;
   grid-template-areas: "progress progress progress" "index caption controls" "index caption links";
@@ -1863,6 +1868,9 @@ body:not(.host) .lesson .showcase { padding: .36em; gap: .32em; }
 body:not(.host) .lesson-picture { height: clamp(146px, 32dvh, 270px); min-height: 0; font-size: 14px; }
 body:not(.host) .lesson-clip { width: max(340px, 100%); }
 body:not(.host) .lesson-clip .demo { width: 100%; }
+body:not(.host) .lesson[data-game="trust-pairs"] .lesson-clip { width: 100%; }
+body:not(.host) .lesson-clip .story-table { font-size: 14px; border-spacing: .16em; }
+body:not(.host) .story-table :is(td, th) { padding: .32em .1em; }
 body:not(.host) .lesson-script { gap: .2em; font-size: .9em; }
 body:not(.host) .lesson-caption { min-height: 0; line-height: 1.4; }
 body:not(.host) .lesson-links button { min-height: 34px; }
