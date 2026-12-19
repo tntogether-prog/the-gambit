@@ -18,7 +18,7 @@ try {
       const { GAME_LIST } = await import('/core/registry.js');
       const { guideView, presenter } = await import('/ui/presenter.js');
       const app = document.querySelector('#app'), failures = [];
-      document.body.className = host ? 'host' : 'play';
+      document.body.className = host ? 'host' : 'phone';
       const sync = presenter(host ? { done() {} } : null);
       const get = s => app.querySelector(s);
       const next = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -30,7 +30,7 @@ try {
           const bar = '<header class="topbar"><b>방 1234</b><span>연결됨</span></header>';
           app.innerHTML = bar + (host ?
             `<main class="stage phase-rules"><section class="rules teaching"><div class="rules-top"><div class="rules-title"><div class="g-head"><h2>${meta.name}</h2><span class="pill hot">설명 시간</span></div></div><div class="ready-box">준비 0 / ${count}명</div></div>${guide.html}</section><footer class="controls"><button class="btn">지금 시작</button></footer></main>` :
-            `<main class="phone"><div class="panel phone-lesson"><p class="big">${meta.name} <small>참가</small></p>${guide.html}</div><div class="ready-bar"><button class="btn">설명 확인, 준비됐어요</button><p class="hint">준비 0 / ${count}명 · 설명 뒤 자유 상의</p></div></main>`);
+            `<main class="phone phase-rules"><div class="panel phone-lesson"><p class="big">${meta.name} <small>참가</small></p>${guide.html}</div><div class="ready-bar"><button class="btn">설명 확인, 준비됐어요</button><p class="hint">준비 0 / ${count}명 · 설명 뒤 자유 상의</p></div></main>`);
           sync(app, r);
           const size = Number(get('.lesson-index span').textContent.split('/')[1]);
           for (let scene = 0; scene < size; scene++) {
@@ -47,7 +47,29 @@ try {
             if (host && get('.lesson-picture').offsetHeight < Math.floor(innerHeight * .55)) why.push('그림 높이');
             if (host && sub.clientHeight > parseFloat(getComputedStyle(sub).lineHeight) * 2 + 1) why.push('자막 세 줄');
             if ((host ? get('.showcase') : sub).getBoundingClientRect().bottom > Math.min(innerHeight, bottom) + 1) why.push('아래 가림');
+            if (/\d/.test(get('.lesson-index strong').textContent)) why.push('중복 번호');
+            const active = get('.demo-scene.is-current');
+            if (active) {
+              const box = get('.lesson-picture').getBoundingClientRect();
+              const fig = get('.lesson-clip .demo').getBoundingClientRect();
+              const sceneBox = active.getBoundingClientRect();
+              if (host && Math.max(sceneBox.width / box.width, sceneBox.height / box.height) < .7) why.push('그림 70% 미만');
+              if (fig.left < box.left || fig.right > box.right || fig.top < box.top || fig.bottom > box.bottom) why.push('그림 잘림');
+              const cell = active.querySelector('.story-table td');
+              if (!host && cell && parseFloat(getComputedStyle(cell).fontSize) * fig.width / get('.lesson-clip .demo').offsetWidth < 12) why.push('점수표 12px 미만');
+              const mark = active.querySelector('.bfr-scene > .demo-pulse .bfr-mark');
+              if (mark && !mark.classList.contains('lesson-secret')) why.push('예시 표식 잠금 누락');
+            }
             if (why.length) failures.push([meta.name, count, scene, why]);
+          }
+          if (host) {
+            get('.rules').className = 'rules discussing';
+            get('[data-guide="finish"]').click();
+            await next();
+            const summary = get(meta.id === 'trust-pairs' ? '.is-current .story-table' : '.lesson-recap');
+            if (!summary?.offsetHeight || summary.scrollHeight > summary.clientHeight + 1) failures.push([meta.id, count, '상의 요약']);
+            get('[data-guide="prev"]').click();
+            if (get('.lesson-recap') || !get('.lesson-rules .rule-list') || get('.lesson-rules').hidden) failures.push([meta.id, count, '다시 보기']);
           }
           sync(null, null);
         }

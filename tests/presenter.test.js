@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { CONFIG } from '../config.js';
 import { GAME_LIST, GAMES } from '../core/registry.js';
 import { lesson, guideFrames, playGuide, voiceLines, dwell } from '../ui/lesson.js';
+import { spoken } from '../ui/speech.js';
 import { VIEWS } from '../ui/views.js';
 import { World } from './helpers/world.js';
 
@@ -61,6 +62,17 @@ test('평균의 양쪽 거리·누적, 혼자 숫자 8~20명, 협력과 배신 �
   assert.deepEqual(voiceLines({ line: '1번 시장 1점, 3점, 0점, 101점.' }), ['첫 번째 시장 일 점, 삼 점, 영 점, 백일 점.']);
   assert.match(script('doubt-bet', 8).frames.map(s => s.text).join(' '), /다섯 명.*6개.*2점권.*확정하지 않으면 2점.*전체 개수/);
   assert.match(script('split-steal', 3).frames[2].line, /확정하지 않으면 나눠 갖기/);
+});
+
+test('진행자 음성은 숫자를 한글로 읽을 때도 가점과 벌점을 구분한다', () => {
+  const say = line => spoken(voiceLines({ line })[0]);
+  assert.equal(say('성공 +1점, 실패 −1점이에요.'), '성공 플러스 일 점, 실패 마이너스 일 점이에요.');
+  assert.equal(say('− 2점, -1점, 1.5점'), '마이너스 이 점, 마이너스 일 점, 1.5점');
+  for (const id of ['gyeol-hap', 'hexagon', 'formula-tower']) {
+    const scores = script(id, 2).frames.filter(f => /−[12]점/.test(f.line));
+    assert.ok(scores.length, id);
+    for (const f of scores) assert.match(say(f.line), /마이너스 [일이] 점/);
+  }
 });
 
 function setup(opts = {}) {
