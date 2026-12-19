@@ -15,6 +15,7 @@ try {
     await page.setViewportSize({ width, height });
     await page.goto(`http://127.0.0.1:${relay.port}/measure.html`);
     const { failures, total } = await page.evaluate(async host => {
+      const { CONFIG } = await import('/config.js');
       const { GAME_LIST } = await import('/core/registry.js');
       const { guideView, presenter } = await import('/ui/presenter.js');
       const app = document.querySelector('#app'), failures = [];
@@ -25,7 +26,8 @@ try {
       let total = 0;
       for (const { meta } of GAME_LIST) {
         for (const count of new Set([Math.max(meta.minPlayers, Math.min(8, meta.maxPlayers)), meta.maxPlayers])) {
-          const r = { n: total + 1, scene: 0, held: true, read: false, talkMs: 120000 };
+          const talkMs = meta.kind === 'main' ? CONFIG.games[meta.id]?.talkMs : undefined;
+          const r = { n: total + 1, scene: 0, held: true, read: false, talkMs };
           const guide = guideView(meta, count, { role: meta.kind, gbEnabled: true }, r);
           const bar = '<header class="topbar"><b>방 1234</b><span>연결됨</span></header>';
           app.innerHTML = bar + (host ?
@@ -65,11 +67,43 @@ try {
           if (host) {
             get('.rules').className = 'rules discussing';
             get('[data-guide="finish"]').click();
-            await next();
-            const summary = get(meta.id === 'trust-pairs' ? '.is-current .story-table' : '.lesson-recap');
-            if (!summary?.offsetHeight || summary.scrollHeight > summary.clientHeight + 1) failures.push([meta.id, count, '상의 요약']);
-            get('[data-guide="prev"]').click();
-            if (get('.lesson-recap') || !get('.lesson-rules .rule-list') || get('.lesson-rules').hidden) failures.push([meta.id, count, '다시 보기']);
+          }
+          if (talkMs) {
+            const talking = { n: r.n, read: true, talkUntil: Date.now() + talkMs };
+            const check = async label => {
+              await next();
+              if (get('.lesson-index strong').textContent !== '자유 상의' || !get('.lesson-caption').textContent.includes('남은 시간')) {
+                failures.push([meta.id, count, label, '남은 상의 안내']);
+              }
+              if (!host) return;
+              const box = get('.lesson-picture').getBoundingClientRect();
+              const summary = get(meta.id === 'trust-pairs' ? '.is-current .story-table' : '.lesson-recap');
+              const rect = summary?.getBoundingClientRect();
+              if (!rect?.height || rect.top < box.top || rect.bottom > box.bottom || rect.left < box.left ||
+                  rect.right > box.right || summary.scrollHeight > summary.clientHeight + 1) {
+                failures.push([meta.id, count, label, '상의 요약 가림']);
+              }
+            };
+            sync(app, talking);
+            await check('상의 시작');
+            if (host) {
+              get('[data-guide="prev"]').click();
+              if (get('.lesson-recap') || !get('.lesson-rules .rule-list') || get('.lesson-rules').hidden) failures.push([meta.id, count, '다시 보기']);
+            }
+            // 공용 화면과 폰 모두 처음부터 마감만 받은 상태로 다시 연다.
+            sync(null, null);
+            get('.lesson').outerHTML = guideView(meta, count, { role: meta.kind, gbEnabled: true }, talking).html;
+            sync(app, talking);
+            await check('재접속');
+            if (host && get('.lesson-recap')) {
+              get('.lesson-recap').style.fontSize = '1.6em';
+              await check('큰 글꼴');
+              get('.lesson-recap').style.removeProperty('font-size');
+            }
+            sync(app, { n: r.n, read: true });
+            if (get('.lesson-recap') || get('.lesson-index strong').textContent !== '시작 준비') failures.push([meta.id, count, '상의 종료']);
+          } else if (get('.lesson-recap') || get('.lesson-index strong').textContent !== '시작 준비') {
+            failures.push([meta.id, count, '상의 없는 게임']);
           }
           sync(null, null);
         }
