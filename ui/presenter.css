@@ -1,0 +1,58 @@
+/* 힛스테이 움직이는 예시 */
+.demo .hs-nums { margin: 0; gap: .4em; } .demo .hs-nums > div { flex-direction: row; justify-content: center; align-items: baseline; gap: .4em; padding: .1em .4em; } .demo .hs-nums b, body.host .rules .demo .hs-nums b { font-size: 1.4em; line-height: 1.1; }
+.hs-demo-row { display: grid; grid-template-columns: 1.3em minmax(0, 1fr) auto; align-items: center; gap: .5em; padding: .12em .5em; background: var(--panel2); border: 2px solid transparent; border-radius: .5em; }
+.hs-demo-row .hs-cards { grid-area: auto; flex-wrap: nowrap; } .demo .hs-card, body.host .rules .demo .hs-card { font-size: 1.05em; } .hs-demo-tag { font-weight: 700; white-space: nowrap; } .hs-demo-tag.bad { color: var(--red); }
+.hs-demo-fold .hs-cards { opacity: .45; }
+.hs-demo-row.demo-win { position: relative; } .hs-demo-row.demo-win::before { content: ''; position: absolute; inset: -2px; border: 2px solid var(--mint); border-radius: .5em; animation: var(--demo-after) var(--demo-cycle) linear var(--demo-delay) infinite; }
+.hs-demo-line { text-align: center; margin: 0; } .hs-demo-line.strong { font-weight: 700; color: var(--amber); }
+/* 저격 홀덤 움직이는 예시 */
+.demo .sh-demo-table { gap: 1em; padding: 0; } .demo .sh-board, body.host .rules .demo .sh-board { font-size: 1.8em; } .demo .sh-pot { min-width: 0; } .demo .sh-pot > b, body.host .rules .demo .sh-pot > b { font-size: 1.6em; }
+.demo .sh-card.hid { border-style: dashed; border-color: #b0791a; background: #fff3d6; }
+.sh-demo-row { display: grid; grid-template-columns: 1.3em auto minmax(0, 1fr); align-items: center; gap: .5em; padding: .12em .5em; background: var(--panel2); border: 2px solid transparent; border-radius: .5em; }
+.demo .sh-demo-row .sh-hole, body.host .rules .demo .sh-demo-row .sh-hole { font-size: 1.05em; min-height: 0; }
+.sh-demo-tag { font-weight: 700; text-align: right; white-space: nowrap; } .sh-demo-tag.bad { color: var(--red); } .sh-demo-tag.ok { color: var(--mint); } .sh-demo-top .sh-demo-tag { color: var(--amber); }
+.sh-demo-row.demo-win { position: relative; } .sh-demo-row.demo-win::before { content: ''; position: absolute; inset: -2px; border: 2px solid var(--mint); border-radius: .5em; animation: var(--demo-after) var(--demo-cycle) linear var(--demo-delay) infinite; }
+.sh-demo-line { text-align: center; margin: 0; } .sh-demo-line.strong { font-weight: 700; color: var(--amber); }
+.sh-demo-shots { display: flex; flex-direction: column; gap: .3em; } .sh-demo-shots li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 .5em; padding: .25em .6em; background: var(--panel2); border: 1px solid transparent; border-radius: .5em; } .sh-demo-shots li > span { white-space: nowrap; } .sh-demo-shots li em { margin-left: auto; font-style: normal; font-size: .86em; color: var(--dim); white-space: nowrap; } .sh-demo-shots li.sh-demo-hit { border-color: var(--red); } .sh-demo-shots li.sh-demo-hit em { color: var(--red); font-weight: 700; font-size: 1em; }
+.sh-demo-chips { display: flex; flex-direction: column; gap: .35em; }
+/* 양면포커 움직이는 예시 */
+.dp-demo-pot { text-align: center; margin: 0; } .dp-demo-pot b { font-size: 1.5em; color: var(--amber); font-variant-numeric: tabular-nums; }
+.dp-demo-row { display: grid; grid-template-columns: 1.6em auto minmax(0, 1fr); align-items: center; gap: .6em; padding: .2em .5em; background: var(--panel2); border: 2px solid transparent; border-radius: .5em; }
+.dp-demo-row > b { display: flex; flex-direction: column; align-items: center; line-height: 1.1; } .dp-demo-row > b small { font-size: .7em; color: var(--amber); }
+.demo .dp-card, body.host .rules .demo .dp-card { font-size: 1.15em; border-width: 2px; }
+.demo .dp-card.hid { border-style: dashed; border-color: #b0791a; background: #fff3d6; }
+.dp-demo-tag { font-weight: 700; text-align: right; white-space: nowrap; } .dp-demo-tag.bad { color: var(--red); }
+.dp-demo-row.demo-win { position: relative; } .dp-demo-row.demo-win::before { content: ''; position: absolute; inset: -2px; border: 2px solid var(--mint); border-radius: .5em; animation: var(--demo-after) var(--demo-cycle) linear var(--demo-delay) infinite; }
+.dp-demo-line { text-align: center; margin: 0; } .dp-demo-line.strong { font-weight: 700; color: var(--amber); }
+/* 포인트 오목 움직이는 예시: 판의 일부만 */
+.po-mini .po-board { aspect-ratio: 8 / 5; } .po-mini .po-pts { grid-template-columns: repeat(8, minmax(0, 1fr)); grid-template-rows: repeat(5, minmax(0, 1fr)); } .po-mini .po-rows { grid-template-rows: repeat(5, 1fr); } .po-mini .po-cols { grid-template-columns: repeat(8, 1fr); }
+.demo .po-mini { width: min(100%, 17em); } body.host .rules .demo .po-mini { width: calc(var(--demo-w) * .92); }
+.po-p.six .po-s { outline: .1em dashed var(--red); outline-offset: .06em; }
+.demo .po-demo-tbl { font-size: .95em; }
+.po-demo-line { text-align: center; margin: 0; } .po-demo-line.bad { color: var(--red); } .po-demo-line.strong { font-weight: 700; color: var(--amber); }
+/* 카드 장기 움직이는 예시: 판 위를 미끄러지는 말 */
+.demo .cj-wrap, body.phone .demo .cj-wrap { width: min(100%, 12em); } body.host .rules .demo .cj-wrap { width: calc(var(--demo-w) * .5 + 1.1em); }
+.demo .cj-board { position: relative; }
+.cj-fly { position: absolute; width: 20%; height: calc(100% / 6); display: grid; place-items: center; transform: translate(-50%, -50%); z-index: 1; }
+.cj-demo-x { position: absolute; font-size: 1.4em; color: var(--red); font-weight: 900; line-height: 1; }
+.cj-demo-cards { display: flex; justify-content: center; gap: .6em; } .cj-demo-who { display: inline-flex; align-items: center; gap: .3em; padding: .1em .3em; border: 2px solid transparent; border-radius: .5em; font-weight: 700; } .cj-demo-who.on { border-color: var(--amber); }
+.demo .cj-demo-who .cj-card { flex-direction: row; min-width: 0; padding: .1em .35em; gap: .3em; } .demo .cj-demo-who .cj-cs { width: 1.6em; } .demo .cj-demo-who .cj-card.none { min-height: 0; }
+.cj-demo-order { display: flex; flex-wrap: wrap; align-items: center; gap: .15em .25em; margin: 0; } .cj-demo-order .cj-chip { margin: 0; text-decoration: none; color: var(--ink); }
+.cj-demo-line { text-align: center; margin: 0; } .cj-demo-line.bad { color: var(--red); } .cj-demo-line.strong { font-weight: 700; color: var(--amber); }
+/* 컬러 링크 움직이는 예시: 길을 한 칸씩 그려 나간다 */
+.demo .cl-wrap { width: min(100%, 14em); } body.host .rules .demo .cl-wrap { width: calc(var(--demo-w) * .72 + 1.1em); }
+.cl-demo.draw .cl-paths g > polyline:first-child { stroke-dasharray: 1; animation: cl-draw-4 var(--demo-cycle) linear var(--demo-delay) infinite; }
+.cl-demo.draw .cl-paths circle, .cl-demo.draw .cl-pair, .cl-demo.draw .cl-paths polyline.x { animation: var(--demo-after) var(--demo-cycle) linear var(--demo-delay) infinite; }
+.cl-demo-line { text-align: center; margin: 0; } .cl-demo-line.bad { color: var(--red); font-weight: 700; } .cl-demo-line.strong { font-weight: 700; color: var(--amber); }
+/* 네모 세기 움직이는 예시 */
+.demo .sq-target { justify-content: center; font-size: 1.05em; margin: 0; } .demo .sq-target b { font-size: 1.5em; }
+.demo .sq-demo-grid { width: 9em; margin: 0 auto; } .demo .sq-demo-grid .sq-c { font-size: 1.3em; }
+.sq-demo-minis { gap: 1.4em; } .sq-demo-minis .sq-minigrid { grid-template-columns: repeat(var(--cols), 2.6em); gap: .2em; } .sq-demo-minis .sq-c { font-size: 1.2em; }
+.sq-demo-minis figcaption { font-size: .9em; text-align: center; line-height: 1.35; } .sq-mini.ok figcaption b { color: var(--mint); } .sq-mini.bad figcaption b { color: var(--red); } .sq-mini.bad .sq-c.on { border-color: var(--red); background: color-mix(in srgb, var(--red) 28%, var(--panel2)); }
+.sq-demo-count { text-align: center; margin: 0; } .sq-demo-count b { font-size: 1.4em; color: var(--amber); } .sq-demo-count .demo-swap > span { display: inline-block; }
+.sq-demo-line { text-align: center; margin: 0; } .sq-demo-line.big { font-size: 1.4em; } .sq-demo-line.big b { color: var(--amber); font-size: 1.3em; }
+/* 수식의 탑 움직이는 예시 */
+.demo .ft-towers { --area: 7.5em; gap: .3em; margin: 0; } body.host .rules .demo .ft-towers { --area: 8em; max-width: none; width: 100%; } .demo .ft-tower { padding: .2em .3em .15em; }
+.ft-demo-vals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .3em; text-align: center; font-weight: 800; } .ft-demo-vals .none { color: var(--dim); font-weight: 400; font-size: .85em; } .ft-demo-vals .hit { color: var(--mint); }
+.ft-demo-line { text-align: center; margin: 0; } .ft-demo-line b { color: var(--amber); } .ft-demo-line.strong { font-weight: 700; color: var(--amber); }
+.demo .ft-demo-goal { margin: 0; } .demo .ft-demo-goal .ft-goal { font-size: 1.3em; } .ft-demo-scores li { background: var(--panel2); } .ft-demo-scores .demo-swap > span { display: inline-block; }

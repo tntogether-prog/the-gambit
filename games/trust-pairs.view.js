@@ -6,7 +6,7 @@
 // 근거: docs/ai/gpt/G-1213-204442-협력-배신-지시서.md 3절(화면과 안내).
 
 import { esc, attr, timer, countdown, urgent, pagedDemoHtml } from '../ui/dom.js';
-import { createState, applyAction, PAY, duration } from './trust-pairs.logic.js';
+import { createState, applyAction, PAY, duration, pace } from './trust-pairs.logic.js';
 
 /** 짝 번호마다 붙는 기호(최대 10짝 = 20명). 색은 CSS의 .tp-s1 ~ .tp-s10. */
 export const SYMS = ['★', '●', '▲', '◆', '♥', '♣', '♠', '■', '✚', '☾'];
@@ -219,20 +219,24 @@ function demoPair(a, b) {
   return [st.hist[0].pts[i], st.hist[0].pts[j]];
 }
 
-export function rulesHtml() {
-  const cc = demoPair('C', 'C'), dc = demoPair('D', 'C'), dd = demoPair('D', 'D'), cm = demoPair('C', null);
-  if (cc.join() !== '3,3' || dc.join() !== '5,0' || dd.join() !== '1,1' || cm.join() !== '2,0') throw new Error('협력과 배신 예시: 점수가 어긋남');
-  const two = (l, r, pl, pr, cls = '') => `<div class="tp-demo-pair ${cls}"><span class="tp-demo-card">${l}</span><span class="tp-demo-card">${r}</span></div><p class="tp-demo-pts demo-after"><b>+${pl}</b><b>+${pr}</b></p>`;
-  const card = (c) => (c ? `<span class="${c === 'C' ? 'tp-c' : 'tp-d'}">${WORD[c]}</span>` : '<span class="quiet">안 냄</span>');
-  const back = (c) => `<span class="demo-swap"><span class="demo-out">?</span><span class="demo-late">${card(c)}</span></span>`;
+export function rulesHtml(n = 8, cfg = {}) {
+  const { rounds, pickMs } = pace(n, cfg);
+  const cc = demoPair('C', 'C'), dc = demoPair('D', 'C'), cd = demoPair('C', 'D'), dd = demoPair('D', 'D'), cm = demoPair('C', null);
+  if ([cc, dc, cd, dd, cm].join() !== '3,3,5,0,0,5,1,1,2,0') throw new Error('협력과 배신 예시: 결과가 어긋남');
+  const pair = (a, b, pts) => `<div class="story-pair">${[a, b].map((t, i) =>
+    `<div class="${i ? '' : 'mine'}"><small>▲ ${i ? '짝 · 민수' : '나 · 지아'}</small><b>${t}</b>${pts ? `<strong class="reveal-num">+${pts[i]}점</strong>` : ''}</div>`).join('')}</div>`;
+  const cell = ([me, other]) => `<td>나 ${me} · 짝 ${other}</td>`;
+  const table = `<table class="story-table"><thead><tr><th>점수</th><th>짝 협력</th><th>짝 배신</th></tr></thead>
+    <tbody><tr><th>나 협력</th>${cell(cc)}${cell(cd)}</tr><tr><th>나 배신</th>${cell(dc)}${cell(dd)}</tr></tbody></table>`;
   return pagedDemoHtml([
-    { caption: '판마다 짝이 정해집니다. 공용 화면과 폰의 같은 기호를 보고 짝을 찾아 이야기하세요.',
-      html: `<div class="tp-demo-find">${sym(3)}<span class="tp-who"><span class="tp-seat">2</span>지아</span><span class="tp-who"><span class="tp-seat">17</span>민수</span></div><p class="hint center">이야기한 뒤 각자 폰에서 몰래 확정</p>` },
-    { caption: `둘 다 협력하면 ${cc[0]}점씩입니다.`, html: `<p class="tt-demo-head">둘 다 협력</p>${two(back('C'), back('C'), cc[0], cc[1])}` },
-    { caption: `한 사람만 배신하면 배신한 사람 ${dc[0]}점, 협력한 사람 ${dc[1]}점입니다.`, html: `<p class="tt-demo-head">혼자 배신</p>${two(back('D'), back('C'), dc[0], dc[1])}` },
-    { caption: `둘 다 배신하면 ${dd[0]}점씩입니다.`, html: `<p class="tt-demo-head">둘 다 배신</p>${two(back('D'), back('D'), dd[0], dd[1])}` },
-    { caption: `짝이 안 내면 낸 사람은 ${cm[0]}점, 안 낸 사람은 0점입니다.`, html: `<p class="tt-demo-head">짝이 안 냄</p>${two(back('C'), back(null), cm[0], cm[1])}` },
-    { caption: `다음 판에는 새 짝을 만납니다. 사람 수가 홀수면 한 명이 쉬고 ${cm[0]}점을 받습니다.`,
-      html: `<div class="tp-demo-find">${sym(5)}<span class="tp-who"><span class="tp-seat">2</span>지아</span><span class="tp-who"><span class="tp-seat">9</span>하준</span></div><p class="tp-rest center">쉼 · <span class="tp-who"><span class="tp-seat">1</span>서연</span> <span class="quiet">(+${cm[0]}점)</span></p>` },
-  ].map(scene => ({ ...scene, sec: 8 })), '움직이는 예시 · 실제 게임에서는 내 짝과의 결과가 내 폰에만 나옵니다');
+    { caption: '판마다 내 이름 옆 기호와 같은 사람을 찾으세요. 이번 짝이에요.', html: pair('▲', '▲') },
+    { caption: `${duration(pickMs)} 안에 짝과 의논하고 몰래 선택해요. 확정하면 못 바꿔요.`, html: pair('협력할까?', '좋아!') + '<small class="reveal-num">내 폰 · 협력 / 배신 → 확정 🔒</small>' },
+    { caption: '둘 다 협력하면 나도 3점, 짝도 3점이에요.', html: pair('협력', '협력', cc) },
+    { caption: '나만 배신하면 나는 5점, 짝은 0점이에요.', html: pair('배신', '협력', dc) },
+    { caption: '반대로 짝만 배신하면 나는 0점, 짝이 5점이에요.', html: pair('협력', '배신', cd) },
+    { caption: '둘 다 배신하면 1점씩이에요.', html: pair('배신', '배신', dd) },
+    { caption: '짝이 안 내면 나는 뭘 냈든 2점, 안 낸 짝은 0점이에요.', html: pair('협력', '안 냄', cm) },
+    ...(n % 2 ? [{ caption: '홀수면 한 명은 쉬고 2점을 받아요. 아무도 안 낸 판은 모두 0점이에요.', html: '<strong>쉼 · 서연 <b class="reveal-num">+2점</b></strong>' }] : []),
+    { caption: `${rounds}판 뒤 점수 합이 가장 높은 사람이 이겨요. 짝과의 결과는 내 폰에서 봐요.`, html: table },
+  ].map(s => ({ ...s, sec: 4 })), '움직이는 예시 · 왼쪽은 나, 오른쪽은 짝');
 }

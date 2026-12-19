@@ -311,35 +311,42 @@ export function phoneHtml(v, pv, x) {
 // 규칙 안내의 움직이는 예시. 여덟 명이 1·1·2·4·4·5·8을 내고 한 명은 안 낸 한 판을 규칙 파일로 그대로 채점한다(지시서 4절의 예).
 const DEMO = [1, 1, 2, 4, 4, 5, 8, null];
 
-function demoRound() {
-  const players = DEMO.map((_, i) => ({ id: 'p' + i, name: String.fromCharCode(65 + i) }));
+function demoRound(n) {
+  const picks = DEMO.concat(Array.from({ length: n - 8 }, (_, i) => i + 9));
+  const players = picks.map((_, i) => ({ id: 'p' + i, name: String.fromCharCode(65 + i) }));
   const st = createState({ players, seed: 1, now: 0 });
   const act = (pid, a) => { const r = applyAction(st, pid, a, { now: 1000 }); if (!r.ok) throw new Error(`혼자 숫자 예시: ${r.error}`); };
   act('@host', { t: 'force' });                                                        // 첫 판 열기
-  DEMO.forEach((x, i) => { if (x !== null) act('p' + i, { t: 'pick', r: 1, x }); });  // 한 명은 안 낸다
+  picks.forEach((x, i) => { if (x !== null) act('p' + i, { t: 'pick', r: 1, x }); });  // 한 명은 안 낸다
   act('@host', { t: 'force' });                                                        // 마감
   return st;
 }
 
-export function rulesHtml() {
-  const st = demoRound();
+export function rulesHtml(n = 8) {
+  if (!Number.isInteger(n) || n < 8 || n > 20) n = 8;
+  const st = demoRound(n);
   const h = st.hist[0], N = st.N;
   const counts = countsOf(h.xs, N);
-  const p = (i) => pointsFor(N, h.xs[i], counts);
-  // 지시서 예: 2·5·8이 혼자라 +7·+4·+1, 1과 4는 겹쳐 0점. 내 5가 누적 9를 13으로.
-  if (N !== 8 || p(2) !== 7 || p(5) !== 4 || p(6) !== 1 || p(0) !== 0 || p(3) !== 0 || st.score.p5 !== 4 || h.xs[7] !== null) throw new Error('혼자 숫자 예시: 결과가 어긋남');
-  const prev = 9;
-  const scale = `<div class="ln-demo-scale">${Array.from({ length: N }, (_, i) => `<span><b>${i + 1}</b><small>${N - i}점</small></span>`).join('')}</div>`;
+  const p = i => pointsFor(N, h.xs[i], counts);
+  const pts = p(5);
+  if (N !== n || p(2) !== N - 1 || pts !== N - 4 || p(6) !== N - 7 || p(0) || p(3) || st.score.p5 !== pts || h.xs[7] !== null) throw new Error('혼자 숫자 예시: 결과가 어긋남');
+  const scale = `<div class="story-scale">${(N > 8 ? [1, 2, 3, null, 5, null, N] : counts.map((_, i) => i + 1)).map(x => x ?
+    `<span class="${x === 5 ? 'mine' : ''}"><b>${x}</b><small>${N + 1 - x}점</small></span>` : '…').join('')}</div>`;
+  const bars = (step) => barsHtml(counts, N, {
+    mark: 5, small: true, plain: step < 4, plainSolo: step < 6, hidePts: step < 6, hideDup: step < 4,
+  });
   return pagedDemoHtml([
-    { caption: `여덟 명이면 1부터 8까지 고릅니다. 나 혼자 낸 숫자는 1이면 8점, 8이면 1점입니다.`,
-      html: `<p class="tt-demo-head">혼자 냈을 때 받는 점수</p>${scale}` },
-    { caption: '모두 몰래 냅니다. 공개 때는 숫자마다 몇 명이 냈는지만 나옵니다. 한 명은 안 냈습니다.',
-      html: `<p class="tt-demo-head">한 판 · 숫자마다 낸 사람 수</p>${barsHtml(counts, N, { small: true, plain: true, hidePts: true, hideDup: true })}` },
-    { caption: '1과 4는 두 명씩 냈습니다. 겹친 숫자는 모두 0점입니다. 안 낸 사람도 0점입니다.',
-      html: `<p class="tt-demo-head">겹친 숫자는 0점</p>${barsHtml(counts, N, { small: true, plainSolo: true, hidePts: true, dupCls: 'demo-late' })}` },
-    { caption: `혼자 낸 2·5·8은 각각 +${p(2)}, +${p(5)}, +${p(6)}점입니다.`,
-      html: `<p class="tt-demo-head">혼자 낸 숫자만 점수</p>${barsHtml(counts, N, { small: true, ptsCls: 'demo-late' })}` },
-    { caption: `5를 낸 사람은 지난 판까지 ${prev}점에 ${p(5)}점을 더해 ${prev + p(5)}점이 됩니다. 판이 끝날 때마다 내 폰에만 나옵니다.`,
-      html: `<p class="tt-demo-head">5를 낸 사람의 총점</p>${barsHtml(counts, N, { small: true, mark: 5 })}<p class="tt-demo-sum">지난 판까지 ${prev} <span class="demo-after">+ ${p(5)} = <b>${prev + p(5)}</b></span></p>` },
-  ].map(scene => ({ ...scene, sec: 8 })), '움직이는 예시 · 실제 게임에서는 내 점수가 내 폰에만 나옵니다');
+    { caption: `판마다 1부터 ${N}까지 하나를 몰래 내요. 같은 수도 다시 낼 수 있어요.`,
+      html: `<div class="story-phone mine">나 · 내 폰<b class="reveal-num">5</b><small>1 ~ ${N} · 확정</small></div>` },
+    { caption: `혼자 낸 수가 작을수록 유리해요. 1이면 ${N}점, ${N}이면 1점이에요.`,
+      html: '<small>나 · 5 선택</small>' + scale },
+    { caption: '숫자마다 몇 명이 냈는지만 함께 봐요.', html: bars(3) },
+    { caption: '같은 수를 두 명 이상 냈다면 그 사람들은 모두 0점이에요.',
+      html: bars(4) + '<strong class="loss reveal-num">겹침 · 0점</strong>' },
+    { caption: '안 낸 사람도 0점이에요.', html: bars(5) + '<strong class="quiet reveal-num">♙ 안 냄 · 0점</strong>' },
+    { caption: `나는 5를 혼자 냈으니 ${pts}점을 받아요.`, html: bars(6) + `<strong class="mine reveal-num">나 +${pts}점</strong>` },
+    { caption: `지난 판까지 9점이면 내 폰에 보이는 합계는 이제 ${9 + pts}점이에요.`,
+      html: `<div class="story-phone mine">나 · 내 폰<b>9점 + ${pts}점</b><b class="reveal-num">합계 ${9 + pts}점</b></div>` },
+    { caption: '열 판 뒤 점수 합이 가장 높은 사람이 이겨요.', html: '<div class="story-rounds">' + '<i></i>'.repeat(10) + '</div><strong>10판 · 점수 합이 큰 순</strong>' },
+  ].map((s, i) => ({ ...s, sec: i === 6 ? 6 : 4 })), `움직이는 예시 · ${N}명 중 내가 5를 냈다면`);
 }

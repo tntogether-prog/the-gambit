@@ -934,7 +934,7 @@ export class HostEngine {
     // 지금으로 당기지 않는다. 누르기 전에 서버에 들어온 입력이 늦게 도착해도 들어온 시각 그대로 판정하기 위해서다(재검수 3차 ①,
     // 평균의 3분의 2 검수 A). 이 버튼들은 누른 시각에 줄을 세웠다가 pump가 시각 순서대로 처리한다. 재개는 시계를 지금으로 옮긴다.
     const frozen = s.phase === 'play' && (type === 'game.pause' || HOST_QUEUED.has(type) || (s.paused && type !== 'game.resume'));
-    if (!frozen) s.lastAt = now;
+    if (!frozen && type !== 'rules.scene') s.lastAt = now;
     let result;
     try { result = this.hostCommand(type, payload, { now }) || ok(); } catch (err) { result = this.crash(err); }
     this.dirty = true;
@@ -1151,7 +1151,14 @@ export class HostEngine {
         tradeWindow(s, false);
         delete s.dealer;
         s.phase = 'setup'; s.rules = null; return ok();
-      case 'rules.read': {                                         // 공용 화면이 설명을 다 읽었다(읽을 수 없는 브라우저나 음성 안내를 끈 때는 바로)
+      case 'rules.scene': { // 설명의 공개 위치만 저장한다. 실제 선택·점수·음성은 받지 않는다.
+        const r = s.rules;
+        if (s.phase !== 'rules' || !r || r.read || p.n !== r.n) return fail('지난 안내입니다');
+        if (!Number.isInteger(p.scene) || p.scene < 0 || p.scene > 63 || typeof p.held !== 'boolean') return fail('설명 위치를 확인하세요');
+        r.scene = p.scene; r.held = p.held;
+        return ok();
+      }
+      case 'rules.read': { // 음성·무음 모두 마지막 장면까지 보여 준 뒤
         if (s.phase !== 'rules' || !s.rules) return fail('규칙 안내 화면이 아닙니다');
         if (p.n !== s.rules.n) return fail('지난 안내입니다');
         // 낭독을 마친 뒤 한 번만 연다. 재접속·재낭독과 준비 중복으로 상의 시간이 늘어나지 않는다.
@@ -1167,6 +1174,7 @@ export class HostEngine {
         if (s.phase !== 'rules' || !s.rules) return fail('규칙 안내 화면이 아닙니다');
         s.rulesSeq = Math.max(s.rulesSeq || 0, s.rules.n || 0) + 1;   // 읽기 번호도 방 안에서 줄지 않게(위 setup.rules)
         s.rules.n = s.rulesSeq; s.rules.read = false;
+        delete s.rules.scene; delete s.rules.held;
         return ok();
       }
       case 'rules.start': {
@@ -1304,6 +1312,7 @@ export class HostEngine {
       setup: s.dealer && s.phase === 'setup' ? { gameId: null, picked: s.setup.picked } : s.setup,
       ...(s.dealer ? { dealer: s.dealer } : {}),
       rules: s.phase === 'rules' && s.rules ? { n: s.rules.n,
+        ...(s.rules.scene != null ? { scene: s.rules.scene, held: !!s.rules.held } : {}),
         ...(s.rules.talkUntil ? { talkUntil: s.rules.talkUntil } : {}),
         ...(s.rules.talkMs && !s.rules.talkStarted ? { talkMs: s.rules.talkMs } : {}),
         ...(s.rules.g != null ? { g: s.rules.g } : {}), read: s.rules.read, ok: s.setup.picked.filter((id) => s.rules.ok[id]) } : null,

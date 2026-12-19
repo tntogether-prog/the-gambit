@@ -368,7 +368,7 @@ test('평균의 3분의 2: 설명의 여덟 명 예시를 실제로 채점하면
   assert.equal(st.phase, 'show');
   assert.deepEqual(['P1', 'P2', 'P3'].map((id) => tt.playerView(st, id).total / tt.UNIT), [5, 0, 5]);
   assert.match(tt.meta.rules.join(' '), /평균의 3분의 2가 이번 판의 기준점/);
-  assert.match(view.rulesHtml(), /기준점 40\.00/);
+  assert.match(view.rulesHtml(), /기준점 40<\/strong>/);
   assert.match(view.publicHtml(tt.publicView(st), { now: t - 90000 }), /평균 60\.00/);
 });
 
@@ -436,6 +436,6 @@ test('평균의 3분의 2: 공개 20초 동안만 다음 판 시계를 보이고
 
 test('평균의 3분의 2: 예시를 직접 넘길 수 있고 기준점 계산과 벌점 두 쪽의 읽을 시간을 준다', () => {
   const html = view.rulesHtml();
-  assert.deepEqual([...html.matchAll(/--page-sec:(\d+)s/g)].map((m) => Number(m[1])), [6, 7, 9, 12, 12]);
-  for (const label of ['이전', '멈춤', '다음', '누적 벌점 12점']) assert.ok(html.includes(label));
+  assert.deepEqual([...html.matchAll(/--page-sec:(\d+)s/g)].map((m) => Number(m[1])), [4, 4, 4, 4, 5, 6, 5, 7, 4]);
+  for (const label of ['이전', '멈춤', '다음', '합계 12점']) assert.ok(html.includes(label));
 });

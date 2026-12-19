@@ -20,7 +20,9 @@ const log = (...a) => console.log(`[${((Date.now() - started) / 1000).toFixed(1)
 const original = await readFile(new URL('../config.js', import.meta.url), 'utf8');
 const config = original.replace('turnMs: 30000, chooseMs: 30000', 'turnMs: 8000, chooseMs: 9000');
 assert.ok(config.includes('turnMs: 8000, chooseMs: 9000'), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
-const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
+// 로컬 시험에서만 설명 시계를 단축한다. 실시간 길이는 presenter.test.js에서 따로 확인한다.
+const fastGuide = (await readFile(new URL('../ui/lesson.js', import.meta.url), 'utf8')).replace('const TIME_SCALE = 1;', 'const TIME_SCALE = .025;');
+const relay = await startRelay({ port: 0, quiet: true, files: { '/ui/lesson.js': fastGuide, '/config.js': config } });
 const base = `http://127.0.0.1:${relay.port}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
 const errors = [];
@@ -37,7 +39,11 @@ watch(host, '공용');
 await host.addInitScript(() => {                       // 읽어 주기 호출을 기록한다
   window.__spoken = [];
   const real = window.speechSynthesis.speak.bind(window.speechSynthesis);
-  window.speechSynthesis.speak = (u) => { window.__spoken.push({ text: u.text, lang: u.lang, volume: u.volume }); try { real(u); } catch { /* 소리 장치가 없는 환경 */ } };
+  window.speechSynthesis.speak = (u) => { window.__spoken.push({ text: u.text, lang: u.lang, volume: u.volume }); if (document.querySelector('.lesson') && u.onstart) {
+    setTimeout(() => { u.onstart?.(); u.onend?.(); }, 5);
+    return;
+  }
+  try { real(u); } catch { /* 소리 장치가 없는 환경 */ } };
 });
 await host.goto(`${base}/host.html?new=1`);
 await host.waitForSelector('.code.xl');
@@ -126,16 +132,15 @@ await host.click('button:has-text("규칙 안내로")');
 // 규칙 안내: 공용 화면이 게임 설명을 소리 내어 읽고(문장마다 나눠서), 폰마다 "준비됐어요"를 누르면 공용 화면에 명단과 명수가 나온다
 await host.waitForSelector('.ready-box');
 await host.waitForFunction(() => window.__spoken.some((s) => s.text.startsWith('흑과 백.')));
-const ruleCount = await host.evaluate(() => document.querySelectorAll('.rules .rule-list li').length);
-await host.waitForFunction((n) => window.__spoken.filter((s) => s.volume !== 0).length >= n + 2, ruleCount);
+const frames = await host.evaluate(() => Number(document.querySelector('.lesson-index span').textContent.split('/')[1]));
+await host.waitForFunction(() => window.__engine.s.rules.read);
 const read = (await host.evaluate(() => window.__spoken)).filter((s) => s.volume !== 0);
 const readFrom = read.findIndex((s) => s.text.startsWith('흑과 백.'));
-assert.equal(read.length - readFrom, ruleCount + 2, '이름과 요약, 규칙 한 줄씩, 마무리 안내를 차례로 건다');
+assert.equal(read.length - readFrom, frames, '목표와 시연, 마무리 안내를 장면마다 한 번씩 건다');
 assert.ok(read[read.length - 1].text.includes('준비됐어요를 눌러 주세요'));
 assert.ok(read.every((s) => s.lang === 'ko-KR'));
-await host.waitForFunction(() => window.__engine.s.rules.read);                 // 시험용 크롬은 소리 장치가 없어 읽기가 바로 끝난다
 assert.ok((await host.textContent('.rules .g-head')).includes('설명 끝'));
-log(`규칙 안내 읽기: ${ruleCount + 2}문장을 차례로 읽기 호출`);
+log(`규칙 안내 읽기: ${frames}문장을 차례로 읽기 호출`);
 await me.page.click('button:has-text("설명 확인, 준비됐어요")');
 await host.waitForFunction(() => document.querySelector('.ready-count').textContent.includes('준비 1 / 2명'));
 assert.deepEqual(await host.$$eval('.ready-list li.ok', (els) => els.map((e) => e.textContent.replace('✓', '').trim())), [me.name]);

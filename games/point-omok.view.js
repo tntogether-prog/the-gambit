@@ -1,8 +1,8 @@
 // 포인트 오목 화면. 판과 지난 판의 금액은 모두에게 보이고, 이번 판 금액은 둘 다 낼 때까지 자기 폰에만 있다.
 // 폰에서 고르는 사람은 점 세 개를 눌러 고르고, 걸 때는 세 점마다 −·+로 금액을 정해 한 번에 낸다(낸 뒤에는 바꿀 수 없다).
 
-import { esc, attr, timer, urgent } from '../ui/dom.js';
-import { N, pointName, lineOf, reasonOf } from './point-omok.logic.js';
+import { esc, attr, timer, urgent, demoHtml } from '../ui/dom.js';
+import { N, pointName, pointOf, lineOf, fivesOf, reasonOf, createState, applyAction, publicView } from './point-omok.logic.js';
 
 const nameOf = (v, side) => esc(v.names[v.pids[side]]);
 const COLOR = ['흑', '백'];
@@ -97,14 +97,75 @@ function statusText(v, x, short = false) {
   return `<span>${short ? '' : `${triText(v.triple)}에 `}포인트를 거는 중${sent ? ` · ${sent}명 냄` : ''}</span>${timer(v.deadline, x.now, 'xl')}`;
 }
 
-/** 규칙 안내 화면에 붙는 예시: 매뉴얼 손계산. */
+// 규칙 안내의 움직이는 예시. 게임 중간의 판(돌과 포인트를 정해 놓음)에서 한 판을 규칙 파일로 그대로 진행하고, 판의 아래 왼쪽 일부만 보여 준다.
+// A(흑)가 C6·C7·C8을 고르고, 흑은 C6으로 정확히 다섯, 백은 C8로 여섯 줄을 만든다(여섯은 세지 않는다).
+const DEMO_STONES = { 0: ['D6', 'E6', 'F6', 'G6', 'B9', 'F9'], 1: ['A8', 'B8', 'D8', 'E8', 'F8', 'G7', 'E5'] };
+const DEMO_TRI = ['C6', 'C7', 'C8'];
+const DEMO_BUDGET = [13, 11];                                          // 지난 판들에서 넘어온 포인트를 더한 이번 판 포인트
+const DEMO_BIDS = [[6, 2, 3], [3, 2, 5]];
+const MINI = { x0: 0, w: 8, y0: 4, h: 5 };                             // A~H, 5~9
+
+function demoPlay() {
+  const st = createState({ players: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], seed: 1, now: 0 });
+  const board = Array(N * N).fill(null);
+  for (const side of [0, 1]) for (const p of DEMO_STONES[side]) board[pointOf(p)] = side;
+  Object.assign(st, { lead: 0, picker: 0, board, budget: DEMO_BUDGET.slice() });
+  if (fivesOf(board, 0).length || fivesOf(board, 1).length) throw new Error('포인트 오목 예시: 시작 판에 이미 다섯 줄이 있음');
+  const act = (pid, a) => { const r = applyAction(st, pid, { ...a, s: st.seq }, { now: 0 }); if (!r.ok) throw new Error(`포인트 오목 예시: ${r.error}`); };
+  const before = JSON.parse(JSON.stringify(publicView(st)));
+  act('a', { t: 'pick', cells: DEMO_TRI.map(pointOf) });
+  act('a', { t: 'bid', amounts: DEMO_BIDS[0] }); act('b', { t: 'bid', amounts: DEMO_BIDS[1] });
+  return { before, end: JSON.parse(JSON.stringify(publicView(st))) };
+}
+
+/** 판의 일부(MINI)만 그린다. 점과 돌은 실제 판과 같은 모양. tri: ①②③ 표시, late: 늦게 나타나는 돌, five·six: 다섯 줄과 세지 않는 여섯 줄. */
+function miniBoard(board, { tri = [], late = [], five = [], six = [], triCls = '' } = {}) {
+  const { x0, w, y0, h } = MINI;
+  const lines = [];
+  for (let k = 0; k < h; k++) lines.push(`<line x1="0.5" y1="${k + 0.5}" x2="${w}" y2="${k + 0.5}"/>`);
+  for (let k = 0; k < w; k++) lines.push(`<line x1="${k + 0.5}" y1="0" x2="${k + 0.5}" y2="${h}"/>`);
+  const stars = STARS.filter(([x, y]) => x >= x0 && x < x0 + w && y >= y0 && y < y0 + h).map(([x, y]) => `<circle cx="${x - x0 + 0.5}" cy="${y0 + h - 1 - y + 0.5}" r="0.12"/>`).join('');
+  const cells = [];
+  for (let y = y0 + h - 1; y >= y0; y--) {
+    for (let x = x0; x < x0 + w; x++) {
+      const i = y * N + x, s = board[i], k = tri.indexOf(i);
+      const cls = ['po-p', five.includes(i) ? 'five' : '', six.includes(i) ? 'six' : '', k >= 0 ? `tri ${triCls}` : ''];
+      const stone = s === 0 || s === 1 ? `<i class="po-s o${s} ${late.includes(i) ? 'demo-late' : ''}"></i>` : '';
+      cells.push(`<span class="${cls.join(' ')}">${stone}${k >= 0 && !stone ? `<b class="po-k">${k + 1}</b>` : ''}</span>`);
+    }
+  }
+  const rows = Array.from({ length: h }, (_, k) => `<small>${y0 + h - k}</small>`).join('');
+  const cols = Array.from({ length: w }, (_, k) => `<small>${'ABCDEFGHIJKLMNO'[x0 + k]}</small>`).join('');
+  return `<div class="po-wrap po-mini"><div class="po-rows">${rows}</div><div class="po-board"><svg class="po-grid" viewBox="0 0 ${w} ${h}" aria-hidden="true">${lines.join('')}${stars}</svg><div class="po-pts">${cells.join('')}</div></div><span></span><div class="po-cols">${cols}</div></div>`;
+}
+
 export function rulesHtml() {
-  const row = (who, a) => `<tr><td>${who}</td>${a.map((n) => `<td>${n}</td>`).join('')}<td>${sum(a)}</td></tr>`;
-  return `<div class="panel po-example"><h4>예시 <span class="hint">· A가 고른 판, 둘 다 포인트 10</span></h4>
-    <table class="po-tbl"><tr><th></th><th>①</th><th>②</th><th>③</th><th>합</th></tr>${row('A', [4, 2, 1])}${row('B', [4, 1, 3])}
-      <tr><td>돌</td><td>B</td><td>A</td><td>B</td><td></td></tr></table>
-    <p class="hint">①은 같아서 고르지 않은 B의 돌입니다. A는 3, B는 2가 남아 절반(버림)인 1씩 넘어가고, 다음 판은 둘 다 11입니다.</p>
-    <p class="hint">다섯 개가 이어진 줄만 셉니다. 여섯 개가 이어지면 세지 않습니다.</p></div>`;
+  const { before, end } = demoPlay();
+  const L = end.last, tri = L.triple;
+  const [blackFive] = end.fives[0];
+  const whiteRun = ['A8', 'B8', 'C8', 'D8', 'E8', 'F8'].map(pointOf);
+  if (end.phase !== 'over' || end.winner !== 0 || end.fives[0].length !== 1 || end.fives[1].length !== 0 || L.won.join() !== '0,1,1'
+    || !whiteRun.every((c) => end.board[c] === 1) || blackFive.map(pointName).join() !== 'C6,D6,E6,F6,G6') throw new Error('포인트 오목 예시: 결과가 어긋남');
+  const P = ['A', 'B'];
+  const who = (side) => `${P[side]}(${COLOR[side]})`;
+  const pts = tri.map(pointName);
+  /** 건 포인트 표. show: 0 = 아직 없음, 1 = A만, 2 = 둘 다. stones: 돌 칸과 이긴 쪽 표시. */
+  const table = ({ cls = ['', ''], stones = '' } = {}) => {
+    const head = `<tr><th class="hint">가진 포인트</th>${[0, 1].map((s) => `<th><i class="po-dot o${s}"></i>${P[s]} <span class="hint">${before.budget[s]}</span></th>`).join('')}${stones ? '<th>돌</th>' : ''}</tr>`;
+    const rows = tri.map((c, i) => `<tr><td>${NUM[i]} ${pts[i]}</td>${[0, 1].map((s) => `<td class="${stones && L.won[i] === s ? 'win' : ''} ${cls[s]}">${L.bids[s][i]}</td>`).join('')}${stones ? `<td class="${stones}"><i class="po-dot o${L.won[i]}"></i>${L.bids[0][i] === L.bids[1][i] ? ' <span class="hint">같음</span>' : ''}</td>` : ''}</tr>`).join('');
+    return `<table class="po-tbl po-demo-tbl">${head}${rows}</table>`;
+  };
+  const line = (html, cls = '') => `<p class="po-demo-line ${cls}">${html}</p>`;
+  return demoHtml([
+    { caption: '고르는 사람이 한 줄로 붙은 빈 점 세 개를 고릅니다. 대각선도 됩니다.',
+      html: `${miniBoard(before.board, { tri, triCls: 'demo-in' })}${line(`${who(0)}가 고르는 차례 · ${pts.join('·')}`, 'demo-late')}` },
+    { caption: '두 사람이 이번 판 포인트를 세 점에 몰래 나눠 겁니다. 점마다 1 이상입니다.',
+      html: `${miniBoard(before.board, { tri })}${table({ cls: ['demo-in', 'demo-late'] })}` },
+    { caption: '점마다 더 많이 건 쪽의 돌이 놓입니다. 같으면 고르지 않은 사람의 돌입니다.',
+      html: `${miniBoard(end.board, { tri, late: tri })}${table({ stones: 'demo-late' })}` },
+    { caption: '정확히 다섯 개 이어진 줄만 셉니다. 여섯 개 이상은 세지 않습니다.',
+      html: `${miniBoard(end.board, { five: blackFive, six: whiteRun })}${line(`흑 ${pointName(blackFive[0])}~${pointName(blackFive[4])} 다섯 → 1줄`, 'demo-in')}${line('백 A8~F8 여섯 → 세지 않음', 'demo-late bad')}${line(`오목 1줄 대 0줄 · <b>${P[end.winner]}</b> 승리`, 'demo-after strong')}` },
+  ], { sec: 4.5, title: '움직이는 예시 · 판의 아래 왼쪽 일부' });
 }
 
 export function publicHtml(v, x) {

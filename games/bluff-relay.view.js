@@ -197,5 +197,5 @@ export function rulesHtml() {
     { caption: `${num(c)}이 거짓을 골랐지만 실제 표식은 문입니다. 마지막 말은 참입니다.`, html: scene(num(c), '거짓?', `실제 ${mark(h.card)}`) },
     { caption: `${num(h.loser)}이 두 번째 문을 떠안아 벌점 ${h.gain}점이 더해집니다. 다음은 ${num(next)} 차례입니다.`,
       html: scene(`${mark(0)} × 2`, `+${h.gain}점`, `다음 ${num(next)}`) },
-  ].map(scene => ({ ...scene, sec: 8 })), '움직이는 예시 · 마지막으로 들은 말을 판단하세요');
+  ].map(scene => ({ ...scene, sec: 5 })), '움직이는 예시 · 마지막으로 들은 말을 판단하세요');
 }

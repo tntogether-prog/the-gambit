@@ -1,12 +1,13 @@
 // 공용 화면(호스트). 이 창이 방의 진행과 판정을 맡는다.
 
-import { exampleHtml, readGuide, preview, drawHtml, resultLine, resultBanner, narration } from './dealer-view.js';
+import { guideView, presenter } from './presenter.js';
+import { preview, drawHtml, resultLine, resultBanner, narration } from './dealer-view.js';
 import { primeSound, drawChime, stopChime } from './sound.js';
 import { lobbyOutIds } from '../core/roster.js';
 import { CONFIG } from '../config.js';
 import { connect, transportName } from '../core/transport.js';
 import { HostEngine, problemWith, majorityOf } from '../core/engine.js';
-import { GAMES, GAME_LIST, rulesOf } from '../core/registry.js';
+import { GAMES, GAME_LIST } from '../core/registry.js';
 import { createRoom, P, L, GRANT_HINT, readGrant, claimHost, takeRoom } from '../core/room.js';
 import { normalizeCode, SERVER_TS } from '../core/util.js';
 import { connectionBanner, morph, esc, attr, timer, startTicker, keepAwake, browserSched, resultHtml, deviceLabel, leftText, BUILD } from './dom.js';
@@ -290,24 +291,32 @@ function render() {
   morph(app, html()); readRules(); announce(); beat();
 }
 
-/**
- * 규칙 안내에 들어오면 게임 설명을 소리 내어 읽는다. 다 읽으면(또는 음성 안내가 꺼져 있거나 이 브라우저가 읽을 수 없으면 바로) 엔진에 알린다.
- * 엔진은 설명이 끝났고 참가자의 과반이 폰에서 "준비됐어요"를 눌렀을 때 게임을 시작한다.
- */
-let rulesKey = null;
+// 음성·자막이 마지막 장면에 도달하면 이 방의 이 안내에만 완료를 보낸다.
+// 끝나기 전에 설명을 다시 시작하거나 방을 떠나면 늦게 온 완료는 버린다.
+const syncGuide = presenter({
+  voice: sayAll, stop: stopReading,
+  scene(n, scene, held) {
+    const owner = engine;
+    setTimeout(() => {
+      const r = owner?.pub?.rules;
+      if (!r || owner !== engine || owner.halted || owner.yielded || r.n !== n || r.read ||
+          (scene === (r.scene ?? 0) && held === !!r.held)) return;
+      owner.command('rules.scene', { n, scene, held });
+    }, 0);
+  },
+  done(n) {
+    const owner = engine;
+    setTimeout(() => {
+      const pub = owner?.pub;
+      if (owner !== engine || owner.halted || owner.yielded || pub?.phase !== 'rules'
+          || pub.rules?.n !== n || pub.rules.read) return;
+      owner.command('rules.read', { n });
+    }, 0);
+  },
+});
 function readRules() {
-  const pub = engine && engine.pub;
-  const r = pub && pub.phase === 'rules' && !engine.yielded && !engine.halted ? pub.rules : null;
-  if (!r) { if (rulesKey) { rulesKey = null; stopReading(); } return; }
-  const key = `${pub.setup.gameId}:${r.n}`;
-  if (key === rulesKey || r.read) { rulesKey = key; return; }
-  rulesKey = key;
-  const meta = GAMES.get(pub.setup.gameId).meta;
-  const done = () => setTimeout(() => { if (engine && engine.pub && engine.pub.rules && engine.pub.rules.n === r.n) { engine.command('rules.read', { n: r.n }); } }, 0);
-  const cfg = { ...CONFIG.games[meta.id], role: pub.setup.role, gbEnabled: pub.setup.gbEnabled };
-  const n = pub.setup.picked.length;
-  const lines = readGuide(meta, n, rulesOf(meta, n, cfg), r.talkMs);
-  if (!sayAll(lines, () => { render(); done(); })) done();
+  const active = engine?.pub?.phase === 'rules' && !engine.halted && !engine.yielded;
+  syncGuide(active ? app : null, active ? engine.pub.rules : null);
 }
 
 /** 게임 화면이 정해 둔 안내 문장을 소리 내어 읽는다. 같은 안내는 한 번만 읽는다. */
@@ -737,9 +746,8 @@ function readyHtml(pub) {
   if (!r) return `<p class="hint">참가자 ${picked.length}명: ${esc(picked.map(nameOf).join(', '))}</p>`;
   const ok = new Set(r.ok);
   const need = majorityOf(picked.length);
+  if (!r.read) return `<div class="ready-box"><b>준비 ${ok.size} / ${picked.length}명</b>${r.talkUntil ? ' · 상의 ' + timer(r.talkUntil, screenNow()) : ''}</div>`;
   const note = r.talkUntil ? `자유 상의 ${timer(r.talkUntil, screenNow())} · 시간이 끝난 뒤 ${need}명 이상 준비하면 시작해요`
-    : !r.read && r.talkMs ? '설명과 예시를 들은 뒤 자유롭게 상의할 시간이 있어요'
-    : !r.read ? `설명이 끝난 뒤 ${need}명 이상 준비되면 시작합니다`
     : ok.size >= need ? '곧 시작합니다' : `${need - ok.size}명 더 준비되면 시작합니다`;
   return `<div class="ready-box"><p class="ready-count"><b>준비 ${ok.size} / ${picked.length}명</b> <span class="hint">${note}</span></p>
     <ul class="ready-list">${picked.map((id) => `<li class="${ok.has(id) ? 'ok' : ''}"><i class="dot ${ui.online[id] ? 'on' : ''}"></i>${esc(nameOf(id))}${ok.has(id) ? '<b>✓</b>' : ''}</li>`).join('')}</ul></div>`;
@@ -749,8 +757,8 @@ function readyHtml(pub) {
 function voiceState(pub) {
   if (!pub.rules) return '';
   if (!speech.supported) return '<span class="pill quiet">이 브라우저는 소리로 읽지 못합니다</span>';
-  if (!speech.on) return '<span class="pill quiet">음성 안내 꺼짐 · 읽지 않음</span>';
-  if (!pub.rules.read) return `<span class="pill hot">🔊 설명을 읽는 중</span>`;
+  if (!speech.on) return '<span class="pill quiet">음성 안내 꺼짐</span>';
+  if (!pub.rules.read) return `<span class="pill hot">🔊 설명 시간</span>`;
   const why = speech.lastEnd;                       // 소리가 안 났을 때 원인을 화면에 남긴다(실제 기기에서 확인할 때 쓴다)
   const trouble = why === 'blocked' ? '<span class="pill hot" title="브라우저가 소리를 막았습니다. 화면을 한 번 누른 뒤 설명 다시 읽기를 누르세요.">소리가 막힘 · 화면을 누르고 다시 읽기</span>'
     : why === 'error' ? '<span class="pill hot" title="이 기기의 브라우저가 소리로 읽지 못했습니다. 크롬이나 사파리로 열어 보세요.">이 기기에서 소리로 읽지 못함</span>' : '';
@@ -861,14 +869,9 @@ function phaseHtml(pub, x) {
   }
   if (pub.phase === 'rules') {
     const meta = GAMES.get(pub.setup.gameId).meta;
-    // 인원에 따라 규칙이 다른 게임(나눌까 가질까 등)은 이번 참가 인원과 설정으로 문구와 예시를 만든다(core/registry.js rulesOf)
-    const n = pub.setup.picked.length, gcfg = { ...CONFIG.games[meta.id], role: pub.setup.role, gbEnabled: pub.setup.gbEnabled };
-    const example = VIEWS[meta.id].rulesHtml ? VIEWS[meta.id].rulesHtml(n, gcfg) : '';
-    const list = `<ol class="rule-list">${rulesOf(meta, n, gcfg).map((r) => `<li>${esc(r)}</li>`).join('')}</ol>`;
-    // 예시가 있는 게임은 규칙을 왼쪽에, 예시를 오른쪽에 둔다. 준비한 사람 칸은 위쪽 오른편에 둔다(노트북 화면에서 규칙이 길어도 가려지지 않게)
-    const body = example ? `<div class="rules-body split"><div class="rules-left">${list}${exampleHtml(meta.id, n)}</div>${example}</div>` : `<div class="rules-body">${list}</div>`;
-    return `<section class="rules"><div class="rules-top"><div class="rules-title"><div class="g-head"><h2>${esc(meta.name)}</h2>${voiceState(pub)}</div><p class="big">${esc(meta.summary)}</p></div>${readyHtml(pub)}</div>${body}</section>
-      <footer class="controls">${btn(pub.dealer ? '자동 종료 · 직접 고르기' : '뒤로', 'rules.back', {}, 'left')}${speech.supported && speech.on && pub.rules ? btn('설명 다시 읽기', 'rules.reread', {}) : ''}${btn('지금 시작', 'rules.start', {}, 'primary', !!pub.wait)}</footer>`;
+    const guide = guideView(meta, pub.setup.picked.length, pub.setup, pub.rules);
+    return `<section class="rules ${pub.rules?.read ? 'discussing' : 'teaching'}"><div class="rules-top"><div class="rules-title"><div class="g-head"><h2>${esc(meta.name)}</h2>${voiceState(pub)}</div><p class="big">${guide.goal}</p></div>${readyHtml(pub)}</div>${guide.html}</section>
+      <footer class="controls">${btn(pub.dealer ? '자동 종료 · 직접 고르기' : '뒤로', 'rules.back', {}, 'left')}${pub.rules ? btn('설명 다시 읽기', 'rules.reread', {}) : ''}${btn('지금 시작', 'rules.start', {}, 'primary', !!pub.wait)}</footer>`;
   }
   if (pub.phase === 'play') {
     const view = VIEWS[pub.game.id];

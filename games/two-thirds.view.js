@@ -216,19 +216,34 @@ function demoRound() {
 export function rulesHtml() {
   const h = demoRound();
   const r = { n: h.n, sum: h.sum, miss: 0, dots: h.xs.slice().sort((a, b) => a - b) };
-  const points = (x) => scaledDist(x, h.n, h.sum) / UNIT;
-  if (avgOf(r) !== 60 || targetOf(r) !== 40 || points(40) !== 0 || points(35) !== 5 || points(45) !== 5) throw new Error('평균의 3분의 2 예시: 결과가 어긋남');
-  const prev = 7;
+  const points = x => scaledDist(x, h.n, h.sum) / UNIT;
+  const avg = avgOf(r), target = targetOf(r), mine = 45, d = points(mine);
+  if (avg !== 60 || target !== 40 || points(40) !== 0 || points(35) !== d || d !== 5 || MISS !== 101) throw new Error('평균의 3분의 2 예시: 결과가 어긋남');
+  const trail = '평균 ' + avg + ' → 기준점 ' + target;
+  const plot = (step, x) => `<div class="story-axis">
+    ${step >= 4 ? `<i class="mean" style="left:${avg}%"></i>` : ''}
+    ${step >= 5 ? `<i class="target" style="left:${target}%"></i>` : ''}
+    ${r.dots.map(v => `<b style="left:${v}%" class="${v === mine ? 'mine' : ''}"><small>${v === mine ? '나' : ''}</small></b>`).join('')}
+    ${x ? `<em class="gap" style="left:${Math.min(x, target)}%;width:${points(x)}%"></em>` : ''}
+    <span>0</span><span>100</span></div>`;
+  const shot = (caption, html, sec = 4) => ({ caption, html, sec });
   return pagedDemoHtml([
-    { sec: 6, caption: '0부터 100까지 숫자를 하나씩 골랐어요. 점 하나가 한 사람이 낸 숫자예요.',
-      html: `<p class="tt-demo-head">여덟 명이 낸 숫자</p>${lineHtml({ ...r, n: 0 }, { small: true, dotCls: 'demo-in' })}` },
-    { sec: 7, caption: '내 숫자까지 모두 더하면 480이에요. 여덟 명이 냈으니 8로 나누면 평균은 60이에요.',
-      html: `<p class="tt-demo-head">평균은 ${h.sum} ÷ ${h.n} = <b>${spoken(avgOf(r))}</b></p>${lineHtml(r, { small: true, avgCls: 'demo-late', targetCls: 'tt-hide' })}` },
-    { sec: 9, caption: '60을 3으로 나누면 20이에요. 여기에 2를 곱한 40이 기준점이에요.',
-      html: `<p class="tt-demo-head">기준점은 ${spoken(avgOf(r))} ÷ 3 × 2 = <b>${spoken(targetOf(r))}</b></p>${lineHtml(r, { small: true, targetCls: 'demo-late' })}` },
-    { sec: 12, caption: '내가 낸 45는 기준점 40보다 5만큼 커요. 이번 판에 받은 벌점은 5점이에요.',
-      html: `<p class="tt-demo-head">내 숫자 45 − 기준점 40 = <b>벌점 ${points(45)}점</b></p>${lineHtml(r, { small: true, mark: 45 })}<p class="tt-demo-d"><span>35 → ${points(35)}점</span><span>40 → ${points(40)}점</span><span class="me">45 → ${points(45)}점</span></p>` },
-    { sec: 12, caption: '지난 판까지 7점에 이번 판 5점을 더해요. 여덟 판을 마치면 벌점 합계가 가장 적은 사람이 이겨요.',
-      html: `<p class="tt-demo-head">내 벌점은 지금까지 몇 점일까요?</p><p class="tt-demo-sum">지난 판까지 ${prev}점<br>+ 이번 판 ${points(45)}점<br><b class="demo-after">누적 벌점 ${prev + points(45)}점</b></p>` },
-  ], '움직이는 예시 · 내가 45를 냈다면?');
+    shot('0부터 100까지 정수 하나를 몰래 내요.',
+      '<div class="story-phone mine">나 · 내 폰<b class="reveal-num">45</b><small>0 ~ 100 · 확정</small></div>'),
+    shot(`1분 40초 안에 안 내면 그 판 벌점은 ${MISS}점이에요.`,
+      `<div class="story-phone">0:00 · 시간 끝<b class="loss reveal-num">벌점 ${MISS}점</b></div>`),
+    shot('예를 들어 여덟 명이 내면 이름 없이 점 여덟 개만 보여요.', plot(3) + '<small>초록 점은 설명용으로만 표시해요</small>'),
+    shot(`낸 수의 평균은 ${avg}이에요.`,
+      `<small>${r.sum} ÷ ${r.n}</small>${plot(4)}<strong class="reveal-num">평균 ${avg}</strong>`),
+    shot(`평균의 3분의 2인 ${target}이 이번 판 기준점이에요.`,
+      `<small>평균 ${avg} ÷ 3 = ${avg / 3} → × 2</small>${plot(5)}<strong class="reveal-num">기준점 ${target}</strong>`, 5),
+    shot(`나는 ${mine}를 냈으니 기준점과의 차이 ${d}가 이번 판 벌점이에요.`,
+      `<small>${trail}</small>${plot(6, mine)}<strong>${mine} − ${target} = <b class="reveal-num loss">벌점 ${d}점</b></strong>`, 6),
+    shot(`반대로 35를 냈어도 기준점과 같은 거리라 벌점은 ${d}점이에요.`,
+      `<small>${trail}</small>${plot(7, 35)}<strong>${target} − 35 = <b class="reveal-num loss">벌점 ${points(35)}점</b></strong>`, 5),
+    shot(`지난 판까지 7점이면 내 폰에 보이는 합계는 이제 ${7 + d}점이에요.`,
+      `<small>${trail} → 벌점 ${d}점</small><div class="story-phone mine">나 · 내 폰<b>7점 + ${d}점</b><b class="reveal-num">합계 ${7 + d}점</b></div>`, 7),
+    shot('여덟 판 뒤 벌점 합계가 가장 적은 사람이 이겨요.',
+      '<div class="story-rounds">' + '<i></i>'.repeat(8) + '</div><strong>8판 · 벌점 합계가 적은 순</strong>'),
+  ], '움직이는 예시 · 여덟 명이 낸 한 판');
 }

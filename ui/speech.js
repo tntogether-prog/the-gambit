@@ -73,7 +73,7 @@ export function say(text) {
  * 브라우저가 소리를 막으면(화면을 누르기 전 등) 아무 알림 없이 읽지 않는 경우가 있어서, 4초 안에 읽기 시작하지 않으면 읽을 수 없는 것으로 본다.
  * 읽기를 걸었으면 true, 음성 안내가 꺼져 있거나 이 브라우저가 읽을 수 없으면 false(onEnd는 부르지 않는다).
  */
-export function sayAll(parts, onEnd = () => {}) {
+export function sayAll(parts, onEnd = () => {}, onStart, dwellMs) {
   if (!speech.supported || !speech.on || !parts.length) return false;
   const synth = window.speechSynthesis;
   if (reading) reading.finish('cut');
@@ -95,7 +95,11 @@ export function sayAll(parts, onEnd = () => {}) {
   try {
     r.list = parts.map((text) => {                      // 읽는 동안 붙잡아 둔다(놓치면 끝 알림이 오지 않는 브라우저가 있다)
       const u = utter(text);
-      u.onstart = () => { r.started = true; };
+      u.onstart = () => {
+        if (r.done || r.started) return;
+        r.started = true;
+        onStart?.();
+      };
       u.onerror = (ev) => { if (!r.done) r.finish(ev && ev.error === 'not-allowed' ? 'blocked' : 'error'); };
       return u;
     });
@@ -105,7 +109,7 @@ export function sayAll(parts, onEnd = () => {}) {
     speech.last = parts.join(' ');
   } catch { reading = null; return false; }
   r.timers.push(setTimeout(() => { if (!r.started) r.finish('blocked'); }, 4000));
-  r.timers.push(setTimeout(() => r.finish('timeout'), 8000 + chars * 300));   // 끝 알림을 놓쳐도 영원히 기다리지 않게(한국어는 1초에 대여섯 글자쯤 읽는다)
+  if (!dwellMs) r.timers.push(setTimeout(() => r.finish('timeout'), 8000 + chars * 300));   // 끝 알림을 놓쳐도 영원히 기다리지 않게(한국어는 1초에 대여섯 글자쯤 읽는다)
   return true;
 }
 

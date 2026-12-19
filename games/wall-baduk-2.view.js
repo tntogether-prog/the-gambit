@@ -251,7 +251,7 @@ export function rulesHtml() {
   const s4 = demoMove(s3.v, { at: 'A3', path: [UP, RIGHT], wall: RIGHT });
   const score = (id) => regions(s4.v).filter((g) => g.owners.includes(id)).reduce((a, g) => a + g.cells.length, 0);
   return demoHtml([
-    { caption: '사각 말은 곧게 한두 칸 갑니다. 선 칸의 한 변에 벽을 세웁니다.', html: s1.html },
+    { caption: '세 명이라면 이렇게 해요. 사각 말은 곧게 한두 칸 가서 벽을 세워요.', html: s1.html },
     { caption: '원형 말은 한 칸, 또는 한 칸 간 뒤 꺾어 한 칸 더 갑니다.', html: s2.html },
     { caption: '벽 철거권(3인전에 한 번)으로 막은 벽 하나를 지우고 지나갑니다.', html: s3.html },
     { caption: '혼자 갇힌 노랑은 차례를 쉽니다. 빨강과 파랑이 갈라지면 끝납니다.', html: s4.html },

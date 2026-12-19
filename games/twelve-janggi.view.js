@@ -142,10 +142,10 @@ export function rulesHtml() {
   const s4 = demoMove(demoState([['B1', '왕', 0], ['C2', '장', 0], ['A3', '자', 0], ['B4', '왕', 1], ['C4', '상', 1], ['B2', '장', 1]]), 0, { from: 'A3', to: 'A4' });
   const s5 = demoMove(demoState([['B1', '왕', 0], ['B3', '장', 0], ['A2', '상', 0], ['B4', '왕', 1], ['C3', '상', 1], ['A3', '자', 1]]), 0, { from: 'B3', to: 'B4' });
   return demoHtml([
-    { caption: '말에 찍힌 점이 갈 수 있는 방향입니다. 차례마다 말 하나를 한 칸 옮깁니다.', html: s1.html },
-    { caption: '상대 말이 있는 칸에 들어가면 그 말을 잡아 내 포로로 가져옵니다.', html: s2.html },
-    { caption: '포로는 다음 내 차례부터 빈칸에 내려놓을 수 있습니다(상대 끝줄 제외).', html: s3.html },
-    { caption: '자가 상대 끝줄에 들어가면 후가 되어 여섯 방향으로 갑니다.', html: s4.html },
-    { caption: '상대 왕을 잡으면 바로 이깁니다.', html: s5.html },
+    { caption: '말에 찍힌 방향으로 한 칸 움직여요.', html: s1.html },
+    { caption: '잡은 말을 내 포로로 가져와요.', html: s2.html },
+    { caption: '다음 차례부터 상대 끝줄을 뺀 빈칸에 포로를 놓을 수 있어요.', html: s3.html },
+    { caption: '자가 상대 끝줄에 닿으면 여섯 방향으로 가는 후가 돼요.', html: s4.html },
+    { caption: '상대 왕을 잡으면 바로 이겨요.', html: s5.html },
   ], { sec: 3 });
 }

@@ -112,11 +112,11 @@ export function rulesHtml() {
   if (solve(s4.tiles, DEMO.rails - 3) !== null) throw new Error('모노레일 예시: 막힌 판이 아님');
   const s5 = boardHtml({ tiles: s4.tiles, last: null }, { box: DEMO.box }).replace('class="mr-c on o1"', 'class="mr-c on o1 bad"');
   return demoHtml([
-    { caption: '차례마다 1~3장을 놓인 타일에 변이 닿게, 빈틈 없이 한 줄로 놓습니다.', html: s1.html },
-    { caption: '곧은 길이나 굽은 길을 아무 방향으로나 놓을 수 있습니다.', html: s2.html },
-    { caption: '두 역과 모든 타일이 고리 하나로 이어지면 놓은 사람이 바로 이깁니다.', html: withTag(s3.html, demoTag('고리 완성 · 노랑 승리', 'demo-after')) },
-    { caption: '다른 판입니다. 길이 이어지지 않게 놓아도 됩니다(역 오른쪽이 막힘).', html: s4.html },
-    { caption: '"불가능"을 선언하면 상대가 고리를 완성해 보여야 하고, 못 하면 선언한 쪽이 이깁니다.', html: withTag(s5, demoTag('노랑: 불가능 선언', 'demo-pop')) },
+    { caption: '한 줄로 타일 한 장에서 세 장을 붙여요.', html: s1.html },
+    { caption: '길은 원하는 방향으로 놓아요.', html: s2.html },
+    { caption: '두 역과 모든 타일을 잇는 고리가 완성됐어요.', html: withTag(s3.html, demoTag('고리 완성 · 노랑 승리', 'demo-after')) },
+    { caption: '이렇게 길을 막아도 돼요.', html: s4.html },
+    { caption: '불가능을 외치면 상대가 고리를 완성해야 해요. 못 하면 내가 이겨요.', html: withTag(s5, demoTag('노랑: 불가능 선언', 'demo-pop')) },
   ], { sec: 3.2, title: '움직이는 예시 · 노랑과 파랑이 번갈아 놓음' });
 }
 
