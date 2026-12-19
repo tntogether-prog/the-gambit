@@ -71,11 +71,24 @@ const bans = {
   'piggy-bank': ['메모 금지|도구 금지', '적어 두거나 세는 도구를 쓰면 안 돼요.'],
 };
 
+const slide = (title, graphic, text) => ({ title, graphic, text, line: text });
+
+// 설명 전에는 예정 시간, 상의 중에는 방의 마감만 공개된다. 다시 읽어도 새 시간을 안내하지 않는다.
+export function guideEnd(id, count, rules, inGame = false) {
+  const talkMs = rules?.talkMs;
+  const duration = talkMs === 120000 ? '2분' : Math.ceil(talkMs / 1000) + '초';
+  const last = inGame ? slide('다시 보기', '설명 닫기', '설명을 닫으면 게임으로 돌아가요.')
+    : rules?.talkUntil ? slide('자유 상의', '상의 중|폰에서 준비', '남은 시간 동안 상의하세요. 준비되면 폰에서 눌러 주세요.')
+    : talkMs ? slide('자유 상의', '상의 ' + duration + '|폰에서 준비', '이제 ' + duration + ' 동안 상의하세요. 준비되면 폰에서 눌러 주세요.')
+    : slide('시작 준비', '내 폰|준비됐어요', '준비가 되면 폰에서 준비됐어요를 눌러 주세요.');
+  if (id === 'trust-pairs') { last.demo = count - 1; delete last.graphic; }
+  return last;
+}
+
 // 예시의 자막이 곧 대본이다. 휴대폰의 규칙 목록을 또 읽지 않는다.
-export function guideFrames(meta, n, cfg, captions, talkMs, inGame = false) {
+export function guideFrames(meta, n, cfg, captions, rules, inGame = false) {
   const { goal } = lesson(meta, n, cfg);
   const id = meta.id;
-  const slide = (title, graphic, text) => ({ title, graphic, text, line: text });
   const frames = [{ ...slide('게임 목표', meta.name, goal), line: meta.name + '. ' + goal }];
   if (id === 'heavy13') frames.push(slide('내기', '0 ~ 6|색 칩 하나|7라운드 뒤 보충', '숫자 한 장과 색 칩 하나를 몰래 내요. 일곱 라운드 뒤 다시 받아요.'));
   captions.forEach(([text, sec], demo) => {
@@ -99,12 +112,7 @@ export function guideFrames(meta, n, cfg, captions, talkMs, inGame = false) {
   if (id === 'gradation' && n === 3) frames.push(slide('세 명일 때', '승자와 쉰 사람|다음 대국', '이긴 사람이 쉬던 사람과 겨뤄요. 연달아 이기면 결승에 가요.'));
   if (id === 'heavy13') frames.push(slide('열네 라운드 뒤', '벌점이 많은 순|탈락 ' + (n === 7 ? '2명' : '1명'), '열네 라운드 뒤 벌점이 많은 ' + (n === 7 ? '두 명' : '한 명') + '이 탈락해요.'));
   if (bans[id]) frames.push({ ...slide('이건 안 돼요', ...bans[id]), exception: true });
-  const duration = talkMs === 120000 ? '2분' : Math.ceil(talkMs / 1000) + '초';
-  const last = inGame ? slide('다시 보기', '설명 닫기', '설명을 닫으면 게임으로 돌아가요.')
-    : talkMs ? slide('자유 상의', '상의 ' + duration + '|폰에서 준비', '이제 ' + duration + ' 동안 상의하세요. 준비되면 폰에서 눌러 주세요.')
-    : slide('시작 준비', '내 폰|준비됐어요', '준비가 되면 폰에서 준비됐어요를 눌러 주세요.');
-  if (id === 'trust-pairs') { last.demo = captions.length - 1; delete last.graphic; }
-  frames.push(last);
+  frames.push(guideEnd(id, captions.length, rules, inGame));
   return frames;
 }
 
@@ -189,8 +197,13 @@ export function playGuide(frames, { show, voice, stop, onFinish, clock = globalT
     paint();
   }
   const api = {
-    sync(r) {
-      if (closed || !follow || !r) return;
+    sync(r, last) {
+      if (closed || !r) return;
+      if (last) {
+        frames[frames.length - 1] = last;
+        if (index === frames.length - 1) paint();
+      }
+      if (!follow) return;
       if (remote.scene === r.scene && !!remote.held === !!r.held && !!remote.read === !!r.read) return;
       remote = { scene: r.scene, held: r.held, read: r.read };
       if (!detached) receive();

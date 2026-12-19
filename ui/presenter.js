@@ -2,7 +2,7 @@
 import { CONFIG } from '../config.js';
 import { GAMES } from '../core/registry.js';
 import { attr, esc } from './dom.js';
-import { lesson, guideFrames, playGuide } from './lesson.js';
+import { lesson, guideFrames, guideEnd, playGuide } from './lesson.js';
 import { VIEWS } from './views.js';
 
 export function guideView(meta, n, setup, r, gameId = '') {
@@ -69,9 +69,18 @@ function mount(root, r, controls) {
     });
     return [text, parseFloat(page.style.getPropertyValue('--page-sec')) || 0];
   });
-  const frames = guideFrames(meta, n, cfg, captions, r?.talkMs, sequence === null);
+  const frames = guideFrames(meta, n, cfg, captions, r, sequence === null);
+  const discussion = state => !!(state?.talkMs || state?.talkUntil);
+  let state = r;
   // 장면마다 크기가 다르다. 가로·세로 중 먼저 닿는 쪽까지만 확대한다.
   function fit() {
+    if (rules.parentNode === picture && rules.offsetHeight) {
+      // 원래 크기를 기준으로 줄여야 창이 커질 때 다시 커지고, 관찰 중 배율이 누적되지 않는다.
+      const scale = Math.min(1, (picture.clientHeight - 16) / rules.offsetHeight,
+        (picture.clientWidth - 16) / rules.scrollWidth);
+      rules.style.setProperty('--recap-scale', Math.max(.1, scale));
+      return;
+    }
     // clip은 그림 칸 전체 폭이다. 숨긴 장면은 배치에서 빠지므로 figure에는 제목과 현재 장면만 남는다.
     if (clip.hidden || !picture.clientWidth || !figure?.offsetHeight) return;
     const width = Math.max(figure.offsetWidth, figure.scrollWidth);
@@ -81,6 +90,7 @@ function mount(root, r, controls) {
   }
   const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null;
   resize?.observe(picture);
+  if (host) resize?.observe(rules);
   if (figure) resize?.observe(figure);
   const button = key => get('[data-guide="' + key + '"]');
   const bar = get('.lesson-progress');
@@ -116,7 +126,7 @@ function mount(root, r, controls) {
           }
           page.classList.toggle('is-current', !page.hidden);
         });
-        const review = host && !!r?.talkMs && ended && clip.hidden;
+        const review = host && discussion(state) && ended && clip.hidden;
         if (review !== details.hidden) {
           details.hidden = review;
           details.open = false;
@@ -153,7 +163,14 @@ function mount(root, r, controls) {
     const action = event.target.closest('[data-guide]')?.dataset.guide;
     if (action) player.move(action);
   };
-  return { sync: player.sync, close() { resize?.disconnect(); player.close(); } };
+  return {
+    sync(next) {
+      const changed = !!state?.talkUntil !== !!next?.talkUntil || state?.talkMs !== next?.talkMs;
+      state = next;
+      player.sync(next, changed ? guideEnd(id, captions.length, next, sequence === null) : null);
+    },
+    close() { resize?.disconnect(); player.close(); },
+  };
 }
 
 // 명단·접속 배너가 바뀌어도 같은 설명의 현재 장면과 음성은 이어 간다.

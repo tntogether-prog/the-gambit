@@ -1850,8 +1850,8 @@ body.host .lesson-picture { min-height: 0; height: 55dvh; font-size: clamp(15px,
 body.host .discussing .lesson-picture { height: 39dvh; }
 body.host .lesson-track { font-size: 1.6em; }
 body.host .rules .lesson-clip .demo { --demo-w: 16em; width: min(100%, 30em); }
-body.host .rules .lesson-recap { position: absolute; inset: .6em 5%; overflow: auto; font-size: .86em;
-  justify-content: safe center; word-break: keep-all; }
+body.host .rules .lesson-recap { position: absolute; inset: 50% 5% auto; translate: 0 -50%;
+  transform: scale(var(--recap-scale, 1)); font-size: .86em; word-break: keep-all; overflow-wrap: anywhere; }
 body.host .rules .lesson[data-game="lone-number"] .demo, body.host .rules .lesson[data-game="two-thirds"] .demo { width: min(100%, 37em); }
 body.host .lesson-script { display: grid; grid-template-columns: 8em minmax(0,1fr) 17em; gap: .22em .85em; align-items: center;
   grid-template-areas: "progress progress progress" "index caption controls" "index caption links";

@@ -12,7 +12,7 @@ function script(id, n, role = 'main', gbEnabled = false) {
   const html = VIEWS[id].rulesHtml(n, cfg);
   const captions = [...html.matchAll(/class="demo-scene" style="([^"]*)"[\s\S]*?class="demo-cap"><b>[^<]*<\/b> (.*?)<\/p>/g)]
     .map(match => [match[2].replaceAll('&quot;', '"'), Number(match[1].match(/--page-sec:([.\d]+)s/)?.[1]) || 0]);
-  const frames = guideFrames(m, n, cfg, captions, role === 'main' ? 120000 : 0);
+  const frames = guideFrames(m, n, cfg, captions, { talkMs: role === 'main' ? cfg.talkMs : 0 });
   return { html, captions, frames, ...lesson(m, n, cfg) };
 }
 
@@ -26,8 +26,9 @@ test('32종 시연은 인원·역할·갬빗별로 빈 장면 없이 목표 → 
         assert.ok(goal && rules.length >= 3 && rules.length <= 5 && rules.every(Boolean), m.id);
         assert.ok(captions.length >= 3 && frames.length <= 64);
         assert.equal(frames[0].title, '게임 목표');
-        assert.equal(frames.at(-1).title, role === 'main' ? '자유 상의' : '시작 준비');
-        if (role === 'main') assert.match(frames.at(-1).text, /2분 동안 상의/);
+        const talk = role === 'main' && CONFIG.games[m.id]?.talkMs;
+        assert.equal(frames.at(-1).title, talk ? '자유 상의' : '시작 준비');
+        if (talk) assert.match(frames.at(-1).text, /2분 동안 상의/);
         for (const f of frames) {
           assert.ok(f.text && (f.graphic || captions[f.demo]), m.id);
           if (f.demo != null && f !== frames.at(-1)) assert.equal(f.line, captions[f.demo][0]);
@@ -158,7 +159,18 @@ test('방 재접속 시 공용 위치·멈춤을 복구하고 옛 장면은 거�
   assert.ok(w.cmd('rules.read', { n }).ok);
   const until = w.pub.rules.talkUntil;
   assert.ok(until); assert.equal(send(1).ok, false);
+  await w.idle(1200);
+  assert.equal(w.phones[0].session.pub.rules.talkUntil, until);
+  await w.bootHost({ freshConn: true });
+  assert.equal(w.pub.rules.talkUntil, until);
+  assert.equal(w.pub.rules.talkMs, undefined);
+  const last = () => guideFrames(GAMES.get('lone-number').meta, 8, CONFIG.games['lone-number'],
+    script('lone-number', 8).captions, w.pub.rules).at(-1);
+  assert.equal(last().title, '자유 상의');
+  assert.match(last().line, /남은 시간/);
+  assert.doesNotMatch(last().line, /2분/);
   assert.ok(w.cmd('rules.reread').ok);
+  assert.equal(last().title, '자유 상의');
   assert.equal(w.pub.rules.g, g); assert.equal(w.pub.rules.scene, undefined); assert.equal(send(2).ok, false);
   w.cmd('rules.read', { n: w.pub.rules.n });
   assert.equal(w.pub.rules.talkUntil, until);
