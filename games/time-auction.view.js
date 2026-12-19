@@ -190,14 +190,14 @@ export function rulesHtml(n, cfg = {}) {
     return `<li class="${out ? 'out' : ''}"><span class="who">${name(r.id)}</span><span class="ta-dots">${'●'.repeat(r.tokens)}</span><span class="pen">표식 <b>${r.tokens}</b> · 남은 ${sec(r.bal)}초</span>${label}</li>`;
   }).join('');
   return demoHtml([
-    { caption: '예고 5초가 끝날 때 누르고 있어야 참여입니다. C는 먼저 떼서 불참입니다.',
-      html: `<p class="ta-demo-head"><span class="demo-swap"><span class="demo-out">1번째 경매 · 예고 5초</span><span class="demo-after">신호! 이제부터 시간이 줄어듭니다</span></span></p><div class="ta-demo-bars">${hold}</div>` },
+    { caption: '세 명이 입찰할 때, 예고 5초가 끝나기 전에 뗀 C는 빠져요.',
+      html: `<p class="ta-demo-head"><span class="demo-swap"><span class="demo-out">첫 번째 경매 · 예고 5초</span><span class="demo-after">신호! 이제부터 시간이 줄어듭니다</span></span></p><div class="ta-demo-bars">${hold}</div>` },
     { caption: '가장 오래 누른 B가 표식을 받습니다. 진 A가 쓴 3.2초도 돌아오지 않습니다.',
-      html: `<p class="ta-demo-head">1번째 경매 · 누른 시간</p>${bars(r1.log)}${result(v1, r1.log)}` },
+      html: `<p class="ta-demo-head">첫 번째 경매 · 누른 시간</p>${bars(r1.log)}${result(v1, r1.log)}` },
     { caption: '화면에는 낙찰자와 가장 긴 시간만 나옵니다. 남은 시간은 나도 못 봅니다.',
-      html: `<p class="ta-demo-head">공용 화면</p><div class="panel center ta-demo-screen"><p class="hint">1번째 경매 결과</p><p class="big">${histText(v1, v1.hist[0])}</p></div>${tokensHtml(v1, { me: null })}` },
+      html: `<p class="ta-demo-head">공용 화면</p><div class="panel center ta-demo-screen"><p class="hint">첫 번째 경매 결과</p><p class="big">${histText(v1, v1.hist[0])}</p></div>${tokensHtml(v1, { me: null })}` },
     { caption: '가장 긴 시간이 같으면 유찰입니다. 표식은 없고 쓴 시간만 줄어듭니다.',
-      html: `<p class="ta-demo-head">2번째 경매 · 누른 시간</p>${bars(r2.log)}${result(r2.view, r2.log)}` },
+      html: `<p class="ta-demo-head">두 번째 경매 · 누른 시간</p>${bars(r2.log)}${result(r2.view, r2.log)}` },
     { caption: main ? '19번 뒤 표식과 남은 시간이 같은 A와 B는 공동 1위입니다.' : '19번 뒤 표식이 가장 적으면 꼴찌, 같으면 시간이 적게 남은 쪽이 꼴찌입니다.',
       html: `<p class="ta-demo-head">19번 뒤 · 전체 공개</p><ul class="ta-players ta-demo-end">${endRows}</ul>` },
   ], { sec: 4, title: '세 사람의 예시 · 실제로 누를 때는 시계가 없습니다', head: `<style>${growCss(N, lens)}</style>` });

@@ -7,7 +7,7 @@ import { GAMES } from '../core/registry.js';
 import { problemWith } from '../core/engine.js';
 import { defaultPlan, savedOf } from '../core/day-plan.js';
 import { seats, candidates, progression } from '../core/dealer.js';
-import { preview, narration, resultLine, readGuide, exampleLines } from '../ui/dealer-view.js';
+import { preview, narration, resultLine } from '../ui/dealer-view.js';
 
 async function lobby(n = 8, seed = 731) {
   const w = new World({ seed });
@@ -156,18 +156,6 @@ test('첫 판 전 자유 상의는 다 준비해도 유지되고, 읽기 중복�
   assert.equal(w.s.phase, 'play');
   assert.equal(w.s.game.id, 'price-market');
   assert.equal(w.s.game.st.round, 1);
-});
-
-test('게임 설명 다음에 실제 점수 예시, 상의 안내가 이어진다. 시장 순서와 점수를 읽는 문장을 분리한다', () => {
-  for (const id of ['price-market','trust-pairs','two-thirds','lone-number','bluff-relay','doubt-bet']) {
-    const { meta } = GAMES.get(id);
-    const a = readGuide(meta, 8, meta.rules, 120000);
-    assert.ok(a.indexOf('그럼 예를 들어 볼게요.') > meta.rules.length);
-    assert.match(a.at(-1), /2분 동안 자유롭게 상의/);
-    if (id === 'trust-pairs') assert.match(a.join(' '), /삼 점.*일 점.*오 점.*영 점/);
-  }
-  assert.match(exampleLines('two-thirds', 8).join(' '), /60.*40.*45.*7점.*12점/);
-  assert.match(exampleLines('lone-number', 20).join(' '), /20까지.*19점/);
 });
 
 test('여러 명 데스매치는 한 쌍씩, 준결승이면 이긴 사람끼리 다시 만나 한 자리만 남긴다', () => {

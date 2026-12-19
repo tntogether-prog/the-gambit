@@ -5,7 +5,7 @@ import { beep, primeSound } from './sound.js';
 export { esc };
 
 /** 올린 판을 구분하는 표시. 공용 화면 오른쪽 위에 보인다. 새로 올린 뒤 이 값이 바뀌어 보이면 새 파일이 열린 것이다. */
-export const BUILD = '12.19-2';
+export const BUILD = '12.19-3';
 
 /**
  * 움직이는 예시(규칙 안내와 폰의 "게임 설명"에 붙인다). 장면 [{ html, caption }]을 sec초씩 차례로 되풀이해 보여 준다.
@@ -118,6 +118,8 @@ function sameKind(x, y) {
 
 function patchNode(x, y) {
   if (x.nodeType !== 1) { if (x.nodeValue !== y.nodeValue) x.nodeValue = y.nodeValue; return; }
+  // data-k가 같으면 진행 중인 안내의 재생 위치와 눌린 버튼을 유지한다.
+  if (x.hasAttribute('data-presentation')) return;
   for (const { name } of [...x.attributes]) if (!y.hasAttribute(name)) x.removeAttribute(name);
   for (const { name, value } of [...y.attributes]) if (x.getAttribute(name) !== value) x.setAttribute(name, value);
   if (x.nodeName === 'INPUT' || x.nodeName === 'TEXTAREA') return;

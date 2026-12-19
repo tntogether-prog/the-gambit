@@ -1,0 +1,160 @@
+// 방에는 공개된 장면 번호와 멈춤 여부만 남긴다. 공용 화면만 읽기 완료를 알리며, 폰의 조작은 그 폰에서만 유효하다.
+import { CONFIG } from '../config.js';
+import { GAMES } from '../core/registry.js';
+import { attr, esc } from './dom.js';
+import { lesson, guideFrames, playGuide } from './lesson.js';
+import { VIEWS } from './views.js';
+
+export function guideView(meta, n, setup, r, gameId = '') {
+  const options = { role: setup?.role, gbEnabled: setup?.gbEnabled };
+  const { goal, rules } = lesson(meta, n, { ...CONFIG.games[meta.id], ...options });
+  const key = [meta.id, n, options, r?.n ?? null, gameId];
+  return {
+    goal: esc(goal),
+    html: '<div class="lesson" data-presentation data-k="' + attr(key) + '">' +
+      '<details class="lesson-rules"><summary>핵심 규칙 ' + rules.length + '개</summary><div class="rules-card"><p>' + esc(goal) + '</p><ol class="rule-list">' + rules.map(t => '<li>' + esc(t) + '</li>').join('') + '</ol></div></details></div>',
+  };
+}
+
+function stageHtml(example, host) {
+  // 기존 예시는 각자 돌던 재생기를 떼고 자막·그림·장면별 최소 시간만 사용한다.
+  const clip = example.replace('demo demo-pages', 'demo lesson-pages');
+  return `<section class="showcase" aria-label="그림으로 보는 게임 설명">
+    <div class="lesson-picture"><div class="lesson-track"></div><div class="lesson-clip">${clip}</div></div>
+    <div class="lesson-script">
+      <div class="lesson-index"><strong></strong><span></span></div>
+      <p class="lesson-caption" aria-live="polite"></p>
+      <div class="lesson-progress" aria-hidden="true"></div>
+      <div class="lesson-controls">
+        <button type="button" class="btn small" data-guide="prev">이전</button>
+        <button type="button" class="btn small" data-guide="toggle">멈춤</button>
+        <button type="button" class="btn small" data-guide="next">다음</button>
+      </div>
+      <div class="lesson-links">
+        <button type="button" data-guide="again">이 장면 다시</button>
+        <button type="button" data-guide="demo">시연부터</button>
+        ${host ? '<button type="button" data-guide="finish">설명 마치기</button>' : '<button type="button" data-guide="follow" hidden>공용 화면 따라가기</button>'}
+      </div>
+      <small class="lesson-note"></small>
+    </div>
+  </section>`;
+}
+
+function mount(root, r, controls) {
+  const [id, n, options, sequence] = JSON.parse(root.dataset.k);
+  const meta = GAMES.get(id).meta, cfg = { ...CONFIG.games[id], ...options };
+  const example = VIEWS[id].rulesHtml?.(n, cfg) || '';
+  const host = !!controls;
+  root.querySelector('.showcase')?.remove();
+  root.insertAdjacentHTML('afterbegin', stageHtml(example, host));
+  const details = root.querySelector('.lesson-rules');
+  details.open = !host;
+  const get = s => root.querySelector(s);
+  const picture = get('.lesson-picture'), track = get('.lesson-track'), clip = get('.lesson-clip');
+  clip.querySelectorAll('.demo-nav,.demo-progress').forEach(node => node.remove());
+  root.dataset.game = id;
+  const pages = [...clip.querySelectorAll('.demo-scene')];
+  const captions = pages.map(page => {
+    const caption = page.querySelector('.demo-cap');
+    const text = caption.textContent.replace(/^\s*\d+\/\d+\s*/, '');
+    caption.remove();
+    if (id === 'time-auction') page.insertAdjacentHTML('afterbegin', '<small class="clock-caution">실제로는 시계 없음</small>');
+    // 이 표시는 설명 그림에만 붙고 실제 게임의 공개 정보에는 닿지 않는다.
+    page.querySelectorAll('.hid,.bw-tile.big,.gr-mine .gr-cup,.rr-card,.pb-demo-in,.db-hidden,.ip-card.back,.cj-hand').forEach(el => {
+      el.classList.add('lesson-secret');
+      el.setAttribute('title', '예시에서만 표시 · 실전에서는 가려져요');
+    });
+    return [text, parseFloat(page.style.getPropertyValue('--page-sec')) || 0];
+  });
+  const frames = guideFrames(meta, n, cfg, captions, r?.talkMs, sequence === null);
+  // 장면마다 크기가 다르다. 가로·세로 중 먼저 닿는 쪽까지만 확대한다.
+  function fit() {
+    if (clip.hidden || !picture.clientWidth || !clip.scrollHeight) return;
+    const scale = Math.min((picture.clientWidth - 12) / clip.scrollWidth, (picture.clientHeight - 12) / clip.scrollHeight, 1.3);
+    clip.style.transform = 'scale(' + Math.max(.1, scale) + ')';
+  }
+  const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null;
+  resize?.observe(picture);
+  resize?.observe(clip);
+  const button = key => get('[data-guide="' + key + '"]');
+  const bar = get('.lesson-progress');
+  let released = !!r?.read;
+  const follower = !host && sequence !== null;
+  const player = playGuide(frames, {
+    initial: r?.scene, held: !!r?.held, follow: follower, read: released,
+    voice: host && !released ? controls.voice : null,
+    stop: host && !released ? controls.stop : null,
+    onFinish() {
+      if (host && !released) {
+        released = true;
+        button('finish').hidden = true;
+        controls.done(sequence);
+      }
+    },
+    show(i, { paused, ms, freeze, ended, detached, follow }) {
+      const step = frames[i];
+      root.classList.toggle('held', paused);
+      if (!freeze) {
+        root.classList.toggle('manual', paused);
+        root.style.setProperty('--reveal', Math.round(ms * .58) + 'ms');
+        clip.hidden = step.demo === undefined || !example;
+        pages.forEach((page, j) => {
+          // 1회 재생 뒤 같은 장면을 다시 누를 때도 그림을 처음부터 돌린다.
+          if (step.demo === j && !page.hidden) {
+            page.hidden = true;
+            void page.offsetWidth;
+          }
+          page.hidden = step.demo !== j;
+          if (!page.hidden && page.style.getPropertyValue('--demo-cycle')) {
+            page.style.setProperty('--demo-cycle', ms * pages.length + 'ms');
+          }
+          page.classList.toggle('is-current', !page.hidden);
+        });
+        track.hidden = !step.graphic;
+        track.innerHTML = step.graphic ? step.graphic.split('|').map((s, k) =>
+          '<b style="--part:' + k + '">' + esc(s) + '</b>').join('') : '';
+        fit();
+        root.classList.toggle('caution', !!step.exception);
+        get('.lesson-index strong').textContent = step.title;
+        get('.lesson-index span').textContent = (i + 1) + ' / ' + frames.length;
+        get('.lesson-caption').textContent = step.text;
+        bar.replaceChildren();
+        if (!paused) {
+          const line = document.createElement('i');
+          line.style.animationDuration = ms + 'ms';
+          bar.append(line);
+        }
+      }
+      if (host && !released && !ended) controls.scene?.(sequence, i, paused);
+      if (!host) button('follow').hidden = !follower || !detached;
+      button('prev').disabled = i === 0;
+      button('next').disabled = i === frames.length - 1;
+      button('toggle').textContent = ended ? '처음부터' : paused ? '여기서 재생' : '멈춤';
+      if (host) button('finish').hidden = released || ended;
+      get('.lesson-note').textContent = !host ? follow ? '공용 화면과 함께 보고 있어요.' : '내 폰만 조작 중 · 게임 시계는 계속 가요.'
+        : released || ended ? '다시 볼 때에도 준비와 상의 시간은 그대로예요.'
+        : paused ? '멈췄어요. 재생하면 이 장면을 처음부터 읽어요.' : '멈춘 뒤 이전·다음으로 한 장씩 볼 수 있어요.';
+    },
+  });
+  get('.showcase').onclick = event => {
+    const action = event.target.closest('[data-guide]')?.dataset.guide;
+    if (action) player.move(action);
+  };
+  return { sync: player.sync, close() { resize?.disconnect(); player.close(); } };
+}
+
+// 명단·접속 배너가 바뀌어도 같은 설명의 현재 장면과 음성은 이어 간다.
+export function presenter(controls = null) {
+  let root, player;
+  return (app, r) => {
+    const node = app?.querySelector('[data-presentation]') || null;
+    if (node === root) return player?.sync(r);
+    if (node && root && node.dataset.k === root.dataset.k) {
+      node.replaceWith(root);
+      return player?.sync(r);
+    }
+    player?.close();
+    root = node;
+    player = node ? mount(node, r, controls) : null;
+  };
+}

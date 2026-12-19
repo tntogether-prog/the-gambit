@@ -47,7 +47,9 @@ const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 6000, cou
 assert.ok(config.includes('showMs: 800, maxHands: 5 }'), '힛스테이 설정을 줄이지 못했습니다');
 assert.ok(config.includes("'split-steal': { talkMs2: 20000,") && config.includes("trio: 'mine' }"), '나눌까 가질까 설정을 줄이지 못했습니다');   // 부활전: 이야기 1분·1분 30초를 20초로, 시작 전·공개 전 3초를 0.7초로
 assert.ok(config.includes('connectionWaitMs: 8000,') && config.includes('gapMs: 6000, countMs: 700') && config.includes('awayMs: 2500,') && config.includes('gapMs: 900 }') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes('doubtMs: 1500, maxTurns: 8 }') && config.includes("'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 800 }") && config.includes('placeMs: 90000, showMs: 800 }') && config.includes('showMs: 500, betweenMs: 800 }') && config.includes('showMs: 700, maxHands: 12 }') && config.includes('turnMs: 90000, showMs: 900 }') && config.includes('showMs: 700, maxHands: 8 }') && config.includes('showMs: 700, goal: 3, maxProblems: 6 }') && config.includes("'double-sided-poker': { betMs: 60000, showMs: 700, maxHands: 12 }"), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
-const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': shortMainConfig(config, 2500) } });
+// 로컬 시험에서만 설명 시계를 단축한다. 실시간 길이는 presenter.test.js에서 따로 확인한다.
+const fastGuide = (await readFile(new URL('../ui/lesson.js', import.meta.url), 'utf8')).replace('const TIME_SCALE = 1;', 'const TIME_SCALE = .025;');
+const relay = await startRelay({ port: 0, quiet: true, files: { '/ui/lesson.js': fastGuide, '/config.js': shortMainConfig(config, 2500) } });
 const base = `http://127.0.0.1:${relay.port}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
 const errors = [];
@@ -720,14 +722,14 @@ async function startGame(title, players) {
   for (const p of players) await host.click(`.roster .pick:has(.who:text-is("${names[p.i]}"))`);
   await shot(host, `host-setup-${title}`);
   await hostClick('규칙 안내로');
-  await host.waitForSelector('.rule-list');
+  await host.waitForSelector('.lesson-caption');
   if (title === '네모 세기') {                                                 // 규칙 안내에 2×2 예시 문제가 공용 화면과 폰에 함께 나온다
-    await host.waitForSelector('.sq-example .sq-mini');
-    await players[0].page.waitForSelector('.sq-example .sq-mini');
-    assert.equal(await host.$$eval('.sq-example .sq-mini', (els) => els.length), 4, '예시 문제의 정답 직사각형 4개가 보여야 한다');
-    // 설명은 요약 한 줄과 규칙 두 줄이다(12/11 실전 뒤: 플레이어가 할 일만). 0인 칸에는 흐린 글씨로 0이 적혀 있다
-    assert.equal(await host.$$eval('.rule-list li', (els) => els.length), 2, '네모 세기 규칙은 두 줄이다');
-    assert.ok((await host.$$eval('.sq-example .sq-grid .sq-c.zero', (els) => els.map((e) => e.textContent))).every((t) => t === '0'), '0인 칸에는 0이 적혀 있다');
+    await host.waitForSelector('.demo .sq-mini.ok', { state: 'attached' });
+    await players[0].page.waitForSelector('.demo .sq-mini.ok', { state: 'attached' });
+    assert.equal(await host.$$eval('.demo .sq-mini.ok', (els) => els.length), 4, '예시 문제의 정답 직사각형 4개가 보여야 한다');
+    // 설명은 목표 한 줄과 규칙 세 줄이다(12/11 실전 뒤: 플레이어가 할 일만). 0인 칸에는 흐린 글씨로 0이 적혀 있다
+    assert.equal(await host.$$eval('.rule-list li', (els) => els.length), 3, '네모 세기 규칙은 세 줄이다');
+    assert.ok((await host.$$eval('.demo .sq-demo-grid .sq-c.zero', (els) => els.map((e) => e.textContent))).every((t) => t === '0'), '0인 칸에는 0이 적혀 있다');
   }
   if (title === '나눌까 가질까') {
     // 이 시험은 3명판을 'mine'(나만 2명이면 나눈 한 명이 5개)으로 바꿔 둔다. 공용 화면의 읽는 문구, 폰의 읽는 문구, 폰에서 펼친 자세한 규칙이
@@ -750,7 +752,7 @@ async function startGame(title, players) {
   }
   await shot(host, `host-rules-${title}`);
   if (title === '무거운 13') {                                                // 폰에서 "준비됐어요": 설명이 끝난 뒤 과반(7명 중 4명)이 되면 공용 화면을 누르지 않아도 시작한다
-    await host.waitForFunction(() => window.__engine.s.rules && window.__engine.s.rules.read);   // 시험용 크롬은 소리 장치가 없어 읽기가 바로 끝난다
+    await host.waitForFunction(() => window.__engine.s.rules && window.__engine.s.rules.read);   // 무음이라도 장면이 끝나야 준비로 넘어간다
     for (const p of players.slice(0, 3)) await p.page.click('button:has-text("설명 확인, 준비됐어요")');
     await host.waitForFunction(() => document.querySelector('.ready-count').textContent.includes('준비 3 / 7명'));
     assert.equal(await host.$$eval('.ready-list li.ok', (els) => els.length), 3, '준비한 사람 3명이 명단에 표시된다');

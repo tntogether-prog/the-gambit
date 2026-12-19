@@ -1,0 +1,153 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { CONFIG } from '../config.js';
+import { GAME_LIST, GAMES } from '../core/registry.js';
+import { lesson, guideFrames, playGuide, voiceLines, dwell } from '../ui/lesson.js';
+import { VIEWS } from '../ui/views.js';
+import { World } from './helpers/world.js';
+
+function script(id, n, role = 'main', gbEnabled = false) {
+  const m = GAMES.get(id).meta, cfg = { ...CONFIG.games[id], role, gbEnabled };
+  const html = VIEWS[id].rulesHtml(n, cfg);
+  const captions = [...html.matchAll(/class="demo-scene" style="([^"]*)"[\s\S]*?class="demo-cap"><b>[^<]*<\/b> (.*?)<\/p>/g)]
+    .map(match => [match[2].replaceAll('&quot;', '"'), Number(match[1].match(/--page-sec:([.\d]+)s/)?.[1]) || 0]);
+  const frames = guideFrames(m, n, cfg, captions, role === 'main' ? 120000 : 0);
+  return { html, captions, frames, ...lesson(m, n, cfg) };
+}
+
+test('32종 시연은 인원·역할·갬빗별로 빈 장면 없이 목표 → 한 판 → 준비 순서이며 규칙은 3~5개', () => {
+  for (const { meta: m } of GAME_LIST) {
+    const complex = ['heavy13','russian-roulette','piggy-bank','sniper-holdem','formula-tower','hit-stay'].includes(m.id);
+    const limit = complex ? 75 : m.kind === 'duel' ? 45 : 60;
+    for (let n = m.minPlayers; n <= m.maxPlayers; n++) {
+      for (const role of ['main','semi','death','final']) for (const gb of [true,false]) {
+        const { captions, frames, html, goal, rules } = script(m.id, n, role, gb);
+        assert.ok(goal && rules.length >= 3 && rules.length <= 5 && rules.every(Boolean), m.id);
+        assert.ok(captions.length >= 3 && frames.length <= 64);
+        assert.equal(frames[0].title, '게임 목표');
+        assert.equal(frames.at(-1).title, role === 'main' ? '자유 상의' : '시작 준비');
+        if (role === 'main') assert.match(frames.at(-1).text, /2분 동안 상의/);
+        for (const f of frames) {
+          assert.ok(f.text && (f.graphic || captions[f.demo]), m.id);
+          if (f.demo != null && f !== frames.at(-1)) assert.equal(f.line, captions[f.demo][0]);
+          assert.equal(voiceLines(f).length, 1);
+        }
+        assert.doesNotMatch([html,goal,rules,frames.map(f => f.text)].join(' '), /undefined|NaN/);
+        const seconds = frames.reduce((a, f) => a + dwell(f), 0) / 1000;
+        assert.ok(seconds <= limit, `${m.id} ${n}명 ${role} ${seconds}초 > ${limit}초`);
+      }
+    }
+  }
+});
+
+test('평균의 양쪽 거리·누적, 혼자 숫자 8~20명, 협력과 배신 양쪽 순서와 시간·홀수 쉼', () => {
+  const avg = script('two-thirds', 20);
+  assert.match(avg.frames.map(f => f.text).join(' '), /101점.*여덟 명.*60.*40.*45.*5.*35.*5점.*7점.*12점/);
+  assert.match(avg.html, /480 ÷ 8/);
+  assert.ok(dwell(avg.frames.at(-3)) >= 7000);
+  for (let n = 8; n <= 20; n++) {
+    const lone = script('lone-number', n);
+    assert.ok(lone.html.includes('1부터 ' + n + '까지'));
+    assert.ok(lone.html.includes('5를 혼자 냈으니 ' + (n - 4) + '점'));
+    assert.ok(lone.html.includes('합계 ' + (n + 5) + '점'));
+    const pair = script('trust-pairs', n);
+    assert.match(pair.html, /나 · 지아.*짝 · 민수/);
+    assert.match(pair.html, /나 3 · 짝 3.*나 0 · 짝 5.*나 5 · 짝 0.*나 1 · 짝 1/);
+    assert.equal(pair.html.includes('한 명은 쉬고'), !!(n % 2));
+    assert.ok(pair.html.includes((n <= 12 ? '2분' : n <= 16 ? '2분 30초' : '3분') + ' 안에'));
+    assert.ok(pair.html.includes(Math.min(12, n + n % 2 - 1) + '판 뒤'));
+    assert.equal(pair.frames.at(-1).demo, pair.captions.length - 1);
+  }
+  assert.deepEqual(voiceLines({ line: '1번 시장 1점, 3점, 0점, 101점.' }), ['첫 번째 시장 일 점, 삼 점, 영 점, 백일 점.']);
+  assert.match(script('doubt-bet', 8).frames.map(s => s.text).join(' '), /다섯 명.*6개.*2점권.*확정하지 않으면 2점.*전체 개수/);
+  assert.match(script('split-steal', 3).frames[2].line, /확정하지 않으면 나눠 갖기/);
+});
+
+function setup(opts = {}) {
+  let now = 0, serial = 0, done = 0;
+  const timers = new Map(), seen = [];
+  const clock = {
+    setTimeout(fn, ms) { timers.set(++serial, { at: now + ms, fn }); return serial; },
+    clearTimeout(i) { timers.delete(i); },
+  };
+  const advance = dt => {
+    const until = now + dt;
+    for (;;) {
+      const first = [...timers].sort((a, b) => a[1].at - b[1].at)[0];
+      if (!first || first[1].at > until) break;
+      now = first[1].at;
+      timers.delete(first[0]);
+      first[1].fn();
+    }
+    now = until;
+  };
+  const frames = ['하나', '둘', '셋'].map(line => ({ line, text: line, sec: 5 }));
+  const player = playGuide(frames, { clock, show: (i, detail) => seen.push({ i, ...detail }), onFinish: () => done++, ...opts });
+  return { ...player, advance, done: () => done, state: () => seen.at(-1) };
+}
+
+test('꺼짐·미지원·차단·오류도 마지막 장면까지 기다리고 완료는 한 번만 알린다', () => {
+  for (const voice of [null, () => false, (_, end) => { end('blocked'); return true; }, (_, end) => { end('error'); return true; }]) {
+    const p = setup({ voice });
+    p.advance(14999); assert.equal(p.done(), 0); assert.equal(p.state().i, 2);
+    p.advance(1); assert.equal(p.done(), 1);
+    p.move('toggle'); p.advance(16000); p.move('finish');
+    assert.equal(p.done(), 1);
+  }
+  const blocked = setup({ voice: () => true });
+  blocked.advance(18999); assert.equal(blocked.done(), 0);
+  blocked.advance(1); assert.equal(blocked.done(), 1);
+});
+
+test('음성 시작과 장면이 맞고 끝을 놓치면 장면별로 복구한다. 멈춤·이전·다음·이탈 뒤 옛 음성은 무시한다', () => {
+  const calls = [];
+  const p = setup({ voice(line, end, start) { calls.push({ line, end, start }); return true; }, stop() { calls.at(-1)?.end('stop'); } });
+  calls[0].start(); calls[0].end('end'); p.advance(5000);
+  assert.equal(p.state().i, 0); calls[1].start(); assert.equal(p.state().i, 1);
+  p.move('toggle'); p.advance(60000); assert.ok(p.state().paused); assert.equal(p.done(), 0);
+  p.move('prev'); assert.equal(p.state().i, 0); p.move('next'); assert.equal(p.state().i, 1);
+  p.move('toggle'); assert.deepEqual(calls[2].line, ['둘']); calls[2].start();
+  p.advance(11999); assert.equal(calls.length, 3); p.advance(1); assert.equal(calls.length, 4);
+  calls[3].start(); assert.equal(p.state().i, 2); p.advance(6000); assert.equal(p.done(), 0);
+  p.close(); calls[3].end('end'); calls[1].start(); p.advance(30000); assert.equal(p.done(), 0);
+});
+
+test('폰은 장면을 따라가다가 혼자 조작하고 다시 합류한다. 공용 화면에 완료를 보내지 않는다', () => {
+  const p = setup({ follow: true, initial: 1 });
+  p.advance(60000); assert.equal(p.state().i, 1);
+  p.move('prev'); p.sync({ scene: 2 }); assert.equal(p.state().i, 0);
+  p.move('follow'); assert.equal(p.state().i, 2);
+  p.sync({ scene: 1, held: true }); assert.ok(p.state().paused);
+  p.move('again'); p.advance(30000); p.move('finish'); assert.equal(p.done(), 0);
+  const q = setup({ initial: 2, held: true });
+  q.advance(60000); assert.equal(q.done(), 0);
+  q.move('toggle'); q.advance(5000); assert.equal(q.done(), 1);
+});
+
+test('방 재접속 시 공용 위치·멈춤을 복구하고 옛 장면은 거절한다. 상의 시계는 한 번만 연다', async () => {
+  const w = new World({ seed: 731 });
+  await w.openRoom();
+  for (let i = 0; i < 8; i++) await w.addPhone('연습' + i);
+  await w.idle(3000);
+  w.cfg.games = CONFIG.games;
+  w.engine.gameCfg = CONFIG.games;
+  w.cmd('setup.open'); w.cmd('setup.game', { id: 'lone-number' });
+  await w.readyCommand('setup.rules');
+  const { n, g } = w.pub.rules;
+  const send = (scene, held = false) => w.cmd('rules.scene', { n, scene, held });
+  const at = w.s.lastAt;
+  for (const x of [null, -1, 0.25, 64]) assert.equal(send(x).ok, false);
+  assert.ok(send(4, true).ok); assert.equal(at, w.s.lastAt);
+  await w.idle(1200);
+  assert.equal(w.phones[0].session.pub.rules.scene, 4);
+  assert.equal(w.pub.rules.talkUntil, undefined);
+  await w.bootHost({ freshConn: true }); await w.idle(1200);
+  assert.equal(w.pub.rules.scene, 4); assert.equal(w.pub.rules.held, true);
+  assert.ok(w.cmd('rules.read', { n }).ok);
+  const until = w.pub.rules.talkUntil;
+  assert.ok(until); assert.equal(send(1).ok, false);
+  assert.ok(w.cmd('rules.reread').ok);
+  assert.equal(w.pub.rules.g, g); assert.equal(w.pub.rules.scene, undefined); assert.equal(send(2).ok, false);
+  w.cmd('rules.read', { n: w.pub.rules.n });
+  assert.equal(w.pub.rules.talkUntil, until);
+});

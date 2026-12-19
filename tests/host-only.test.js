@@ -86,16 +86,13 @@ test('공용 화면 전용 입력: 참가자가 남의 자리 비움을 켜거�
 // 위 고침 뒤에는 '@host'로 보내야 한다. 처음 고칠 때 보낸 사람을 null로 둔 예시가 오류를 내 공용 화면의 규칙 안내가
 // 뜨지 않았다(크롬 시험 e2e가 시간 경매 규칙 안내에서 멈춤). 예시가 모두 오류 없이 그려지는지 여기서 먼저 잡는다.
 test('규칙 안내의 움직이는 예시: 모든 게임에서 오류 없이 그려진다(예시가 보내는 "대신 진행"이 거절되지 않음)', async () => {
-  // 움직이는 예시가 아직 없는 게임(규칙 안내 예시 작업의 남은 묶음). 여기 없는 게임은 예시가 있어야 한다.
-  const NO_DEMO = ['hit-stay', 'sniper-holdem'];
   let drawn = 0;
   for (const logic of GAME_LIST) {
     const view = await import(`../games/${logic.meta.id}.view.js`);
-    if (NO_DEMO.includes(logic.meta.id)) continue;
-    assert.equal(typeof view.rulesHtml, 'function', `${logic.meta.name}: 움직이는 예시(rulesHtml)가 없음(없어도 되면 NO_DEMO에 적을 것)`);
-    const html = view.rulesHtml({});
+    assert.equal(typeof view.rulesHtml, 'function', `${logic.meta.name}: 움직이는 예시(rulesHtml)가 없음`);
+    const html = view.rulesHtml(logic.meta.minPlayers, {});
     assert.ok(typeof html === 'string' && html.length > 0, `${logic.meta.name}: 예시가 비었습니다`);
     drawn++;
   }
-  assert.equal(drawn, GAME_LIST.length - NO_DEMO.length, `예시를 그려 본 게임 수 ${drawn}`);
+  assert.equal(drawn, GAME_LIST.length, `예시를 그려 본 게임 수 ${drawn}`);
 });

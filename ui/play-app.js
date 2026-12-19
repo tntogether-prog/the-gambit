@@ -4,10 +4,11 @@ import { lobbyOutIds } from '../core/roster.js';
 import { CONFIG } from '../config.js';
 import { connect } from '../core/transport.js';
 import { PlayerSession } from '../core/client.js';
-import { GAMES, rulesOf, detailOf } from '../core/registry.js';
+import { GAMES, detailOf } from '../core/registry.js';
 import { majorityOf } from '../core/util.js';
 import { normalizeCode } from '../core/util.js';
-import { exampleHtml, resultBanner, drawHtml } from './dealer-view.js';
+import { guideView, presenter } from './presenter.js';
+import { resultBanner, drawHtml } from './dealer-view.js';
 import { connectionBanner, morph, esc, attr, timer, startTicker, keepAwake, browserSched, inAppBrowser, resultHtml, demoAlert, BUILD } from './dom.js';
 import { sound, primeSound } from './sound.js';
 import { walletButton, walletHtml, walletAction, syncWallet } from './gambit-view.js';
@@ -16,6 +17,7 @@ import { computeScorecard, cardKey } from '../core/scorecard.js';
 import { scorecardHtml, ZOOMS, ZOOM_DEFAULT } from './scorecard-view.js';
 
 const app = document.getElementById('app');
+const syncGuide = presenter();
 const ui = { stage: 'boot', error: null, local: {}, localKey: null, toast: null, toastKey: null, busyName: false, awake: false, sheet: false, more: false, scPage: 0, scHide: null, scZoom: loadZoom(), scWide: false };
 // scPage: 오늘의 스코어카드에서 보고 있는 쪽(0 라운드별, 1 특별상, 2 사람별). 폰마다 따로 넘긴다.
 // scHide: "대기실 화면으로"를 눌러 닫은 스코어카드 재료의 열쇠(cardKey: 저녁 시작 시각 + 기록 줄 수). 같은 결과는 다시 저절로 뜨지 않게 한다.
@@ -67,6 +69,7 @@ function render() {
   document.body.classList.toggle('sheet-open', ui.sheet || !!ui.wallet);
   if (ui.more && !ui.sheet && !(session && session.pub && session.pub.phase === 'rules')) ui.more = false;   // 설명을 닫거나 규칙 안내를 떠나면 자세한 규칙은 다시 접는다
   morph(app, html());
+  syncGuide(app, session?.pub?.rules);
   settleHold();
 }
 
@@ -211,11 +214,11 @@ function rulesContent(meta, n) {
   // n: 이번 참가 인원. 인원에 따라 규칙이 다른 게임(나눌까 가질까 등)은 그 인원의 문구와 예시를 보인다(core/registry.js rulesOf)
   const setup = session.pub.setup;
   const gcfg = { ...CONFIG.games[meta.id], role: setup?.role, gbEnabled: setup?.gbEnabled };
-  const example = VIEWS[meta.id].rulesHtml ? VIEWS[meta.id].rulesHtml(n, gcfg) : '';
+  const guide = guideView(meta, n, setup, session.pub.rules, session.pub.game?.gid);
   const detail = detailOf(meta, n, gcfg);                                     // 인원·설정에 따라 다른 게임은 읽는 문구와 같은 값으로 만든다
   const more = !(detail && detail.length) ? '' : `<div class="rule-more"><button class="btn small" data-act="more" aria-expanded="${ui.more ? 'true' : 'false'}">${ui.more ? '자세한 규칙 접기' : '자세한 규칙 보기 (동점, 시간 초과 등)'}</button>
     ${ui.more ? `<ol class="rule-list rule-detail">${detail.map((r) => `<li>${esc(r)}</li>`).join('')}</ol>` : ''}</div>`;
-  return `<p>${esc(meta.summary)}</p><ol class="rule-list">${rulesOf(meta, n, gcfg).map((r) => `<li>${esc(r)}</li>`).join('')}</ol>${exampleHtml(meta.id, n)}${example}${more}`;
+  return `${guide.html}${more}`;
 }
 
 /** 규칙 안내의 "준비됐어요" 줄. 이번 게임 참가자에게만 버튼이 있고, 관전하는 사람은 명수만 본다. */
@@ -224,9 +227,9 @@ function readyBar(pub, x, inGame) {
   if (!r) return '';
   const total = pub.setup.picked.length, ok = r.ok.length, need = majorityOf(total);
   const mine = r.ok.includes(x.me);
-  const note = r.talkUntil ? `자유 상의 ${timer(r.talkUntil, x.now)} · 끝난 뒤 ${need}명 이상 준비하면 시작해요`
-    : !r.read && r.talkMs ? '설명과 예시 뒤에 자유 상의 시간이 있어요'
-    : !r.read ? `공용 화면에서 설명을 읽는 중 · 다 읽은 뒤 ${need}명 이상 준비되면 시작합니다`
+  const note = r.talkUntil ? `자유 상의 ${timer(r.talkUntil, x.now)} · 이후 ${need}명 준비`
+    : !r.read && r.talkMs ? '설명 뒤 자유 상의'
+    : !r.read ? `설명 후 ${need}명 준비 시 시작`
     : ok >= need ? '곧 시작합니다' : `${need - ok}명 더 준비되면 시작합니다`;
   const button = inGame ? `<button class="btn ${mine ? 'ok' : 'primary'} wide" ${x.busy ? 'disabled' : ''} data-act="rulesOk">${mine ? '준비 완료 (누르면 취소)' : '설명 확인, 준비됐어요'}</button>` : '';
   return `<div class="ready-bar">${button}<p class="hint center"><b>준비 ${ok} / ${total}명</b> · ${note}</p></div>`;
@@ -265,7 +268,7 @@ function phaseHtml(pub, priv, x, mine) {
     if (!meta) return `<div class="panel center"><p class="big">게임을 고르는 중</p><p class="hint">공용 화면을 봐 주세요</p></div>`;
     const inGame = pub.setup.picked.includes(x.me);
     if (pub.phase !== 'rules') return `<div class="panel"><p class="big">${esc(meta.name)}</p><p>${esc(meta.summary)}</p><p class="tag ${inGame ? 'ok' : ''}">${inGame ? '이번 게임 참가자입니다' : '이번 게임은 관전합니다'}</p></div>`;
-    return `<div class="panel"><p class="big">${esc(meta.name)}</p><p class="tag ${inGame ? 'ok' : ''}">${inGame ? '이번 게임 참가자입니다' : '이번 게임은 관전합니다'}</p>
+    return `<div class="panel phone-lesson"><p class="big">${esc(meta.name)} <small>${inGame ? '참가' : '관전'}</small></p>
       ${rulesContent(meta, pub.setup.picked.length)}</div>${readyBar(pub, x, inGame)}`;
   }
   if (pub.phase === 'play' || pub.phase === 'result') {

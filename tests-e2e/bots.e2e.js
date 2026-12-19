@@ -34,7 +34,9 @@ const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 1500, cou
 assert.ok(config.includes('showMs: 800, maxHands: 8 }'), '힛스테이 설정을 줄이지 못했습니다');
 assert.ok(config.includes("'split-steal': { talkMs2: 20000,"), '나눌까 가질까 설정을 줄이지 못했습니다');   // 부활전: 이야기 1분·1분 30초를 20초로, 시작 전·공개 전 3초를 0.7초로
 assert.ok(config.includes('gapMs: 1500, countMs: 700') && config.includes('gapMs: 900') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes('doubtMs: 1500, maxTurns: 8 }') && config.includes('placeMs: 90000, showMs: 800 }') && config.includes('showMs: 500, betweenMs: 800 }') && config.includes('showMs: 700 }') && config.includes('turnMs: 90000, showMs: 900 }') && config.includes('showMs: 600, maxHands: 12 }') && config.includes('showMs: 600, goal: 3, maxProblems: 8 }') && config.includes("'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 800 }") && config.includes("'double-sided-poker': { betMs: 60000, showMs: 700, maxHands: 30 }"), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
-const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': shortMainConfig(config, 1500) } });
+// 로컬 시험에서만 설명 시계를 단축한다. 실시간 길이는 presenter.test.js에서 따로 확인한다.
+const fastGuide = (await readFile(new URL('../ui/lesson.js', import.meta.url), 'utf8')).replace('const TIME_SCALE = 1;', 'const TIME_SCALE = .025;');
+const relay = await startRelay({ port: 0, quiet: true, files: { '/ui/lesson.js': fastGuide, '/config.js': shortMainConfig(config, 1500) } });
 const base = `http://127.0.0.1:${relay.port}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
 const errors = [];
@@ -115,7 +117,7 @@ async function playGame(title, pick, capSec) {
     autoSeen = true;
     log(`${title}: 규칙 안내에서 연습 상대가 준비 → 자동 시작`);
   } else {
-    await host.waitForSelector('.rule-list');
+    await host.waitForSelector('.lesson-caption');
     await host.click('button:has-text("지금 시작")', { timeout: 5000 }).catch(() => {});   // 그사이 연습 상대가 준비해서 시작됐으면 버튼이 없다
   }
   await host.waitForFunction(() => window.__engine.s.phase === 'play');

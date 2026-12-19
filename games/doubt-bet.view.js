@@ -200,10 +200,10 @@ export function rulesHtml() {
   const stars = hand.filter((c) => c === 0).length;
   const scene = (html, caption) => ({ html: `<div class="db-sample">${html}</div>`, caption });
   return pagedDemoHtml([
-    scene(`${handHtml(hand)}<div class="db-hidden">${'<i>?</i>'.repeat(12)}</div>`, `다섯 명 중 내가 받은 별은 ${stars}개입니다. 다른 네 명의 기호 열두 개는 보이지 않습니다.`),
+    scene(`${handHtml(hand)}<div class="db-hidden">${'<i>?</i>'.repeat(12)}</div>`, `예를 들어 다섯 명일 때 내 별은 ${stars}개입니다. 나머지 기호는 가려져요.`),
     scene(`<span>1번의 선언</span><div class="demo-in">${claimHtml(h.claim)}</div>`, '선언자가 별 6개 이상을 부릅니다. 자기 패까지 모두 합친 개수입니다.'),
     scene(`${handHtml(hand)}<b class="db-verdict demo-pulse">참 · 2점 확정</b>`, '참에 2점을 겁니다. 맞든 틀리든 2점권 한 장을 씁니다.'),
     scene(`${totals(h)}<b class="db-verdict demo-late">별 ${h.counts[0]}개 · ${verdict(h)}</b>`, '전원이 확정하면 전체 개수를 셉니다. 별이 딱 6개여도 참입니다.'),
     scene(`<p class="big">내 점수 ${signed(h.delta[1])}점</p><p class="demo-late">${callerResult(h)}</p>`, '나는 맞혀서 2점을 얻습니다. 세 명이 틀리고 한 명이 맞혀 선언자는 1점을 얻습니다.'),
-  ].map(scene => ({ ...scene, sec: 8 })), '움직이는 예시 · 5명 중 내가 2번일 때');
+  ].map(scene => ({ ...scene, sec: 5 })), '움직이는 예시 · 5명 중 내가 2번일 때');
 }

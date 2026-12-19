@@ -27,7 +27,9 @@ const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 1500, cou
   .replace("'russian-roulette': { turnMs: 45000, showMs: 6000 }", "'russian-roulette': { turnMs: 45000, showMs: 500 }")
   .replace("'black-white': { turnMs: 30000, chooseMs: 30000 }", "'black-white': { turnMs: 2500, chooseMs: 2500 }");
 assert.ok(config.includes('gapMs: 1500, countMs: 700') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes("'black-white': { turnMs: 2500, chooseMs: 2500 }"), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
-const relay = await startRelay({ port: 0, quiet: true, files: { '/config.js': config } });
+// 로컬 시험에서만 설명 시계를 단축한다. 실시간 길이는 presenter.test.js에서 따로 확인한다.
+const fastGuide = (await readFile(new URL('../ui/lesson.js', import.meta.url), 'utf8')).replace('const TIME_SCALE = 1;', 'const TIME_SCALE = .025;');
+const relay = await startRelay({ port: 0, quiet: true, files: { '/ui/lesson.js': fastGuide, '/config.js': config } });
 const base = `http://127.0.0.1:${relay.port}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
 const errors = [];
@@ -122,7 +124,7 @@ async function playGame(title, pick, capSec, beforeRules = null) {
   }
   if (beforeRules) await beforeRules();
   await hostClick('규칙 안내로');
-  await host.waitForSelector('.rule-list');
+  await host.waitForSelector('.lesson-caption');
   if (!autoSeen) { await host.waitForFunction(() => window.__engine.s.phase === 'play', null, { timeout: 60000 }); autoSeen = true; }   // 연습 상대가 준비해서 과반이 되면 저절로 시작한다
   else await host.click('button:has-text("지금 시작")', { timeout: 5000 }).catch(() => {});
   await host.waitForFunction(() => window.__engine.s.phase === 'play');

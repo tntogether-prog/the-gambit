@@ -50,7 +50,7 @@ try {
     await host.locator(`.game-card:has(h3:text-is("${title}"))`).click();
     await click('생존자 전원');
     await click('규칙 안내로');
-    await host.locator('.rule-list').waitFor();
+    await host.locator('.lesson-caption').waitFor();
     await Promise.all(phones.map(p => p.waitForFunction(() => window.__session.pub.phase === 'rules' && window.__session.priv.gb?.window)));
   };
   const abort = async () => {
@@ -108,7 +108,7 @@ try {
   await host.locator('.game-card:has(h3:text-is("흑과 백"))').click();
   for (const name of names.slice(-2)) await host.locator(`.roster .pick:has(.who:text-is("${name}"))`).click();
   await click('규칙 안내로');
-  await host.locator('.rule-list').waitFor();
+  await host.locator('.lesson-caption').waitFor();
   await click('지금 시작');
   await host.locator('.result').waitFor();
   await click('대기실로');
@@ -153,7 +153,7 @@ try {
   await host.locator('.game-card:has(h3:text-is("힛스테이"))').click();
   await click('준결승');
   await click('규칙 안내로');
-  await host.locator('.rule-list').waitFor();
+  await host.locator('.lesson-caption').waitFor();
   await click('지금 시작');
   await phase('open');
   const chips = await host.evaluate(() => window.__engine.s.game.st.start);

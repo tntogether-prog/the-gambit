@@ -87,51 +87,6 @@ export function resultBanner(pub, x) {
   return `<div class="deal-result" role="status"><div><strong>${esc(line.win)}</strong> ${esc(line.next)} ${who ? `<b>${who}</b>` : ''}</div>${clock}</div>`;
 }
 
-// 딜러가 규칙을 읽고 한 가지 상황을 끝까지 설명한다. 개인별 선택이나 실제 판 결과를 가져오지 않는다.
-export function exampleLines(id, n) {
-  switch (id) {
-    case 'price-market': return [
-      '한 시장에 다섯 명이 모였다고 해 볼게요. 모두 가격을 8로 맞추자고 약속했어요.',
-      '그런데 나만 몰래 7을 냈다면요? 내 가격이 가장 싸니까 내가 다섯 개를 전부 팔아요. 나는 35를 벌고, 나머지 네 명은 한 푼도 못 벌어요.',
-      '다음 판에 두 사람이 최저가 6을 냈다면요? 다섯 개를 팔아 번 30을 그 두 사람이 15씩 나눠 가져요.',
-    ];
-    case 'two-thirds': return [
-      '다 같이 낸 숫자의 평균이 60이라고 해 볼게요. 그 값의 3분의 2는 40이죠. 이게 이번 판 기준점이에요.',
-      '내가 45를 냈다면 5만큼 빗나갔어요. 지난 판까지 벌점이 7점이면 이제 12점이에요.',
-    ];
-    case 'lone-number': return [
-      `지금은 ${n}명이니까 1부터 ${n}까지 고를 수 있어요. 내가 혼자 2를 고르면 ${n - 1}점을 받아요.`,
-      '그런데 딱 한 명만 더 2를 골라도 둘 다 0점이에요. 남들이 피할 만한 숫자를 생각해 보세요.',
-    ];
-    case 'trust-pairs': return [
-      '서로 협력하자고 약속했다고 해 볼게요. 둘 다 지키면 나도 3점, 짝도 3점이에요.',
-      '그런데 나만 약속을 어기면요? 나는 5점이고 짝은 0점이에요. 짝도 배신했다면 둘 다 1점씩 받아요.',
-    ];
-    case 'doubt-bet': return [
-      `누군가 별이 ${n}개 이상이라고 선언했다고 해 볼게요. 나는 참에 1점을 걸었어요.`,
-      `다 같이 가진 별이 딱 ${n}개라면 맞혀서 1점을 얻고, ${n - 1}개라면 틀려서 1점을 잃어요.`,
-    ];
-    case 'bluff-relay': return [
-      '앞사람이 문을 건네면서 종이라고 말했어요. 내가 거짓이라고 맞히면 누가 그 문을 떠안을까요?',
-      '거짓말한 사람이 떠안아요. 반대로 내가 믿어 버렸다면 내가 떠안고, 벌써 문이 한 장 있었다면 이번에 벌점 2점이 더 붙어요.',
-    ];
-    default: return [];
-  }
-}
-
-export function exampleHtml(id, n) {
-  const lines = exampleLines(id, n);
-  return lines.length ? `<div class="rule-story"><b>예를 들어 볼게요</b><p>${lines.map(esc).join(' ')}</p></div>` : '';
-}
-
-export function readGuide(meta, n, rules, talkMs) {
-  const story = exampleLines(meta.id, n);
-  const end = talkMs ? `이제 ${talkMs === 120000 ? '2분' : Math.round(talkMs / 1000) + '초'} 동안 자유롭게 상의하세요. 준비가 되면 폰에서 알려 주세요.` :
-    '설명을 마쳤습니다. 다 읽었으면 각자 폰에서 준비됐어요를 눌러 주세요.';
-  const lines = [`${meta.name}. ${meta.summary}`, ...rules, ...(story.length ? ['그럼 예를 들어 볼게요.', ...story] : []), end];
-  return story.length ? lines.map(scoreVoice) : lines;
-}
-
 function scoreVoice(text) {
   return text.replace(/(^|[^0-9])([0-9])점/g, (_, prefix, n) => prefix + '영일이삼사오육칠팔구'[n] + ' 점');
 }
