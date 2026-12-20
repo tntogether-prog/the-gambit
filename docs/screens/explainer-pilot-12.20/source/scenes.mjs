@@ -2,7 +2,8 @@
 //   node scenes.mjs <tools/shorts 폴더> <mg-story.mjs> <출력 폴더>
 // 하는 일
 //   1) build-mg.mjs로 무대 HTML과 시간표만 만든다(영상은 여기서 만들지 않는다).
-//   2) 장면마다 0.5초 간격으로 화면을 찍어 지문(sig)을 만든다. 지문·길이·음성이 지난번과 같으면 그 장면 조각은 그대로 둔다.
+//   2) 장면마다 4프레임(1/6초) 간격으로 화면을 찍고 대본 글(읽는 말·자막)·길이·음성을 더해 지문(sig)을 만든다. 지난번과 같으면 그 장면 조각은 그대로 둔다.
+//      4프레임보다 짧게 스치는 변화는 놓칠 수 있다(G-1220-152937). 밖으로 내보내기 전에는 FULL=1로 모든 장면을 다시 뽑아 확인한다.
 //   3) 달라진 장면만 프레임을 다시 찍어 조각(clips/<장면 이름>.mp4)을 만든다.
 //   4) 조각을 다시 압축하지 않고 이어 붙여 전체 영상을 만든다(음성이 있으면 시간표 자리에 얹는다).
 // 음성은 장면 이름으로 둔다: <story 폴더>/voice/<영상 id>/<장면 이름>.wav. 장면이 늘거나 순서가 바뀌어도 파일 이름이 안 바뀐다.
@@ -65,13 +66,13 @@ const prev = (await exists(prevPath)) ? Object.fromEntries(JSON.parse(await read
 const scenes = [];
 for (let i = 0; i < N; i++) {
   const k = keys[i], f0 = cut[i], f1 = cut[i + 1], s = tl.scenes[i], ln = story.lines[i];
-  const hsh = createHash('sha1').update(`${f1 - f0}|`);
-  for (let f = f0; f < f1; f += FPS / 2) hsh.update(await shot(f / FPS));
+  const hsh = createHash('sha1').update(`${f1 - f0}|${ln.say}|${ln.subs.join('|')}|`);
+  for (let f = f0; f < f1; f += 4) hsh.update(await shot(f / FPS));
   hsh.update(await shot((f1 - 1) / FPS));
   if (voiceOf[k]) hsh.update(await readFile(voiceOf[k]));
   const sig = hsh.digest('hex').slice(0, 16);
   const clip = path.join(OUT, 'clips', `${k}.mp4`), poster = path.join(OUT, 'posters', `${k}.jpg`);
-  const same = prev[k]?.sig === sig && (await exists(clip));
+  const same = !process.env.FULL && prev[k]?.sig === sig && (await exists(clip));
   if (!same) {
     // 달라진 장면만 다시 찍는다
     const args = ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-c:v', 'png', '-i', '-'];

@@ -1,13 +1,21 @@
-// 검수 페이지 만들기: node page.mjs <scenes.mjs가 만든 출력 폴더> <페이지 폴더>
+// 검수 페이지 만들기: node page.mjs <scenes.mjs가 만든 출력 폴더> <페이지 폴더> [고치기 전 출력 폴더]
+// 고치기 전 폴더를 주면, 읽는 말이나 화면 설명이 달라진 장면에 "고치기 전" 그림과 말을 나란히 붙인다.
 // 페이지 폴더에 index.html, video/<id>.mp4, posters/<장면 이름>.jpg를 둔다. 장면 카드는 HTML에 그대로 적는다(스크립트 없이도 읽힌다).
 import { readFile, writeFile, mkdir, copyFile } from 'node:fs/promises';
 import path from 'node:path';
-const [outArg, pageArg] = process.argv.slice(2);
+const [outArg, pageArg, prevArg] = process.argv.slice(2);
 const OUT = path.resolve(outArg), PAGE = path.resolve(pageArg);
 const d = JSON.parse(await readFile(path.join(OUT, 'scenes.json'), 'utf8'));
 await mkdir(path.join(PAGE, 'video'), { recursive: true }); await mkdir(path.join(PAGE, 'posters'), { recursive: true });
 await copyFile(path.join(OUT, `${d.id}.mp4`), path.join(PAGE, 'video', `${d.id}.mp4`));
 for (const s of d.scenes) await copyFile(path.join(OUT, s.poster), path.join(PAGE, s.poster));
+// 고치기 전 판: 장면 이름(key)으로 짝을 짓는다. 달라진 장면만 옛 그림을 posters/prev/에 둔다.
+const PREV = prevArg ? path.resolve(prevArg) : null;
+const pv = PREV ? Object.fromEntries(JSON.parse(await readFile(path.join(PREV, 'scenes.json'), 'utf8')).scenes.map((s) => [s.key, s])) : {};
+const pvTotal = PREV ? JSON.parse(await readFile(path.join(PREV, 'scenes.json'), 'utf8')).total : null;
+const changed = (s) => pv[s.key] && (pv[s.key].say !== s.say || pv[s.key].shows !== s.shows);
+if (PREV) { await mkdir(path.join(PAGE, 'posters', 'prev'), { recursive: true }); for (const s of d.scenes) if (changed(s)) await copyFile(path.join(PREV, pv[s.key].poster), path.join(PAGE, 'posters', 'prev', `${s.key}.jpg`)); }
+const nChanged = d.scenes.filter(changed).length;
 // 플레이어 첫 화면은 제목 프레임(장면 1의 가운데쯤)
 const { execFileSync } = await import('node:child_process');
 execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-ss', String((d.scenes[0].end * 0.6).toFixed(2)), '-i', path.join(OUT, `${d.id}.mp4`), '-frames:v', '1', '-q:v', '4', path.join(PAGE, 'posters', 'cover.jpg')]);
@@ -28,14 +36,18 @@ const cards = d.scenes.map((s) => `
     <article class="card" id="scene-${s.key}">
       <button type="button" class="thumb" data-n="${s.n}" aria-label="장면 ${s.n} ${esc(s.name)} 재생"><img src="${s.poster}" alt="장면 ${s.n} 끝 화면" loading="lazy" width="1280" height="720"><span class="play">이 장면 재생</span></button>
       <div class="body">
-        <header><span class="num">${s.n}</span><h3>${esc(s.name)}</h3><span class="meta">${esc(s.step)} · ${mmss(s.start)}~${mmss(s.end)}</span></header>
+        <header><span class="num">${s.n}</span><h3>${esc(s.name)}</h3>${changed(s) ? '<span class="tag">2판에서 바뀜</span>' : ''}<span class="meta">${esc(s.step)} · ${mmss(s.start)}~${mmss(s.end)}</span></header>
         <dl>
           <dt>읽는 말</dt><dd>${esc(s.say)}</dd>
           <dt>자막</dt><dd>${esc(s.cap)}</dd>
           <dt>화면</dt><dd>${esc(s.shows)}</dd>
           <dt>길이</dt><dd class="nums">${lenLine(s)}</dd>
           <dt>목소리</dt><dd>${s.voiced ? `있음 (${sec(s.voice)})` : '아직 없음'} <code title="이 장면의 고정 이름. 순서가 바뀌어도 그대로입니다">${s.key}</code></dd>
-        </dl>
+        </dl>${changed(s) ? `
+        <details class="before"><summary>고치기 전 보기</summary>
+          <div class="beforein"><img src="posters/prev/${s.key}.jpg" alt="장면 ${s.n} 고치기 전 끝 화면" loading="lazy" width="1280" height="720">
+          <p><b>읽는 말</b> ${esc(pv[s.key].say)}${pv[s.key].say === s.say ? ' <span class="dim">(말은 그대로, 화면만 바뀜)</span>' : ''}<br><b>길이</b> <span class="nums">${sec(pv[s.key].dur)}</span></p></div>
+        </details>` : ''}
       </div>
     </article>`).join('\n');
 
@@ -118,6 +130,14 @@ button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .num{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;background:var(--accent-fill);color:var(--accent-ink);font-weight:900;font-variant-numeric:tabular-nums}
 h3{font-size:18px;font-weight:800}
 .meta{color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums}
+.tag{font-size:12px;font-weight:800;padding:2px 9px;border-radius:99px;border:1px solid var(--accent);color:var(--accent)}
+.before{border-top:1px dashed var(--line);padding-top:8px;font-size:14px}
+.before summary{cursor:pointer;font-weight:700;color:var(--dim)}
+.beforein{display:grid;grid-template-columns:minmax(0,180px) minmax(0,1fr);gap:12px;margin-top:8px;align-items:start}
+.beforein img{display:block;width:100%;height:auto;border-radius:6px}
+.beforein p{color:var(--dim)}.beforein b{color:var(--ink);font-weight:700;margin-right:4px}
+.changes{padding-left:1.2em;display:flex;flex-direction:column;gap:6px;max-width:48em}
+.changes b{font-weight:800}
 dl{display:grid;grid-template-columns:4.6em minmax(0,1fr);gap:6px 12px;font-size:15px}
 dt{color:var(--dim);font-weight:700;font-size:13px;padding-top:2px}
 @media (max-width:640px){.card{grid-template-columns:1fr}h1{font-size:28px}}
@@ -140,7 +160,7 @@ td:first-child{font-weight:700;white-space:nowrap}
 <body>
 <main>
   <div class="top">
-    <p class="eyebrow">설명 영상 시범 1편 · 12월 20일 시안</p>
+    <p class="eyebrow">설명 영상 시범 1편 · 12월 20일 ${PREV ? '2판' : '시안'}</p>
     <h1>평균의 3분의 2</h1>
     <p class="lede"><b>소리 없는 판</b>입니다. 장면 ${d.scenes.length}개, ${Math.round(d.total)}초. 숫자는 앱의 규칙 안내에 나오는 예시(여덟 명, 평균 60, 기준점 40, 나는 45)와 같습니다. 목소리는 화면과 대사를 확인받은 뒤에 넣습니다.</p>
   </div>
@@ -163,12 +183,24 @@ td:first-child{font-weight:700;white-space:nowrap}
     <ol class="ask">
       <li><strong>처음 보는 사람이 따라올까요</strong><span>영상만 보고 “왜 벌점이 5점인지”, “왜 합계가 적어야 이기는지”를 말할 수 있으면 됩니다.</span></li>
       <li><strong>계산을 읽을 시간이 되나요</strong><span>장면 5~8은 계산이 나와서 6~7초씩 두었습니다. 빠르면 그 장면만 늘립니다.</span></li>
-      <li><strong>장면 3의 자리가 맞나요</strong><span>“시간 안에 안 내면 101점”을 숫자를 내는 장면 바로 뒤에 두었습니다. 한 판을 다 본 뒤로 옮길 수도 있습니다.</span></li>
+      <li><strong>${Math.round(d.total)}초가 길지 않나요</strong><span>${PREV ? `규칙 세 가지(한 번 내면 못 바꿈, 안 내면 평균에서 빠짐, 모두 내면 바로 공개)를 더해 ${Math.round(pvTotal)}초에서 늘었습니다. ` : ''}빼도 되는 말이 있으면 그 장면만 줄입니다.</span></li>
     </ol>
     <p class="how">의견은 <b>“장면 5: 숫자를 더 크게”</b>처럼 장면 번호를 붙여 스레드에 적어 주시거나, 이 페이지에 댓글로 남겨 주세요. 장면 번호를 누르면 그 장면부터 재생됩니다.</p>
   </section>
 
-  <section>
+${PREV ? `  <section>
+    <h2>2판에서 달라진 것</h2>
+    <p class="how">ChatGPT가 대본을 규칙 코드와 맞춰 보고 준 의견을 반영했습니다. 장면 ${d.scenes.length}개 가운데 ${nChanged}개가 바뀌었고, 바뀐 장면 카드에서 <b>고치기 전 보기</b>를 누르면 전의 그림과 말이 나옵니다.</p>
+    <ul class="changes">
+      <li><b>장면 8.</b> “35를 냈어도 5점”은 틀린 말이 될 수 있어 “같은 판에 35를 낸 사람도 5점”으로 바꿨습니다. 내가 숫자를 바꾸면 평균과 기준점도 같이 움직여서, 나만 45에서 35로 바꾸면 벌점은 5점이 아니라 4.17점쯤입니다.</li>
+      <li><b>장면 3.</b> 방금 45를 낸 내가 101점을 받은 것처럼 보이지 않게, 내 폰은 옆으로 물리고 “만약 안 냈다면”이라는 다른 사람의 폰으로 보여 줍니다. 안 낸 사람은 평균 계산에서 빠진다는 말을 더했습니다.</li>
+      <li><b>장면 2, 4.</b> “한 번 내면 바꿀 수 없다”, “모두 내면 바로 공개된다”, 이름이 안 붙는 것은 “게임 중에는”이라는 말을 더했습니다.</li>
+      <li><b>장면 1, 7, 9, 10.</b> 제목 화면의 딱지를 흐름 세 단계로, 7은 “기준점보다 5만큼 높아서”로, 9는 “5점을 더해”로, 10은 “순위가 공개되고”와 “예시: 세 사람의 최종 합계”로 다듬었습니다.</li>
+    </ul>
+    <p class="how">따르지 않은 것도 있습니다. ChatGPT는 “~해요” 말투와 “다들 어떤 숫자를 낼까요?”로 여는 첫 장면을 권했지만, 12월 12일에 고르신 방송식(첫 문장에서 어떤 게임인지 말하고 “~합니다”로 읽기)을 그대로 두었습니다.</p>
+  </section>
+
+` : ''}  <section>
     <h2>장면 ${d.scenes.length}개</h2>
     <div class="cards">${cards}
     </div>
@@ -195,7 +227,7 @@ td:first-child{font-weight:700;white-space:nowrap}
     <h2>확인한 것과 못 한 것</h2>
     <div class="two">
       <div class="box"><h3>확인했습니다</h3><ul>
-        <li>예시 숫자(합 480, 평균 60, 기준점 40, 45와 35의 벌점 5, 안 내면 101)를 앱의 채점 코드로 다시 셈했습니다.</li>
+        <li>예시 숫자(합 480, 평균 60, 기준점 40, 45와 35의 벌점 5, 안 내면 101)를 앱의 채점 코드로 다시 셈했습니다. ChatGPT도 같은 코드로 따로 확인했습니다.</li>
         <li>1분 40초, 여덟 판, 상의 2분이 앱 설정과 같습니다.</li>
         <li>장면 5의 머무는 시간만 1초 늘렸더니 열한 장면 가운데 그 장면 하나만 다시 뽑혔습니다. 아무것도 안 바꾸고 돌리면 12초 만에 끝납니다.</li>
       </ul></div>
