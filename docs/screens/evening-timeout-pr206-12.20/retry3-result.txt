@@ -1,0 +1,235 @@
+PR #206(12.20-2) 검수: 시험 파일의 confirmTimeout을 그대로 떼어 세 게임에서 돌린 결과 (2026-12-20, PR 머리 6041376, Chrome 158.0.8127.88, 폰 17대)
+R = 차례인 폰과 공용 화면을 잇달아 새로고침(e2e: 시험과 같은 걸음, stormN: 폰 새로고침을 시작하고 N ms 뒤 공용 화면 새로고침)
+P = 공용 화면에 닿는 입력을 0.5초 늦추고 폰이 수를 보낸 직후에 실행을 누름
+
+$ node retry3.mjs <저장소> 17
+[   8.1초] ■ R 포인트 오목 (e2e, 폰 17대)
+[   9.0초]   k=9 차례인 폰 새로고침(돌아올 때까지 기다림)
+[  10.2초]   k=14 공용 화면 새로고침
+[  11.2초]   시간 초과 처리가 적용되지 않음 → 다음 가능한 차례에 다시 시도
+[  11.2초]   k=24 누름(bid, seq 4) → 건너뜀(폰의 수가 먼저) · confirmTimeout=false (454ms)
+[  11.2초]       누르기 전 {"phase":"bid","seq":4,"hostQ":0,"lastHost":null,"req":null,"paused":null,"pausing":false,"wait":false,"note":null,"foot":"일시정지/시간 초과로 처리/게임 중단"}
+[  11.2초]       끝난 뒤   {"phase":"pick","seq":5,"hostQ":0,"lastHost":{"t":"force","ok":false,"skipped":true,"error":"그사이 게임이 넘어가 대신 진행은 하지 않았습니다"},"req":null,"paused":null,"pausing":false,"wait":false,"note":"그사이 게임이 넘어가 대신 진행은 하지 않았습니다","foot":"일시정지/시간 초과로 처리/게임 중단"}
+[  11.7초]   k=25 누름(pick, seq 5) → 적용 · confirmTimeout=true (364ms)
+[  11.7초]       누르기 전 {"phase":"pick","seq":5,"hostQ":0,"lastHost":{"t":"force","ok":false,"skipped":true,"error":"그사이 게임이 넘어가 대신 진행은 하지 않았습니다"},"req":null,"paused":null,"pausing":false,"wait":false,"note":"그사이 게임이 넘어가 대신 진행은 하지 않았습니다","foot":"일시정지/시간 초과로 처리/게임 중단"}
+[  11.7초]       끝난 뒤   {"phase":"bid","seq":6,"hostQ":0,"lastHost":{"t":"force","ok":true,"skipped":false,"error":null},"req":null,"paused":null,"pausing":false,"wait":false,"note":"그사이 게임이 넘어가 대신 진행은 하지 않았습니다","foot":"일시정지/시간 초과로 처리/게임 중단"}
+[  11.7초]   ✔ 포인트 오목 e2e: 안 된 누름 1번(거절 0, 건너뜀 1, 그 밖 0) 뒤 0.4초 만에 다시 눌러 적용(lastHost force ok, seq 5→6)
+[  20.5초] ■ R 포인트 오목 (storm0, 폰 17대)
+[  22.1초]   k=10 차례인 폰 새로고침을 시작하고 0ms 뒤 공용 화면 새로고침 → 다음 걸음부터 누름 {"phase":"pick","seq":3,"hostQ":0,"lastHost":null,"req":null,"paused":null,"pausing":false,"wait":false,"note":null,"foot":"일시정지/시간 초과로 처리/게임 중단"}
+[  23.1초]   k=11 누름(pick, seq 3) → 적용 · confirmTimeout=true (847ms)
+[  23.1초]       누르기 전 {"phase":"pick","seq":3,"hostQ":0,"lastHost":null,"req":null,"paused":null,"pausing":false,"wait":false,"note":null,"foot":"일시정지/시간 초과로 처리/게임 중단"}
+[  23.1초]       끝난 뒤   {"phase":"bid","seq":4,"hostQ":0,"lastHost":{"t":"force","ok":true,"skipped":false,"error":null},"req":null,"paused":null,"pausing":false,"wait":false,"note":null,"foot":"일시정지/시간 초과로 처리/게임 중단"}
+[  23.1초]   ✔ 포인트 오목 storm0: 첫 누름에 적용(lastHost force ok, seq 3→4)
+[  31.7초] ■ R 포인트 오목 (storm300, 폰 17대)
+[  33.6초]   k=12 차례인 폰 새로고침을 시작하고 300ms 뒤 공용 화면 새로고침 → 다음 걸음부터 누름 {"phase":"pick","seq":3,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":null,"foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  33.8초]   시간 초과 처리가 적용되지 않음 → 다음 가능한 차례에 다시 시도
+[  33.8초]   k=13 누름(pick, seq 3) → 거절(멈추는 중) · confirmTimeout=false (59ms)
+[  33.8초]       누르기 전 {"phase":"pick","seq":3,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":null,"foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  33.8초]       끝난 뒤   {"phase":"pick","seq":3,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  33.8초]   ✔ 포인트 오목 storm300: 거절된 누름은 적용 기록이 없고(lastHost null) 판도 그대로 → 성공으로 세지 않음
+[  33.9초]   시간 초과 처리가 적용되지 않음 → 다음 가능한 차례에 다시 시도
+[  33.9초]   k=14 누름(pick, seq 3) → 거절(멈추는 중) · confirmTimeout=false (42ms)
+[  33.9초]       누르기 전 {"phase":"pick","seq":3,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  33.9초]       끝난 뒤   {"phase":"pick","seq":3,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  33.9초]   ✔ 포인트 오목 storm300: 거절된 누름은 적용 기록이 없고(lastHost null) 판도 그대로 → 성공으로 세지 않음
+[  34.0초]   시간 초과 처리가 적용되지 않음 → 다음 가능한 차례에 다시 시도
+[  34.0초]   k=15 누름(pick, seq 3) → 거절(멈추는 중) · confirmTimeout=false (38ms)
+[  34.0초]       누르기 전 {"phase":"pick","seq":3,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  34.0초]       끝난 뒤   {"phase":"pick","seq":3,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  34.0초]   ✔ 포인트 오목 storm300: 거절된 누름은 적용 기록이 없고(lastHost null) 판도 그대로 → 성공으로 세지 않음
+[  34.1초]   시간 초과 처리가 적용되지 않음 → 다음 가능한 차례에 다시 시도
+[  34.1초]   k=16 누름(pick, seq 3) → 거절(멈추는 중) · confirmTimeout=false (40ms)
+[  34.1초]       누르기 전 {"phase":"pick","seq":3,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  34.1초]       끝난 뒤   {"phase":"pick","seq":3,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  34.1초]   ✔ 포인트 오목 storm300: 거절된 누름은 적용 기록이 없고(lastHost null) 판도 그대로 → 성공으로 세지 않음
+[  34.3초]   시간 초과 처리가 적용되지 않음 → 다음 가능한 차례에 다시 시도
+[  34.3초]   k=17 누름(pick, seq 3) → 거절(멈추는 중) · confirmTimeout=false (40ms)
+[  34.3초]       누르기 전 {"phase":"pick","seq":3,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  34.3초]       끝난 뒤   {"phase":"pick","seq":3,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  34.3초]   ✔ 포인트 오목 storm300: 거절된 누름은 적용 기록이 없고(lastHost null) 판도 그대로 → 성공으로 세지 않음
+[  34.4초]   시간 초과 처리가 적용되지 않음 → 다음 가능한 차례에 다시 시도
+[  34.4초]   k=18 누름(pick, seq 3) → 거절(멈추는 중) · confirmTimeout=false (41ms)
+[  34.4초]       누르기 전 {"phase":"pick","seq":3,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  34.4초]       끝난 뒤   {"phase":"pick","seq":3,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  34.4초]   ✔ 포인트 오목 storm300: 거절된 누름은 적용 기록이 없고(lastHost null) 판도 그대로 → 성공으로 세지 않음
+[  34.5초]   시간 초과 처리가 적용되지 않음 → 다음 가능한 차례에 다시 시도
+[  34.5초]   k=19 누름(pick, seq 3) → 거절(멈추는 중) · confirmTimeout=false (42ms)
+[  34.5초]       누르기 전 {"phase":"pick","seq":3,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  34.5초]       끝난 뒤   {"phase":"pick","seq":3,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  34.5초]   ✔ 포인트 오목 storm300: 거절된 누름은 적용 기록이 없고(lastHost null) 판도 그대로 → 성공으로 세지 않음
+[  37.6초]   시간 초과 처리가 적용되지 않음 → 다음 가능한 차례에 다시 시도
+[  37.6초]   k=20 누름(pick, seq 3) → 거절(멈추는 중) · confirmTimeout=false (3012ms)
+[  37.6초]       누르기 전 {"phase":"pick","seq":3,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  37.6초]       끝난 뒤   {"phase":"pick","seq":3,"hostQ":0,"lastHost":null,"req":null,"paused":null,"pausing":false,"wait":false,"note":"일시정지 중입니다","foot":"일시정지/시간 초과로 처리/게임 중단"}
+[  37.6초]   ✔ 포인트 오목 storm300: 거절된 누름은 적용 기록이 없고(lastHost null) 판도 그대로 → 성공으로 세지 않음
+[  38.1초]   k=21 누름(pick, seq 3) → 적용 · confirmTimeout=true (377ms)
+[  38.1초]       누르기 전 {"phase":"pick","seq":3,"hostQ":0,"lastHost":null,"req":null,"paused":null,"pausing":false,"wait":false,"note":"일시정지 중입니다","foot":"일시정지/시간 초과로 처리/게임 중단"}
+[  38.1초]       끝난 뒤   {"phase":"bid","seq":4,"hostQ":0,"lastHost":{"t":"force","ok":true,"skipped":false,"error":null},"req":null,"paused":null,"pausing":false,"wait":false,"note":null,"foot":"일시정지/시간 초과로 처리/게임 중단"}
+[  38.1초]   ✔ 포인트 오목 storm300: 안 된 누름 8번(거절 8, 건너뜀 0, 그 밖 0) 뒤 4.3초 만에 다시 눌러 적용(lastHost force ok, seq 3→4)
+[  38.6초]   ✔ 포인트 오목: "멈추는 중…"에 눌러 거절되는 경우를 실제로 만들어 봄
+[  46.5초] ■ P 포인트 오목 (공용 화면에 닿는 입력을 500ms 늦춤, 폰 17대)
+[  54.5초]   걸음 22: pick, seq 3, 순서 확인 대기 649ms (최근 지연 28·27·499·498·499ms)
+[  55.3초]   시간 초과 처리가 적용되지 않음 → 다음 가능한 차례에 다시 시도
+[  55.3초]   폰이 "세 점 고르기"을 보낸 뒤 공용 화면이 아직 모르는 사이 실행을 누름 → confirmTimeout=false (701ms)
+[  55.3초]       누르기 전 {"phase":"pick","seq":3,"hostQ":0,"lastHost":null,"req":null,"paused":null,"pausing":false,"wait":false,"note":null,"foot":"취소/실행"}
+[  55.3초]       끝난 뒤   {"phase":"bid","seq":4,"hostQ":0,"lastHost":{"t":"force","ok":false,"skipped":true,"error":"그사이 게임이 넘어가 대신 진행은 하지 않았습니다"},"req":null,"paused":null,"pausing":false,"wait":false,"note":"그사이 게임이 넘어가 대신 진행은 하지 않았습니다","foot":"일시정지/시간 초과로 처리/게임 중단"}
+[  55.3초]   ✔ 포인트 오목 P: 폰의 수가 공용 화면에 닿기 전에 확인 줄이 열려 있었음
+[  55.3초]   ✔ 포인트 오목 P: 엔진이 누른 것을 건너뜀(lastHost skipped) · 알림 "그사이 게임이 넘어가 대신 진행은 하지 않았습니다"
+[  55.3초]   ✔ 포인트 오목 P: 그사이 폰의 수로 판은 넘어감(seq 3→4) = 옛 검사(seq만 봄)라면 "처리했다"고 적었을 상황
+[  55.3초]   ✔ 포인트 오목 P: confirmTimeout은 false(성공으로 세지 않음)
+[  56.8초]   다시 누름 1(bid, seq 4) → confirmTimeout=true · {"phase":"pick","seq":5,"hostQ":0,"lastHost":{"t":"force","ok":true,"skipped":false,"error":null},"req":null,"paused":null,"pausing":false,"wait":false,"note":"그사이 게임이 넘어가 대신 진행은 하지 않았습니다","foot":"일시정지/시간 초과로 처리/게임 중단"}
+[  56.8초]   ✔ 포인트 오목 P: 다음 차례에 다시 눌러 적용(1번째, lastHost force ok)
+[  65.2초] ■ R 카드 장기 (e2e, 폰 17대)
+[  65.9초]   k=6 차례인 폰 새로고침(돌아올 때까지 기다림)
+[  66.7초]   k=12 누름(play, seq 3) → 적용 · confirmTimeout=true (376ms)
+[  66.7초]       누르기 전 {"phase":"play","seq":3,"hostQ":0,"lastHost":null,"req":null,"paused":null,"pausing":false,"wait":false,"note":null,"foot":"일시정지/시간 초과로 처리/게임 중단"}
+[  66.7초]       끝난 뒤   {"phase":"assist","seq":4,"hostQ":0,"lastHost":{"t":"force","ok":true,"skipped":false,"error":null},"req":null,"paused":null,"pausing":false,"wait":false,"note":null,"foot":"일시정지/시간 초과로 처리/게임 중단"}
+[  66.7초]   ✔ 카드 장기 e2e: 첫 누름에 적용(lastHost force ok, seq 3→4)
+[  74.9초] ■ R 카드 장기 (storm0, 폰 17대)
+[  76.2초]   k=6 차례인 폰 새로고침을 시작하고 0ms 뒤 공용 화면 새로고침 → 다음 걸음부터 누름 {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":null,"paused":null,"pausing":false,"wait":false,"note":null,"foot":"일시정지/시간 초과로 처리/게임 중단"}
+[  77.2초]   k=7 누름(play, seq 2) → 적용 · confirmTimeout=true (868ms)
+[  77.2초]       누르기 전 {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":null,"paused":null,"pausing":false,"wait":false,"note":null,"foot":"일시정지/시간 초과로 처리/게임 중단"}
+[  77.2초]       끝난 뒤   {"phase":"assist","seq":3,"hostQ":0,"lastHost":{"t":"force","ok":true,"skipped":false,"error":null},"req":null,"paused":null,"pausing":false,"wait":false,"note":null,"foot":"일시정지/시간 초과로 처리/게임 중단"}
+[  77.2초]   ✔ 카드 장기 storm0: 첫 누름에 적용(lastHost force ok, seq 2→3)
+[  85.2초] ■ R 카드 장기 (storm300, 폰 17대)
+[  86.7초]   k=6 차례인 폰 새로고침을 시작하고 300ms 뒤 공용 화면 새로고침 → 다음 걸음부터 누름 {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":null,"foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  86.9초]   시간 초과 처리가 적용되지 않음 → 다음 가능한 차례에 다시 시도
+[  86.9초]   k=7 누름(play, seq 2) → 거절(멈추는 중) · confirmTimeout=false (62ms)
+[  86.9초]       누르기 전 {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":null,"foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  86.9초]       끝난 뒤   {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  86.9초]   ✔ 카드 장기 storm300: 거절된 누름은 적용 기록이 없고(lastHost null) 판도 그대로 → 성공으로 세지 않음
+[  87.0초]   시간 초과 처리가 적용되지 않음 → 다음 가능한 차례에 다시 시도
+[  87.0초]   k=8 누름(play, seq 2) → 거절(멈추는 중) · confirmTimeout=false (40ms)
+[  87.0초]       누르기 전 {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  87.0초]       끝난 뒤   {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  87.0초]   ✔ 카드 장기 storm300: 거절된 누름은 적용 기록이 없고(lastHost null) 판도 그대로 → 성공으로 세지 않음
+[  87.1초]   시간 초과 처리가 적용되지 않음 → 다음 가능한 차례에 다시 시도
+[  87.1초]   k=9 누름(play, seq 2) → 거절(멈추는 중) · confirmTimeout=false (36ms)
+[  87.1초]       누르기 전 {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  87.1초]       끝난 뒤   {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  87.1초]   ✔ 카드 장기 storm300: 거절된 누름은 적용 기록이 없고(lastHost null) 판도 그대로 → 성공으로 세지 않음
+[  87.2초]   시간 초과 처리가 적용되지 않음 → 다음 가능한 차례에 다시 시도
+[  87.2초]   k=10 누름(play, seq 2) → 거절(멈추는 중) · confirmTimeout=false (36ms)
+[  87.2초]       누르기 전 {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  87.2초]       끝난 뒤   {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  87.2초]   ✔ 카드 장기 storm300: 거절된 누름은 적용 기록이 없고(lastHost null) 판도 그대로 → 성공으로 세지 않음
+[  87.3초]   시간 초과 처리가 적용되지 않음 → 다음 가능한 차례에 다시 시도
+[  87.3초]   k=11 누름(play, seq 2) → 거절(멈추는 중) · confirmTimeout=false (41ms)
+[  87.3초]       누르기 전 {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  87.3초]       끝난 뒤   {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  87.3초]   ✔ 카드 장기 storm300: 거절된 누름은 적용 기록이 없고(lastHost null) 판도 그대로 → 성공으로 세지 않음
+[  87.5초]   시간 초과 처리가 적용되지 않음 → 다음 가능한 차례에 다시 시도
+[  87.5초]   k=12 누름(play, seq 2) → 거절(멈추는 중) · confirmTimeout=false (35ms)
+[  87.5초]       누르기 전 {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  87.5초]       끝난 뒤   {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  87.5초]   ✔ 카드 장기 storm300: 거절된 누름은 적용 기록이 없고(lastHost null) 판도 그대로 → 성공으로 세지 않음
+[  87.6초]   시간 초과 처리가 적용되지 않음 → 다음 가능한 차례에 다시 시도
+[  87.6초]   k=13 누름(play, seq 2) → 거절(멈추는 중) · confirmTimeout=false (34ms)
+[  87.6초]       누르기 전 {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  87.6초]       끝난 뒤   {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  87.6초]   ✔ 카드 장기 storm300: 거절된 누름은 적용 기록이 없고(lastHost null) 판도 그대로 → 성공으로 세지 않음
+[  87.7초]   시간 초과 처리가 적용되지 않음 → 다음 가능한 차례에 다시 시도
+[  87.7초]   k=14 누름(play, seq 2) → 거절(멈추는 중) · confirmTimeout=false (38ms)
+[  87.7초]       누르기 전 {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  87.7초]       끝난 뒤   {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  87.7초]   ✔ 카드 장기 storm300: 거절된 누름은 적용 기록이 없고(lastHost null) 판도 그대로 → 성공으로 세지 않음
+[  91.2초]   k=77 누름(play, seq 2) → 적용 · confirmTimeout=true (377ms)
+[  91.2초]       누르기 전 {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":null,"paused":null,"pausing":false,"wait":false,"note":"일시정지 중입니다","foot":"일시정지/시간 초과로 처리/게임 중단"}
+[  91.2초]       끝난 뒤   {"phase":"assist","seq":3,"hostQ":0,"lastHost":{"t":"force","ok":true,"skipped":false,"error":null},"req":null,"paused":null,"pausing":false,"wait":false,"note":"일시정지 중입니다","foot":"일시정지/시간 초과로 처리/게임 중단"}
+[  91.2초]   ✔ 카드 장기 storm300: 안 된 누름 8번(거절 8, 건너뜀 0, 그 밖 0) 뒤 4.3초 만에 다시 눌러 적용(lastHost force ok, seq 2→3)
+[  91.6초]   ✔ 카드 장기: "멈추는 중…"에 눌러 거절되는 경우를 실제로 만들어 봄
+[  99.0초] ■ P 카드 장기 (공용 화면에 닿는 입력을 500ms 늦춤, 폰 17대)
+[ 100.6초]   걸음 15: play, seq 2, 순서 확인 대기 645ms (최근 지연 10·10·11·495·495ms)
+[ 101.4초]   시간 초과 처리가 적용되지 않음 → 다음 가능한 차례에 다시 시도
+[ 101.4초]   폰이 "두기"을 보낸 뒤 공용 화면이 아직 모르는 사이 실행을 누름 → confirmTimeout=false (672ms)
+[ 101.4초]       누르기 전 {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":null,"paused":null,"pausing":false,"wait":false,"note":null,"foot":"취소/실행"}
+[ 101.4초]       끝난 뒤   {"phase":"play","seq":3,"hostQ":0,"lastHost":{"t":"force","ok":false,"skipped":true,"error":"그사이 게임이 넘어가 대신 진행은 하지 않았습니다"},"req":null,"paused":null,"pausing":false,"wait":false,"note":"그사이 게임이 넘어가 대신 진행은 하지 않았습니다","foot":"일시정지/시간 초과로 처리/게임 중단"}
+[ 101.4초]   ✔ 카드 장기 P: 폰의 수가 공용 화면에 닿기 전에 확인 줄이 열려 있었음
+[ 101.4초]   ✔ 카드 장기 P: 엔진이 누른 것을 건너뜀(lastHost skipped) · 알림 "그사이 게임이 넘어가 대신 진행은 하지 않았습니다"
+[ 101.4초]   ✔ 카드 장기 P: 그사이 폰의 수로 판은 넘어감(seq 2→3) = 옛 검사(seq만 봄)라면 "처리했다"고 적었을 상황
+[ 101.4초]   ✔ 카드 장기 P: confirmTimeout은 false(성공으로 세지 않음)
+[ 102.9초]   다시 누름 1(play, seq 3) → confirmTimeout=true · {"phase":"assist","seq":4,"hostQ":0,"lastHost":{"t":"force","ok":true,"skipped":false,"error":null},"req":null,"paused":null,"pausing":false,"wait":false,"note":"그사이 게임이 넘어가 대신 진행은 하지 않았습니다","foot":"일시정지/시간 초과로 처리/게임 중단"}
+[ 102.9초]   ✔ 카드 장기 P: 다음 차례에 다시 눌러 적용(1번째, lastHost force ok)
+[ 111.2초] ■ R 컬러 링크 (e2e, 폰 17대)
+[ 111.8초]   k=6 차례인 폰 새로고침(돌아올 때까지 기다림)
+[ 113.0초]   k=14 공용 화면 새로고침
+[ 114.1초]   시간 초과 처리가 적용되지 않음 → 다음 가능한 차례에 다시 시도
+[ 114.1초]   k=20 누름(play, seq 3) → 건너뜀(폰의 수가 먼저) · confirmTimeout=false (673ms)
+[ 114.1초]       누르기 전 {"phase":"play","seq":3,"hostQ":0,"lastHost":null,"req":null,"paused":null,"pausing":false,"wait":false,"note":null,"foot":"일시정지/시간 초과로 처리/게임 중단"}
+[ 114.1초]       끝난 뒤   {"phase":"play","seq":4,"hostQ":0,"lastHost":{"t":"force","ok":false,"skipped":true,"error":"그사이 게임이 넘어가 대신 진행은 하지 않았습니다"},"req":null,"paused":null,"pausing":false,"wait":false,"note":"그사이 게임이 넘어가 대신 진행은 하지 않았습니다","foot":"일시정지/시간 초과로 처리/게임 중단"}
+[ 114.5초]   k=21 누름(play, seq 4) → 적용 · confirmTimeout=true (381ms)
+[ 114.5초]       누르기 전 {"phase":"play","seq":4,"hostQ":0,"lastHost":{"t":"force","ok":false,"skipped":true,"error":"그사이 게임이 넘어가 대신 진행은 하지 않았습니다"},"req":null,"paused":null,"pausing":false,"wait":false,"note":"그사이 게임이 넘어가 대신 진행은 하지 않았습니다","foot":"일시정지/시간 초과로 처리/게임 중단"}
+[ 114.5초]       끝난 뒤   {"phase":"show","seq":5,"hostQ":0,"lastHost":{"t":"force","ok":true,"skipped":false,"error":null},"req":null,"paused":null,"pausing":false,"wait":false,"note":"그사이 게임이 넘어가 대신 진행은 하지 않았습니다","foot":"일시정지/바로 다음 판/게임 중단"}
+[ 114.5초]   ✔ 컬러 링크 e2e: 안 된 누름 1번(거절 0, 건너뜀 1, 그 밖 0) 뒤 0.5초 만에 다시 눌러 적용(lastHost force ok, seq 4→5)
+[ 122.7초] ■ R 컬러 링크 (storm0, 폰 17대)
+[ 123.9초]   k=6 차례인 폰 새로고침을 시작하고 0ms 뒤 공용 화면 새로고침 → 다음 걸음부터 누름 {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":null,"paused":null,"pausing":false,"wait":false,"note":null,"foot":"일시정지/시간 초과로 처리/게임 중단"}
+[ 124.9초]   k=7 누름(play, seq 2) → 적용 · confirmTimeout=true (918ms)
+[ 124.9초]       누르기 전 {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":null,"paused":null,"pausing":false,"wait":false,"note":null,"foot":"일시정지/시간 초과로 처리/게임 중단"}
+[ 124.9초]       끝난 뒤   {"phase":"show","seq":3,"hostQ":0,"lastHost":{"t":"force","ok":true,"skipped":false,"error":null},"req":null,"paused":null,"pausing":false,"wait":false,"note":null,"foot":"일시정지/바로 다음 판/게임 중단"}
+[ 124.9초]   ✔ 컬러 링크 storm0: 첫 누름에 적용(lastHost force ok, seq 2→3)
+[ 133.1초] ■ R 컬러 링크 (storm300, 폰 17대)
+[ 134.6초]   k=6 차례인 폰 새로고침을 시작하고 300ms 뒤 공용 화면 새로고침 → 다음 걸음부터 누름 {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":null,"paused":null,"pausing":false,"wait":false,"note":null,"foot":"일시정지/시간 초과로 처리/게임 중단"}
+[ 135.6초]   k=7 누름(play, seq 2) → 적용 · confirmTimeout=true (901ms)
+[ 135.6초]       누르기 전 {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":null,"paused":null,"pausing":false,"wait":false,"note":null,"foot":"일시정지/시간 초과로 처리/게임 중단"}
+[ 135.6초]       끝난 뒤   {"phase":"show","seq":3,"hostQ":0,"lastHost":{"t":"force","ok":true,"skipped":false,"error":null},"req":null,"paused":null,"pausing":false,"wait":false,"note":null,"foot":"일시정지/바로 다음 판/게임 중단"}
+[ 135.6초]   ✔ 컬러 링크 storm300: 첫 누름에 적용(lastHost force ok, seq 2→3)
+[ 136.1초]   ✘ 컬러 링크: "멈추는 중…"에 눌러 거절되는 경우를 실제로 만들어 봄
+[ 144.4초] ■ P 컬러 링크 (공용 화면에 닿는 입력을 500ms 늦춤, 폰 17대)
+[ 145.9초]   걸음 13: play, seq 2, 순서 확인 대기 647ms (최근 지연 3·4·6·7·497ms)
+[ 146.7초]   시간 초과 처리가 적용되지 않음 → 다음 가능한 차례에 다시 시도
+[ 146.7초]   폰이 "놓기"을 보낸 뒤 공용 화면이 아직 모르는 사이 실행을 누름 → confirmTimeout=false (695ms)
+[ 146.7초]       누르기 전 {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":null,"paused":null,"pausing":false,"wait":false,"note":null,"foot":"취소/실행"}
+[ 146.7초]       끝난 뒤   {"phase":"play","seq":3,"hostQ":0,"lastHost":{"t":"force","ok":false,"skipped":true,"error":"그사이 게임이 넘어가 대신 진행은 하지 않았습니다"},"req":null,"paused":null,"pausing":false,"wait":false,"note":"그사이 게임이 넘어가 대신 진행은 하지 않았습니다","foot":"일시정지/시간 초과로 처리/게임 중단"}
+[ 146.7초]   ✔ 컬러 링크 P: 폰의 수가 공용 화면에 닿기 전에 확인 줄이 열려 있었음
+[ 146.7초]   ✔ 컬러 링크 P: 엔진이 누른 것을 건너뜀(lastHost skipped) · 알림 "그사이 게임이 넘어가 대신 진행은 하지 않았습니다"
+[ 146.7초]   ✔ 컬러 링크 P: 그사이 폰의 수로 판은 넘어감(seq 2→3) = 옛 검사(seq만 봄)라면 "처리했다"고 적었을 상황
+[ 146.7초]   ✔ 컬러 링크 P: confirmTimeout은 false(성공으로 세지 않음)
+[ 148.2초]   다시 누름 1(play, seq 3) → confirmTimeout=true · {"phase":"show","seq":4,"hostQ":0,"lastHost":{"t":"force","ok":true,"skipped":false,"error":null},"req":null,"paused":null,"pausing":false,"wait":false,"note":"그사이 게임이 넘어가 대신 진행은 하지 않았습니다","foot":"일시정지/바로 다음 판/게임 중단"}
+[ 148.2초]   ✔ 컬러 링크 P: 다음 차례에 다시 눌러 적용(1번째, lastHost force ok)
+[ 148.6초] 끝: 확인 43개 가운데 42개 맞음 / 어긋난 것: 컬러 링크: "멈추는 중…"에 눌러 거절되는 경우를 실제로 만들어 봄
+
+(컬러 링크는 위 간격들로 거절 상황이 만들어지지 않아 간격을 바꿔 한 번 더)
+$ GAMES=color-link ONLY=R MODES=storm150,storm450,storm600,storm100,storm200,storm800 node retry3.mjs <저장소> 17
+[   8.5초] ■ R 컬러 링크 (storm150, 폰 17대)
+[   9.8초]   k=6 차례인 폰 새로고침을 시작하고 150ms 뒤 공용 화면 새로고침 → 다음 걸음부터 누름 {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":null,"foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  10.0초]   시간 초과 처리가 적용되지 않음 → 다음 가능한 차례에 다시 시도
+[  10.0초]   k=7 누름(play, seq 2) → 거절(멈추는 중) · confirmTimeout=false (55ms)
+[  10.0초]       누르기 전 {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":null,"foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  10.0초]       끝난 뒤   {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  10.0초]   ✔ 컬러 링크 storm150: 거절된 누름은 적용 기록이 없고(lastHost null) 판도 그대로 → 성공으로 세지 않음
+[  10.1초]   시간 초과 처리가 적용되지 않음 → 다음 가능한 차례에 다시 시도
+[  10.1초]   k=8 누름(play, seq 2) → 거절(멈추는 중) · confirmTimeout=false (37ms)
+[  10.1초]       누르기 전 {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  10.1초]       끝난 뒤   {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  10.1초]   ✔ 컬러 링크 storm150: 거절된 누름은 적용 기록이 없고(lastHost null) 판도 그대로 → 성공으로 세지 않음
+[  10.2초]   시간 초과 처리가 적용되지 않음 → 다음 가능한 차례에 다시 시도
+[  10.2초]   k=9 누름(play, seq 2) → 거절(멈추는 중) · confirmTimeout=false (40ms)
+[  10.2초]       누르기 전 {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  10.2초]       끝난 뒤   {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  10.2초]   ✔ 컬러 링크 storm150: 거절된 누름은 적용 기록이 없고(lastHost null) 판도 그대로 → 성공으로 세지 않음
+[  10.3초]   시간 초과 처리가 적용되지 않음 → 다음 가능한 차례에 다시 시도
+[  10.3초]   k=10 누름(play, seq 2) → 거절(멈추는 중) · confirmTimeout=false (40ms)
+[  10.3초]       누르기 전 {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  10.3초]       끝난 뒤   {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  10.3초]   ✔ 컬러 링크 storm150: 거절된 누름은 적용 기록이 없고(lastHost null) 판도 그대로 → 성공으로 세지 않음
+[  10.4초]   시간 초과 처리가 적용되지 않음 → 다음 가능한 차례에 다시 시도
+[  10.4초]   k=11 누름(play, seq 2) → 거절(멈추는 중) · confirmTimeout=false (40ms)
+[  10.4초]       누르기 전 {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  10.4초]       끝난 뒤   {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  10.4초]   ✔ 컬러 링크 storm150: 거절된 누름은 적용 기록이 없고(lastHost null) 판도 그대로 → 성공으로 세지 않음
+[  10.5초]   시간 초과 처리가 적용되지 않음 → 다음 가능한 차례에 다시 시도
+[  10.5초]   k=12 누름(play, seq 2) → 거절(멈추는 중) · confirmTimeout=false (39ms)
+[  10.5초]       누르기 전 {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  10.5초]       끝난 뒤   {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  10.5초]   ✔ 컬러 링크 storm150: 거절된 누름은 적용 기록이 없고(lastHost null) 판도 그대로 → 성공으로 세지 않음
+[  10.7초]   시간 초과 처리가 적용되지 않음 → 다음 가능한 차례에 다시 시도
+[  10.7초]   k=13 누름(play, seq 2) → 거절(멈추는 중) · confirmTimeout=false (40ms)
+[  10.7초]       누르기 전 {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  10.7초]       끝난 뒤   {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  10.7초]   ✔ 컬러 링크 storm150: 거절된 누름은 적용 기록이 없고(lastHost null) 판도 그대로 → 성공으로 세지 않음
+[  11.1초]   k=14 누름(play, seq 2) → 적용 · confirmTimeout=true (402ms)
+[  11.1초]       누르기 전 {"phase":"play","seq":2,"hostQ":0,"lastHost":null,"req":"connection","paused":null,"pausing":true,"wait":false,"note":"일시정지 중입니다","foot":"멈추는 중…(꺼짐)/시간 초과로 처리/게임 중단"}
+[  11.1초]       끝난 뒤   {"phase":"show","seq":3,"hostQ":0,"lastHost":{"t":"force","ok":true,"skipped":false,"error":null},"req":null,"paused":null,"pausing":false,"wait":false,"note":"일시정지 중입니다","foot":"일시정지/바로 다음 판/게임 중단"}
+[  11.1초]   ✔ 컬러 링크 storm150: 안 된 누름 7번(거절 7, 건너뜀 0, 그 밖 0) 뒤 1.2초 만에 다시 눌러 적용(lastHost force ok, seq 2→3)
+[  11.6초]   ✔ 컬러 링크: "멈추는 중…"에 눌러 거절되는 경우를 실제로 만들어 봄
+[  11.6초] 끝: 확인 9개 가운데 9개 맞음
