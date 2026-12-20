@@ -23,7 +23,11 @@ execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-ss', String((d.scenes[0].e
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const sec = (x) => `${x.toFixed(1)}초`;
 const mmss = (x) => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, '0')}`;
-const PAD = 1.1, LEAD = 0.18;
+const PAD = d.pad ?? 1.1, LEAD = d.lead ?? 0.18;   // 3판부터 scenes.json에 적힌 값을 쓴다
+// 판 번호: 고치기 전 폴더가 없으면 시안, 있으면 VER(기본 3)판
+const VER = Number(process.env.VER || 3);
+// 목소리 빠르기에 따른 전체 길이 어림: 장면 = 앞 0.18 + max(목소리, 어림) + 뒤 머묾 + 더 머묾, 앞뒤 0.9초씩
+const lenAt = (r) => Math.round(d.scenes.reduce((n, x) => n + LEAD + Math.max(x.syll / r, x.est) + PAD + x.hold, 0) + 1.8);
 const lenLine = (s) => {
   const extra = s.dur - (LEAD + s.est + PAD);   // 대본에서 준 "더 머묾"과 프레임 맞춤
   const parts = [`말 약 ${sec(s.est)}`, `말 끝난 뒤 ${sec(PAD)}`];
@@ -36,7 +40,7 @@ const cards = d.scenes.map((s) => `
     <article class="card" id="scene-${s.key}">
       <button type="button" class="thumb" data-n="${s.n}" aria-label="장면 ${s.n} ${esc(s.name)} 재생"><img src="${s.poster}" alt="장면 ${s.n} 끝 화면" loading="lazy" width="1280" height="720"><span class="play">이 장면 재생</span></button>
       <div class="body">
-        <header><span class="num">${s.n}</span><h3>${esc(s.name)}</h3>${changed(s) ? '<span class="tag">2판에서 바뀜</span>' : ''}<span class="meta">${esc(s.step)} · ${mmss(s.start)}~${mmss(s.end)}</span></header>
+        <header><span class="num">${s.n}</span><h3>${esc(s.name)}</h3>${changed(s) ? `<span class="tag">${VER}판에서 바뀜</span>` : ''}<span class="meta">${esc(s.step)} · ${mmss(s.start)}~${mmss(s.end)}</span></header>
         <dl>
           <dt>읽는 말</dt><dd>${esc(s.say)}</dd>
           <dt>자막</dt><dd>${esc(s.cap)}</dd>
@@ -138,6 +142,9 @@ h3{font-size:18px;font-weight:800}
 .beforein p{color:var(--dim)}.beforein b{color:var(--ink);font-weight:700;margin-right:4px}
 .changes{padding-left:1.2em;display:flex;flex-direction:column;gap:6px;max-width:48em}
 .changes b{font-weight:800}
+.older{margin-top:14px;max-width:48em;color:var(--dim)}
+.older summary{cursor:pointer;font-weight:700;color:var(--ink)}
+.older .how,.older .changes{margin-top:10px}
 dl{display:grid;grid-template-columns:4.6em minmax(0,1fr);gap:6px 12px;font-size:15px}
 dt{color:var(--dim);font-weight:700;font-size:13px;padding-top:2px}
 @media (max-width:640px){.card{grid-template-columns:1fr}h1{font-size:28px}}
@@ -160,9 +167,9 @@ td:first-child{font-weight:700;white-space:nowrap}
 <body>
 <main>
   <div class="top">
-    <p class="eyebrow">설명 영상 시범 1편 · 12월 20일 ${PREV ? '2판' : '시안'}</p>
+    <p class="eyebrow">설명 영상 시범 1편 · 12월 21일 ${PREV ? VER + '판' : '시안'}</p>
     <h1>평균의 3분의 2</h1>
-    <p class="lede"><b>소리 없는 판</b>입니다. 장면 ${d.scenes.length}개, ${Math.round(d.total)}초. 숫자는 앱의 규칙 안내에 나오는 예시(여덟 명, 평균 60, 기준점 40, 나는 45)와 같습니다. 목소리는 화면과 대사를 확인받은 뒤에 넣습니다.</p>
+    <p class="lede"><b>소리 없는 판</b>입니다. 장면 ${d.scenes.length}개, ${Math.round(d.total)}초. 숫자는 앱의 규칙 안내에 나오는 예시(여덟 명, 평균 60, 기준점 40, 나는 45)와 같습니다. 목소리는 아직 넣지 않았습니다.</p>
   </div>
 
   <section aria-label="영상">
@@ -181,16 +188,23 @@ td:first-child{font-weight:700;white-space:nowrap}
   <section>
     <h2>봐 주실 것</h2>
     <ol class="ask">
-      <li><strong>처음 보는 사람이 따라올까요</strong><span>영상만 보고 “왜 벌점이 5점인지”, “왜 합계가 적어야 이기는지”를 말할 수 있으면 됩니다.</span></li>
-      <li><strong>계산을 읽을 시간이 되나요</strong><span>장면 5~8은 계산이 나와서 6~7초씩 두었습니다. 빠르면 그 장면만 늘립니다.</span></li>
-      <li><strong>${Math.round(d.total)}초가 길지 않나요</strong><span>${PREV ? `규칙 세 가지(한 번 내면 못 바꿈, 안 내면 평균에서 빠짐, 모두 내면 바로 공개)를 더해 ${Math.round(pvTotal)}초에서 늘었습니다. ` : ''}빼도 되는 말이 있으면 그 장면만 줄입니다.</span></li>
+      <li><strong>장면 3이 이제 바로 읽히나요</strong><span>“안 내면 평균 계산에서 빠지고, 그 판 벌점으로 101점을 받는다”로 순서를 바꾸고, 폰 화면에 “낸 숫자 없음”을 적었습니다. 101을 낸 것으로 친다는 뜻으로 읽히지 않으면 됩니다.</span></li>
+      <li><strong>이 빠르기가 맞나요</strong><span>${Math.round(pvTotal)}초에서 ${Math.round(d.total)}초로 ${Math.round((1 - d.total / pvTotal) * 100)}% 줄였습니다. 읽는 빠르기와 문장 사이 쉬는 시간을 함께 줄였고, 계산 장면 5~8의 여유는 그대로입니다.</span></li>
+      <li><strong>목소리를 넣어 볼까요</strong><span>넣어 봐야 실제 길이를 알 수 있습니다. 아래 “목소리를 넣으면 길이가 맞을까요”에 따져 두었습니다. 유료라서 말씀해 주시면 만듭니다.</span></li>
     </ol>
     <p class="how">의견은 <b>“장면 5: 숫자를 더 크게”</b>처럼 장면 번호를 붙여 스레드에 적어 주시거나, 이 페이지에 댓글로 남겨 주세요. 장면 번호를 누르면 그 장면부터 재생됩니다.</p>
   </section>
 
 ${PREV ? `  <section>
-    <h2>2판에서 달라진 것</h2>
-    <p class="how">ChatGPT가 대본을 규칙 코드와 맞춰 보고 준 의견을 반영했습니다. 장면 ${d.scenes.length}개 가운데 ${nChanged}개가 바뀌었고, 바뀐 장면 카드에서 <b>고치기 전 보기</b>를 누르면 전의 그림과 말이 나옵니다.</p>
+    <h2>${VER}판에서 달라진 것</h2>
+    <p class="how">주신 의견 두 가지를 반영했습니다. 장면 3의 카드에서 <b>고치기 전 보기</b>를 누르면 전의 그림과 말이 나옵니다.</p>
+    <ul class="changes">
+      <li><b>장면 3.</b> “벌점 101점을 받고, 평균 계산에서는 빠집니다”가 101을 낸 것으로 친다는 말처럼 읽혔습니다. “평균 계산에서 빠지고, 그 판 벌점으로 101점을 받습니다”로 순서를 바꿨고, 폰 화면에 “시간 끝 · 낸 숫자 없음”, 옆에 “낸 숫자가 없어 평균 계산에서 빠집니다”를 적었습니다.</li>
+      <li><b>전체 빠르기.</b> ${Math.round(pvTotal)}초에서 ${Math.round(d.total)}초로 ${Math.round((1 - d.total / pvTotal) * 100)}% 줄였습니다. 읽는 빠르기 어림을 1초에 5.6자에서 ${d.rate}자로, 문장이 끝난 뒤 쉬는 시간을 1.1초에서 ${PAD}초로 바꿨습니다.</li>
+      <li><b>장면 11(상의 2분)</b>은 그대로 두었습니다. 상의 시간을 3~5분으로 늘리는 것이 정해져 앱에 들어가면 이 장면만 바꿉니다.</li>
+    </ul>
+    <details class="older"><summary>2판에서 달라진 것 (12월 20일)</summary>
+    <p class="how">ChatGPT가 대본을 규칙 코드와 맞춰 보고 준 의견을 반영했습니다. 장면 열한 개 가운데 여덟 개가 바뀌었습니다.</p>
     <ul class="changes">
       <li><b>장면 8.</b> “35를 냈어도 5점”은 틀린 말이 될 수 있어 “같은 판에 35를 낸 사람도 5점”으로 바꿨습니다. 내가 숫자를 바꾸면 평균과 기준점도 같이 움직여서, 나만 45에서 35로 바꾸면 벌점은 5점이 아니라 4.17점쯤입니다.</li>
       <li><b>장면 3.</b> 방금 45를 낸 내가 101점을 받은 것처럼 보이지 않게, 내 폰은 옆으로 물리고 “만약 안 냈다면”이라는 다른 사람의 폰으로 보여 줍니다. 안 낸 사람은 평균 계산에서 빠진다는 말을 더했습니다.</li>
@@ -198,6 +212,17 @@ ${PREV ? `  <section>
       <li><b>장면 1, 7, 9, 10.</b> 제목 화면의 딱지를 흐름 세 단계로, 7은 “기준점보다 5만큼 높아서”로, 9는 “5점을 더해”로, 10은 “순위가 공개되고”와 “예시: 세 사람의 최종 합계”로 다듬었습니다.</li>
     </ul>
     <p class="how">따르지 않은 것도 있습니다. ChatGPT는 “~해요” 말투와 “다들 어떤 숫자를 낼까요?”로 여는 첫 장면을 권했지만, 12월 12일에 고르신 방송식(첫 문장에서 어떤 게임인지 말하고 “~합니다”로 읽기)을 그대로 두었습니다.</p>
+    </details>
+  </section>
+
+  <section>
+    <h2>목소리를 넣으면 길이가 맞을까요</h2>
+    <p class="how">그림과 말은 어긋나지 않습니다. 장면마다 목소리 길이를 재서 그림을 거기에 맞추기 때문입니다. 다만 <b>전체 길이는 목소리가 얼마나 빨리 읽느냐</b>에 따라 달라집니다.</p>
+    <ul class="changes">
+      <li>지금 ${Math.round(d.total)}초는 1초에 ${d.rate}자를 읽는다고 어림한 길이입니다. 목소리가 이보다 빠르면 길이는 그대로이고, 느리면 그만큼 늘어납니다.</li>
+      <li>12월 12일 두 편에 넣은 목소리는 1초에 3.3~5.3자로 읽어서 영상이 15~23% 길어졌습니다(흑과 백 47초에서 54초, 결! 합! 51초에서 62초). 같은 목소리를 그대로 넣으면 이 영상은 ${lenAt(5.3)}초에서 ${lenAt(4.3)}초쯤, 가장 느린 경우 ${lenAt(3.3)}초까지 갈 수 있습니다.</li>
+      <li>그 목소리에는 빠르기 설정이 없습니다. ${Math.round(d.total)}초에 맞추려면 받은 목소리 파일을 1.1~1.4배로 빠르게 돌려서 넣으면 됩니다(음높이는 그대로, 추가 비용 없음). 빨리 돌린 목소리가 자연스러운지는 들어 보셔야 압니다.</li>
+    </ul>
   </section>
 
 ` : ''}  <section>
@@ -228,12 +253,12 @@ ${PREV ? `  <section>
     <div class="two">
       <div class="box"><h3>확인했습니다</h3><ul>
         <li>예시 숫자(합 480, 평균 60, 기준점 40, 45와 35의 벌점 5, 안 내면 101)를 앱의 채점 코드로 다시 셈했습니다. ChatGPT도 같은 코드로 따로 확인했습니다.</li>
-        <li>1분 40초, 여덟 판, 상의 2분이 앱 설정과 같습니다.</li>
-        <li>장면 5의 머무는 시간만 1초 늘렸더니 열한 장면 가운데 그 장면 하나만 다시 뽑혔습니다. 아무것도 안 바꾸고 돌리면 12초 만에 끝납니다.</li>
+        <li>1분 40초, 여덟 판, 상의 2분이 지금 앱 설정과 같습니다.</li>
+        <li>장면 3의 도장 글자만 고쳤더니 열한 장면 가운데 장면 3과 바로 뒤 장면 4만 다시 뽑혔습니다. 전체 빠르기를 바꾸면 모든 장면을 다시 뽑고 3분쯤 걸립니다.</li>
       </ul></div>
       <div class="box"><h3>확인하지 못했습니다</h3><ul>
         <li>처음 보는 사람이 실제로 따라오는지.</li>
-        <li>목소리를 넣었을 때의 빠르기. 12월 12일 두 편은 목소리가 어림보다 느려서 장면이 그만큼 길어졌습니다.</li>
+        <li>목소리를 넣었을 때의 실제 길이와 듣기에 자연스러운지. 위의 길이는 어림입니다.</li>
         <li>폰으로 봤을 때 글자 크기. 영상은 가로 화면 기준입니다.</li>
       </ul></div>
     </div>
