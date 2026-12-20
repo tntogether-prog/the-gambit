@@ -239,7 +239,7 @@ export function rulesHtml() {
       `<small>평균 ${avg} ÷ 3 = ${avg / 3} → × 2</small>${plot(5)}<strong class="reveal-num">기준점 ${target}</strong>`, 5),
     shot(`나는 ${mine}를 냈으니 기준점과의 차이 ${d}가 이번 판 벌점이에요.`,
       `<small>${trail}</small>${plot(6, mine)}<strong>${mine} − ${target} = <b class="reveal-num loss">벌점 ${d}점</b></strong>`, 6),
-    shot(`반대로 35를 냈어도 기준점과 같은 거리라 벌점은 ${d}점이에요.`,
+    shot(`같은 판에 35를 낸 사람도 기준점과의 차이가 같아 벌점은 ${d}점이에요.`,
       `<small>${trail}</small>${plot(7, 35)}<strong>${target} − 35 = <b class="reveal-num loss">벌점 ${points(35)}점</b></strong>`, 5),
     shot(`지난 판까지 7점이면 내 폰에 보이는 합계는 이제 ${7 + d}점이에요.`,
       `<small>${trail} → 벌점 ${d}점</small><div class="story-phone mine">나 · 내 폰<b>7점 + ${d}점</b><b class="reveal-num">합계 ${7 + d}점</b></div>`, 7),

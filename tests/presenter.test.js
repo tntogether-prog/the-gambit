@@ -46,6 +46,9 @@ test('평균의 양쪽 거리·누적, 혼자 숫자 8~20명, 협력과 배신 �
   const avg = script('two-thirds', 20);
   assert.match(avg.frames.map(f => f.text).join(' '), /101점.*여덟 명.*60.*40.*45.*5.*35.*5점.*7점.*12점/);
   assert.match(avg.html, /480 ÷ 8/);
+  const other = avg.frames.find(f => f.demo === 6);
+  assert.match(other.text, /같은 판에 35를 낸 사람.*5점/);
+  assert.match(spoken(voiceLines(other)[0]), /같은 판에 35를 낸 사람.*오 점/);
   assert.ok(dwell(avg.frames.at(-3)) >= 7000);
   for (let n = 8; n <= 20; n++) {
     const lone = script('lone-number', n);
