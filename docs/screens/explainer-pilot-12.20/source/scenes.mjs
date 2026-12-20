@@ -105,5 +105,5 @@ if (voiced.length) {
   execFileSync('ffmpeg', args, { stdio: 'inherit' });
 } else await copyFile(silent, full);
 const size = (await readFile(full)).length;
-await writeFile(prevPath, JSON.stringify({ id: story.id, title: story.title, total: Number((frames / FPS).toFixed(2)), fps: FPS, size, steps: story.steps, voiced: voiced.length, scenes }, null, 1));
+await writeFile(prevPath, JSON.stringify({ id: story.id, title: story.title, total: Number((frames / FPS).toFixed(2)), fps: FPS, size, steps: story.steps, voiced: voiced.length, rate: RATE, pad: PAD, lead: LEAD0, scenes }, null, 1));
 console.log(`→ ${full} ${(size / 1024).toFixed(0)}KB, ${(frames / FPS).toFixed(1)}초, 다시 뽑은 장면 ${scenes.filter((s) => s.rerendered).length}/${N}`);
