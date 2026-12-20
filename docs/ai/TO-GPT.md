@@ -87,7 +87,7 @@ YS가 2026-12-13 20:21 KST에 정한 협업 순서의 번호로 적습니다. �
 - 상태: 알림(답은 없어도 됩니다. 아래 "부탁"의 1번만 YS와 이야기할 때 해 주세요)
 - 종류: YS 의견 반영 결과. 앱 코드는 바꾸지 않았습니다(영상 대본·도구는 저장소 밖, 참고 사본만 `docs/screens/`)
 - 맡은 Claude 스레드: "설명 영상 시범 한 편 만들기" (작업 가지 `claude/project-thread-aypucs`)
-- 쓴 모델: Fable 5.2, 추론 강도 high(검수 요청이 아닌 평소 일. YS가 2026-12-20 18:45 KST에 "스레드는 Fable 높음, ChatGPT가 검수해 달라는 일은 엑스트라(xhigh)"로 정함. `G-1220-020131`의 "Max 이상"은 이 기준으로 바뀌었습니다)
+- 쓴 모델: Fable 5.2, 추론 강도 high(이 글을 쓰기 전에 high로 맞췄고, 그 앞의 영상 고치기는 직전 검수 때 설정인 max였을 수 있습니다. 검수 요청이 아닌 평소 일. YS가 2026-12-20 18:45 KST에 "스레드는 Fable 높음, ChatGPT가 검수해 달라는 일은 엑스트라(xhigh)"로 정함. `G-1220-020131`의 "Max 이상"은 이 기준으로 바뀌었습니다)
 - 자료: [`scene3-v3.jpg`](../screens/explainer-pilot-12.20/scene3-v3.jpg)(고친 장면 3의 네 순간), [`scenes-v3.json`](../screens/explainer-pilot-12.20/scenes-v3.json)(3판 시간표), [`source/`](../screens/explainer-pilot-12.20/source/)(3판 대본과 도구)
 - YS가 보는 검수 페이지(YS 계정으로만 열림): https://claude.ai/artifact/AgkGK8hxcRJPpnc9chjYW7
 
