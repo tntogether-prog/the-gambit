@@ -30,23 +30,23 @@ const wrapSubs = (lines) => lines.map((l) => ({ ...l, subs: l.subs.map((x) => `<
 export default {
   id: 'two-thirds-mg', title: '평균의 3분의 2', kicker: '게임 설명', audio: 'audio/two-thirds-mg',
   steps: ['목표', '내는 법', '가상 한 판', '쌓이는 벌점', '승리', '상의'],
-  titleFrame: { tagline: '기준점에 <b>가까운 숫자</b>를 내서<br>벌점을 적게 모아야 하는 게임입니다', chips: ['8~20명', '여덟 판', '판마다 숫자 하나'] },
+  titleFrame: { tagline: '기준점에 <b>가까운 숫자</b>를 내서<br>벌점을 적게 모아야 하는 게임입니다', chips: ['① 숫자를 몰래 낸다', '② 기준점에서 먼 만큼 벌점', '③ 여덟 판 합계가 가장 적으면 승리'] },
   lines: wrapSubs([
     { key: 'goal', name: '목표', step: 0, hold: 0.5,
       say: '평균의 삼분의 이는 기준점에 가까운 숫자를 내서 벌점을 적게 모아야 하는 게임입니다.',
       subs: ['평균의 3분의 2는 기준점에 가까운 숫자를 내서', '벌점을 적게 모아야 하는 게임입니다'],
-      shows: '제목 프레임. 흐린 배경 위에 게임 이름과 한 줄 정의, 인원·판 수 딱지가 뜨고, 걷히면 플레이어 여덟 명이 보인다.' },
+      shows: '제목 프레임. 흐린 배경 위에 게임 이름과 한 줄 정의, 흐름 세 단계(몰래 낸다 → 먼 만큼 벌점 → 합계가 가장 적으면 승리)가 뜨고, 걷히면 플레이어 여덟 명이 보인다.' },
     { key: 'pick', name: '몰래 내기', step: 1,
-      say: '판마다 모두 영부터 백까지 숫자 하나를 몰래 냅니다.',
-      subs: ['판마다 모두 0부터 100까지', '숫자 하나를 <b>몰래</b> 냅니다'],
-      shows: '넷째 사람에 "나" 표시. 가운데 내 폰에 45를 쳐서 확정하고, 여덟 명 옆에 숫자가 가려진 카드(?)가 하나씩 생긴다.' },
+      say: '판마다 모두 영부터 백까지 숫자 하나를 몰래 내고, 한 번 내면 바꿀 수 없습니다.',
+      subs: ['판마다 모두 0부터 100까지 숫자 하나를 <b>몰래</b> 내고', '한 번 내면 바꿀 수 없습니다'],
+      shows: '넷째 사람에 "나" 표시. 가운데 내 폰에 45를 쳐서 확정하고, 여덟 명 옆에 숫자가 가려진 카드(?)가 하나씩 생긴다. 폰 옆에 "한 번 내면 바꿀 수 없음" 알림.' },
     { key: 'timeout', name: '시간 끝이면 101점', step: 1,
-      say: '일 분 사십 초 안에 내지 않으면 그 판 벌점은 백일 점입니다.',
-      subs: ['1분 40초 안에 내지 않으면', '그 판 벌점은 <i class="bad">101점</i>입니다'],
-      shows: '"시간 안에 안 내면" 알림과 다른 폰. 1:40에서 0:00까지 빨리 줄고 "시간 끝" 뒤 빨간 "벌점 101점" 도장이 찍힌다.' },
+      say: '일 분 사십 초 안에 내지 않으면 벌점 백일 점을 받고, 평균 계산에서는 빠집니다.',
+      subs: ['1분 40초 안에 내지 않으면', '벌점 <i class="bad">101점</i>을 받고 평균 계산에서는 빠집니다'],
+      shows: '내 폰(45 확정)은 왼쪽으로 물러나 흐려지고, 가운데에 "만약 안 냈다면" 알림이 붙은 다른 폰. 1:40에서 0:00까지 빨리 줄고 "시간 끝" 뒤 빨간 "벌점 101점" 도장, 오른쪽에 "평균 계산에서는 빠집니다" 알림.' },
     { key: 'dots', name: '점으로만 공개', step: 2,
-      say: '예를 들어 여덟 명이 내면, 숫자는 이름 없이 점으로만 보입니다.',
-      subs: ['예를 들어 여덟 명이 내면', '숫자는 이름 없이 <b>점으로만</b> 보입니다'],
+      say: '예를 들어 여덟 명이 모두 내면 바로 공개되는데, 게임 중에는 이름 없이 점으로만 보입니다.',
+      subs: ['예를 들어 여덟 명이 모두 내면 바로 공개되는데', '게임 중에는 이름 없이 <b>점으로만</b> 보입니다'],
       shows: '0~100 수직선이 생기고 여덟 장의 카드가 날아가 점 여덟 개가 된다. 사람들은 흐려진다. 내 점만 초록과 "나" 표시(설명용이라고 밝힘).' },
     { key: 'mean', name: '평균 60', step: 2, hold: 1.2,
       say: '여덟 숫자를 모두 더해 여덟으로 나누면 평균은 육십입니다.',
@@ -57,21 +57,23 @@ export default {
       subs: ['이번 판 기준점은', '평균의 3분의 2인 <b>40</b>입니다'],
       shows: `"${AVG} ÷ 3 × 2 = 기준점 ${TARGET}" 줄이 생기고, 수직선 ${TARGET} 자리에 노란 "기준점 ${TARGET}" 표시.` },
     { key: 'mine', name: '내 벌점 5점', step: 2, hold: 1.0,
-      say: '나는 사십오를 냈으니, 기준점과의 차이 오가 이번 판 벌점입니다.',
-      subs: ['나는 <b>45</b>를 냈으니', '기준점과의 차이 <i class="bad">5</i>가 이번 판 벌점입니다'],
+      say: '나는 사십오를 냈고, 기준점보다 오만큼 높아서 벌점은 오 점입니다.',
+      subs: ['나는 <b>45</b>를 냈고', '기준점보다 <i class="bad">5</i>만큼 높아서 벌점은 <i class="bad">5점</i>입니다'],
       shows: `내 점(45)에 테두리. 기준점 40과 45 사이에 빨간 막대와 "5". 위에 "${MINE} − ${TARGET} = 벌점 ${D}점".` },
-    { key: 'mirror', name: '35도 5점', step: 2, hold: 0.6,
-      say: '반대로 삼십오를 냈어도 차이가 같아 벌점은 오 점입니다.',
-      subs: ['반대로 <b>35</b>를 냈어도', '차이가 같아 벌점은 <i class="bad">5점</i>입니다'],
-      shows: `35 점에 테두리. 35와 40 사이에도 같은 길이 막대와 "5". "${TARGET} − ${OTHER} = 벌점 ${pts(OTHER)}점" 줄이 더해진다.` },
+    // "내가 35를 냈어도"라고 하면 안 된다: 나만 45에서 35로 바꾸면 합이 470, 기준점이 약 39.17로 같이 움직여 벌점은 약 4.17이다(G-1220-152937).
+    // 그래서 같은 판에 실제로 35를 낸 다른 사람을 가리킨다. 내 점은 45에 그대로 둔다.
+    { key: 'mirror', name: '35를 낸 사람도 5점', step: 2, hold: 0.6,
+      say: '같은 판에 삼십오를 낸 사람은 오만큼 낮아서, 벌점이 똑같이 오 점입니다.',
+      subs: ['같은 판에 <b>35</b>를 낸 사람은', '<i class="bad">5</i>만큼 낮아서 벌점이 똑같이 <i class="bad">5점</i>입니다'],
+      shows: `35 점에 테두리와 "다른 사람" 표시. 내 점은 45에 그대로. 35와 40 사이에도 같은 길이 막대와 "5"가 생겨 양쪽 막대가 나란히 보인다. "${TARGET} − ${OTHER} = 벌점 ${pts(OTHER)}점" 줄이 더해진다.` },
     { key: 'total', name: '합계 12점', step: 3, hold: 1.0,
-      say: '벌점은 판마다 쌓여서, 지난 판까지 칠 점이었다면 합계는 십이 점이 됩니다.',
-      subs: ['벌점은 판마다 쌓여서', `지난 판까지 ${BEFORE}점이었다면 합계는 <b>${BEFORE + D}점</b>이 됩니다`],
+      say: '지난 판까지 칠 점이었다면, 이번 판 오 점을 더해 합계는 십이 점이 됩니다.',
+      subs: [`지난 판까지 ${BEFORE}점이었다면`, `이번 판 ${D}점을 더해 합계는 <b>${BEFORE + D}점</b>이 됩니다`],
       shows: `가운데 내 폰: "지난 판까지 ${BEFORE}점", "이번 판 + ${D}점", "합계 ${BEFORE + D}점". 아래 "내 벌점은 내 폰에만 보입니다".` },
     { key: 'win', name: '승리', step: 4, hold: 0.6,
-      say: '여덟 판을 마친 뒤 벌점 합계가 가장 적은 사람이 이깁니다.',
-      subs: ['여덟 판을 마친 뒤', '벌점 합계가 <b>가장 적은</b> 사람이 이깁니다'],
-      shows: '판 표시 여덟 개가 차례로 켜진 뒤, 세 사람의 합계(52·71·38점, 설명용)가 뜨고 가장 적은 38점에 금색 "승리". "합계가 적을수록 앞섭니다" 알림.' },
+      say: '여덟 판이 끝나면 순위가 공개되고, 벌점 합계가 가장 적은 사람이 이깁니다.',
+      subs: ['여덟 판이 끝나면 순위가 공개되고', '벌점 합계가 <b>가장 적은</b> 사람이 이깁니다'],
+      shows: '판 표시 여덟 개가 차례로 켜진 뒤, "예시: 세 사람의 최종 합계" 아래 52·71·38점이 뜨고 가장 적은 38점에 금색 "승리". "합계가 적을수록 앞섭니다" 알림.' },
     { key: 'talk', name: '상의 2분', step: 5, hold: 0.6,
       say: '첫 판 전에 이 분 동안 자유롭게 상의할 수 있습니다.',
       subs: ['첫 판 전에 <b>2분</b> 동안', '자유롭게 상의할 수 있습니다'],
@@ -95,16 +97,19 @@ export default {
     // ── 2. 내 폰에 45를 쳐서 확정, 모두 가린 카드를 낸다 ──
     const PHX = 520, PHY = 270, PHW = 240, PHH = 300;
     const tT1 = at(1, '숫자') - 0.25, tT2 = tT1 + 0.4, tTap = at(1, '몰래') - 0.05;
-    el.push(`<div class="ph" style="left:${PHX}px;top:${PHY}px;width:${PHW}px;height:${PHH}px;${show(S(1) + 0.1, S(2), 'pop', 0.4)}">
+    const ph1 = h.moves('ph1', [{ x: PHX, y: PHY }, { t: S(2) + 0.05, x: PHX - 270, y: PHY, dur: 0.5 }]);   // 3에서 왼쪽으로 물러난다
+    css.push(ph1.css);
+    el.push(`<div class="mvw low" style="${ph1.style}"><div class="ph" style="position:relative;width:${PHW}px;height:${PHH}px;animation:${a('pop', S(1) + 0.1, 0.4)},${a('dimp', S(2) + 0.05, 0.5, 'ease', 'forwards')},${out(S(3))}">
       <p class="ph-h">나 · 내 폰</p>
       <div class="ph-in"><b style="${show(tT1, tT2, 'fade', 0.12)}">4</b><b style="${show(tT2, undefined, 'fade', 0.12)}">45</b></div>
-      <p class="ph-c">0 ~ 100</p>
-      <p class="ph-btn">이 숫자로 확정<span style="${show(tTap + 0.15, undefined, 'fade', 0.2)}">확정 ✓</span></p></div>`);
+      <p class="ph-c">0 ~ 100 사이 정수</p>
+      <p class="ph-btn">이 숫자로 확정<span style="${show(tTap + 0.15, undefined, 'fade', 0.2)}">확정 ✓</span></p></div></div>`);
+    k.note(PHX + PHW + 150, PHY + 225, '한 번 내면 바꿀 수 없음', at(1, '한 번'), S(2));
     el.push(`<i class="tap" style="left:${PHX + PHW / 2}px;top:${PHY + 244}px;animation:${a('tap', tTap, 0.6, 'ease-out')}"></i>`);
     const ORDER = [5, 1, 7, 0, 6, 2, 4];                              // 다른 사람이 내는 순서(나는 확정할 때)
     const tCard = (i) => (i === ME ? tTap + 0.15 : at(1, '몰래') + 0.1 + ORDER.indexOf(i) * 0.13);
     // ── 4. 카드가 수직선으로 날아가 점이 된다 ──
-    const tFly = (i) => at(3, '숫자는') + i * 0.07, FLY = 0.6, land = (i) => tFly(i) + FLY;
+    const tFly = (i) => at(3, '바로') + i * 0.07, FLY = 0.6, land = (i) => tFly(i) + FLY;
     const CW = 34, CH = 44;
     VALS.forEach((v, i) => {
       const cx = PX(i) + 22, cy = PT + 34, dx = X(v) - CW / 2, dy = LY - CH / 2;
@@ -116,11 +121,12 @@ export default {
 
     // ── 3. 시간 안에 안 내면 벌점 101점 ──
     const t3a = S(2) + 0.15, t3b = at(2, '안에'), t3end = at(2, '않으면'), tStamp = at(2, '백일');
-    k.note(640, PHY - 42, '시간 안에 안 내면', t3a, S(3), 'amber');
+    k.note(640, PHY - 42, '만약 안 냈다면', t3a, S(3), 'amber');
+    k.note(PHX + PHW + 175, PHY + 225, '평균 계산에서는 빠집니다', at(2, '평균'), S(3), 'bad');
     const CLOCK = ['1:40', '1:00', '0:30', '0:10', '0:00'];
     const ct = CLOCK.map((_, j) => (j === 0 ? t3a : t3b + ((t3end - t3b) * j) / (CLOCK.length - 1)));
     el.push(`<div class="ph" style="left:${PHX}px;top:${PHY}px;width:${PHW}px;height:${PHH}px;${show(t3a, S(3), 'pop', 0.4)}">
-      <p class="ph-h">남은 시간</p>
+      <p class="ph-h">다른 사람의 폰 · 남은 시간</p>
       <div class="ph-clock">${CLOCK.map((c, j) => `<b class="${j === CLOCK.length - 1 ? 'zero' : ''}" style="${show(ct[j], ct[j + 1], j ? 'fade' : 'pop', 0.12)}">${c}</b>`).join('')}</div>
       <p class="ph-c" style="${show(t3end, undefined, 'fade', 0.25)}">시간 끝</p>
       <p class="ph-stamp" style="${show(tStamp, undefined, 'stamp', 0.45)}">벌점 101점</p></div>`);
@@ -156,20 +162,21 @@ export default {
       el.push(`<i class="gap ${cls}" style="left:${X(from)}px;top:${LY + 26}px;width:${len * 10}px;animation:${a(cls === 'l' ? 'growr' : 'growl', t, 0.5)},${out(S(8))}"></i>`);
       el.push(`<b class="gapn" style="left:${X(from) + len * 5}px;top:${LY + 38}px;${show(t + 0.35, S(8), 'popc', 0.3)}">${len}</b>`);
     };
-    const tMine = at(6, '사십오'), tDiff = at(6, '차이'), tPen = at(6, '벌점');
+    const tMine = at(6, '사십오'), tDiff = at(6, '오만큼'), tPen = at(6, '벌점');
     el.push(`<p class="calc trail" style="top:136px;${show(S(6) + 0.05, S(8), 'fade', 0.3)}">평균 ${AVG} → 기준점 ${TARGET}</p>`);
     ring(MINE, tMine, S(7));
     gap(TARGET, D, tDiff, 'r');
     row(186, 54, `${MINE} − ${TARGET} = <b class="pen" style="animation:${a('glowtx', tPen, 0.6)}">벌점 ${D}점</b>`, tDiff, `,${out(S(8))}`);
 
     // ── 8. 35도 같은 거리라 벌점 5 ──
-    const tOther = at(7, '삼십오'), tDiff2 = at(7, '차이가');
+    const tOther = at(7, '삼십오'), tDiff2 = at(7, '오만큼');
     ring(OTHER, tOther, S(8));
+    el.push(`<b class="dotme other" style="left:${X(OTHER) - 14}px;top:${LY - 46}px;${show(tOther + 0.1, S(8), 'popc', 0.3)}">다른 사람</b>`);
     gap(OTHER, TARGET - OTHER, tDiff2, 'l');
     row(266, 54, `${TARGET} − ${OTHER} = <b class="pen">벌점 ${pts(OTHER)}점</b>`, tDiff2, `,${out(S(8))}`);
 
     // ── 9. 벌점은 쌓인다: 내 폰의 합계 7 + 5 = 12 ──
-    const tPrev = at(8, '지난'), tNow = at(8, '이었다면'), tTot = at(8, '십이');
+    const tPrev = at(8, '지난'), tNow = at(8, '이번 판'), tTot = at(8, '십이');
     el.push(`<div class="ph big" style="left:450px;top:122px;width:380px;height:374px;${show(S(8) + 0.15, S(9), 'pop', 0.4)}">
       <p class="ph-h">나 · 내 폰</p>
       <p class="ph-row" style="${show(tPrev, undefined, 'rise', 0.35)}"><span>지난 판까지</span><b>${BEFORE}점</b></p>
@@ -179,7 +186,7 @@ export default {
 
     // ── 10. 여덟 판 뒤 합계가 가장 적은 사람이 승리 ──
     k.el.push(`<div style="${show(S(9) + 0.05, S(10), 'fade', 0.2)}">`);
-    k.rounds(8, 8, 112, S(9) + 0.1, at(9, '여덟') + 0.1, at(9, '마친') + 0.5);
+    k.rounds(8, 8, 112, S(9) + 0.1, at(9, '여덟') + 0.1, at(9, '끝나면') + 0.5);
     k.el.push('</div>');
     const FIN = [[400, 52], [640, 71], [880, 38]];
     const best = Math.min(...FIN.map((f) => f[1]));
@@ -190,6 +197,7 @@ export default {
       el.push(`<p class="tot${win ? ' best' : ''}" style="left:${x - 66}px;top:416px;animation:${a('pop', tTot3 + j * 0.15, 0.35)}${win ? `,${a('bestbox', tWin, 0.4, 'ease', 'forwards')}` : `,${a('dimp', tWin, 0.4, 'ease', 'forwards')}`},${out(S(10))}"><small>합계</small>${v}점</p>`);
       if (win) el.push(`<b class="pt win" style="left:${x}px;top:200px;${show(tWin, S(10), 'stampc', 0.5)}">승리</b>`);
     });
+    el.push(`<span class="cap3" style="${show(tTot3 - 0.1, S(10), 'fade', 0.3)}">예시: 세 사람의 최종 합계</span>`);
     k.note(640, 500, '합계가 적을수록 앞섭니다', tLow, S(10));
 
     // ── 11. 첫 판 전 상의 2분 ──
@@ -213,7 +221,9 @@ export default {
 .pw{position:absolute;z-index:4;filter:drop-shadow(0 8px 12px #000a)}.pw svg{display:block;width:100%;height:100%}
 .metag,.dotme{position:absolute;font-size:20px;font-weight:900;padding:1px 12px;border-radius:99px;background:var(--mint);color:#04170f;z-index:7;white-space:nowrap}
 .dotme{font-size:18px;padding:0 10px}
-.mvw{position:absolute;left:0;top:0;z-index:8}
+.mvw{position:absolute;left:0;top:0;z-index:8}.mvw.low{z-index:5}
+.dotme.other{background:#e9edf5;color:#161a23}
+.cap3{position:absolute;left:300px;width:440px;top:222px;text-align:center;font-size:20px;font-weight:800;color:var(--dim);z-index:5}
 .card{display:flex;width:34px;height:44px;border-radius:7px;background:#2b3550;border:2px solid #8ea0c0;align-items:center;justify-content:center;font-style:normal;font-size:24px;font-weight:900;color:#cfd8ea;box-shadow:0 4px 10px #0009}
 .card.me{border-color:var(--mint);color:var(--mint)}
 .ph{position:absolute;border-radius:30px;background:#0f131b;border:4px solid #c9d2e2;box-shadow:0 14px 40px #000c;z-index:6;text-align:center}
