@@ -63,6 +63,14 @@ try {
   await more.tap();
   await Promise.all(phones.slice(0, 7).map(p => ready(p).tap()));
   await host.waitForFunction(() => window.__engine.pub.rules?.ok.length === 7);
+  await host.locator('.ready-count').filter({ hasText: '준비 7 / 8명' }).waitFor();
+  assert.match(await host.locator('.ready-count').innerText(), /모두 준비하면 바로 시작해요.*5명 이상 준비하면 시작해요/s);
+  for (const p of [phones[0], phones[7]]) {
+    const hint = p.locator('.ready-bar .hint');
+    await hint.filter({ hasText: '준비 7 / 8명' }).waitFor();
+    assert.match(await hint.innerText(), /^준비 7 \/ 8명 · 상의 \d+:\d{2}\n모두 준비하면 바로 시작해요$/);
+    assert.ok(await hint.evaluate(el => el.scrollWidth <= el.clientWidth), '준비 안내 가로 넘침');
+  }
   await check(host, 'host7');
   await check(phones[0], 'ready');
   await check(phones[7], 'talk');

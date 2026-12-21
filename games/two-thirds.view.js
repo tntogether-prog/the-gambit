@@ -230,8 +230,8 @@ export function rulesHtml() {
   return pagedDemoHtml([
     shot('0부터 100까지 정수 하나를 몰래 내요.',
       '<div class="story-phone mine">나 · 내 폰<b class="reveal-num">45</b><small>0 ~ 100 · 확정</small></div>'),
-    shot(`1분 40초 안에 안 내면 그 판 벌점은 ${MISS}점이에요.`,
-      `<div class="story-phone">0:00 · 시간 끝<b class="loss reveal-num">벌점 ${MISS}점</b></div>`),
+    shot(`1분 40초 안에 못 내면 평균에서 빠지고 벌점 ${MISS}점이에요.`,
+      `<div class="story-phone">낸 숫자 없음<small>평균에서 제외</small><b class="loss reveal-num">벌점 ${MISS}점</b></div>`),
     shot('예를 들어 여덟 명이 내면 이름 없이 점 여덟 개만 보여요.', plot(3) + '<small>초록 점은 설명용으로만 표시해요</small>'),
     shot(`낸 수의 평균은 ${avg}이에요.`,
       `<small>${r.sum} ÷ ${r.n}</small>${plot(4)}<strong class="reveal-num">평균 ${avg}</strong>`),

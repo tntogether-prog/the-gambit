@@ -80,10 +80,10 @@ export function guideEnd(id, count, rules, inGame = false) {
   if (!inGame && rules?.talkAllReady && (talkMs || rules.talkUntil)) {
     const invite = id === 'two-thirds' ? '연합을 꾸려 보세요.' : '자유롭게 상의하세요.';
     return rules.talkUntil
-      ? slide('자유 상의', '상의 중|전원 준비 시 시작', id === 'two-thirds'
+      ? slide('자유 상의', '상의 중|모두 준비하면 시작', id === 'two-thirds'
         ? '남은 시간에 누구와 어떤 수를 내서 평균을 바꿀지 상의하세요.'
         : '남은 시간에 상의하세요. 모두 준비되면 바로 시작해요.')
-      : slide('자유 상의', '최대 ' + duration + '|전원 준비 시 시작', duration + ' 동안 ' + invite + ' 모두 준비되면 바로 시작해요.');
+      : slide('자유 상의', '최대 ' + duration + '|모두 준비하면 시작', duration + ' 동안 ' + invite + ' 모두 준비되면 바로 시작해요.');
   }
   const last = inGame ? slide('다시 보기', '설명 닫기', '설명을 닫으면 게임으로 돌아가요.')
     : rules?.talkUntil ? slide('자유 상의', '상의 중|폰에서 준비', '남은 시간 동안 상의하세요. 준비되면 폰에서 눌러 주세요.')
