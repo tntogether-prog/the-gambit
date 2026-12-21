@@ -5,7 +5,7 @@ import { beep, primeSound } from './sound.js';
 export { esc };
 
 /** 올린 판을 구분하는 표시. 공용 화면 오른쪽 위에 보인다. 새로 올린 뒤 이 값이 바뀌어 보이면 새 파일이 열린 것이다. */
-export const BUILD = '12.21-2';
+export const BUILD = '12.21-3';
 
 /**
  * 움직이는 예시(규칙 안내와 폰의 "게임 설명"에 붙인다). 장면 [{ html, caption }]을 sec초씩 차례로 되풀이해 보여 준다.
@@ -169,7 +169,7 @@ export function urgent(until, ms = 5000) {
   return until ? `<i class="urgent-mark" data-urgent="${until}" data-urgent-ms="${ms}" hidden></i>` : '';
 }
 
-function buzz(pattern) {
+export function buzz(pattern) {
   try { if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate(pattern); } catch { /* 진동을 못 쓰는 기기 */ }
 }
 
@@ -189,7 +189,22 @@ export function demoAlert(ms = 2600) {
   ring(true);
 }
 
-export function startTicker(root, getNow, onZero = null, serverNow = getNow) {
+// 마감 시각은 일시정지로 바뀐다. 방·게임·판으로 구분해 재개나 새로고침 때 중복 알림을 막는다.
+export function roundReminder(channel, notify) {
+  let last;
+  const slot = 'gambit.reminder.' + channel;
+  try { last = sessionStorage.getItem(slot); } catch { /* 저장을 막은 탭에서는 메모리만 쓴다. */ }
+  return (room, pub, ms) => {
+    if (!pub?.game || pub.phase !== 'play' || pub.paused || pub.pausing || ms <= 0) return;
+    const key = [room, pub.game.gid, pub.game.view.round].join(':');
+    if (last === key) return;
+    last = key;
+    try { sessionStorage.setItem(slot, key); } catch { /* 메모리로 중복 방지 */ }
+    notify(Math.ceil(ms / 1000));
+  };
+}
+
+export function startTicker(root, getNow, onZero = null, serverNow = getNow, onReminder = null) {
   // 위로 올라가는 시계(stopwatch)는 0.1초 단위라 더 자주 고친다
   setInterval(() => {
     const els = root.querySelectorAll('[data-since]');
@@ -210,6 +225,12 @@ export function startTicker(root, getNow, onZero = null, serverNow = getNow) {
       if (el.textContent !== text) el.textContent = text;
     }
     const paused = document.body.classList.contains('is-paused');
+    for (const el of root.querySelectorAll('[data-remind]')) {
+      const ms = Number(el.dataset.remind) - now;
+      const show = !paused && ms > 0 && ms <= Number(el.dataset.lead);
+      if (el.hidden === show) el.hidden = !show;
+      if (show) onReminder?.(ms);
+    }
     for (const el of root.querySelectorAll('[data-urgent]')) {
       const until = Number(el.getAttribute('data-urgent'));
       const ms = until - now;

@@ -43,7 +43,7 @@ const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 6000, cou
   .replace("'formula-tower': { bidMs: 300000, underMs: 120000, demoMs: 120000, showMs: 12000 }", "'formula-tower': { bidMs: 300000, underMs: 120000, demoMs: 120000, showMs: 700, goal: 3, maxProblems: 6 }")
   .replace("'double-sided-poker': { betMs: 60000, showMs: 8000 }", "'double-sided-poker': { betMs: 60000, showMs: 700, maxHands: 12 }")   // 양면포커도 판 결과 8초를 0.7초로, 60판을 12판으로
   .replace("'split-steal': { talkMs2: 60000, talkMs3: 90000, pickMs: 20000, gapMs: 3000, openMs: 3000,", "'split-steal': { talkMs2: 20000, talkMs3: 20000, pickMs: 20000, gapMs: 700, openMs: 700,")
-  .replace("firstShare: 3, trio: 'first' }", "firstShare: 3, trio: 'mine' }");   // 3명판을 기본이 아닌 안('mine')으로: 규칙 안내·자세한 규칙이 설정을 따르는지 본다(ChatGPT G-1214-142945 A)   // 협력과 배신도 12판을 3판으로, 공개를 2.5초로   // 혼자 숫자도 10판을 3판으로, 공개·다시 고르기 결과를 2.5초로   // 평균의 3분의 2는 8판을 3판으로, 공개를 보여 주는 20초를 2.5초로
+  .replace("firstShare: 3, trio: 'first' }", "firstShare: 3, trio: 'mine' }");   // 3명판을 기본이 아닌 안('mine')으로: 규칙 안내·자세한 규칙이 설정을 따르는지 본다(ChatGPT G-1214-142945 A)   // 협력과 배신도 12판을 3판으로, 공개를 2.5초로   // 혼자 숫자도 10판을 3판으로, 공개·다시 고르기 결과를 2.5초로   // 평균의 3분의 2는 10판을 3판으로, 공개를 보여 주는 20초를 2.5초로
 assert.ok(config.includes('showMs: 800, maxHands: 5 }'), '힛스테이 설정을 줄이지 못했습니다');
 assert.ok(config.includes("'split-steal': { talkMs2: 20000,") && config.includes("trio: 'mine' }"), '나눌까 가질까 설정을 줄이지 못했습니다');   // 부활전: 이야기 1분·1분 30초를 20초로, 시작 전·공개 전 3초를 0.7초로
 assert.ok(config.includes('connectionWaitMs: 8000,') && config.includes('gapMs: 6000, countMs: 700') && config.includes('awayMs: 2500,') && config.includes('gapMs: 900 }') && config.includes('mainBoards: 3, memoMs: 1200,') && config.includes('rounds: 5, readyMs: 1500,') && config.includes('showMs: 500 }') && config.includes('doubtMs: 1500, maxTurns: 8 }') && config.includes("'wall-baduk-2': { turnMs: 90000, placeMs: 90000, showMs: 800 }") && config.includes('placeMs: 90000, showMs: 800 }') && config.includes('showMs: 500, betweenMs: 800 }') && config.includes('showMs: 700, maxHands: 12 }') && config.includes('turnMs: 90000, showMs: 900 }') && config.includes('showMs: 700, maxHands: 8 }') && config.includes('showMs: 700, goal: 3, maxProblems: 6 }') && config.includes("'double-sided-poker': { betMs: 60000, showMs: 700, maxHands: 12 }"), '설정 파일의 숫자 표기가 바뀌어 시험용 값으로 바꾸지 못했습니다');
@@ -1759,7 +1759,7 @@ if (N >= 3) {
   log(`  컬러 링크: ${r21.rankings[0].label}, ${r21.note}, 불가능 선언 ${seenCl.claim ? '있음' : '없음'}, 먼저/나중 고르기 ${seenCl.choose ? '있음' : '없음'}, 판 끝난 까닭 ${[...seenCl.whys].join('·')}, 차례인 폰 새로고침 ${turnReloadCl ? '함' : '하기 전에 끝남'}, 시간 초과 처리 ${forcedCl ? '함' : '하기 전에 끝남'}`);
 }
 
-// 평균의 3분의 2: 폰 모두(기본 17명)가 숫자판으로 숫자를 적고 "이 숫자로 확정"을 누른다(8판을 3판으로 줄임).
+// 평균의 3분의 2: 폰 모두(기본 17명)가 숫자판으로 숫자를 적고 "이 숫자로 확정"을 누른다(10판을 3판으로 줄임).
 // 내는 동안 공용 화면 정보에 낸 숫자가 없는지, 공개 때 점이 낸 사람 수만큼 찍히는지, 낸 폰을 새로고침해도 낸 숫자가 다시 보이는지,
 // 공용 화면의 "참가자 빼기"로 한 사람을 빼면 그 사람이 순위에서 빠지는지, 공용 화면 새로고침 뒤에도 이어지는지 본다.
 if (N >= 8) {
