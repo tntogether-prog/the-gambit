@@ -9,7 +9,7 @@ import { majorityOf } from '../core/util.js';
 import { normalizeCode } from '../core/util.js';
 import { guideView, presenter } from './presenter.js';
 import { resultBanner, drawHtml } from './dealer-view.js';
-import { connectionBanner, morph, esc, attr, timer, startTicker, keepAwake, browserSched, inAppBrowser, resultHtml, demoAlert, BUILD } from './dom.js';
+import { connectionBanner, morph, esc, attr, timer, startTicker, roundReminder, buzz, keepAwake, browserSched, inAppBrowser, resultHtml, demoAlert, BUILD } from './dom.js';
 import { sound, primeSound } from './sound.js';
 import { walletButton, walletHtml, walletAction, syncWallet } from './gambit-view.js';
 import { VIEWS } from './views.js';
@@ -409,6 +409,11 @@ app.addEventListener('submit', async (ev) => {
 });
 
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') render(); });
-startTicker(app, screenNow, () => render(), () => conn.serverNow());
+const remindPhone = roundReminder('phone', sec => {
+  if (sec > 5) buzz([180, 90, 180]);   // 늦게 돌아와 이미 5초 경고 중이면 그 경고만 울린다.
+});
+startTicker(app, screenNow, () => render(), () => conn.serverNow(), ms => {
+  if (session?.online && !session.busy) remindPhone(code, session.pub, ms);
+});
 keepAwake((on) => { if (ui.awake !== on) { ui.awake = on; render(); } });
 boot();

@@ -17,7 +17,8 @@ function coreRules(meta, n, cfg) {
       '혼자 낸 숫자는 작을수록 점수가 커요. 예를 들어 2를 혼자 내면 ' + (n - 1) + '점이에요.', r[1],
     ];
     case 'two-thirds': return [
-      '0부터 100까지 정수 하나를 몰래 내세요. 1분 40초 안에 못 내면 평균에서 빠지고 벌점 101점을 받아요.',
+      '2분 30초 동안 대화하며 0부터 100까지 정수 하나를 몰래 내세요. 모두 확정하면 바로 공개해요.',
+      '마감 30초 전에 공용 화면과 아직 안 낸 사람의 폰에 알려요. 안 내면 평균에서 빠지고 벌점 101점을 받아요.',
       '내 수를 포함해 제출한 숫자들의 평균을 내요. 평균을 3으로 나누고 2를 곱하면 이번 판 기준점이에요.',
       '내 숫자와 기준점의 차이가 벌점이에요. 매 판 내 폰에서 확인하고, 순위는 마지막에 함께 봐요.',
     ];
@@ -52,7 +53,7 @@ const goals = {
   'nine-mens-morris': '상대 말을 둘로 줄이거나 못 움직이게 하세요.',
   'wall-baduk-2': '벽을 세워 내 말이 있는 땅을 가장 넓게 만드세요.',
   'square-count': '남보다 먼저 정답을 맞혀 2점을 모으면 통과해요.',
-  'two-thirds': '여덟 판 동안 벌점을 가장 적게 모으면 이겨요.',
+  'two-thirds': '열 판의 벌점 합이 가장 적으면 이겨요.',
   'gyeol-hap': '열 판 동안 합과 결을 외쳐 점수를 더 많이 얻으면 이겨요.',
   'time-auction': '한정된 시간을 나눠 써서 경매 표식을 최대한 많이 모으세요.',
   'formula-tower': '목표 탑을 만들어 점수를 얻으세요. 누군가 7점에 닿으면 꼴찌가 탈락해요.',
@@ -78,10 +79,10 @@ export function guideEnd(id, count, rules, inGame = false) {
   const talkMs = rules?.talkMs;
   const duration = talkMs % 60000 === 0 ? talkMs / 60000 + '분' : Math.ceil(talkMs / 1000) + '초';
   if (!inGame && rules?.talkAllReady && (talkMs || rules.talkUntil)) {
-    const invite = id === 'two-thirds' ? '연합을 꾸려 보세요.' : '자유롭게 상의하세요.';
+    const invite = id === 'two-thirds' ? '자유롭게 대화해요.' : '자유롭게 상의하세요.';
     return rules.talkUntil
       ? slide('자유 상의', '상의 중|모두 준비하면 시작', id === 'two-thirds'
-        ? '남은 시간에 누구와 어떤 수를 내서 평균을 바꿀지 상의하세요.'
+        ? '남은 시간에 혼자 평균을 예상하거나 함께 의논해 보세요. 서로 떠봐도 좋아요.'
         : '남은 시간에 상의하세요. 모두 준비되면 바로 시작해요.')
       : slide('자유 상의', '최대 ' + duration + '|모두 준비하면 시작', duration + ' 동안 ' + invite + ' 모두 준비되면 바로 시작해요.');
   }

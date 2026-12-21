@@ -1,6 +1,6 @@
-// 평균의 3분의 2 방송식 설명 영상(시범 한 편, 2026-12-20). 5판은 음성으로 길이를 맞춘다.
+// 평균의 3분의 2 방송식 설명 영상(시범 한 편, 2026-12-20). 7판 검토본은 장면표에 맞춰 재생한다.
 // 순서: 목표(제목 프레임) → 내는 법(몰래, 시간 끝이면 101점) → 가상 한 판(여덟 명, 평균 60, 기준점 40, 나 45 → 5점, 35도 5점)
-//       → 쌓이는 벌점(7 + 5 = 12) → 승리(합계가 가장 적은 사람) → 연합 상의 최대 5분.
+//       → 쌓이는 벌점(7 + 5 = 12) → 승리(합계가 가장 적은 사람) → 매 판 대화와 제출, 30초 경고 → 첫 판 전 자유 상의.
 // 장면마다 고정 이름(key)과 보여 줄 이름(name)을 둔다. 장면이 늘거나 순서가 바뀌어도 피드백·음성 파일은 key로 찾는다.
 // 예시 숫자는 앱의 규칙 안내(games/two-thirds.view.js의 DEMO)와 같다. 실제 채점 함수로 다시 계산해 어긋나면 멈춘다.
 import { pathToFileURL } from 'node:url';
@@ -23,7 +23,7 @@ if (SUM !== 480 || N !== 8 || AVG !== 60 || TARGET !== 40 || D !== 5 || pts(OTHE
 // 시간·판 수·상의 시간은 앱 설정과 같아야 한다
 const { CONFIG } = await import(pathToFileURL(REPO + '/config.js').href);
 const CFG = CONFIG.games['two-thirds'];
-if (CFG.pickMs !== 100000 || CFG.rounds !== 8 || CFG.talkMs !== 300000 || !CFG.talkAllReady) {
+if (CFG.pickMs !== 150000 || CFG.rounds !== 10 || CFG.minPickMs !== 0 || CFG.talkMs !== 300000 || !CFG.talkAllReady) {
   throw new Error('상의 시간·시작 조건·제출 시간·판 수를 확인하세요.');
 }
 // 미제출과 정상 제출이 같은 지난 벌점에서 서로 다른 합계로 끝나는지 실제 두 판으로 확인한다.
@@ -53,59 +53,63 @@ const SORTED = VALS.slice().sort((a, b) => a - b);
 const wrapSubs = (lines) => lines.map((l) => ({ ...l, subs: l.subs.map((x) => `<span>${x}</span>`) }));
 
 export default {
-  id: 'two-thirds-mg', title: '평균의 3분의 2', kicker: '게임 설명', audio: 'audio/two-thirds-5',
-  // 3판에서 정한 속도: 초당 6음절 기준. 5판은 음성 길이를 먼저 재고, 계산을 볼 시간은 따로 둔다.
+  id: 'two-thirds-mg', title: '평균의 3분의 2', kicker: '게임 설명', audio: 'audio/two-thirds-7',
+  // 무음 시연은 장면표의 길이를 쓴다. 별도 음성 파일이 있는 경우는 실제 길이를 쓴다.
   rate: 6.0, pad: 0.43, open: 0.50, close: 0.48,
-  steps: ['목표', '내는 법', '가상 한 판', '쌓이는 벌점', '승리', '상의'],
-  titleFrame: { tagline: '기준점에 <b>가까운 숫자</b>를 내서<br>벌점을 적게 모아야 하는 게임입니다', chips: ['① 숫자를 몰래 낸다', '② 기준점에서 먼 만큼 벌점', '③ 여덟 판 합계가 가장 적으면 승리'] },
+  steps: ['목표', '내는 법', '가상 한 판', '쌓이는 벌점', '승리', '마감 안내', '첫 상의'],
+  titleFrame: { tagline: '기준점에 <b>가까운 숫자</b>를 내서<br>벌점을 적게 모아야 하는 게임입니다', chips: ['① 숫자를 몰래 낸다', '② 기준점에서 먼 만큼 벌점', '③ 열 판 합계가 가장 적으면 승리'] },
   lines: wrapSubs([
-    { key: 'goal', name: '목표', step: 0, hold: 0.35,
-      say: '평균의 삼분의 이는 기준점에 가까운 숫자를 내서 벌점을 적게 모아야 하는 게임입니다.',
-      subs: ['평균의 3분의 2는 기준점에 가까운 숫자를 내서', '벌점을 적게 모아야 하는 게임입니다'],
+    { key: 'goal', name: '목표', step: 0,
+      say: '평균의 삼분의 이. 기준점에 가까운 숫자를 내서, 벌점을 적게 모아야 하는 게임입니다.',
+      subs: ['평균의 3분의 2', '기준점에 가까운 숫자를 내서 벌점을 적게 모아야 하는 게임입니다'],
       shows: '제목 프레임. 흐린 배경 위에 게임 이름과 한 줄 정의, 흐름 세 단계(몰래 낸다 → 먼 만큼 벌점 → 합계가 가장 적으면 승리)가 뜨고, 걷히면 플레이어 여덟 명이 보인다.' },
     { key: 'pick', name: '몰래 내기', step: 1,
-      say: '판마다 모두 영부터 백까지 숫자 하나를 몰래 내고, 한 번 내면 바꿀 수 없습니다.',
-      subs: ['판마다 모두 0부터 100까지 숫자 하나를 <b>몰래</b> 내고', '한 번 내면 바꿀 수 없습니다'],
-      shows: '넷째 사람에 "나" 표시. 가운데 내 폰에 45를 쳐서 확정하고, 여덟 명 옆에 숫자가 가려진 카드(?)가 하나씩 생긴다. 폰 옆에 "한 번 내면 바꿀 수 없음" 알림.' },
+      say: '매 판, 영부터 백까지 숫자 하나를 몰래 고릅니다. 한 번 확정하면 바꿀 수 없습니다.',
+      subs: ['매 판 0부터 100까지 숫자 하나를 <b>몰래</b> 고릅니다', '한 번 확정하면 바꿀 수 없습니다'],
+      shows: '넷째 사람에 "나" 표시. 가운데 내 폰에 45를 쳐서 확정하고, 여덟 명 옆에 숫자가 가려진 카드(?)가 하나씩 생긴다. 폰 옆에 "한 번 확정하면 바꿀 수 없음" 알림.' },
     // 4판. 실제 제출값과 누적 벌점을 다른 예시로 구분한다.
-    { key: 'timeout', name: '미제출 · 7점에서 108점', step: 1, hold: 0.78,
-      say: '일 분 사십 초 안에 내지 않으면 평균 계산에서 빠집니다. 지난 판까지 칠 점이었다면, 백일 점을 더해 총 백팔 점입니다.',
-      subs: ['1분 40초 안에 내지 않으면 <b>평균 계산에서 빠집니다</b>', '지난 판까지 7점이었다면', '<i class="bad">101점</i>을 더해 총 <b>108점</b>입니다'],
+    { key: 'timeout', name: '미제출 · 7점에서 108점', step: 1,
+      say: '이 분 삼십 초 안에 내지 않으면 평균 계산에서 빠집니다. 지난 판까지 칠 점이었다면, 벌점 백일 점을 더해 총 백팔 점이 됩니다.',
+      subs: ['2분 30초 안에 내지 않으면 <b>평균 계산에서 빠집니다</b>', '지난 판까지 7점이었다면', '벌점 <i class="bad">101점</i>을 더해 총 <b>108점</b>이 됩니다'],
       shows: '시간 안에 확정하지 않은 예시. 미제출자는 평균에서 빠지고, 지난 판까지 7점에 이번 판 벌점 101점을 더해 108점이 된다. 8명 전원의 결과와 기준점 40은 다음 예시에서만 보여 준다.' },
     { key: 'dots', name: '점으로만 공개', step: 2,
-      say: '예를 들어 여덟 명이 모두 내면 바로 공개되는데, 게임 중에는 이름 없이 점으로만 보입니다.',
-      subs: ['예를 들어 여덟 명이 모두 내면 바로 공개되는데', '게임 중에는 이름 없이 <b>점으로만</b> 보입니다'],
+      say: '이번에는 여덟 명이 모두 숫자를 냈습니다. 결과는 바로 공개되지만, 이름 없이 점으로만 보입니다.',
+      subs: ['이번에는 여덟 명이 모두 숫자를 냈습니다', '결과는 바로 공개되지만 이름 없이 <b>점으로만</b> 보입니다'],
       shows: '0~100 수직선이 생기고 여덟 장의 카드가 날아가 점 여덟 개가 된다. 사람들은 흐려진다. 내 점만 초록과 "나" 표시(설명용이라고 밝힘).' },
-    { key: 'mean', name: '평균 60', step: 2, hold: 0.95,
+    { key: 'mean', name: '평균 60', step: 2,
       say: '여덟 숫자를 모두 더해 여덟으로 나누면 평균은 육십입니다.',
       subs: ['여덟 숫자를 모두 더해 여덟으로 나누면', '평균은 <b>60</b>입니다'],
       shows: `점 아래에 숫자가 잠깐 보이고, 위에 "${SORTED.join(' + ')} = ${SUM}", 이어서 "${SUM} ÷ ${N} = 평균 ${AVG}". 수직선 ${AVG} 자리에 파란 "평균 ${AVG}" 표시.` },
-    { key: 'target', name: '기준점 40', step: 2, hold: 0.95,
-      say: '이번 판 기준점은 평균의 삼분의 이인 사십입니다.',
-      subs: ['이번 판 기준점은', '평균의 3분의 2인 <b>40</b>입니다'],
+    { key: 'target', name: '기준점 40', step: 2,
+      say: '평균의 삼분의 이인 사십이 이번 판의 기준점입니다.',
+      subs: ['평균의 3분의 2인 <b>40</b>이', '이번 판의 기준점입니다'],
       shows: `"${AVG} ÷ 3 × 2 = 기준점 ${TARGET}" 줄이 생기고, 수직선 ${TARGET} 자리에 노란 "기준점 ${TARGET}" 표시.` },
-    { key: 'mine', name: '내 벌점 5점', step: 2, hold: 0.8,
-      say: '나는 사십오를 냈고, 기준점보다 오만큼 높아서 벌점은 오 점입니다.',
-      subs: ['나는 <b>45</b>를 냈고', '기준점보다 <i class="bad">5</i>만큼 높아서 벌점은 <i class="bad">5점</i>입니다'],
+    { key: 'mine', name: '내 벌점 5점', step: 2,
+      say: '저는 사십오를 냈습니다. 기준점보다 오만큼 높아서 벌점은 오 점입니다.',
+      subs: ['저는 <b>45</b>를 냈습니다', '기준점보다 <i class="bad">5</i>만큼 높아서 벌점은 <i class="bad">5점</i>입니다'],
       shows: `내 점(45)에 테두리. 기준점 40과 45 사이에 빨간 막대와 "5". 위에 "${MINE} − ${TARGET} = 벌점 ${D}점".` },
     // "내가 35를 냈어도"라고 하면 안 된다: 나만 45에서 35로 바꾸면 합이 470, 기준점이 약 39.17로 같이 움직여 벌점은 약 4.17이다(G-1220-152937).
     // 그래서 같은 판에 실제로 35를 낸 다른 사람을 가리킨다. 내 점은 45에 그대로 둔다.
-    { key: 'mirror', name: '35를 낸 사람도 5점', step: 2, hold: 0.6,
-      say: '같은 판에 삼십오를 낸 사람은 오만큼 낮아서, 벌점이 똑같이 오 점입니다.',
-      subs: ['같은 판에 <b>35</b>를 낸 사람은', '<i class="bad">5</i>만큼 낮아서 벌점이 똑같이 <i class="bad">5점</i>입니다'],
+    { key: 'mirror', name: '35를 낸 사람도 5점', step: 2,
+      say: '같은 판에 삼십오를 낸 사람은 어떨까요? 기준점보다 오만큼 낮아서 벌점은 똑같이 오 점입니다.',
+      subs: ['같은 판에 <b>35</b>를 낸 사람은 어떨까요?', '기준점보다 <i class="bad">5</i>만큼 낮아서 벌점은 똑같이 <i class="bad">5점</i>입니다'],
       shows: `35 점에 테두리와 "다른 사람" 표시. 내 점은 45에 그대로. 35와 40 사이에도 같은 길이 막대와 "5"가 생겨 양쪽 막대가 나란히 보인다. "${TARGET} − ${OTHER} = 벌점 ${pts(OTHER)}점" 줄이 더해진다.` },
-    { key: 'total', name: '제출과 미제출 비교', step: 3, hold: 1.0,
-      say: '지난 판까지 칠 점이었다면, 이번 판 오 점을 더해 합계는 십이 점이 됩니다.',
-      subs: [`지난 판까지 ${BEFORE}점이었다면`, `이번 판 ${D}점을 더해 합계는 <b>${BEFORE + D}점</b>이 됩니다`],
+    { key: 'total', name: '제출과 미제출 비교', step: 3,
+      say: '지난 판까지 칠 점이었다면, 이번 판 오 점을 더해 합계는 십이 점입니다.',
+      subs: [`지난 판까지 ${BEFORE}점이었다면`, `이번 판 ${D}점을 더해 합계는 <b>${BEFORE + D}점</b>입니다`],
       shows: '지난 판까지 7점인 두 경우를 나란히 비교한다. 45를 냈을 때는 벌점 5점을 더해 12점. 내지 않았다면 벌점 101점을 더해 108점. 합산은 각각 따로 한다.' },
-    { key: 'win', name: '승리', step: 4, hold: 0.6,
-      say: '여덟 판이 끝나면 순위가 공개되고, 벌점 합계가 가장 적은 사람이 이깁니다.',
-      subs: ['여덟 판이 끝나면 순위가 공개되고', '벌점 합계가 <b>가장 적은</b> 사람이 이깁니다'],
-      shows: '판 표시 여덟 개가 차례로 켜진 뒤, "예시: 세 사람의 최종 합계" 아래 52·71·38점이 뜨고 가장 적은 38점에 금색 "승리". "합계가 적을수록 앞섭니다" 알림.' },
-    { key: 'talk', name: '연합 상의 5분', step: 5, hold: 0.6,
-      say: '첫 판 전, 오 분 동안 자유롭게 연합을 꾸려 보세요. 모두 준비되면 바로 시작합니다.',
-      subs: ['첫 판 전, <b>5분</b> 동안 자유롭게 연합을 꾸려 보세요', '모두 준비되면 <b>바로 시작</b>합니다'],
-      shows: '5:00부터 상의한다. 양쪽 세 명씩 평균을 올릴지 낮출지 의논한다. 여덟 명 전원이 준비하자 남은 시간과 관계없이 첫 판이 시작된다.' },
+    { key: 'win', name: '승리', step: 4,
+      say: '열 판이 끝나면 순위를 공개합니다. 벌점 합계가 가장 적은 사람이 이깁니다.',
+      subs: ['<b>열 판</b>이 끝나면 순위를 공개합니다', '벌점 합계가 <b>가장 적은</b> 사람이 이깁니다'],
+      shows: '판 표시 열 개가 차례로 켜진 뒤, "예시: 세 사람의 최종 합계" 아래 52·71·38점이 뜨고 가장 적은 38점에 금색 "승리". "합계가 적을수록 앞섭니다" 알림.' },
+    { key: 'deadline', name: '매 판 2분 30초 · 마감 안내', step: 5,
+      say: '매 판 이 분 삼십 초 동안 대화하면서 언제든 숫자를 낼 수 있습니다. 삼십 초가 남으면 공용 화면에서 한 번 알려 드립니다. 아직 내지 않은 분의 휴대폰에도 알림이 뜹니다.',
+      subs: ['매 판 <b>2분 30초</b> 동안 대화하면서 언제든 숫자를 낼 수 있습니다', '<b>30초</b>가 남으면 공용 화면에서 한 번 알려 드립니다', '아직 내지 않은 분의 <b>휴대폰에도 알림</b>이 뜹니다'],
+      shows: '시계를 2:30에서 0:30으로 건너뛴다. 공용 화면은 한 번 말하고, 미제출자의 폰에만 경고가 뜬다. 모두 확정하면 바로 공개한다.' },
+    { key: 'talk', name: '첫 판 전 자유 상의 5분', step: 6,
+      say: '첫 판 전에는 오 분 동안 자유롭게 이야기를 나눠 보세요. 혼자 판단할까요? 함께 의논할까요? 아니면 다른 사람을 헷갈리게 해 볼까요? 자신만의 전략을 세워 보세요. 모두 준비되면 바로 시작합니다.',
+      subs: ['첫 판 전에는 <b>5분</b> 동안 자유롭게 이야기를 나눠 보세요', '혼자 판단할까요?', '함께 의논할까요?', '아니면 다른 사람을 헷갈리게 해 볼까요?', '자신만의 전략을 세워 보세요', '모두 준비되면 <b>바로 시작</b>합니다'],
+      shows: '첫 판 전 시계가 5:00에서 출발한다. 혼자 판단하기, 함께 의논하기, 상대를 헷갈리게 하기 중 무엇이든 가능하다. 여덟 명이 모두 준비하면 바로 시작한다.' },
   ]),
 
   stage(h) {
@@ -124,7 +128,7 @@ export default {
 
     // ── 2. 내 폰에 45를 쳐서 확정, 모두 가린 카드를 낸다 ──
     const PHX = 520, PHY = 270, PHW = 240, PHH = 300;
-    const tT1 = at(1, '숫자') - 0.25, tT2 = tT1 + 0.4, tTap = at(1, '몰래') - 0.05;
+    const tT1 = at(1, '숫자') - 0.25, tT2 = tT1 + 0.4, tTap = Math.max(tT2 + .35, at(1, '몰래'));
     const ph1 = h.moves('ph1', [{ x: PHX, y: PHY }, { t: S(2) + 0.05, x: PHX - 270, y: PHY, dur: 0.5 }]);   // 3에서 왼쪽으로 물러난다
     css.push(ph1.css);
     el.push(`<div class="mvw low" style="${ph1.style}"><div class="ph" style="position:relative;width:${PHW}px;height:${PHH}px;animation:${a('pop', S(1) + 0.1, 0.4)},${a('dimp', S(2) + 0.05, 0.5, 'ease', 'forwards')},${out(S(3))}">
@@ -132,7 +136,7 @@ export default {
       <div class="ph-in"><b style="${show(tT1, tT2, 'fade', 0.12)}">4</b><b style="${show(tT2, undefined, 'fade', 0.12)}">45</b></div>
       <p class="ph-c">0 ~ 100 사이 정수</p>
       <p class="ph-btn">이 숫자로 확정<span style="${show(tTap + 0.15, undefined, 'fade', 0.2)}">확정 ✓</span></p></div></div>`);
-    k.note(PHX + PHW + 150, PHY + 225, '한 번 내면 바꿀 수 없음', at(1, '한 번'), S(2));
+    k.note(PHX + PHW + 150, PHY + 225, '한 번 확정하면 바꿀 수 없음', at(1, '한 번'), S(2));
     el.push(`<i class="tap" style="left:${PHX + PHW / 2}px;top:${PHY + 244}px;animation:${a('tap', tTap, 0.6, 'ease-out')}"></i>`);
     const ORDER = [5, 1, 7, 0, 6, 2, 4];                              // 다른 사람이 내는 순서(나는 확정할 때)
     const tCard = (i) => (i === ME ? tTap + 0.15 : at(1, '몰래') + 0.1 + ORDER.indexOf(i) * 0.13);
@@ -154,7 +158,7 @@ export default {
     k.note(640, PHY - 44, '시간 안에 내지 않았다면?', t3a, S(3), 'amber');
     // 숫자 하나가 사라지는 동안 다음 숫자가 겹쳐 보이지 않도록 한 시각에 한 글자만 보인다.
     const digit = (start, end) => 'animation:' + a('digit', start, end - start, 'linear', 'none');
-    const CLOCK = ['1:40', '1:00', '0:30', '0:10', '0:00'];
+    const CLOCK = ['2:30', '1:00', '0:30', '0:10', '0:00'];
     const ct = CLOCK.map((_, j) => (j === 0 ? t3a : t3b + ((t3end - t3b) * j) / (CLOCK.length - 1)));
     el.push(`<div class="ph" style="left:${PHX}px;top:${PHY}px;width:${PHW}px;height:${PHH}px;${show(t3a, S(3), 'pop', 0.4)}">
       <p class="ph-h">안 냈을 때 · 남은 시간</p>
@@ -232,9 +236,9 @@ export default {
       <p class="ph-sum" style="background:#2a374c;color:#e7ecf4;${show(tTot,undefined,'rise',.4)}"><span>합계</span><b style="color:inherit">${BEFORE+T.MISS}점</b></p></div>`);
     k.note(640, 518, '내 벌점은 내 폰에만 보입니다', tTot + 0.3, S(9));
 
-    // ── 10. 여덟 판 뒤 합계가 가장 적은 사람이 승리 ──
+    // ── 10. 열 판 뒤 합계가 가장 적은 사람이 승리 ──
     k.el.push(`<div style="${show(S(9) + 0.05, S(10), 'fade', 0.2)}">`);
-    k.rounds(8, 8, 112, S(9) + 0.1, at(9, '여덟') + 0.1, at(9, '끝나면') + 0.5);
+    k.rounds(CFG.rounds, CFG.rounds, 112, S(9) + 0.1, at(9, '열') + 0.1, at(9, '끝나면') + 0.5);
     k.el.push('</div>');
     const FIN = [[400, 52], [640, 71], [880, 38]];
     const best = Math.min(...FIN.map((f) => f[1]));
@@ -248,31 +252,39 @@ export default {
     el.push(`<span class="cap3" style="${show(tTot3 - 0.1, S(10), 'fade', 0.3)}">예시: 세 사람의 최종 합계</span>`);
     k.note(640, 500, '합계가 적을수록 앞섭니다', tLow, S(10));
 
-    // 11. 자발적으로 모이는 예시다. 앱에 팀을 등록하거나 같은 점수를 받지 않는다.
-    const tTalk = S(10) + 0.14, gather = at(10, '오 분'), agreed = at(10, '모두');
-    const announce = at(10, '바로');
+    // 11. 실제로는 같은 150초 안에서 대화와 제출을 한다. 시연은 마지막 30초로 건너뛴다.
+    const tOpen = S(10) + .16, warn = at(10, '삼십 초가'), phone = at(10, '아직');
+    el.push(`<div class="talk" style="${show(tOpen, S(11), 'popc', .32)}"><small>숫자 제출까지</small>
+      <b style="${digit(tOpen, warn)}">2:30</b><b style="color:var(--amber);${digit(warn, S(11))}">0:30</b></div>`);
+    for (const [x, when, label, message] of [
+      [236, tOpen, '대화하면서 제출', '매 판 2분 30초'],
+      [640, warn, '공용 화면', '음성 안내 한 번'],
+      [1044, phone, '아직 안 낸 사람의 폰', '화면 알림 · 진동'],
+    ]) {
+      el.push(`<div class="notice" style="left:${x}px;${show(when, S(11), 'popc', .32)}">${label}<strong>${message}</strong></div>`);
+    }
+    k.note(640, 508, '모두 확정하면 바로 결과를 공개합니다', tOpen + .2, warn);
+    k.note(640, 508, '이미 확정한 폰에는 경고가 뜨지 않습니다', warn + .25, S(11));
+
+    // 12. 첫 판 전 자유 상의. 참가자를 편으로 나누지 않는다.
+    const tTalk = S(11) + .24, agreed = at(11, '모두'), announce = at(11, '바로');
     const secs = Math.max(1, Math.ceil(announce - tTalk - 1e-6));
     el.push(`<div class="talk" style="${show(tTalk, announce, 'popc', 0.36)}"><small>자유 상의</small>${Array.from({ length: secs }, (_, j) => {
       const s = CFG.talkMs / 1000 - j, t = tTalk + j;
       return `<b style="${digit(t, Math.min(t + 1, announce))}">${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}</b>`;
     }).join('')}</div>`);
     el.push(`<div class="talk go" style="${show(announce + .18, undefined, 'popc', .32)}"><small>8명 모두 준비 완료</small><strong>첫 판 시작</strong></div>`);
-    const places = [137, 242, 347, 577, 703, 933, 1038, 1143];
     VALS.forEach((_, i) => {
-      const x = places[i], time = tTalk + .05 + i * .045;
-      const move = h.moves('team' + i, [{ x: PX(i) - 41, y: 340 }, { t: gather, x: x - 41, y: 340, dur: .65 }]);
-      css.push(move.css);
+      const x = PX(i), time = tTalk + .05 + i * .045;
       const svg = i === ME ? ME_SVG('tkme') : pawnSvg('tk' + i);
-      el.push(`<div class="mvw" style="${move.style}"><div class="pw" style="width:82px;height:116px;animation:${a('pop', time, .35)}">${svg}</div></div>`);
+      el.push(`<div class="pw" style="left:${x - 41}px;top:340px;width:82px;height:116px;animation:${a('pop', time, .35)}">${svg}</div>`);
       const t = agreed + (announce - agreed) * [1, 5, 0, 7, 2, 6, 3, 4][i] / 8;
       el.push(`<b class="readyTick" style="left:${x}px;${show(t, undefined, 'popc', .2)}">✓</b>`);
     });
-    for (const [i, x, message] of [[0, 242, '같이 평균을 올려 볼까?'], [1, 1038, '그럼 우린 낮춰 볼까?']]) {
-      const when = gather + .23 + i * .48;
-      el.push(`<div class="deal d${i}" style="left:${x}px;${show(when, agreed + .3, 'popc', .32)}">${message}</div>`);
-      el.push(`<div class="circle d${i}" style="left:${x}px;${show(when, agreed + .3, 'popc', .42)}"></div>`);
+    for (const [x, word, message] of [[230, '혼자', '혼자 판단할까?'], [640, '함께', '함께 의논할까?'], [1050, '아니면', '상대를 헷갈리게 할까?']]) {
+      el.push(`<div class="deal" style="left:${x}px;${show(at(11, word), agreed, 'popc', .32)}">${message}</div>`);
     }
-    k.note(640, 526, '연합은 자유 · 벌점은 각자', gather + .3, agreed);
+    k.note(640, 526, '어떤 전략을 택하든 벌점은 각자 받습니다', at(11, '자유롭게'), agreed);
     k.note(640, 526, '전원 준비 시 즉시 시작 · 5분 뒤에는 과반 준비 시 시작', agreed + .2);
 
     css.push(`
@@ -330,11 +342,10 @@ b.pen,.ph-row b.pen{color:var(--red)}b.avg{color:var(--blue)}b.tg{color:var(--am
 .talk b{position:absolute;left:0;width:100%;top:40px;font-size:58px;font-weight:900;line-height:66px;font-variant-numeric:tabular-nums;opacity:0}
 .talk.go{border-color:var(--mint);background:#123630}
 .talk.go small{color:var(--mint)}.talk.go strong{display:block;margin-top:2px;font-size:39px}
-.deal,.circle,.readyTick{position:absolute;z-index:7;text-align:center;font-weight:800}
-.d0{--team:#8ccaff}.d1{--team:#ffcf76}
-.deal{top:264px;background:var(--team);font-size:27px;line-height:54px;white-space:nowrap;border-radius:20px;padding:0 22px;color:#0e1d30}
-.deal:after{content:"";position:absolute;top:100%;left:calc(50% - 10px);border:10px solid transparent;border-top-color:var(--team)}
-.circle{z-index:2;top:411px;width:344px;height:64px;border-radius:50%;border:3px solid var(--team);background:#152136}
+.notice,.deal,.readyTick{position:absolute;z-index:7;text-align:center;font-weight:800}
+.notice{top:306px;background:var(--panel);color:var(--dim);border:2px solid var(--line);border-radius:24px;width:364px;padding:24px 8px;font-size:25px}
+.notice strong{display:block;margin-top:10px;color:var(--amber);font-size:35px}
+.deal{top:264px;background:#8ccaff;font-size:27px;line-height:54px;white-space:nowrap;border-radius:20px;padding:0 22px;color:#0e1d30}
 .readyTick{top:462px;height:41px;width:41px;font:900 30px/41px sans-serif;border-radius:50%;background:var(--mint);color:#0a2921}
 `);
     return { css: css.join(''), html: el.join('\n') };

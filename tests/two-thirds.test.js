@@ -5,6 +5,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as tt from '../games/two-thirds.logic.js';
 import * as view from '../games/two-thirds.view.js';
+import { CONFIG } from '../config.js';
+import { roundReminder } from '../ui/dom.js';
 import { BOTS } from '../core/bots.js';
 import { makeRng } from '../core/rng.js';
 
@@ -259,7 +261,7 @@ test('평균의 3분의 2: 모두 확정해도 minPickMs가 있으면 그때 공
   assert.ok(t > opened + 80000);
 });
 
-test('평균의 3분의 2: 8판 뒤 끝나고, 결과에 모두가 한 번씩 겹치지 않는 순위로 있다. 일시정지는 시계를 민다', () => {
+test('평균의 3분의 2: 10판 뒤 끝나고, 결과에 모두가 한 번씩 겹치지 않는 순위로 있다. 일시정지는 시계를 민다', () => {
   for (const n of [8, 17, 20]) {
     const { st, act, fire } = game(n, {}, n);
     const rng = makeRng(n);
@@ -275,7 +277,7 @@ test('평균의 3분의 2: 8판 뒤 끝나고, 결과에 모두가 한 번씩 �
       }
       now += 5000;
     }
-    assert.equal(st.hist.length, 8);
+    assert.equal(st.hist.length, 10);
     const res = tt.getResult(st);
     assert.equal(res.rankings.length, n);
     assert.deepEqual(res.rankings.map((r) => r.rank), Array.from({ length: n }, (_, i) => i + 1));
@@ -372,6 +374,82 @@ test('평균의 3분의 2: 설명의 여덟 명 예시를 실제로 채점하면
   assert.match(view.publicHtml(tt.publicView(st), { now: t - 90000 }), /평균 60\.00/);
 });
 
+test('평균의 3분의 2: 5분 상의 뒤 매 판 150초 안에 언제든 확정하고 전원이 내면 바로 공개한다', () => {
+  const cfg = CONFIG.games['two-thirds'];
+  assert.deepEqual([cfg.talkMs, cfg.talkAllReady, cfg.rounds, cfg.pickMs, cfg.minPickMs], [300000, true, 10, 150000, 0]);
+  const { st, act, fire, open } = game(8, cfg);
+  const deadline = open();
+  for (let r = 1; r <= 10; r++) {
+    assert.equal(st.round, r);
+    assert.equal(st.until - st.openAt, 150000);
+    const end = st.until;
+    for (let i = 1; i <= 8; i++) {
+      const at = i === 1 ? st.openAt : i === 8 ? end - 1 : end - 30000;
+      assert.ok(act('P' + i, { t: 'pick', r, x: i }, at).ok);
+    }
+    assert.equal(st.phase, r === 10 ? 'over' : 'show');
+    if (r < 10) {
+      assert.equal(st.until, end - 1 + 20000);
+      fire(st.until);
+    }
+  }
+  assert.equal(deadline, T0 + 3000 + 150000);
+  assert.equal(tt.publicView(st).final.rounds.length, 10);
+});
+
+test('평균의 3분의 2: 30초부터 공용과 미제출 폰만 표시하고 0을 확정해도 경고를 끝낸다', () => {
+  const { st, open, act, fire } = game(8);
+  const end = open();
+  const phone = (ms, me = 'P1') => view.phoneHtml(tt.publicView(st), tt.playerView(st, me), { me, local: {}, now: end - ms });
+  const host = (ms, me = null) => view.publicHtml(tt.publicView(st), { me, now: end - ms });
+  for (const html of [phone, host]) {
+    assert.match(html(30001), /data-lead="30000" hidden/);
+    assert.match(html(30000), /data-lead="30000">/);
+    assert.match(html(1), /data-lead="30000">/);
+    assert.match(html(0), /data-lead="30000" hidden/);
+  }
+  assert.doesNotMatch(host(29999, 'spectator'), /data-remind/);
+  assert.match(phone(29999), /data-urgent-ms="5000"/);
+  assert.ok(act('P1', { t: 'pick', r: 1, x: 0 }, end - 20000).ok);
+  assert.doesNotMatch(phone(19000), /data-remind|data-urgent/);
+  assert.match(phone(19000, 'P2'), /data-remind/);
+  assert.ok(act(HOST, { t: 'quit', pid: 'P2' }, end - 18000).ok);
+  assert.doesNotMatch(phone(17000, 'P2'), /data-remind|data-urgent/);
+  fire(end);
+  assert.doesNotMatch(host(0) + phone(0), /data-remind|data-urgent/);
+  assert.equal(st.hist[0].miss, 6);
+  assert.equal(st.dist.P3, 101 * tt.UNIT);
+});
+
+test('평균의 3분의 2: 30초 전에 모두 내면 즉시 공개하고 다음 판은 새 마감으로 시작한다', () => {
+  const { st, act, open, fire } = game(8);
+  const d = open();
+  for (const id of st.pids) assert.ok(act(id, { t: 'pick', r: 1, x: 44 }, d - 31000).ok);
+  assert.equal(st.phase, 'show');
+  assert.doesNotMatch(view.publicHtml(tt.publicView(st), { now: d - 30000 }), /data-remind/);
+  fire(st.until);
+  assert.equal(st.until, d - 31000 + 20000 + 150000);
+  const html = view.phoneHtml(tt.publicView(st), tt.playerView(st, 'P1'), { me: 'P1', local: {}, now: d });
+  assert.ok(html.includes(`data-remind="${st.until}" data-lead="30000" hidden`));
+});
+
+test('평균의 3분의 2: 일시정지와 재개로 마감이 밀려도 판마다 한 번만 알린다', () => {
+  const calls = [];
+  const notify = roundReminder('check', sec => calls.push(sec));
+  const pub = { phase: 'play', game: { gid: '123456', view: { round: 1 } } };
+  notify('ROOM', { ...pub, paused: true }, 30000);
+  notify('ROOM', { ...pub, pausing: true }, 30000);
+  notify('ROOM', pub, 0);
+  assert.deepEqual(calls, []);
+  notify('ROOM', pub, 29970);
+  notify('ROOM', pub, 29200);
+  notify('ROOM', { ...pub, paused: true }, 18000);
+  notify('ROOM', pub, 18000);
+  pub.game.view.round++;
+  notify('ROOM', pub, 30000);
+  assert.deepEqual(calls, [30, 30]);
+});
+
 test('평균의 3분의 2: 공용과 폰의 큰 시계는 확정 전후 같은 마감 한 개만 쓰고 공개하면 사라진다', () => {
   const { st, act, open, fire } = game(8);
   const phone = (now) => view.phoneHtml(tt.publicView(st), tt.playerView(st, 'P1'), { now, local: {}, me: 'P1' });
@@ -385,12 +463,12 @@ test('평균의 3분의 2: 공용과 폰의 큰 시계는 확정 전후 같은 �
   };
   assert.doesNotMatch(host(T0) + phone(T0), /tt-clock/);
   const t = open();
-  const start = t - 100000;
-  clocks(start, '1:40');
+  const start = t - 150000;
+  clocks(start, '2:30');
   assert.match(phone(start), /class="keypad"[\s\S]*class="tt-clock"/);
   assert.match(phone(start), /data-urgent=/);
   assert.ok(act('P1', { t: 'pick', r: 1, x: 0 }, start + 1000).ok);
-  clocks(start + 1500, '1:39');
+  clocks(start + 1500, '2:29');
   assert.match(phone(start + 1500), /tt-done[\s\S]*class="tt-clock"/);
   assert.doesNotMatch(phone(start + 1500), /data-urgent=|keypad/);
   tt.shiftTime(st, 5000);
@@ -402,7 +480,7 @@ test('평균의 3분의 2: 공용과 폰의 큰 시계는 확정 전후 같은 �
   assert.doesNotMatch(host(t + 5000) + phone(t + 5000), /tt-clock/);
   fire(st.until);
   assert.equal(st.round, 2);
-  assert.match(phone(st.until - 100000), /tt-clock[\s\S]*tt-mine/);
+  assert.match(phone(st.until - 150000), /tt-clock[\s\S]*tt-mine/);
 });
 
 test('평균의 3분의 2: 공개 20초 동안만 다음 판 시계를 보이고, 마지막 판도 평균과 기준점을 한 번 안내할 수 있다', () => {

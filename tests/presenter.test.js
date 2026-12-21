@@ -28,7 +28,7 @@ test('32종 시연은 인원·역할·갬빗별로 빈 장면 없이 목표 → 
         assert.equal(frames[0].title, '게임 목표');
         const talk = role === 'main' && CONFIG.games[m.id]?.talkMs;
         assert.equal(frames.at(-1).title, talk ? '자유 상의' : '시작 준비');
-        if (talk) assert.match(frames.at(-1).text, m.id === 'two-thirds' ? /5분 동안 연합.*모두 준비되면 바로 시작/ : /2분 동안 상의/);
+        if (talk) assert.match(frames.at(-1).text, m.id === 'two-thirds' ? /5분 동안 자유롭게 대화.*모두 준비되면 바로 시작/ : /2분 동안 상의/);
         for (const f of frames) {
           assert.ok(f.text && (f.graphic || captions[f.demo]), m.id);
           if (f.demo != null && f !== frames.at(-1)) assert.equal(f.line, captions[f.demo][0]);
@@ -45,6 +45,10 @@ test('32종 시연은 인원·역할·갬빗별로 빈 장면 없이 목표 → 
 test('평균의 양쪽 거리·누적, 혼자 숫자 8~20명, 협력과 배신 양쪽 순서와 시간·홀수 쉼', () => {
   const avg = script('two-thirds', 20);
   assert.match(avg.frames.map(f => f.text).join(' '), /101점.*여덟 명.*60.*40.*45.*5.*35.*5점.*7점.*12점/);
+  assert.match(avg.goal, /열 판/);
+  assert.match(avg.rules.join(' '), /2분 30초.*대화.*모두 확정.*30초 전.*아직 안 낸/);
+  assert.match(avg.html, /마감 30초 전 알림/);
+  assert.match(avg.html, /10판 · 벌점/);
   assert.match(avg.frames[2].text, /평균에서 빠지고.*벌점.*101점/);
   assert.match(avg.html, /낸 숫자 없음.*평균에서 제외.*벌점 101점/);
   assert.match(avg.frames.at(-1).graphic, /모두 준비하면 시작/);

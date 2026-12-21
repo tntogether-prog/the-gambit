@@ -10,7 +10,7 @@ import { HostEngine, problemWith, majorityOf } from '../core/engine.js';
 import { GAMES, GAME_LIST } from '../core/registry.js';
 import { createRoom, P, L, GRANT_HINT, readGrant, claimHost, takeRoom } from '../core/room.js';
 import { normalizeCode, SERVER_TS } from '../core/util.js';
-import { connectionBanner, morph, esc, attr, timer, startTicker, keepAwake, browserSched, resultHtml, deviceLabel, leftText, BUILD } from './dom.js';
+import { connectionBanner, morph, esc, attr, timer, startTicker, roundReminder, keepAwake, browserSched, resultHtml, deviceLabel, leftText, BUILD } from './dom.js';
 import { speech, primeSpeech, toggleSpeech, say, sayAll, stopReading, isReading } from './speech.js';
 import { RUN_PREFIX, parseRun, resumeFrom, nextRun, mayForget } from '../core/host-run.js';
 import { VIEWS } from './views.js';
@@ -344,7 +344,8 @@ function announce() {
   const message = a ? narration(pub.game.id, viewState, a.text, screenNow()) : '';
   if (end) {
     const line = resultLine(pub, nameOf);
-    const endLine = pub.game.id === 'two-thirds' && viewState.end === 'done' && viewState.round === 8 ? '여덟 판을 모두 마쳤습니다.' : pub.result.name + ', 여기서 마무리할게요.';
+    const endLine = pub.game.id === 'two-thirds' && viewState.end === 'done'
+      ? (viewState.round === 10 ? '열' : viewState.round) + ' 판을 모두 마쳤습니다.' : pub.result.name + ', 여기서 마무리할게요.';
     say([message, endLine, line.win, line.next].filter(Boolean).join(' '));
   } else say(message);
 }
@@ -933,6 +934,11 @@ app.addEventListener('click', (ev) => {
   else { if (type === 'check.sense') say(SENSE_SPEECH); render(); }
 });
 
-startTicker(app, screenNow, () => render(), () => conn.serverNow());
+const remindHost = roundReminder('host', sec => {
+  if (sec > 5) say(`숫자 제출 마감까지 ${sec}초 남았습니다.`);
+});
+startTicker(app, screenNow, () => render(), () => conn.serverNow(), ms => {
+  if (engine?.connected && !engine.halted && !engine.yielded) remindHost(code, engine.pub, ms);
+});
 keepAwake((on) => { if (ui.awake !== on) { ui.awake = on; render(); } });
 boot();

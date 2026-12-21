@@ -11,8 +11,22 @@ let browser;
 try {
   browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: 'chrome' });
   if (shots) await mkdir(shots, { recursive: true });
-  const open = async (path, width, height, phone = false) => {
+  const open = async (path, width, height, phone = false, silent = false) => {
     const page = await browser.newPage({ viewport: { width, height }, isMobile: phone, hasTouch: phone });
+    // 실제 스피커·모터 대신 기기가 받은 요청을 기록한다. 마지막 폰은 진동 미지원이다.
+    await page.addInitScript(({ phone, silent }) => {
+      window.spoken = [];
+      window.buzzes = [];
+      if (phone) {
+        if (silent) delete Navigator.prototype.vibrate;
+        else navigator.vibrate = pattern => { window.buzzes.push(pattern); return true; };
+      } else {
+        window.speechSynthesis.speak = line => {
+          window.spoken.push(line.text);
+          setTimeout(() => { line.onstart?.(); line.onend?.(); }, 5);
+        };
+      }
+    }, { phone, silent });
     page.on('pageerror', err => errors.push(err.message));
     page.on('response', r => { if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`); });
     page.setDefaultTimeout(12000);
@@ -32,7 +46,7 @@ try {
   const click = text => button(host, text).click();
   const names = ['다온', '라온', '하늘', '서우', '고양이집사', '가람', '우주', '가을'];
   const phones = await Promise.all(names.map(async (name, i) => {
-    const p = await open('/play.html?room=' + code, i ? 390 : 320, i ? 844 : 568, true);
+    const p = await open('/play.html?room=' + code, i ? 390 : 320, i ? 844 : 568, true, i === 7);
     await p.fill('input[name=name]', name);
     await button(p, '참가하기').tap();
     await p.locator('header .who').waitFor();
@@ -85,7 +99,63 @@ try {
   await ready(phones[0]).tap();
   await host.waitForFunction(() => window.__engine.pub.phase === 'play');
   assert.ok(await host.evaluate(deadline => window.__engine.conn.serverNow() < deadline, until));
-  assert.equal(await host.evaluate(() => window.__engine.s.game.st.cfg.pickMs), 100000);
+  assert.equal(await host.evaluate(() => window.__engine.s.game.st.cfg.pickMs), 150000);
+  assert.equal(await host.evaluate(() => window.__engine.s.game.st.cfg.rounds), 10);
+  await Promise.all(phones.map(p => p.locator('.keypad').waitFor()));
+  const submit = async (p, digit) => {
+    await button(p, String(digit)).tap();
+    await button(p, '이 숫자로 확정').tap();
+  };
+  const announcements = () => host.evaluate(() => window.spoken.filter(s => s.includes('제출 마감까지')));
+  const buzzes = p => p.evaluate(() => window.buzzes.length);
+  await submit(phones[1], 0);
+  await phones[1].locator('.tt-done').waitFor();
+  assert.equal(await phones[1].locator('[data-remind]').count(), 0);
+  assert.ok(await host.locator('.tt-reminder').isHidden());
+  assert.ok(await phones[0].locator('.tt-reminder').isHidden());
+  assert.deepEqual(await announcements(), []);
+  // 긴 시험을 켜면 규칙과 시계를 단축하지 않고 30초 경계를 지난다.
+  if (process.env.TT_FULL) {
+    await host.locator('.tt-reminder').waitFor({ timeout: 130000 });
+    await phones[0].locator('.tt-reminder').waitFor();
+    await phones[7].locator('.tt-reminder').waitFor();
+    await host.waitForFunction(() => window.spoken.some(s => s.includes('제출 마감까지')));
+    assert.deepEqual(await announcements(), ['숫자 제출 마감까지 30초 남았습니다.']);
+    assert.equal(await buzzes(phones[0]), 1);
+    assert.equal(await buzzes(phones[1]), 0);
+    assert.equal(await buzzes(phones[7]), 0);
+    await check(host, 'host30');
+    await check(phones[0], 'phone30');
+    await check(phones[7], 'silent30');
+    await click('일시정지');
+    await host.waitForFunction(() => window.__engine.pub.paused);
+    await phones[0].locator('.tt-reminder').waitFor({ state: 'hidden' });
+    await click('재개');
+    await phones[0].locator('.tt-reminder').waitFor();
+    assert.equal((await announcements()).length, 1);
+    assert.equal(await buzzes(phones[0]), 1);
+    await submit(phones[0], 3);
+    await phones[0].locator('.tt-done').waitFor();
+    assert.equal(await phones[0].locator('[data-remind], [data-urgent]').count(), 0);
+    await Promise.all(phones.slice(2).map((p, i) => submit(p, i)));
+    for (let r = 2; r <= 10; r++) {
+      await host.waitForFunction(round => {
+        const v = window.__engine.pub.game.view;
+        return v.phase === 'show' && v.round === round;
+      }, r - 1);
+      await click('바로 다음 판');
+      await Promise.all(phones.map(p => p.locator('.keypad').waitFor()));
+      await Promise.all(phones.map((p, i) => submit(p, i)));
+    }
+    await host.waitForFunction(() => window.__engine.pub.phase === 'result');
+    assert.equal(await host.locator('.tt-final thead tr:first-child th').count(), 12);
+    assert.equal(await host.locator('.tt-final tbody tr').count(), 8);
+    assert.equal((await announcements()).length, 1);
+    assert.ok(await host.evaluate(() => window.spoken.some(s => s.includes('열 판을 모두 마쳤습니다.'))));
+    await check(host, 'host10');
+    await check(phones[0], 'phone10');
+    console.log('150초 실시간 설정 · 공용 음성 1회, 미제출 폰만 경고, 진동 미지원, 재개, 조기 공개와 열 판 순위 확인');
+  }
   assert.deepEqual(errors, []);
   console.log('평균의 3분의 2 · 설명 중 준비 차단, 5분 상의, 준비 취소, 7명 유지와 8명 조기 시작 확인');
 } finally {

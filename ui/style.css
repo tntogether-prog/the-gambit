@@ -1152,6 +1152,13 @@ body.phone .sc-foot { padding: .5em .7em; }
 /* ───── 평균의 3분의 2 (games/two-thirds.*) ───── */
 .tt-stage { min-height: 8em; justify-content: center; }
 .tt-guide b { color: var(--amber); }
+.tt-reminder { color: #291805; background: var(--amber); border-radius: .5em; padding: .3em .65em; font-weight: 800; }
+body.phone .status .tt-reminder { margin-left: auto; font-size: .75em; }
+.g-two-thirds:has(.tt-reminder:not([hidden])) .tt-clock .timer:not(.hot) { color: var(--amber); }
+@media (max-width: 360px) {
+  body.phone .g-two-thirds .status { gap: .3em; }
+  body.phone .status .tt-reminder { font-size: .7em; padding-inline: .4em; }
+}
 .tt-next { display: inline-flex; align-items: center; gap: .45em; white-space: nowrap; font-size: .9em; }
 .tt-next .timer.calm { color: var(--amber); font-size: 1.6em; line-height: 1.15; }
 body.phone .status .tt-next { margin-left: auto; }
