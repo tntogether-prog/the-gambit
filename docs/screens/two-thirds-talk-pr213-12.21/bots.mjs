@@ -1,0 +1,36 @@
+// PR #213: 연습 상대(봇) 8명이 상의가 시작된 뒤에 준비를 눌러 바로 시작하는지. 실제 설정(상의 300초).
+import { readFile } from 'node:fs/promises';
+const [REPO] = process.argv.slice(2);
+const { chromium } = await import(REPO + '/node_modules/playwright-core/index.mjs');
+const { startRelay } = await import(REPO + '/server/relay.js');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const relay = await startRelay({ host: '127.0.0.1', port: 0, quiet: true, files: { '/config.js': await readFile(REPO + '/config.js', 'utf8') } });
+const base = `http://127.0.0.1:${relay.port}`;
+const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
+const host = await (await browser.newContext({ viewport: { width: 1366, height: 768 } })).newPage();
+host.setDefaultTimeout(20000);
+await host.goto(base + '/host.html?new=1'); await host.waitForSelector('.code.xl');
+const code = (await host.textContent('.code.xl')).trim();
+const bp = await (await browser.newContext({ viewport: { width: 420, height: 900 } })).newPage();
+await bp.goto(base + '/bots.html');
+await bp.fill('input[name=code]', code); await bp.fill('input[name=n]', '8');
+await bp.click('button:has-text("들여보내기")');
+await bp.waitForFunction(() => window.__bots.list.filter((b) => b.bot).length === 8, null, { timeout: 30000 });
+await host.waitForFunction(() => window.__engine.pub.roster.filter((r) => r.ready).length === 8);
+const click = (t) => host.getByRole('button', { name: t, exact: true }).click();
+await click('게임 고르기');
+await host.locator('.game-card:has(h3:text-is("평균의 3분의 2"))').click();
+await click('전원');
+await click('규칙 안내로');
+await host.waitForFunction(() => window.__engine.pub.phase === 'rules' && !!window.__engine.pub.rules);
+await sleep(15000);                                                    // 예전에는 봇이 3~12초 안에 준비를 눌렀다
+const before = await host.evaluate(() => ({ ok: window.__engine.pub.rules.ok.length, read: window.__engine.pub.rules.read }));
+const says = await bp.evaluate(() => window.__bots.list.slice(0, 2).map((b) => b.bot?.status || b.bot?.text || '').join(' / ')).catch(() => '');
+console.log('설명 중 15초 뒤: 준비', before.ok, '명, 봇 상태:', says || await bp.locator('body').innerText().then((t) => t.split('\n').filter((l) => /규칙 안내/.test(l)).slice(0, 2).join(' / ')));
+await click('설명 마치기');
+await host.waitForFunction(() => !!window.__engine.s.rules?.talkUntil || window.__engine.pub.phase === 'play');
+const t0 = Date.now();
+await host.waitForFunction(() => window.__engine.pub.phase === 'play', null, { timeout: 40000 });
+const s = await host.evaluate(() => ({ now: window.__engine.conn.serverNow(), players: window.__engine.s.game.st.pids.length }));
+console.log(`상의 시작 ${((Date.now() - t0) / 1000).toFixed(1)}초 뒤 봇 8명이 모두 준비해 시작(참가 ${s.players}명)`);
+await browser.close(); await relay.close();
