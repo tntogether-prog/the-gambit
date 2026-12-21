@@ -23,7 +23,7 @@ import { readPlan, seats, candidates, progression, roleOf, summarize } from './d
 import { SERVER_TS, clone, pushId, majorityOf } from './util.js';
 import { rngOf, seedFrom } from './rng.js';
 import { P, unpack, isDenied } from './room.js';
-import { currentWait, missingPlayers, updateWait, waitView } from './connection-wait.js';
+import { continuesOffline, currentWait, missingPlayers, updateWait, waitView } from './connection-wait.js';
 import { activeIds, isActive, leaveRoster } from './roster.js';
 import { finalCardOf, wonOf } from './scorecard.js';
 import { check as checkPlan, savedOf as planSaved } from './day-plan.js';
@@ -42,7 +42,7 @@ export class HostEngine {
     this.gameCfg = cfg.games || {};
     // confirmMs: 순서를 확정하기 전에 기다리는 기본 시간. confirmMaxMs·confirmMarginMs·lag*: 공용 화면의 인터넷이 느린 날 그만큼 더 기다리기(QUESTIONS 45-저-2, confirmWait)
     this.cfg = { confirmMs: 300, confirmMaxMs: 1500, confirmMarginMs: 150, lagKeep: 20, lagIgnoreMs: 5000, lagForgetMs: 600000,
-      connectionWaitMs: 120000, reconnectGraceMs: 1000, takeoverMs: 0, ackKeep: 4, dedupeKeep: 600, nameMax: 8, ...(cfg.engine || {}) };
+      connectionWaitMs: 60000, reconnectGraceMs: 1000, takeoverMs: 0, ackKeep: 4, dedupeKeep: 600, nameMax: 8, ...(cfg.engine || {}) };
     this.sched = sched;                       // { after(ms, fn) -> 취소 함수 }
     this.onChange = onChange;
     this.log = log;
@@ -491,36 +491,42 @@ export class HostEngine {
     if (s.phase === 'rules') {
       const r = s.rules;
       const missing = s.setup.picked.filter((uid) => !this.online[uid]);
-      if (!r.wait && missing.length) {
-        r.wait = { at: now, until: now + limit, missing, goAt: null };
-        this.dirty = true;
-      }
-      // 공용 화면이 재연결되는 동안 읽기와 준비가 먼저 도착했을 수도 있다.
-      if (!r.wait) {
+      // 첫 설명과 상의는 공용 화면의 시계만 따른다. 다시 읽어도 기존 마감은 그대로다.
+      if (r.talkUntil || (!r.read && !r.talkStarted && !r.wait)) {
+        if (r.talkUntil && r.wait) { delete r.wait; this.dirty = true; }
         if (this.autoStart({ now })) { s.lastAt = now; this.dirty = true; }
         return;
       }
-      const state = updateWait(r.wait, missing, now);
-      if (state !== 'same') this.dirty = true;
-      if (state === 'end') {
-        delete r.wait;
-        if (missing.length) {
-          // 선수를 대신 정하거나 탈락시키지 않는다. 새 조합은 새 안내를 거친다.
-          tradeWindow(s, false);
-          s.phase = 'setup';
-          s.rules = null;
-          delete s.dealer;
-          s.setup.picked = [];
-          this.notices.push('연결 대기가 끝났습니다. 이번 판 참가자를 다시 골라 주세요.');
-        } else if (this.autoStart({ now })) s.lastAt = now;
+      // 안내 한 번에 한 번만 기다린다. 복귀자 수가 달라져도 한도를 연장하지 않는다.
+      if (!r.wait && !r.waitExpired && missing.length) {
+        r.wait = { at: now, until: now + limit, missing, goAt: null };
+        this.dirty = true;
       }
+      if (r.wait) {
+        const state = updateWait(r.wait, missing, now);
+        if (state !== 'same') this.dirty = true;
+        if (state !== 'end') return;
+        delete r.wait;
+        if (missing.length) r.waitExpired = true;
+      }
+      if (this.autoStart({ now })) { s.lastAt = now; this.dirty = true; }
       return;
     }
     const g = s.game;
     if (s.phase !== 'play' || g?.inputNo == null || s.pauseReq) return;
     if (s.paused && s.paused.by !== 'connection') return;
-    if (!s.paused && g.waited >= limit) return;
-    const missing = missingPlayers(g, this.online);
+    if (!s.paused && (continuesOffline(g.id) || g.waited >= limit)) return;
+    // 시작 직전에 이미 1분 기다린 폰은 실제 복귀 전까지 다시 게임을 멈추지 않는다.
+    // 다른 참가자의 끊김과 복귀 후 새 단절에는 게임 플레이의 누적 한도가 남아 있다.
+    if (g.absentAtStart) {
+      const offline = g.absentAtStart.filter(uid => !this.online[uid]);
+      if (offline.length !== g.absentAtStart.length) {
+        if (offline.length) g.absentAtStart = offline;
+        else delete g.absentAtStart;
+        this.dirty = true;
+      }
+    }
+    const missing = missingPlayers(g, this.online).filter(uid => !g.absentAtStart?.includes(uid));
     if (!s.paused) {
       if (missing.length) {
         const at = Math.max(now, s.lastAt);
@@ -1249,7 +1255,7 @@ export class HostEngine {
   /** 고른 게임을 시작한다(규칙 안내의 "지금 시작"이나 자동 시작). */
   startGame(ctx, extra) {
     const s = this.s;
-    if (s.rosterLock && (!this.online || s.rules.wait || s.setup.picked.some((uid) => !this.online[uid]))) return fail('참가자의 연결을 기다리고 있습니다');
+    if (s.rosterLock && (!this.online || s.rules.wait || (!s.rules.waitExpired && s.setup.picked.some(uid => !this.online[uid])))) return fail('참가자의 연결을 기다리고 있습니다');
     if (s.setup.role === 'semi') {
       const alive = this.aliveIds();
       if (alive.length !== s.setup.picked.length || alive.some(id => !s.setup.picked.includes(id))) {
@@ -1283,6 +1289,10 @@ export class HostEngine {
     if (s.gb && role === 'semi' && config.chipBonus) convert(s, config.chipBonus, ctx.now);
     // 이미 진행 중이던 구판 경기에는 새 입력 형식을 소급하지 않는다.
     if (s.rosterLock) Object.assign(s.game, { inputNo: 0, waited: 0 });
+    if (s.rosterLock && s.rules.waitExpired) {
+      const absent = s.setup.picked.filter(uid => !this.online[uid]);
+      if (absent.length) s.game.absentAtStart = absent;
+    }
     s.result = null; s.paused = null; s.lastError = null; s.rules = null;
     s.phase = 'play';
     this.afterStep(ctx.now);
@@ -1293,7 +1303,9 @@ export class HostEngine {
   autoStart(ctx) {
     const s = this.s;
     if (s.phase !== 'rules' || !s.rules?.read) return false;
-    const total = s.setup.picked.length, ready = readyCount(s);
+    // 한도 뒤에는 접속 중인 이번 참가자만 과반 계산에 넣는다. 게임 명단과 기존 준비는 보존한다.
+    const voters = s.rules.waitExpired ? s.setup.picked.filter(uid => this.online?.[uid]) : s.setup.picked;
+    const total = voters.length, ready = voters.filter(uid => s.rules.ok[uid]).length;
     if (s.rules.talkUntil) {
       if (!s.rules.talkAllReady || !total || ready !== total) return false;
     } else if (ready * 2 <= total) return false;
@@ -1324,13 +1336,14 @@ export class HostEngine {
       ...(s.dealer ? { dealer: s.dealer } : {}),
       rules: s.phase === 'rules' && s.rules ? { n: s.rules.n,
         ...(s.rules.scene != null ? { scene: s.rules.scene, held: !!s.rules.held } : {}),
+        ...(s.rules.waitExpired ? { waitExpired: true } : {}),
         ...(s.rules.talkUntil ? { talkUntil: s.rules.talkUntil } : {}),
         ...(s.rules.talkMs && !s.rules.talkStarted ? { talkMs: s.rules.talkMs } : {}),
         ...(s.rules.talkAllReady && (!s.rules.talkStarted || s.rules.talkUntil) ? { talkAllReady: true } : {}),
         ...(s.rules.g != null ? { g: s.rules.g } : {}), read: s.rules.read, ok: s.setup.picked.filter((id) => s.rules.ok[id]) } : null,
       wait: waitView(s),
       game: g && { id: g.id, gid: g.gid, players: g.players, view: logic.publicView(g.st),
-        ...(g.inputNo != null ? { inputNo: g.inputNo, waitUsed: g.waited >= this.cfg.connectionWaitMs } : {}) },
+        ...(g.inputNo != null ? { inputNo: g.inputNo, waitUsed: continuesOffline(g.id) || g.waited >= this.cfg.connectionWaitMs } : {}) },
       result: s.result,
       err: s.lastError || null,
     };
@@ -1452,7 +1465,6 @@ function eveOut(eve) {
   return Object.fromEntries(Object.entries(eve.out).map(([uid, o]) => [uid, o.by === 'game' ? { n: o.n, g: games[o.n] || '' } : { n: o.n }]));
 }
 
-const readyCount = (s) => s.setup.picked.filter((id) => s.rules.ok[id]).length;
 // 힛스테이 매뉴얼 5명판에는 자체 탈락이 있다. 이를 순위만 내는 메인으로 기록하거나 갬빗을 지급하지 않는다.
 const defaultRole = (meta) => meta.id === 'hit-stay' ? 'classic' : meta.kind === 'revive' ? 'revive' : meta.kind === 'main' ? 'main' : 'elim';
 function supportsRole(meta, role, wallet) {

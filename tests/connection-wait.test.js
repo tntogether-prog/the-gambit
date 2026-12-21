@@ -1,4 +1,5 @@
 // 59-다 ②. 접속 표식의 추가·삭제부터 복구 기록·폰 수신까지 가상 서버로 확인한다.
+import { CONFIG } from '../config.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { replay } from './helpers/replay.js';
@@ -29,7 +30,7 @@ async function room({ rules = false, detectMs = 0, id = 'twelve-janggi', count =
   return w;
 }
 
-test('거짓말 전달 · 뺀 사람이 끊겨도 남은 참가자의 연결 대기 120초를 보존한다', async () => {
+test('거짓말 전달 · 뺀 사람이 끊겨도 남은 참가자의 연결 대기 60초를 보존한다', async () => {
   const w = await room({ id: 'bluff-relay', count: 6, participants: 6 });
   must(w.cmd('game.drop', { uid: 'U03' }));
   await w.idle(900);
@@ -42,7 +43,7 @@ test('거짓말 전달 · 뺀 사람이 끊겨도 남은 참가자의 연결 대
   cut(w, 'U04');
   await w.idle(500);
   assert.deepEqual(w.s.paused.missing, ['U04']);
-  assert.equal(w.s.paused.until - w.s.paused.at, 120000);
+  assert.equal(w.s.paused.until - w.s.paused.at, 60000);
   cut(w, 'U04', false);
   await w.idle(600);
   assert.equal(w.pub.wait, null);
@@ -136,7 +137,7 @@ test('빠른 복귀와 정지 예약 중 복귀에도 이전 번호·누락·오
   assert.equal(w.s.game.st.moves, 1);
 });
 
-test('119초에 돌아왔다 다시 끊겨도 예고를 포함해 판당 누적 120초까지만 기다린다', async () => {
+test('59초에 돌아왔다 다시 끊겨도 예고를 포함해 판당 누적 60초까지만 기다린다', async () => {
   const w = await room();
   cut(w, 'U01');
   await w.idle(600);
@@ -145,15 +146,15 @@ test('119초에 돌아왔다 다시 끊겨도 예고를 포함해 판당 누적 
   const first = w.s.game.waited;
   assert.ok(first > 0 && first < 2000);
   cut(w, 'U02');
-  await w.idle(119000 - first);
+  await w.idle(59000 - first);
   cut(w, 'U02', false);
   await w.idle(400);
   assert.ok(w.pub.wait.goAt);
   cut(w, 'U02');
   await w.idle(1500);
   assert.equal(w.s.paused, null);
-  assert.equal(w.s.game.waited, 120000);
-  assert.equal(shifts(w).reduce((n, e) => n + e.ms, 0), 120000);
+  assert.equal(w.s.game.waited, 60000);
+  assert.equal(shifts(w).reduce((n, e) => n + e.ms, 0), 60000);
   assert.deepEqual(w.engine.aliveIds(), ['U01', 'U02', 'U03']);
   await w.idle(91000);
   assert.equal(w.s.phase, 'result');
@@ -191,7 +192,7 @@ test('공용 화면 단절은 선수 단절이 아니다. 감지가 마감보다
   assert.equal(shifts(w).length, 0);
 });
 
-test('규칙 안내 중에는 설명·과반 준비를 보존하고 복귀 뒤 시작한다. 만료하면 다시 고른다', async () => {
+test('규칙 안내 중에는 설명·과반 준비를 보존하고 복귀 뒤 시작한다. 만료하면 명단을 유지하고 시작한다', async () => {
   for (const returns of [true, false]) {
     const w = await room({ rules: true });
     const g = w.s.rules.g;
@@ -211,16 +212,18 @@ test('규칙 안내 중에는 설명·과반 준비를 보존하고 복귀 뒤 �
       assert.equal(w.s.phase, 'play');
       assert.equal(w.s.game.waited, 0);
     } else {
-      await w.idle(120000);
-      assert.equal(w.s.phase, 'setup');
-      assert.deepEqual(w.s.setup.picked, []);
+      await w.idle(60000);
+      assert.equal(w.s.phase, 'play');
+      assert.deepEqual(w.s.game.players, ['U01','U02']);
+      assert.equal(w.s.paused, null);
+      assert.equal(w.s.game.waited, 0);
       assert.equal(w.s.rules, null);
       assert.deepEqual(w.engine.aliveIds(), ['U01', 'U02', 'U03']);
     }
   }
 });
 
-test('등록된 모든 게임의 첫 단계에서 정지 중 상태를 보존하고 마감마다 한 번만 연장한다', async () => {
+test('32종 첫 단계에서 네모 세기·헥사곤은 계속하고 나머지는 정지 시간만큼 한 번만 연장한다', async () => {
   const w = await room({ count: 10 });
   must(w.cmd('game.abort'));
   for (const logic of GAME_LIST) {
@@ -236,6 +239,16 @@ test('등록된 모든 게임의 첫 단계에서 정지 중 상태를 보존하
     const n = shifts(w).length;
     cut(w, 'U01');
     await w.idle(5000);
+    if (id === 'square-count' || id === 'hexagon') {
+      assert.equal(w.s.paused, null, id);
+      assert.equal(w.pub.wait, null, id);
+      assert.equal(w.pub.game.waitUsed, true, id);
+      cut(w, 'U01', false);
+      await w.idle(3500);
+      assert.equal(shifts(w).length, n, id);
+      must(w.cmd('game.abort'));
+      continue;
+    }
     assert.equal(w.s.paused?.by, 'connection', id);
     assert.deepEqual(w.s.game.st, before, id);
     cut(w, 'U01', false);
@@ -307,7 +320,7 @@ test('시간 경매 · 미복귀와 손 뗌 유실은 정지까지만 차감하�
     cut(w, 'U01');
     await w.idle(900);
     const used = Math.floor((w.s.paused.at - start) / 100);
-    await w.idle(120000);
+    await w.idle(60000);
     const st = w.s.game.st;
     assert.equal(st.log.length, 1);
     assert.equal(st.log[0].kind, 'tie');
@@ -386,4 +399,23 @@ test('시간 경매 · 꼴찌 단판에서 연결이 끊겨도 본 경기 잔액
   assert.equal(w.s.game.st.log.length, 2);
   assert.deepEqual(w.s.game.st.bal, bal);
   assert.deepEqual(w.s.game.st, replay(w.journal));
+});
+
+test('32종의 최소·최대 인원에서 아무도 입력하지 않아도 마감만으로 끝난다', () => {
+  for (const game of GAME_LIST) {
+    const { id, minPlayers, maxPlayers, kind } = game.meta;
+    for (const count of new Set([minPlayers, maxPlayers])) {
+      const players = Array.from({ length: count }, (_, i) => ({ id: 'U' + i, name: '참가' + i }));
+      let now = 100000;
+      const state = game.createState({ players, seed: 12, now, config: { ...CONFIG.games[id], role: kind } });
+      // 무한 반복으로 시험 자체가 멎지 않게 한다. 게임 규칙에는 상한을 추가하지 않는다.
+      for (let step = 0; !game.isOver(state) && step < 2000; step++) {
+        const next = [...game.timers(state)].sort((a, b) => a.at - b.at)[0];
+        assert.ok(Number.isFinite(next?.at) && next.at >= now, id + ' ' + count + '명 ' + state.phase);
+        now = next.at;
+        game.onTimer(state, next.id, { now, at: now });
+      }
+      assert.ok(game.isOver(state), id + ' ' + count + '명 ' + state.phase);
+    }
+  }
 });

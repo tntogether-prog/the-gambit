@@ -1,3 +1,4 @@
+import { UNIT } from '../games/two-thirds.logic.js';
 import test from 'node:test';
 import { CONFIG } from '../config.js';
 import assert from 'node:assert/strict';
@@ -307,7 +308,7 @@ test('평균의 3분의 2 · 8명 전원 준비도 끊긴 참가자가 돌아와
   await w.idle(1500);
   w.phones[1].conn.setOffline(true);
   await w.idle(1500);
-  assert.ok(w.pub.wait);
+  assert.equal(w.pub.wait, null);
   ready(7);
   await w.idle(1500);
   assert.equal(w.pub.rules.ok.length, 8);
@@ -315,4 +316,81 @@ test('평균의 3분의 2 · 8명 전원 준비도 끊긴 참가자가 돌아와
   await w.idle(6000);
   assert.equal(w.pub.phase, 'play');
   assert.ok(w.sim.now < until);
+});
+
+test('상의 중 끊겨도 공용 시계를 보존하고 마감 후 1분만 기다린다', async () => {
+  const { w, ready, until } = await allianceRoom();
+  const absent = w.phones[7];
+  absent.conn.setOffline(true);
+  for (let i = 0; i < 4; i++) ready(i);
+  await w.idle(131000);
+  assert.equal(w.pub.wait, null);
+  assert.equal(w.pub.rules.talkUntil, until);
+  await w.bootHost({ freshConn: true });
+  await w.idle(2000);
+  assert.equal(w.pub.rules.talkUntil, until);
+  await w.idle(until - w.engine.conn.serverNow() + 1000);
+  assert.equal(w.pub.wait.count, 1);
+  const end = w.pub.wait.until;
+  assert.equal(end - w.s.rules.wait.at, 60000);
+  await w.idle(25000);
+  await w.bootHost({ freshConn: true });
+  await w.idle(2000);
+  assert.equal(w.pub.wait.until, end);
+  await w.idle(end - w.engine.conn.serverNow() - 500);
+  assert.equal(w.pub.phase, 'rules');
+  await w.idle(5500);
+  assert.equal(w.pub.phase, 'play');
+  assert.equal(w.s.game.players.length, 8);
+  assert.equal(w.s.paused, null);
+  assert.equal(w.s.game.waited, 0);
+  assert.equal(w.pub.game.absentAtStart, undefined);
+  await w.idle(w.s.game.st.until - w.engine.conn.serverNow() + 1500);
+  assert.equal(w.s.game.st.dist[absent.uid], 101 * UNIT);
+  absent.conn.setOffline(false);
+  await w.idle(3000);
+  assert.equal(w.s.game.absentAtStart, undefined);
+});
+
+test('끊긴 참가자의 준비는 한도 뒤 과반에 넣지 않고 재선택 없이 남은 사람이 준비한다', async () => {
+  const { w, ready } = await allianceRoom();
+  for (let i = 0; i < 4; i++) ready(i);
+  await w.idle(2000);
+  w.phones[0].conn.setOffline(true);
+  await w.idle(362000);
+  assert.equal(w.pub.phase, 'rules');
+  assert.equal(w.pub.wait, null);
+  assert.ok(w.pub.rules.waitExpired);
+  ready(4);
+  await w.idle(4000);
+  assert.equal(w.pub.phase, 'play');
+  assert.equal(w.s.game.players.length, 8);
+  assert.equal(w.s.paused, null);
+});
+
+test('2분 상의도 설명 중에는 세지 않고 다시 읽기 중 마감돼도 시계를 늘리지 않는다', async () => {
+  const w = await lobby();
+  w.cfg.games = w.engine.gameCfg = CONFIG.games;
+  assert.ok(w.cmd('setup.open').ok);
+  assert.ok(w.cmd('setup.game', { id: 'price-market' }).ok);
+  assert.ok((await w.readyCommand('setup.rules')).ok);
+  w.phones[7].conn.setOffline(true);
+  await w.idle(125000);
+  assert.equal(w.pub.wait, null);
+  const { g, n } = w.pub.rules;
+  assert.ok(w.cmd('rules.read', { n }).ok);
+  const until = w.pub.rules.talkUntil;
+  for (const p of w.phones.slice(0, 5)) p.session.send('rulesOk', { on: true, g });
+  await w.idle(108000);
+  assert.equal(w.pub.wait, null);
+  assert.ok(w.cmd('rules.reread').ok);
+  await w.idle(until - w.engine.conn.serverNow() + 2000);
+  assert.equal(w.pub.wait.count, 1);
+  await w.idle(61000);
+  assert.equal(w.pub.wait, null);
+  assert.equal(w.pub.phase, 'rules');
+  assert.ok(w.cmd('rules.read', { n: w.pub.rules.n }).ok);
+  await w.idle(3000);
+  assert.equal(w.pub.phase, 'play');
+  assert.equal(w.pub.paused, false);
 });

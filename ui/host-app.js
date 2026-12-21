@@ -750,6 +750,8 @@ function readyHtml(pub) {
   if (!r.read) return `<div class="ready-box"><b>준비 ${ok.size} / ${picked.length}명</b>${r.talkUntil ? ' · 상의 ' + timer(r.talkUntil, screenNow()) : ''}</div>`;
   const note = r.talkUntil && r.talkAllReady ? `자유 상의 ${timer(r.talkUntil, screenNow())} · 모두 준비하면 바로 시작해요 · 시간이 끝난 뒤에는 ${need}명 이상 준비하면 시작해요`
     : r.talkUntil ? `자유 상의 ${timer(r.talkUntil, screenNow())} · 시간이 끝난 뒤 ${need}명 이상 준비하면 시작해요`
+    : pub.wait ? '끊긴 분을 기다리고 있어요'
+    : r.waitExpired ? '접속한 참가자의 과반이 준비하면 시작해요'
     : ok.size >= need ? '곧 시작합니다' : `${need - ok.size}명 더 준비되면 시작합니다`;
   return `<div class="ready-box"><p class="ready-count"><b>준비 ${ok.size} / ${picked.length}명</b> <span class="hint">${note}</span></p>
     <ul class="ready-list">${picked.map((id) => `<li class="${ok.has(id) ? 'ok' : ''}"><i class="dot ${ui.online[id] ? 'on' : ''}"></i>${esc(nameOf(id))}${ok.has(id) ? '<b>✓</b>' : ''}</li>`).join('')}</ul></div>`;

@@ -492,9 +492,13 @@ test('자리 비움과 그만하기: 공용 화면이 끊긴 폰을 알리면 �
   // 넷째의 폰이 꺼졌다 → 공용 화면이 알린다. 참가자 목록에 표시되고, 남은 셋이 틀리면 5분을 기다리지 않고 닫힌다
   w.phone('U04').conn.setOffline(true);
   await w.idle(1000);
-  assert.equal(w.s.paused.by, 'connection');
-  assert.equal(w.cmd('game.away', { uid: 'U04', on: true }).ok, false, '복귀 대기 중 중복 처리 금지');
-  await w.idle(120000);
+  assert.equal(w.pub.wait, null);
+  assert.equal(w.pub.game.waitUsed, true);
+  const deadline = w.s.game.st.q.deadline;
+  await w.idle(20000); // 공용 화면의 watchAway와 같은 순서로 알린다.
+  assert.equal(w.s.game.st.q.deadline, deadline);
+  assert.equal(w.cmd('game.away', { uid: 'U04', on: true }).ok, true);
+  await w.idle(600);
   assert.equal(w.s.paused, null);
   assert.equal(w.journal.filter((e) => e.k === 'a' && e.a.t === 'away').length, 1);
   assert.equal(w.cmd('game.away', { uid: 'U99', on: true }).ok, false, '참가자가 아닌 사람');

@@ -495,7 +495,7 @@ test('갬빗 · 6명 중 2위 탈락·복귀 후 다시 발표하면 이전 순�
   assert.ok(!w.rawPublic().gb);
 });
 
-test('갬빗 · 미준비자는 받지 못하고 규칙 안내 중 연결 대기가 끝나면 이전 송금 창도 닫힌다', async () => {
+test('갬빗 · 미준비자는 받지 못하고 미복귀자를 포함해 시작할 때 이전 송금 창도 닫힌다', async () => {
   const w = new World({ seed: 822 });
   await w.openRoom();
   for (const uid of [A, B, C]) await w.addPhone(uid);
@@ -509,7 +509,17 @@ test('갬빗 · 미준비자는 받지 못하고 규칙 안내 중 연결 대기
   const window = gb(w, A).window;
   w.phone(B).conn.setOffline(true);
   await w.idle(125000);
-  assert.equal(w.s.phase, 'setup');
+  assert.equal(w.s.phase, 'rules');
+  assert.equal(w.pub.wait, null);
+  assert.ok(w.s.gb.window);
+  phone(w, A).send('rulesOk', { on: true, g: w.s.rules.g });
+  await w.idle(800);
+  cmd(w, 'rules.read', { n: w.s.rules.n });
+  await w.idle(1500);
+  assert.equal(w.pub.wait.count, 1);
+  await w.idle(60000);
+  assert.equal(w.s.phase, 'play');
+  assert.deepEqual(w.s.game.players, [A, B]);
   assert.equal(w.s.gb.window, null);
   await act(w, A, 'send', 'stale', { to: B, n: 1, window }, false);
   assert.equal(w.s.gb.bal[A], 1);
