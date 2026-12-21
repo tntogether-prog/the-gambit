@@ -131,7 +131,8 @@ try {
   await laptop.waitForSelector('.code.xl');
   const room = (await laptop.textContent('.code.xl')).trim();
   assert.deepEqual(rooms(), [room]);
-  assert.equal(await laptop.locator('.topbar .pill.hot, .pill.hot:has-text("사용 기간")').count(), 0, '허락이 넉넉히 남았을 때는 남은 시간을 띄우지 않는다');
+  // 화면 꺼짐 방지를 지원하지 않는 브라우저의 별도 경고도 같은 색이다.
+  assert.equal(await laptop.locator('.pill.hot:has-text("사용 기간")').count(), 0, '허락이 넉넉히 남았을 때는 남은 시간을 띄우지 않는다');
   await shot(laptop, '공용-화면-대기실');
   await admin.waitForSelector('.admin-dev .pill.ok:has-text("공용 화면 켜짐")');
   const devText = (await admin.textContent('.admin-dev')).replace(/\s+/g, ' ');

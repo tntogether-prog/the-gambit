@@ -1,10 +1,9 @@
-// 평균의 3분의 2 방송식 설명 영상(시범 한 편, 2026-12-20). 4판은 음성으로 길이를 맞춘다.
+// 평균의 3분의 2 방송식 설명 영상(시범 한 편, 2026-12-20). 5판은 음성으로 길이를 맞춘다.
 // 순서: 목표(제목 프레임) → 내는 법(몰래, 시간 끝이면 101점) → 가상 한 판(여덟 명, 평균 60, 기준점 40, 나 45 → 5점, 35도 5점)
-//       → 쌓이는 벌점(7 + 5 = 12) → 승리(합계가 가장 적은 사람) → 상의 2분.
+//       → 쌓이는 벌점(7 + 5 = 12) → 승리(합계가 가장 적은 사람) → 연합 상의 최대 5분.
 // 장면마다 고정 이름(key)과 보여 줄 이름(name)을 둔다. 장면이 늘거나 순서가 바뀌어도 피드백·음성 파일은 key로 찾는다.
 // 예시 숫자는 앱의 규칙 안내(games/two-thirds.view.js의 DEMO)와 같다. 실제 채점 함수로 다시 계산해 어긋나면 멈춘다.
 import { pathToFileURL } from 'node:url';
-import { readFileSync } from 'node:fs';
 import { kit, pawnSvg } from './mg-kit.mjs';
 const REPO = (process.env.REPO || process.cwd()).replace(/\\/g,'/').replace(/\/$/, '');
 const T = await import(pathToFileURL(`${REPO}/games/two-thirds.logic.js`).href);
@@ -22,8 +21,11 @@ const pts = (x) => T.scaledDist(x, R1.n, R1.sum) / T.UNIT;
 const SUM = R1.sum, N = R1.n, AVG = SUM / N, TARGET = (AVG * 2) / 3, D = pts(MINE);
 if (SUM !== 480 || N !== 8 || AVG !== 60 || TARGET !== 40 || D !== 5 || pts(OTHER) !== 5 || pts(TARGET) !== 0 || T.MISS !== 101) throw new Error('예시가 규칙과 어긋남');
 // 시간·판 수·상의 시간은 앱 설정과 같아야 한다
-const CFG = readFileSync(`${REPO}/config.js`, 'utf8').match(/'two-thirds':\s*\{[^}]*\}/)[0];
-if (!/pickMs:\s*100000\b/.test(CFG) || !/talkMs:\s*120000\b/.test(CFG) || !/rounds:\s*8\b/.test(CFG)) throw new Error('시간·판 수가 설정과 어긋남: ' + CFG);
+const { CONFIG } = await import(pathToFileURL(REPO + '/config.js').href);
+const CFG = CONFIG.games['two-thirds'];
+if (CFG.pickMs !== 100000 || CFG.rounds !== 8 || CFG.talkMs !== 300000 || !CFG.talkAllReady) {
+  throw new Error('상의 시간·시작 조건·제출 시간·판 수를 확인하세요.');
+}
 // 미제출과 정상 제출이 같은 지난 벌점에서 서로 다른 합계로 끝나는지 실제 두 판으로 확인한다.
 for (const submit of [false, true]) {
   const a = T.createState({ players, seed: 1, now: 0 });
@@ -51,13 +53,13 @@ const SORTED = VALS.slice().sort((a, b) => a - b);
 const wrapSubs = (lines) => lines.map((l) => ({ ...l, subs: l.subs.map((x) => `<span>${x}</span>`) }));
 
 export default {
-  id: 'two-thirds-mg', title: '평균의 3분의 2', kicker: '게임 설명', audio: 'audio/two-thirds-4b',
-  // 3판에서 정한 속도: 초당 6음절 기준. 4판은 음성 길이를 먼저 재고, 계산을 볼 시간은 따로 둔다.
-  rate: 6.0, pad: 0.51, open: 0.62, close: 0.55,
+  id: 'two-thirds-mg', title: '평균의 3분의 2', kicker: '게임 설명', audio: 'audio/two-thirds-5',
+  // 3판에서 정한 속도: 초당 6음절 기준. 5판은 음성 길이를 먼저 재고, 계산을 볼 시간은 따로 둔다.
+  rate: 6.0, pad: 0.43, open: 0.50, close: 0.48,
   steps: ['목표', '내는 법', '가상 한 판', '쌓이는 벌점', '승리', '상의'],
   titleFrame: { tagline: '기준점에 <b>가까운 숫자</b>를 내서<br>벌점을 적게 모아야 하는 게임입니다', chips: ['① 숫자를 몰래 낸다', '② 기준점에서 먼 만큼 벌점', '③ 여덟 판 합계가 가장 적으면 승리'] },
   lines: wrapSubs([
-    { key: 'goal', name: '목표', step: 0, hold: 0.5,
+    { key: 'goal', name: '목표', step: 0, hold: 0.35,
       say: '평균의 삼분의 이는 기준점에 가까운 숫자를 내서 벌점을 적게 모아야 하는 게임입니다.',
       subs: ['평균의 3분의 2는 기준점에 가까운 숫자를 내서', '벌점을 적게 모아야 하는 게임입니다'],
       shows: '제목 프레임. 흐린 배경 위에 게임 이름과 한 줄 정의, 흐름 세 단계(몰래 낸다 → 먼 만큼 벌점 → 합계가 가장 적으면 승리)가 뜨고, 걷히면 플레이어 여덟 명이 보인다.' },
@@ -74,15 +76,15 @@ export default {
       say: '예를 들어 여덟 명이 모두 내면 바로 공개되는데, 게임 중에는 이름 없이 점으로만 보입니다.',
       subs: ['예를 들어 여덟 명이 모두 내면 바로 공개되는데', '게임 중에는 이름 없이 <b>점으로만</b> 보입니다'],
       shows: '0~100 수직선이 생기고 여덟 장의 카드가 날아가 점 여덟 개가 된다. 사람들은 흐려진다. 내 점만 초록과 "나" 표시(설명용이라고 밝힘).' },
-    { key: 'mean', name: '평균 60', step: 2, hold: 1.2,
+    { key: 'mean', name: '평균 60', step: 2, hold: 0.95,
       say: '여덟 숫자를 모두 더해 여덟으로 나누면 평균은 육십입니다.',
       subs: ['여덟 숫자를 모두 더해 여덟으로 나누면', '평균은 <b>60</b>입니다'],
       shows: `점 아래에 숫자가 잠깐 보이고, 위에 "${SORTED.join(' + ')} = ${SUM}", 이어서 "${SUM} ÷ ${N} = 평균 ${AVG}". 수직선 ${AVG} 자리에 파란 "평균 ${AVG}" 표시.` },
-    { key: 'target', name: '기준점 40', step: 2, hold: 1.2,
+    { key: 'target', name: '기준점 40', step: 2, hold: 0.95,
       say: '이번 판 기준점은 평균의 삼분의 이인 사십입니다.',
       subs: ['이번 판 기준점은', '평균의 3분의 2인 <b>40</b>입니다'],
       shows: `"${AVG} ÷ 3 × 2 = 기준점 ${TARGET}" 줄이 생기고, 수직선 ${TARGET} 자리에 노란 "기준점 ${TARGET}" 표시.` },
-    { key: 'mine', name: '내 벌점 5점', step: 2, hold: 1.0,
+    { key: 'mine', name: '내 벌점 5점', step: 2, hold: 0.8,
       say: '나는 사십오를 냈고, 기준점보다 오만큼 높아서 벌점은 오 점입니다.',
       subs: ['나는 <b>45</b>를 냈고', '기준점보다 <i class="bad">5</i>만큼 높아서 벌점은 <i class="bad">5점</i>입니다'],
       shows: `내 점(45)에 테두리. 기준점 40과 45 사이에 빨간 막대와 "5". 위에 "${MINE} − ${TARGET} = 벌점 ${D}점".` },
@@ -100,10 +102,10 @@ export default {
       say: '여덟 판이 끝나면 순위가 공개되고, 벌점 합계가 가장 적은 사람이 이깁니다.',
       subs: ['여덟 판이 끝나면 순위가 공개되고', '벌점 합계가 <b>가장 적은</b> 사람이 이깁니다'],
       shows: '판 표시 여덟 개가 차례로 켜진 뒤, "예시: 세 사람의 최종 합계" 아래 52·71·38점이 뜨고 가장 적은 38점에 금색 "승리". "합계가 적을수록 앞섭니다" 알림.' },
-    { key: 'talk', name: '상의 2분', step: 5, hold: 0.6,
-      say: '첫 판 전에 이 분 동안 자유롭게 상의할 수 있습니다.',
-      subs: ['첫 판 전에 <b>2분</b> 동안', '자유롭게 상의할 수 있습니다'],
-      shows: '"자유 상의 2:00" 시계가 줄고, 여덟 명 사이에 말풍선이 번갈아 뜬다.' },
+    { key: 'talk', name: '연합 상의 5분', step: 5, hold: 0.6,
+      say: '첫 판 전, 오 분 동안 자유롭게 연합을 꾸려 보세요. 모두 준비되면 바로 시작합니다.',
+      subs: ['첫 판 전, <b>5분</b> 동안 자유롭게 연합을 꾸려 보세요', '모두 준비되면 <b>바로 시작</b>합니다'],
+      shows: '5:00부터 상의한다. 양쪽 세 명씩 평균을 올릴지 낮출지 의논한다. 여덟 명 전원이 준비하자 남은 시간과 관계없이 첫 판이 시작된다.' },
   ]),
 
   stage(h) {
@@ -134,6 +136,7 @@ export default {
     el.push(`<i class="tap" style="left:${PHX + PHW / 2}px;top:${PHY + 244}px;animation:${a('tap', tTap, 0.6, 'ease-out')}"></i>`);
     const ORDER = [5, 1, 7, 0, 6, 2, 4];                              // 다른 사람이 내는 순서(나는 확정할 때)
     const tCard = (i) => (i === ME ? tTap + 0.15 : at(1, '몰래') + 0.1 + ORDER.indexOf(i) * 0.13);
+    const hideMine = a('dimp', S(2), .28, 'ease', 'forwards') + ',' + a('undim', S(3), .28, 'ease', 'forwards') + ',';
     // ── 4. 카드가 수직선으로 날아가 점이 된다 ──
     const tFly = (i) => at(3, '바로') + i * 0.07, FLY = 0.6, land = (i) => tFly(i) + FLY;
     const CW = 34, CH = 44;
@@ -141,7 +144,7 @@ export default {
       const cx = PX(i) + 22, cy = PT + 34, dx = X(v) - CW / 2, dy = LY - CH / 2;
       const mv = h.moves('card' + i, [{ x: cx, y: cy }, { t: tFly(i), x: dx, y: dy, s: 0.8, dur: FLY }]);
       css.push(mv.css);
-      el.push(`<div class="mvw" style="${mv.style}"><i class="card${i === ME ? ' me' : ''}" style="animation:${a('pop', tCard(i), 0.35)},${out(land(i), 0.12)}">?</i></div>`);
+      el.push(`<div class="mvw" style="${mv.style}"><i class="card${i === ME ? ' me' : ''}" style="animation:${a('pop', tCard(i), 0.35)},${i === ME ? hideMine : ''}${out(land(i), 0.12)}">?</i></div>`);
       el.push(`<i class="dot${i === ME ? ' me' : ''}" style="left:${X(v) - 13}px;top:${LY - 13}px;animation:${a('pop', land(i) - 0.05, 0.3)},${out(S(8))}"></i>`);
     });
 
@@ -149,15 +152,17 @@ export default {
     const t3a = S(2) + 0.15, t3b = at(2, '안에') - .35, t3end = at(2, '내지 않으면') + .1;
     const prev = at(2, '지난'), add = at(2, '백일') - .12, sum = at(2, '백팔') - .12;
     k.note(640, PHY - 44, '시간 안에 내지 않았다면?', t3a, S(3), 'amber');
+    // 숫자 하나가 사라지는 동안 다음 숫자가 겹쳐 보이지 않도록 한 시각에 한 글자만 보인다.
+    const digit = (start, end) => 'animation:' + a('digit', start, end - start, 'linear', 'none');
     const CLOCK = ['1:40', '1:00', '0:30', '0:10', '0:00'];
     const ct = CLOCK.map((_, j) => (j === 0 ? t3a : t3b + ((t3end - t3b) * j) / (CLOCK.length - 1)));
     el.push(`<div class="ph" style="left:${PHX}px;top:${PHY}px;width:${PHW}px;height:${PHH}px;${show(t3a, S(3), 'pop', 0.4)}">
-      <p class="ph-h">미제출 예시 · 남은 시간</p>
-      <div class="ph-clock">${CLOCK.map((c, j) => `<b class="${j === CLOCK.length - 1 ? 'zero' : ''}" style="${show(ct[j], ct[j + 1], j ? 'fade' : 'pop', 0.12)}">${c}</b>`).join('')}</div>
-      <p class="ph-c" style="font-size:21px;color:white;${show(t3end, undefined, 'fade', 0.25)}">제출한 숫자 없음</p>
+      <p class="ph-h">안 냈을 때 · 남은 시간</p>
+      <div class="ph-clock">${CLOCK.map((c, j) => `<b class="${j === CLOCK.length - 1 ? 'zero' : ''}" style="${digit(ct[j], ct[j + 1] ?? S(3))}">${c}</b>`).join('')}</div>
+      <p class="ph-c" style="font-size:21px;color:white;${show(t3end, undefined, 'fade', 0.25)}">낸 숫자 없음</p>
       <p class="ph-stamp" style="font-size:25px;${show(at(2,'평균'),undefined,'stamp',.35)}">평균에서 제외</p></div>
       <div class="ledger" style="${show(prev-.3,S(3),'rise',.3)}">
-       <h2>개인 누적 벌점</h2>
+       <h2>내 벌점</h2>
        <p style="${show(prev,undefined,'rise',.3)}">지난 판까지 <b>${BEFORE}점</b></p>
        <p style="${show(add,undefined,'rise',.3)}">이번 판 벌점 <b class="pen">+ ${T.MISS}점</b></p>
        <p class="grand" style="${show(sum,undefined,'pop',.34)}">합계 <b>${BEFORE+T.MISS}점</b></p>
@@ -243,18 +248,32 @@ export default {
     el.push(`<span class="cap3" style="${show(tTot3 - 0.1, S(10), 'fade', 0.3)}">예시: 세 사람의 최종 합계</span>`);
     k.note(640, 500, '합계가 적을수록 앞섭니다', tLow, S(10));
 
-    // ── 11. 첫 판 전 상의 2분 ──
-    const tTalk = S(10) + 0.15;
-    const secs = Math.max(2, Math.floor(h.TOTAL - tTalk));
-    el.push(`<div class="talk" style="${show(tTalk, undefined, 'popc', 0.4)}"><small>자유 상의</small>${Array.from({ length: secs }, (_, j) => {
-      const s = 120 - j; const t1 = tTalk + 0.3 + j, t2 = j === secs - 1 ? undefined : t1 + 1;
-      return `<b style="${show(j ? t1 : tTalk, t2, 'fade', 0.1)}">${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}</b>`;
+    // 11. 자발적으로 모이는 예시다. 앱에 팀을 등록하거나 같은 점수를 받지 않는다.
+    const tTalk = S(10) + 0.14, gather = at(10, '오 분'), agreed = at(10, '모두');
+    const announce = at(10, '바로');
+    const secs = Math.max(1, Math.ceil(announce - tTalk - 1e-6));
+    el.push(`<div class="talk" style="${show(tTalk, announce, 'popc', 0.36)}"><small>자유 상의</small>${Array.from({ length: secs }, (_, j) => {
+      const s = CFG.talkMs / 1000 - j, t = tTalk + j;
+      return `<b style="${digit(t, Math.min(t + 1, announce))}">${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}</b>`;
     }).join('')}</div>`);
-    VALS.forEach((_, i) => el.push(`<div class="pw" style="left:${PX(i) - 40}px;top:330px;width:80px;height:113px;animation:${a('pop', tTalk + 0.1 + i * 0.04, 0.4)}">${i === ME ? ME_SVG('tkme') : pawnSvg('tk' + i)}</div>`));
-    [[0, 1], [2, 3], [4, 5], [6, 7], [1, 2], [5, 6], [3, 4]].forEach(([p, q], j) => {
-      const t = at(10, '이 분') + j * 0.45, x = (PX(p) + PX(q)) / 2;
-      el.push(`<b class="bub" style="left:${x}px;top:272px;${show(t, t + 1.6, 'popc', 0.3)}">…</b>`);
+    el.push(`<div class="talk go" style="${show(announce + .18, undefined, 'popc', .32)}"><small>8명 모두 준비 완료</small><strong>첫 판 시작</strong></div>`);
+    const places = [137, 242, 347, 577, 703, 933, 1038, 1143];
+    VALS.forEach((_, i) => {
+      const x = places[i], time = tTalk + .05 + i * .045;
+      const move = h.moves('team' + i, [{ x: PX(i) - 41, y: 340 }, { t: gather, x: x - 41, y: 340, dur: .65 }]);
+      css.push(move.css);
+      const svg = i === ME ? ME_SVG('tkme') : pawnSvg('tk' + i);
+      el.push(`<div class="mvw" style="${move.style}"><div class="pw" style="width:82px;height:116px;animation:${a('pop', time, .35)}">${svg}</div></div>`);
+      const t = agreed + (announce - agreed) * [1, 5, 0, 7, 2, 6, 3, 4][i] / 8;
+      el.push(`<b class="readyTick" style="left:${x}px;${show(t, undefined, 'popc', .2)}">✓</b>`);
     });
+    for (const [i, x, message] of [[0, 242, '같이 평균을 올려 볼까?'], [1, 1038, '그럼 우린 낮춰 볼까?']]) {
+      const when = gather + .23 + i * .48;
+      el.push(`<div class="deal d${i}" style="left:${x}px;${show(when, agreed + .3, 'popc', .32)}">${message}</div>`);
+      el.push(`<div class="circle d${i}" style="left:${x}px;${show(when, agreed + .3, 'popc', .42)}"></div>`);
+    }
+    k.note(640, 526, '연합은 자유 · 벌점은 각자', gather + .3, agreed);
+    k.note(640, 526, '전원 준비 시 즉시 시작 · 5분 뒤에는 과반 준비 시 시작', agreed + .2);
 
     css.push(`
 @keyframes growl{from{transform:scaleX(0)}to{transform:none}}
@@ -282,7 +301,7 @@ export default {
 .ph.big .ph-h{font-size:22px;margin-top:28px}
 .ph-row{display:flex;justify-content:space-between;align-items:baseline;margin:26px 34px 0;font-size:26px;font-weight:800;color:var(--ink);opacity:0}
 .ph-row span{color:var(--dim)}.ph-row b{font-size:40px;font-weight:900}
-.ph-sum{display:flex;justify-content:space-between;align-items:baseline;margin:34px 22px 0;padding:14px 14px 14px 20px;border-radius:16px;background:var(--amber);color:#1c1300;opacity:0}
+.ph-sum{display:flex;justify-content:space-between;align-items:baseline;margin:24px 22px 0;padding:11px 14px 11px 20px;border-radius:16px;background:var(--amber);color:#1c1300;opacity:0}
 .ph-sum span{font-size:28px;font-weight:900}.ph-sum b{font-size:60px;font-weight:900}
 b.pen,.ph-row b.pen{color:var(--red)}b.avg{color:var(--blue)}b.tg{color:var(--amber)}
 .nl{position:absolute;height:4px;border-radius:2px;background:#8ea0c0;z-index:3}
@@ -307,8 +326,16 @@ b.pen,.ph-row b.pen{color:var(--red)}b.avg{color:var(--blue)}b.tg{color:var(--am
 .tot.best small{color:inherit}
 .talk{position:absolute;left:640px;top:126px;width:300px;height:120px;border-radius:24px;background:var(--panel);border:2px solid var(--line);text-align:center;z-index:6}
 .talk small{display:block;margin-top:12px;font-size:22px;font-weight:800;color:var(--amber)}
-.talk b{position:absolute;left:0;width:100%;top:40px;font-size:62px;font-weight:900;line-height:72px;opacity:0}
-.bub{position:absolute;min-width:70px;height:46px;line-height:40px;padding:0 14px;border-radius:23px;background:#fff;color:#1b2232;font-size:34px;font-weight:900;text-align:center;z-index:7;box-shadow:0 6px 14px #0008}
+@keyframes digit{from,to{opacity:1}}
+.talk b{position:absolute;left:0;width:100%;top:40px;font-size:58px;font-weight:900;line-height:66px;font-variant-numeric:tabular-nums;opacity:0}
+.talk.go{border-color:var(--mint);background:#123630}
+.talk.go small{color:var(--mint)}.talk.go strong{display:block;margin-top:2px;font-size:39px}
+.deal,.circle,.readyTick{position:absolute;z-index:7;text-align:center;font-weight:800}
+.d0{--team:#8ccaff}.d1{--team:#ffcf76}
+.deal{top:264px;background:var(--team);font-size:27px;line-height:54px;white-space:nowrap;border-radius:20px;padding:0 22px;color:#0e1d30}
+.deal:after{content:"";position:absolute;top:100%;left:calc(50% - 10px);border:10px solid transparent;border-top-color:var(--team)}
+.circle{z-index:2;top:411px;width:344px;height:64px;border-radius:50%;border:3px solid var(--team);background:#152136}
+.readyTick{top:462px;height:41px;width:41px;font:900 30px/41px sans-serif;border-radius:50%;background:var(--mint);color:#0a2921}
 `);
     return { css: css.join(''), html: el.join('\n') };
   },

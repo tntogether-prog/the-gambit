@@ -228,3 +228,91 @@ test('감옥동·데스매치 결과는 확정된 탈락자를 먼저 알리고 
   result.res.eliminated = [];
   assert.doesNotMatch(line({ step: { kind: 'death' }, issue: '판정 확인' }), /탈락/);
 });
+
+// 여덟 명이 겨루고 한 명은 관전한다. 대기실의 준비와 상의를 마친 뒤의 준비는 별개다.
+async function allianceRoom() {
+  const w = await lobby(9);
+  w.cfg.games = w.engine.gameCfg = CONFIG.games;
+  assert.ok(w.cmd('setup.open').ok);
+  assert.ok(w.cmd('setup.game', { id: 'two-thirds' }).ok);
+  assert.ok(w.cmd('setup.none').ok);
+  for (const { uid } of w.phones.slice(0, 8)) assert.ok(w.cmd('setup.toggle', { uid }).ok);
+  assert.ok((await w.readyCommand('setup.rules')).ok);
+  const { g, n } = w.pub.rules;
+  assert.equal(w.pub.rules.talkMs, 300000);
+  assert.equal(w.pub.rules.talkAllReady, true);
+  const ready = (i, on = true, key = g) => w.phones[i].session.send('rulesOk', { on, g: key });
+  ready(0); // 설명 중에 들어온 준비를 상의 종료로 세지 않는다.
+  await w.idle(1200);
+  assert.deepEqual(w.pub.rules.ok, []);
+  const before = w.engine.conn.serverNow();
+  assert.ok(w.cmd('rules.read', { n }).ok);
+  const until = w.pub.rules.talkUntil;
+  assert.equal(until, before + 300000);
+  assert.equal(w.pub.rules.talkMs, undefined);
+  return { w, ready, until, g };
+}
+
+test('평균의 3분의 2 · 전원 준비로만 5분 전 시작, 관전·취소·지난 안내·새로고침 처리', async () => {
+  const { w, ready, until, g } = await allianceRoom();
+  for (let i = 0; i < 7; i++) ready(i);
+  ready(8);
+  ready(7, true, g - 1);
+  await w.idle(125000);
+  assert.equal(w.pub.rules.ok.length, 7);
+  ready(0, false);
+  await w.idle(1100);
+  ready(7);
+  await w.idle(1500);
+  assert.equal(w.pub.rules.ok.length, 7);
+  assert.ok(!w.pub.rules.ok.includes(w.phones[0].uid));
+  await w.bootHost({ freshConn: true });
+  await w.idle(2200);
+  assert.equal(w.pub.rules.talkUntil, until);
+  assert.equal(w.phones[0].session.pub.rules.talkAllReady, true);
+  assert.ok(w.cmd('rules.reread').ok);
+  ready(0);
+  await w.idle(1200);
+  assert.equal(w.pub.rules.ok.length, 8);
+  assert.ok(w.cmd('rules.read', { n: w.pub.rules.n }).ok);
+  await w.idle(1000);
+  assert.equal(w.pub.phase, 'play');
+  assert.ok(w.sim.now < until);
+  assert.equal(w.pub.game.players.length, 8);
+  assert.equal(w.s.game.st.cfg.pickMs, 100000);
+  assert.equal(w.s.game.st.cfg.rounds, 8);
+});
+
+test('평균의 3분의 2 · 5분 뒤에는 과반 기준을 유지하고 절반이면 기다린다', async () => {
+  for (const count of [4, 5]) {
+    const { w, ready, until } = await allianceRoom();
+    for (let i = 0; i < count; i++) ready(i);
+    await w.idle(until - w.sim.now - 150);
+    assert.equal(w.pub.phase, 'rules');
+    await w.idle(1500);
+    if (count === 4) {
+      assert.equal(w.pub.phase, 'rules');
+      assert.equal(w.pub.rules.talkUntil, undefined);
+      assert.equal(w.pub.rules.talkAllReady, undefined);
+      ready(4);
+      await w.idle(1200);
+    }
+    assert.equal(w.pub.phase, 'play');
+  }
+});
+
+test('평균의 3분의 2 · 8명 전원 준비도 끊긴 참가자가 돌아와야 조기 시작한다', async () => {
+  const { w, ready, until } = await allianceRoom();
+  for (let i = 0; i < 7; i++) ready(i);
+  await w.idle(1500);
+  w.phones[1].conn.setOffline(true);
+  await w.idle(1500);
+  assert.ok(w.pub.wait);
+  ready(7);
+  await w.idle(1500);
+  assert.equal(w.pub.rules.ok.length, 8);
+  w.phones[1].conn.setOffline(false);
+  await w.idle(6000);
+  assert.equal(w.pub.phase, 'play');
+  assert.ok(w.sim.now < until);
+});

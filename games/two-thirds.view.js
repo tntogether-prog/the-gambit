@@ -113,7 +113,7 @@ export function publicHtml(v, x) {
   let stage;
   if (v.phase === 'pick') {
     const prev = v.last ? `<div class="tt-prev"><p class="hint">${v.last.round}판 결과 · ${sumLine(v.last)}</p>${lineHtml(v.last, { small: true })}</div>` : '';
-    stage = `<div class="panel center tt-stage"><p>폰에서 0부터 100까지 숫자 하나를 고르세요.</p>
+    stage = `<div class="panel center tt-stage"><p>서로 상의해도 돼요. 0부터 100까지 각자 몰래 내세요.</p>
       <p class="hint">내 숫자도 평균에 들어가요. 그 평균의 3분의 2에 가까울수록 유리해요.</p>
       <p><b class="big">낸 사람 ${doneCount(v)}</b><span class="hint"> · 모두 내면 바로 공개해요.</span></p>
       ${pickClock(v, x)}</div>${prev}`;

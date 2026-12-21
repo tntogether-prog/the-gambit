@@ -12,7 +12,7 @@ function script(id, n, role = 'main', gbEnabled = false) {
   const html = VIEWS[id].rulesHtml(n, cfg);
   const captions = [...html.matchAll(/class="demo-scene" style="([^"]*)"[\s\S]*?class="demo-cap"><b>[^<]*<\/b> (.*?)<\/p>/g)]
     .map(match => [match[2].replaceAll('&quot;', '"'), Number(match[1].match(/--page-sec:([.\d]+)s/)?.[1]) || 0]);
-  const frames = guideFrames(m, n, cfg, captions, { talkMs: role === 'main' ? cfg.talkMs : 0 });
+  const frames = guideFrames(m, n, cfg, captions, role === 'main' ? { talkMs: cfg.talkMs, talkAllReady: cfg.talkAllReady } : {});
   return { html, captions, frames, ...lesson(m, n, cfg) };
 }
 
@@ -28,7 +28,7 @@ test('32종 시연은 인원·역할·갬빗별로 빈 장면 없이 목표 → 
         assert.equal(frames[0].title, '게임 목표');
         const talk = role === 'main' && CONFIG.games[m.id]?.talkMs;
         assert.equal(frames.at(-1).title, talk ? '자유 상의' : '시작 준비');
-        if (talk) assert.match(frames.at(-1).text, /2분 동안 상의/);
+        if (talk) assert.match(frames.at(-1).text, m.id === 'two-thirds' ? /5분 동안 연합.*모두 준비되면 바로 시작/ : /2분 동안 상의/);
         for (const f of frames) {
           assert.ok(f.text && (f.graphic || captions[f.demo]), m.id);
           if (f.demo != null && f !== frames.at(-1)) assert.equal(f.line, captions[f.demo][0]);
