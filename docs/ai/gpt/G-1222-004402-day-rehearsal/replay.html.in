@@ -1,0 +1,821 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>THE GAMBIT  /  모임 진행 리허설</title>
+<style>
+:root{--ink:#f7f5f0;--sub:#b6c0ce;--faint:#8593a4;--line:#303c4b;--paper:#151f2c;--base:#0b1019;--mint:#7be4c9;--gold:#ffcf85;--red:#ff988c;--blue:#a6c8ff;--lilac:#c7adff;--gap:16px}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:radial-gradient(ellipse farthest-side at 16% -25%,#23304080,transparent),var(--base);min-height:100vh;font:16px/1.5 "Pretendard","Apple SD Gothic Neo","Malgun Gothic","Noto Sans CJK KR",system-ui,sans-serif;word-break:keep-all;letter-spacing:-.025em}
+h1,h2,h3,p,blockquote{margin:0}
+button,select{font:inherit;letter-spacing:inherit;cursor:pointer;color:inherit;border:1px solid var(--line);background:#172130;border-radius:10px;padding:8px 15px;color:#e3ebf6}
+button{font-weight:650;display:inline-flex;align-items:center;justify-content:center;gap:7px;touch-action:manipulation}
+select{padding-right:9px;max-width:100%}
+button:not(:disabled):hover,select:hover{border-color:#8999af;filter:brightness(1.16)}
+button:disabled{opacity:.38;cursor:default}
+button:active{transform:scale(.98)}
+:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+button svg,.sym{width:18px;height:18px;flex:none;vertical-align:middle}
+.muted,small{color:var(--sub)}
+.gold{color:var(--gold)}
+.coral{color:var(--red)}
+.mint{color:var(--mint)}
+.blue{color:var(--blue)}
+.lilac{color:var(--lilac)}
+.num, time, kbd,.en{font-family:"Avenir Next",Arial,sans-serif;letter-spacing:0;font-variant-numeric:tabular-nums}
+.en{letter-spacing:.16em;font-size:.8em;font-weight:700}
+.wrap{max-width:1370px;margin:auto;padding:0 clamp(15px,3.2vw,54px) 26px}
+.row,.between,header,.controls,.branding,.meta,.aux,.runconfig,.navtools,.who,.status,.clock,.adj,.player{display:flex;align-items:center;gap:12px}
+.between,header,.controls,.status{justify-content:space-between}
+header{min-height:82px;border-bottom:1px solid var(--line);gap:14px}
+h1{font-size:19px;letter-spacing:-.06em;font-weight:700}
+.brand{width:37px;height:43px;color:var(--gold)}
+.branding .wordmark{font:bold 17px/1 Georgia,serif;letter-spacing:.13em;color:#ffe0a7;white-space:nowrap}
+.branding .bar{width:1px;height:18px;background:var(--line);margin:0 4px}
+.runconfig{gap:8px;font-size:14px}
+.runconfig label{display:flex;align-items:center;gap:6px}
+.quiet{background:transparent}
+.runconfig .quiet{color:var(--sub)}
+.runconfig #halt{color:var(--gold);border-color:#544932}
+.track{display:flex;align-items:stretch;gap:0;padding:17px 0;overflow:auto;scrollbar-width:thin}
+.track button{flex:1 0 68px;background:transparent;border:0;border-radius:8px;position:relative;font-size:14px;font-weight:550;flex-direction:column;line-height:1.2;gap:6px;color:#93a2b6;padding:7px 0}
+.track button:before{position:absolute;content:"";height:1px;background:#3a4759;top:50%;left:-17%;width:34%}
+.track button:first-child:before{display:none}
+.track button.here{color:var(--gold);background:#2d2a26;font-weight:700}
+.track button.done{color:var(--mint)}
+.track button b{font-size:16px;color:inherit}
+.track span{font-size:12px}
+.grid{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(290px,1fr);gap:var(--gap);min-height:488px}
+.stage,.phone,.curtain,.panel{border:1px solid var(--line);border-radius:20px;overflow:hidden;background:var(--paper)}
+.stage{display:flex;flex-direction:column;padding:24px 30px 0;position:relative;background:radial-gradient(ellipse at 100% 0%,#1d3344 0%,transparent 72%),linear-gradient(125deg,#19232f,#101923 80%)}
+.stage[data-tone="warm"]{background:radial-gradient(ellipse at 90% -25%,#5941247a,transparent 75%),#191d25}
+.stage[data-tone="tie"]{background:linear-gradient(125deg,#341e27,#171d29 83%)}
+.content{display:flex;flex-direction:column;gap:17px;flex:1;position:relative;padding:18px 0 22px;justify-content:center}
+.status,.meta,.clock{font-size:14px;font-weight:600;color:var(--sub)}
+.status{flex-wrap:wrap;gap:6px}
+.tag,.kicker,.role{display:inline-flex;align-items:center;gap:7px}
+.kicker{color:var(--mint);font-weight:700}
+.dot{width:7px;height:7px;display:inline-block;background:currentColor;border-radius:50%}
+.meta,.clock{gap:10px}
+.clock time{color:var(--ink);font-size:16px;letter-spacing:.025em}
+.meta i{width:1px;height:13px;background:#465162}
+.title{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.title h2,.hero h2{font-size:clamp(27px,2.72vw,42px);line-height:1.28;letter-spacing:-.06em}
+.hero h2{font-size:clamp(34px,3.1vw,46px)}
+.subline{font-size:16px;color:var(--sub);margin-top:7px;line-height:1.55}
+.count{font-size:15px;display:flex;gap:11px;align-items:center;flex:none;color:var(--sub)}
+.count strong{font-size:30px;line-height:1;color:var(--mint)}
+.count b{font-size:20px;color:var(--ink)}
+.quote{border-left:2px solid #68838c;padding-left:16px;color:#e3eaf2;font-size:clamp(16px,1.3vw,20px);line-height:1.65;letter-spacing:-.032em}
+.quote b{color:var(--mint);margin-right:5px}
+.label{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--sub);font-weight:600}
+.label small{font-size:13px;color:#adbaca}
+.push{margin-left:auto}
+.plain{background:none;border:0;font-size:14px;color:var(--sub);padding:3px 0;gap:3px;text-decoration:underline;text-underline-offset:4px}
+.roster{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}
+.chip{font-size:16px;position:relative;padding:7px 9px;justify-content:flex-start;background:#1e303c;border:1px solid #314652;min-height:38px;border-radius:8px;color:#ecf5f2;gap:8px}
+.chip .num{font-size:14px;color:#a0b3c5;min-width:17px;text-align:center}
+.chip .route{font-size:12px;font-weight:550;color:var(--sub);margin-left:auto;white-space:nowrap}
+.chip.next{background:#382f27;border-color:#6b573e}
+.chip.next .route,.chip.next .num{color:var(--gold)}
+.chip.out{background:#392831;border-color:#74434b}
+.chip.out .route,.chip.out .num{color:var(--red)}
+.chip.go{background:#173832;border-color:#356253}
+.chip.go .route,.chip.go .num{color:var(--mint)}
+.chip.wait .route{color:var(--lilac)}
+.chip.win .route{color:var(--gold)}
+.chip.focus{box-shadow:inset 0 0 0 1.5px #f1efe3}
+.chip.focus .num{color:#fff}
+.chip .nm{font-weight:700;white-space:nowrap}
+.roster.few{grid-template-columns:repeat(var(--cols),minmax(0,1fr));gap:10px}
+.roster.few .chip{font-size:22px;padding:15px;min-height:78px}
+.roster.few .num{font-size:18px}
+.roster.few .route{font-size:15px}
+.rows{display:grid;gap:10px}
+.nextbar{background:#0d151faa;margin:0 -30px;padding:15px 30px;border-top:1px solid #334150;display:flex;align-items:center;gap:15px;min-height:66px;position:relative}
+.nextbar strong{font-size:17px}
+.nextbar .tag{color:var(--gold);font-weight:700;font-size:14px;flex:none}
+.nextbar .push{color:var(--sub);font-size:14px;text-align:right}
+.nextbar svg{width:19px;flex:none}
+.footnote{font-size:14px;color:var(--sub)}
+.stage .footnote{margin-top:0}
+.stats{display:flex;gap:12px}
+.stat{flex:1;padding:15px 17px;border:1px solid #384650;border-radius:13px;background:#0b152044}
+.stat b{display:block;font-size:24px;letter-spacing:-.045em}
+.stat small{font-size:14px}
+.trial{display:flex;justify-content:space-between;gap:10px}
+.trial>div{border-left:2px solid #45586c;padding-left:14px;flex:1}
+.trial strong{display:block;font-size:19px}
+.trial small{font-size:14px}
+.draw{display:flex;flex-direction:column;gap:15px}
+.gamepick{display:flex;align-items:center;gap:20px;background:linear-gradient(110deg,#3b3327,#252c35);padding:20px 24px;border:1px solid #8e7751;border-radius:14px}
+.gamepick h2{font-size:clamp(28px,2.8vw,42px);letter-spacing:-.06em}
+.gamepick .brand{width:53px;height:61px}
+.gamepick p,.hero p{font-size:17px;color:var(--sub);margin-top:8px}
+.picks{display:flex;gap:9px;flex-wrap:wrap}
+.picks span{background:#1b2634;color:#acbac8;padding:7px 13px;border-radius:8px;border:1px solid var(--line);font-size:15px}
+.picks .selected{border-color:#8c7959;color:var(--gold);background:#383229}
+.hero{display:flex;gap:20px;align-items:center}
+.hero .medal{width:84px;height:84px;padding:16px;flex:none;display:flex;align-items:center;justify-content:center;border:1px solid #cfa766;color:var(--gold);background:linear-gradient(135deg,#4b4031,#201f24);border-radius:50%}
+.medal .brand{width:44px;height:54px}
+.phone{display:flex;flex-direction:column;background:linear-gradient(154deg,#1c2736,#111b27);border-color:#3c4859}
+.phone header{padding:14px 21px;min-height:65px;gap:10px}
+.phone .label{color:#d7e2f0}
+.phone select{font-size:15px;font-weight:700;min-width:99px;background:#131d2a;border-color:#4d5b70;padding:6px 10px}
+.personal{display:flex;flex-direction:column;flex:1;padding:21px 23px 19px;gap:17px}
+.personal h3{font-size:clamp(24px,2.12vw,33px);line-height:1.35;letter-spacing:-.05em}
+.who{gap:11px}
+.who .portrait{background:linear-gradient(150deg,#334865,#23354c);border:1px solid #536786;color:#dce9ff;border-radius:50%;width:41px;height:41px;font-size:17px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.who b{font-size:19px}
+.who span{font-size:14px;color:var(--sub)}
+.personal .detail{color:var(--sub);font-size:16px;line-height:1.65;margin-top:7px}
+.bubble{background:#233141;border:1px solid #34495c;border-radius:5px 15px 15px 15px;padding:12px 15px;font-size:16px;color:#e7f0ff}
+.bubble .label{font-size:12px;font-weight:600;letter-spacing:.02em;margin-bottom:4px}
+.phonefoot{margin-top:auto;border-top:1px solid var(--line);padding-top:15px;font-size:15px;line-height:1.6;color:#c0cddc}
+.phonefoot b{display:block;color:var(--gold);font-size:14px;margin-bottom:5px}
+.phonefoot .tag{gap:6px}
+.phonefoot svg{width:16px}
+.phonefoot small{display:block;margin:6px 0 0;color:#9dacc2}
+.recordline{font-size:14px;color:var(--sub);margin-top:9px}
+.tg{font-weight:700;color:var(--gold);font-size:14px}
+.controls{margin-top:17px;flex-wrap:wrap}
+.adj,.navtools{gap:8px}
+.adj button,.navtools button,.navtools select{height:44px;font-size:15px}
+.primary{background:var(--gold);border-color:#e4ae60;color:#231b11;min-width:132px;padding-inline:20px}
+.rail{width:100%;display:flex;gap:4px;padding:0}
+.rail button{border:0;height:16px;flex:1;min-width:1px;background:transparent;position:relative;border-radius:0;padding:0}
+.rail button:before,.rail button:after{content:"";height:5px;width:100%;background:#324052;border-radius:2px;position:absolute;left:0}
+.rail button:after{background:var(--gold);width:0}
+.rail button.active:after{width:var(--pc,0%)}
+.rail button.past:after{background:#69baa9;width:100%}
+.rail button:hover:before{background:#8096ab}
+.foot{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-top:16px;color:#98a9bd;font-size:13px}
+.foot b{color:#ccdae6}
+.foot button{font-size:13px}
+.notice{display:none}
+.small{font-size:14px;color:var(--sub);line-height:1.65}
+.breakdown{display:grid;gap:9px}
+.barrow{display:grid;grid-template-columns:116px 1fr 96px;gap:12px;font-size:15px;align-items:center}
+.barrow i{height:11px;background:#253443;border-radius:20px;overflow:hidden}
+.barrow b{display:block;height:100%;background:var(--mint);border-radius:inherit}
+.barrow span:last-child{text-align:right}
+.barrow:nth-child(2) b{background:var(--gold)}
+dialog{width:min(790px,95vw);max-height:89dvh;border-radius:18px;padding:0;border:1px solid #47576e;color:var(--ink);background:#151e2b}
+dialog::backdrop{background:#070c15c9;backdrop-filter:blur(6px)}
+dialog header{position:sticky;top:0;z-index:2;background:#182333;padding:15px 22px;min-height:60px}
+dialog h2{font-size:21px}
+dialog header button{font-size:17px;padding:6px 12px}
+#inside{padding:18px 22px 24px}
+#inside h3{margin-top:17px;margin-bottom:9px;font-size:18px;color:var(--gold)}
+#inside h3:first-child{margin-top:0}
+#inside p{color:#c0ccdc;margin-bottom:10px;line-height:1.6}
+table{border-collapse:collapse;width:100%;font-size:15px}
+td,th{text-align:left;padding:10px 8px;border-bottom:1px solid #334153}
+th{color:var(--sub);font-size:14px}
+td b{color:var(--mint)}
+td button{padding:3px 9px;font-size:14px}
+tr.here{background:#2a3645}
+.word{white-space:nowrap}
+.cap{color:var(--gold);font-weight:600}
+#inside .primary{margin-top:16px}
+.dock{position:relative}
+body.film .runconfig,body.film .controls,body.film .foot,body.film .plain,body.film .phone select{display:none}
+body.film .notice{display:flex;gap:10px;align-items:center;color:var(--sub);font-size:16px}
+body.film .wrap{max-width:1520px;padding:0 55px}
+body.film .track{padding-block:22px}
+body.film .track button{font-size:17px}
+body.film .track span{font-size:15px}
+body.film header{min-height:89px}
+body.film .phone header{min-height:71px}
+body.film .grid{min-height:550px;grid-template-columns:2.25fr 1fr;gap:20px}
+body.film .phone .detail,body.film .bubble{font-size:19px}
+body.film .status,body.film .meta,body.film .clock,body.film .label,body.film .nextbar .push,body.film .phonefoot,body.film .subline{font-size:17px}
+body.film .bubble .label,body.film .phonefoot b{font-size:16px}
+body.film .nextbar strong,body.film .quote,body.film .hero p{font-size:21px}
+body.film .personal{padding:25px;gap:20px}
+body.film .roster .chip{font-size:19px}
+body.film .roster .chip .route,body.film .roster .chip .num{font-size:15px}
+body.film .roster.few .chip{font-size:26px}
+body.film .roster.few .chip .route{font-size:18px}
+body.film .footnote{font-size:16px}
+body.film .rail{margin:13px 0}
+#caption{display:none}
+body.film #caption{display:flex;align-items:center;justify-content:center;gap:18px;font-size:24px;min-height:61px;padding-bottom:6px}
+#caption span{font-size:16px;text-transform:uppercase;color:var(--gold);font-weight:650;letter-spacing:.04em}
+@media(min-width:1100px) and (max-height:800px){body:not(.film) .wrap{padding-bottom:10px}
+body:not(.film) header{min-height:62px}
+body:not(.film) .phone header{min-height:56px}
+body:not(.film) .track{padding:10px 0}
+body:not(.film) .grid{min-height:420px}
+body:not(.film) .content{padding:10px 0;gap:12px}
+body:not(.film) .personal{padding:15px 19px;gap:12px}
+body:not(.film) .controls{margin-top:8px}
+body:not(.film) .foot{margin-top:8px}
+body:not(.film) .stage{padding-top:17px}
+body:not(.film) .nextbar{min-height:55px;padding-block:12px}
+body:not(.film) .chip{padding-block:6px;min-height:34px}}
+@media(max-width:1170px){.stage{padding:21px 21px 0}
+.nextbar{margin:0 -21px;padding-inline:21px}
+.roster{grid-template-columns:repeat(4,minmax(0,1fr))}
+.chip{gap:5px;padding:7px}
+.chip .route{font-size:11px}
+.roster.few .chip{gap:7px;font-size:20px;padding:10px}
+.roster.few .route{font-size:13px}
+.grid{grid-template-columns:minmax(0,2fr) 290px}
+.personal{padding:19px}
+.runconfig .quiet{padding-inline:10px}
+.branding .wordmark{font-size:15px}
+.branding .bar{display:none}
+.branding{gap:8px}
+.branding h1{font-size:17px}
+.runconfig label{gap:4px}}
+@media(max-width:970px){header{flex-wrap:wrap;padding:12px 0;gap:10px}
+.runconfig{flex-wrap:wrap}
+.grid{grid-template-columns:minmax(0,1fr)}
+.phone header{min-height:52px;flex-wrap:nowrap}
+.personal{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.personal .who{grid-column:1/-1}
+.personal .phonefoot{grid-column:1/-1;margin-top:0}
+.phonefoot b{display:inline-flex;margin-right:8px}
+.roster{grid-template-columns:repeat(5,minmax(0,1fr))}
+.status{gap:8px}
+.title h2{font-size:30px}
+.track button{flex:1 0 65px}
+.track{padding:12px 0}
+.controls{justify-content:center;gap:10px}
+.adj,.navtools{flex:1;justify-content:center}
+.adj button,.navtools button,.navtools select{padding-inline:12px}
+.dock{position:sticky;bottom:0;z-index:3;border-top:1px solid #2d3b4d;padding:5px 0 max(10px,env(safe-area-inset-bottom));background:#0c131ff5;box-shadow:0 4px 10px #0b1019;margin-top:12px}
+.controls{margin-top:4px}
+.stage{min-height:410px}
+.foot{align-items:flex-start;flex-direction:column;gap:4px}
+.foot button{align-self:flex-start}
+.roster.few .chip{padding:15px}
+.phone header{padding:9px 19px}}
+@media(max-width:640px){body{font-size:15px;--gap:11px}
+.wrap{padding-inline:12px}
+.branding .wordmark{font-size:15px}
+.branding h1{font-size:16px}
+.branding{gap:10px}
+.brand{width:27px;height:31px}
+header{min-height:0}
+.runconfig{gap:6px;font-size:13px;width:100%}
+.runconfig label{flex:1}
+.runconfig label>span{display:none}
+.runconfig select{padding:7px 5px;flex:1;width:100%;font-size:14px}
+.runconfig label:nth-child(2){flex:1.65}
+.runconfig .quiet{padding:7px 9px;font-size:13px}
+.runconfig #info{display:none}
+.stage,.phone{border-radius:15px}
+.stage{padding:15px 15px 0;min-height:335px}
+.content{padding:14px 0;gap:13px}
+.status,.meta,.clock{font-size:12px;gap:6px}
+.clock time{font-size:13px}
+.meta{flex-wrap:wrap}
+.track{padding:8px 0}
+.track button{min-width:56px;flex:1 0 56px;gap:4px;font-size:12px}
+.track button b{font-size:14px}
+.track button span{font-size:11px}
+.track button:before{display:none}
+.title{align-items:flex-start;flex-direction:column;gap:8px}
+.title h2,.hero h2{font-size:26px}
+.subline,.quote,.footnote,.hero p{font-size:14px}
+.count strong{font-size:21px}
+.count b{font-size:16px}
+.count{font-size:14px;gap:8px}
+.quote{padding-left:11px;line-height:1.55}
+.nextbar{margin:0 -15px;padding:11px 15px;min-height:54px;gap:9px;flex-wrap:wrap}
+.nextbar .tag,.nextbar .push,.label,.label small,.plain{font-size:12px}
+.nextbar strong{font-size:15px;flex:1}
+.roster{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.roster .chip{font-size:14px;gap:4px;padding:6px 5px;min-height:34px}
+.chip .num,.chip .route{font-size:11px}
+.chip .num{min-width:13px}
+.roster.few{grid-template-columns:repeat(2,minmax(0,1fr))}
+.roster.few .chip{padding:10px 7px;min-height:52px;font-size:17px}
+.roster.few .chip .route{font-size:12px}
+.phone .label,.who span,.personal .recordline{font-size:13px}
+.personal{padding:14px;grid-template-columns:1fr;gap:11px}
+.personal .detail,.phonefoot,.bubble{font-size:14px}
+.personal h3{font-size:21px}
+.personal .who{grid-column:auto}
+.who .portrait{width:33px;height:33px;font-size:14px}
+.who b{font-size:17px}
+.phone select{font-size:14px}
+.phone header{padding:9px 14px}
+.phonefoot{padding-top:12px}
+.bubble{padding:9px 12px}
+.rows{gap:7px}
+.gamepick{padding:13px;gap:13px}
+.gamepick .brand{width:38px;height:46px}
+.gamepick h2{font-size:25px}
+.gamepick p,.trial small,.stat small,.picks span{font-size:13px}
+.picks span{padding:4px 7px}
+.trial{flex-direction:column}
+.trial>div{padding-left:10px}
+.trial strong{font-size:16px;display:inline;margin-right:7px}
+.stats{gap:7px}
+.stat{padding:10px}
+.stat b{font-size:18px}
+.hero{gap:13px}
+.hero .medal{width:60px;height:60px}
+.controls{gap:6px}
+.adj,.navtools{gap:6px;flex:0 0 100%}
+.adj button,.navtools button,.navtools select{flex:1;font-size:14px;min-width:0;padding:7px 5px;height:38px}
+.adj .primary{flex:1.5}
+.navtools button,.navtools select{font-size:13px;height:34px}
+.navtools .quiet{flex:1.15}
+.navtools .quiet#waits{flex:1.05}
+.navtools select{padding-inline:1px}
+.navtools{gap:4px}
+.rail{gap:2px;height:13px}
+.rail button:before,.rail button:after{height:4px}
+.dock{margin:11px -4px 0;padding-inline:4px}
+.barrow{grid-template-columns:86px 1fr 82px;gap:6px;font-size:13px}
+.barrow i{height:8px}
+.foot{font-size:12px}
+td,th{font-size:13px;padding:8px 5px}
+#inside{padding:12px}
+dialog header{padding:12px 14px}
+dialog h2{font-size:17px}}
+@media(max-width:375px){.wrap{padding-inline:9px}
+.roster{grid-template-columns:repeat(2,minmax(0,1fr))}
+.stage{padding:12px 12px 0}
+.branding .wordmark{font-size:13px}
+.nextbar{margin:0 -12px}
+.runconfig .quiet{padding-inline:6px}
+.title h2{font-size:23px}
+.meta i{display:none}}
+
+.navtools{flex-wrap:wrap}
+.navtools button{white-space:nowrap}
+.clockdata{font-variant-numeric:tabular-nums;letter-spacing:0}
+.badge-wait{display:flex;gap:8px;padding:7px 0 2px;font-size:14px;color:var(--gold);align-items:center}
+.badge-wait b{font-size:15px;letter-spacing:0}
+.phonefoot b.tag{letter-spacing:-.03em}
+.count svg{width:22px;height:22px}
+.meta i.dot{width:7px;height:7px;background:currentColor}
+.phonefoot b.tag{display:flex;align-items:center;gap:6px}
+.phonefoot svg{height:16px}
+.bubble .label{margin-bottom:5px}
+.stage .content{min-width:0}
+.meta .kicker{white-space:nowrap}
+body.film .track{padding-block:13px}
+body.film header{min-height:78px}
+body.film .wrap{padding-bottom:0}
+body.film .grid{height:610px}
+body.film .content{padding-block:14px;gap:14px}
+body.film .rail{margin:12px 0 6px}
+body.film #caption{padding:4px 0 9px;min-height:58px;line-height:1.35}
+body.film .chip{pointer-events:none}
+body.film .personal{padding:23px 24px;gap:15px}
+body.film .quote{line-height:1.55}
+@media(min-width:971px) and (max-width:1170px){.phonefoot{font-size:14px}
+.personal{gap:13px}
+.wrap{padding-inline:23px}
+.runconfig label>span{display:none}
+.track button:before{width:20%;left:-10%}
+.controls{margin-top:8px}
+.stage{padding-top:16px}
+.quote{font-size:15px}
+.roster .chip{padding:5px 8px;min-height:34px}
+.content{gap:12px}
+.nextbar{padding-block:10px;min-height:54px}}
+@media(max-width:970px){.dock{padding:4px 6px max(9px,env(safe-area-inset-bottom));background:#0b1019;box-shadow:0 -8px 13px #0b101955}
+.rail{padding:0 2px}
+.phonefoot b.tag{display:inline-flex}
+.foot{margin-top:11px}
+.wrap{padding-bottom:8px}
+.stage .count{gap:6px}
+.count svg{width:16px;height:16px}
+.phone{scroll-margin-bottom:140px}
+.track{scrollbar-width:none}
+.track::-webkit-scrollbar{display:none}}
+@media(max-width:640px){.title{flex-direction:row;flex-wrap:wrap;align-items:center}
+.title h2{font-size:23px}
+.stage .count{font-size:13px;gap:5px}
+.count strong{font-size:19px}
+.count b{font-size:15px}
+.nextbar .push{font-size:11px}
+.meta{gap:5px}
+.clock{font-size:11px}
+.meta i.dot{width:6px;height:6px}
+.foot{padding:0 4px}
+.content{gap:10px}
+.runconfig label:nth-child(2){flex:1.8}
+.rank-dialog .word{white-space:normal}
+.bubble .label{margin:0 5px 0 0;display:inline-flex}
+.personal h3{font-size:19px}
+.footnote{font-size:13px}
+.quote{line-height:1.5}
+.phone header{padding:7px 14px}
+.grid .phone{margin-bottom:2px}
+.barrow{grid-template-columns:82px 1fr 80px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<div class="branding"><svg class="brand" viewBox="0 0 48 54" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M24 2 45 14v26L24 52 3 40V14Z"/><path d="M24 8 39 17 24 26 9 17ZM9 23v13l12 7V30Zm30 0v13l-12 7V30Z" fill="currentColor" stroke="none"/><path d="m3 14 21 13 21-13M24 27v25"/></svg><div class="wordmark">THE GAMBIT</div><i class="bar"></i><h1>모임 진행 리허설</h1></div>
+<div class="runconfig">
+<label><span>인원</span><select id="people" aria-label="참가 인원"></select></label>
+<label><span>기록</span><select id="run" aria-label="추첨 기록"></select></label>
+<button class="quiet" id="halt">동점 장면</button><button class="quiet" id="info">진행 방법</button>
+</div><div class="notice"><span class="kicker"><i class="dot"></i> 자동 진행</span>가상 참가자 17명　·　게임은 순위만 공개</div>
+</header>
+<nav class="track" id="track" aria-label="라운드 이동"></nav>
+<main class="grid">
+<section class="stage" id="stage" aria-label="딜러 진행" aria-live="polite"></section>
+<section class="phone" aria-label="개인별 상황">
+<header><div class="label"><svg class="sym" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M10 18h4M10 5h4"/></svg>참가자 시점</div><select id="player" aria-label="따라갈 참가자"></select><span class="notice" id="filmName"></span></header>
+<div class="personal" id="personal"></div>
+</section>
+</main>
+<div class="dock">
+<div class="rail" id="rail" aria-label="장면 선택"></div>
+<div class="controls">
+<div class="adj"><button id="prev">이전</button><button class="primary" id="play">자동 진행</button><button id="next">다음</button></div>
+<div class="navtools">
+<select id="speed" aria-label="재생 속도"><option value=".5">0.5배속</option><option value="1" selected>1배속</option><option value="1.5">1.5배속</option><option value="2">2배속</option><option value="4">4배속</option></select>
+<button id="history" class="quiet">경기 목록</button><button id="waits" class="quiet">대기 시간</button><button id="end">최종 결과</button>
+</div></div></div>
+<div id="caption"></div>
+<div class="foot"><div id="footer"></div><button class="plain" id="help">리허설 안내와 시간 분석</button></div>
+</div>
+<dialog id="modal" aria-labelledby="modalTitle"><header><h2 id="modalTitle"></h2><button id="close">닫기</button></header><div id="inside"></div></dialog>
+<script type="application/json" id="data">__REHEARSAL_DATA__</script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const reports=JSON.parse($('data').textContent);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=x=>String(x).padStart(2,'0');
+const hr=sec=>{const m=Math.round(sec/60);return m>=60?Math.floor(m/60)+'시간'+(m%60?' '+m%60+'분':''):m?m+'분':sec+'초'};
+const clock=s=>[Math.floor(s/3600),Math.floor(s/60)%60,Math.floor(s)%60].map(pad).join(':');
+const spent=x=>x<60?x+'초':(x<3600?Math.floor(x/60)+'분'+(x%60?' '+x%60+'초':''):hr(x));
+const symbol=(d,fill=false)=>'<svg viewBox="0 0 24 24" aria-hidden="true" fill="'+(fill?'currentColor':'none')+'" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="'+d+'"/></svg>';
+const icons={play:symbol('M7 4v16l13-8z',true),pause:symbol('M6 5h3v14H6zM15 5h3v14h-3z',true),back:symbol('M15 6l-6 6 6 6'),next:symbol('M9 6l6 6-6 6'),again:symbol('M4 5v6h6M4 11a8.6 8.6 0 1 1 2 7'),star:symbol('M12 2l3 7 7 3-7 3-3 7-3-7-7-3 7-3z'),check:symbol('M5 12l5 5L20 7'),arrow:symbol('M3 12h18M15 6l6 6-6 6')};
+const logo=document.querySelector('.brand').outerHTML;
+const kind={main:'메인 매치',semi:'준결승',death:'데스매치',prison:'감옥동',final:'결승'};
+let run,scenes=[],pos=0,me,playing=false,elapsed=0,frame=0,prevTime=0,speed=1;
+const byId=(g,id)=>g.ranks.find(r=>r.ids.includes(id));
+const name=id=>esc(run.names[id]);
+const names=(ids,sep=' · ')=>ids.map(name).join(sep);
+const finalType=()=>run.final==='bo3'?'3판 2선승':'단판 결승';
+const nowScene=()=>scenes[pos];
+const endPos=()=>scenes.length-1;
+const matchLabel=g=>g.kind==='final'?'결승'+(run.final==='bo3'?' '+(g.priorWins[0]+g.priorWins[1]+1)+'경기':''):(g.no+'R '+kind[g.kind]);
+const tied=(g,r)=>g.ranks.filter(t=>t.r===r.r).length>1;
+const rankText=(g,r)=>(tied(g,r)?'공동 ':'')+r.r+'위';
+const opt=(v,label)=>'<option value="'+esc(v)+'">'+esc(label)+'</option>';
+const header=(k,title,sec)=>'<div class="status"><div class="meta"><span class="kicker"><i class="dot"></i>'+k+'</span><i></i>'+title+'</div><div class="clock">가상 시간 <time>'+clock(sec)+'</time></div></div>';
+const bar=(left,text,right)=>'<div class="nextbar"><span class="tag">'+left+'</span><strong>'+text+'</strong><span class="push">'+right+'</span></div>';
+const hint=(label,action)=>'<button type="button" class="plain" data-detail="'+action+'">'+label+'</button>';
+const stat=(k,v,cl='')=>'<div class="stat"><small>'+k+'</small><b class="'+cl+'">'+v+'</b></div>';
+const quote=g=>'<blockquote class="quote"><b>'+esc(g.line.win)+'</b> '+esc(g.line.next)+'</blockquote>';
+const side=kind=>['prison','death'].includes(kind);
+const routeName=(g,id)=>{
+  if(g.issue)return ['보류','wait'];
+  if(g.champion===id)return ['우승','go'];
+  if(g.out.includes(id))return [g.kind==='final'?'준우승':'탈락','out'];
+  if(g.kind==='final')return ['결승','go'];
+  const nxt=g.next;
+  if(nxt.queue?.includes(id))return ['대기','wait'];
+  if(nxt.players.includes(id)&&side(nxt.kind))return [nxt.kind==='death'?'대결':'감옥','next'];
+  if(g.kind==='semi')return ['직행','go'];
+  if(nxt.kind==='final')return ['결승','go'];
+  return [side(g.kind)?'생존':'통과','go'];
+};
+const chip=(id,ix,label,style)=>'<button type="button" class="chip '+style+(id===me?' focus':'')+'" data-id="'+id+'" aria-pressed="'+(id===me)+'" title="'+name(id)+' 시점 보기"><span class="num">'+ix+'</span><span class="nm">'+name(id)+'</span><span class="route">'+label+'</span></button>';
+function tiles(ids,g=null,view='rank'){
+  const few=ids.length<=6&&view!=='lobby', cols=ids.length<=3?ids.length:ids.length===4?2:3;
+  return '<div class="roster'+(few?' few':'')+'" style="--cols:'+cols+'">'+ids.map(id=>{
+    if(view==='lobby')return chip(id,id.slice(1),'준비','go');
+    if(view==='draw')return chip(id,id.slice(1),g.kind==='semi'?(30+g.bonuses[id])+'칩':'참가','go');
+    if(view==='score'){const p=run.score.people.find(p=>p.id===id);return chip(id,p.place,p.place===1?'우승':p.place===2?'준우승':p.played+'전',p.place===1?'win':p.place===2?'go':'');}
+    const r=byId(g,id);
+    return chip(id,r?.r??'–',...routeName(g,id));
+  }).join('')+'</div>';
+}
+function statusOf(g){
+  if(g.issue)return ['판정 보류','공동 순위 확인 필요','자동 진행 멈춤'];
+  if(g.champion)return ['다음','오늘의 기록과 시상','20초 뒤 자동 공개'];
+  const t=g.next, m=t.players.length;
+  if(t.kind==='main'||t.kind==='semi')return ['다음',t.round.no+'라운드 '+kind[t.kind]+' · '+m+'명','20초 뒤 자동 추첨'];
+  if(t.kind==='final')return ['다음',names(t.players,' vs ')+'  ·  '+(g.wins?'결승 '+g.wins.join(' 대 '):finalType()),'20초 뒤 자동 추첨'];
+  if(t.kind==='prison')return [g.kind==='prison'?'한 번 더':'다음','감옥동 '+m+'명 중 '+t.left+'명 탈락','20초 뒤 자동 추첨'];
+  return ['다음','데스매치 · '+names(t.players,' vs ')+(t.queue?.length?'  /  대기 '+names(t.queue):''),'20초 뒤 자동 추첨'];
+}
+function rule(g){
+  const p=run.plan.rounds[g.no-1];
+  if(g.kind==='main')return g.players.length+'명 중 '+(p.d?'최하위 '+p.d+'명 바로 탈락 · 그 위 ':'하위 ')+p.m+'명 '+kind[p.kind]+'행';
+  if(g.kind==='semi')return '1위는 결승 직행 · 나머지 '+p.m+'명은 '+kind[p.kind]+'에서 한 자리 더 결정';
+  if(g.kind==='final')return names(g.players,' vs ')+' · '+(g.priorWins&&run.final==='bo3'?'현재 '+g.priorWins.join(' 대 ')+' · 2선승':'단판으로 우승 결정');
+  if(g.kind==='death')return names(g.players,' vs ')+' · 패자 1명 탈락';
+  const t=run.games[g.i-2].next;
+  return g.players.length+'명 중 이번 경기에서 '+g.out.length+'명 탈락'+(t.left>g.out.length?' · 생존자끼리 다시 대결':'');
+}
+function prep(g){
+  if(g.talkSec===300)return '규칙 설명 뒤 최대 5분 상의 · 모두 준비하면 바로 시작';
+  if(g.talkSec)return '규칙 설명 뒤 '+spent(g.talkSec)+' 상의 · 과반 준비 후 시작';
+  if(g.kind==='semi')return '기본 30칩에 갬빗 1개당 1칩을 더해 시작';
+  return '별도 상의 시간 없이 설명이 끝나고 참가자 과반이 준비하면 시작';
+}
+function movement(g){
+  if(g.issue)return '공동 순위로 자동 진행 정지  ·  탈락 처리와 다음 대진 보류';
+  if(g.champion)return '우승 '+name(g.champion)+'  ·  준우승 '+name(g.out[0])+'  ·  '+finalType();
+  if(g.kind==='final')return '첫 패배로는 탈락하지 않아요. 결승 전적은 '+g.wins.join(' 대 ')+'입니다.';
+  if(g.kind==='semi')return name(g.ranks[0].ids[0])+' 결승 직행  ·  나머지 '+(g.players.length-1)+'명 중 한 명만 추가 진출';
+  if(g.kind==='main'){
+    const v=run.plan.rounds[g.no-1];return (v.x-v.m-v.d)+'명 통과  ·  '+kind[v.kind]+' '+v.m+'명  ·  '+(g.out.length?'즉시 탈락 '+names(g.out):'즉시 탈락 없음');
+  }
+  const left=g.before.length-g.players.length;
+  return (g.players.length-g.out.length)+'명 생존  ·  '+names(g.out)+' 탈락'+(left?'  ·  '+left+'명 대기':'');
+}
+function tip(g){
+  if(g.issue)return '‘결과 더 보기’로 멈춘 경우와 달라요. '+run.n+'명으로 저장한 계획을 다시 누르면 현재 6명과 맞지 않아 이어지지 않습니다.';
+  if(g.champion)return '결승 결과를 20초간 보여 준 뒤 자동으로 오늘의 기록을 엽니다.';
+  if(g.kind==='semi')return '보유 갬빗을 칩으로 바꾸고 '+g.hands+'판을 진행했어요. 가상 경기 시간은 '+clock(g.endAt-g.playAt)+'입니다.';
+  if(g.id==='two-thirds'&&g.out.length)return '바로 탈락한 '+names(g.out)+' 님은 순위표 하단에 표시됩니다. 위 안내만 듣고는 놓치기 쉬워요.';
+  if(g.id==='two-thirds')return '매 판 대화와 제출을 함께 진행합니다. 모두 확정하면 남은 시간과 관계없이 바로 공개합니다.';
+  if(g.kind==='main'&&g.out.length)return '바로 탈락한 사람은 순위표에 표시돼요. 공용 안내는 1위와 다음 출전자를 호명합니다.';
+  if(g.kind==='main')return '이번에는 바로 탈락하는 사람이 없습니다. 탈락 매치에서 다음 라운드 인원이 정해져요.';
+  if(g.kind==='final')return '승수를 유지한 채 결승에서 아직 하지 않은 게임을 뽑습니다.';
+  if(g.next.kind==='prison')return '이번에 한 명만 탈락했어요. 남은 사람들이 다른 종목으로 한 번 더 겨룹니다.';
+  if(g.next.kind==='death')return '대기 중인 참가자가 출전합니다. 준결승이면 직전 승자가 대기열 끝에 합류합니다.';
+  if(g.next.kind==='final')return '준결승 1위와 마지막 탈락 매치 생존자가 결승에서 만납니다.';
+  return '공용 화면에서 ‘결과 더 보기’로 멈추거나 ‘지금 추첨’으로 바로 넘길 수 있어요.';
+}
+const duration=s=>s.ms/1000;
+function makeScenes(){
+  const list=[{mode:'welcome',ms:5800,title:'입장과 진행 계획',round:0}];
+  for(const g of run.games){
+    list.push({mode:'draw',g,round:g.no,title:matchLabel(g)+' · 추첨',ms:g.i===1?4500:g.kind==='semi'?4400:g.kind==='final'?3800:2400});
+    if(g.i===1)list.push({mode:'ready',g,round:g.no,title:'규칙 설명과 준비',ms:5300});
+    list.push({mode:'result',g,round:g.no,title:matchLabel(g)+' · '+g.game,ms:g.i===1?7400:g.kind==='semi'||g.champion?6000:g.kind==='main'?5300:4600});
+  }
+  if(run.score)list.push({mode:'score',ms:7200,title:'오늘의 기록',round:run.plan.R+2});
+  return list;
+}
+function scenePanel(s){
+  const g=s.g, n=run.n, plan=run.plan, p=run.score;
+  const stage=$('stage');
+  stage.dataset.tone=g?.issue&&s.mode==='result'?'tie':g?.kind==='final'||s.mode==='score'||g?.kind==='semi'?'warm':'';
+  let h,body,bottom;
+  if(s.mode==='welcome'){
+    h=header('대기실','입장 · 점검 · 명단 확정',0);
+    body='<div class="title"><div><h2>'+n+'명, 모두 준비됐습니다</h2><p class="subline">'+plan.R+'라운드와 '+finalType()+' · 패자부활전 없음 · 1인당 갬빗 1개</p></div></div>'+
+      '<div class="rows"><div class="label">가상 참가자 '+n+'명 <small class="push">소리·진동 점검 응답 '+n+' / '+n+'</small></div>'+tiles(Object.keys(run.names),null,'lobby')+'</div>'+
+      '<p class="footnote">딜러가 게임을 뽑고 순위를 계산합니다. 경기 과정은 건너뛰고 다음 출전자와 탈락자를 확인하세요.</p>';
+    bottom=bar('진행자','오늘 게임 짜기 → 저장하고 대기실로','계획대로 자동 추첨');
+  } else if(s.mode==='draw'){
+    const m=g.options.length,sideGame=side(g.kind)||g.kind==='final';
+    h=header(matchLabel(g),'종목 '+(m>1?'추첨':'확정')+' · 경기 '+pad(g.i),g.drawAt);
+    body='<div class="draw"><div class="gamepick">'+logo+'<div><div class="label gold">'+(m>1?'후보 '+m+'개 중 추첨':'조건에 맞는 종목 1개')+'</div><h2>'+esc(g.game)+'</h2></div></div>'+
+      '<div><h3>'+rule(g)+'</h3><p class="subline">'+prep(g)+'</p></div>'+
+      (sideGame||g.kind==='semi'?tiles(g.players,g,'draw'):m>1?'<div class="picks">'+g.options.slice().sort().map(o=>'<span class="'+(o===g.game?'selected':'')+'">'+esc(o)+'</span>').join('')+'</div>':'<div class="label">'+names(g.players)+'</div>')+'</div>';
+    bottom=bar('다음','규칙 설명과 준비 확인',g.players.length+'명 출전 · '+(g.before.length-g.players.length)+'명 대기');
+  } else if(s.mode==='ready'){
+    h=header('첫 경기 준비',esc(g.game),g.playAt);
+    const avg=g.id==='two-thirds';
+    body='<div><h2>'+(avg?(g.readySec<300?'전원 준비로 5분 안에 시작':'5분 상의 뒤 시작'):'참가자 과반이 준비하면 시작')+'</h2><p class="subline">'+prep(g)+'</p></div>'+
+      '<div class="stats">'+stat('추첨',g.drawSec+'초')+stat('규칙 설명',spent(g.explainSec))+stat('설명 후 대기',spent(g.readySec),'mint')+'</div>'+
+      (avg?'<div class="trial"><div><strong>10판 × 2분 30초</strong><small>대화와 제출 동시 진행</small></div><div><strong>30초 전 안내</strong><small>공용 음성 · 미확정자 알림과 진동</small></div><div><strong>전원 확정</strong><small>남은 시간과 관계없이 공개</small></div></div>':'<p class="quote">연습 참가자가 준비와 선택을 직접 보냅니다. 승패와 순위는 게임마다 정해진 기준을 따릅니다.</p>')+
+      '<p class="footnote">'+(g.readySec?'설명이 끝난 뒤 '+spent(g.readySec)+' 만에 경기가 시작됐습니다.':'설명 직후 경기가 시작됐습니다.')+' 경기 장면은 건너뛰고 순위를 공개합니다.</p>';
+    bottom=bar('다음',esc(g.game)+' 순위 공개','가상 참가자 자동 플레이');
+  } else if(s.mode==='result'){
+    const ids=g.ranks.flatMap(r=>r.ids),v=g.before.length,w=g.after.length;
+    h=header(matchLabel(g),'경기 '+pad(g.i)+' · '+(g.issue?'진행 멈춤':'순위 확정'),g.endAt);
+    body='<div><div class="title"><h2>'+esc(g.game)+'</h2><div class="count">생존 <b>'+v+'명</b>'+icons.arrow+'<strong>'+w+'명</strong></div></div><p class="subline '+(g.issue?'coral':'')+'">'+movement(g)+'</p></div>'+
+      '<div class="rows"><div class="between"><div class="label">순위와 이동 <small>· '+g.players.length+'명 출전</small></div>'+hint('점수 자세히','rank')+'</div>'+tiles(ids,g)+'</div>'+
+      '<div class="rows"><div class="label"><span class="dot mint"></span> 공용 화면 안내 <small class="push">경기 시간 '+spent(g.endAt-g.playAt)+'</small></div>'+quote(g)+'</div>';
+    bottom=bar(...statusOf(g));
+  } else {
+    const champ=p.people.find(q=>q.id===p.champ);
+    h=header('오늘의 기록',run.games.length+'경기 종료',run.totalSec);
+    body='<div class="hero"><div class="medal">'+logo+'</div><div><div class="en gold">CHAMPION</div><h2>우승 · '+name(champ.id)+'</h2><p>'+champ.played+'경기 출전 · 경기 1위 '+champ.wins+'회 · 탈락 매치 생존 '+champ.sideLive+'회</p></div></div>'+
+      '<div class="rows"><div class="between"><div class="label">최종 순위 <small>· 출전 경기 수</small></div>'+hint('전체 시상 보기','awards')+'</div>'+tiles(p.people.map(x=>x.id),null,'score')+'</div>'+
+      '<p class="footnote">공동 탈락자는 같은 순위입니다. 결과는 공용 화면과 가상 휴대폰 '+n+'대에서 일치했습니다.</p>';
+    bottom=bar('완료',plan.R+'라운드 · 탈락 매치 '+run.games.filter(g=>side(g.kind)).length+'경기 · '+finalType(),'우승 확정까지 '+hr(run.games.at(-1).endAt));
+  }
+  stage.innerHTML=h+'<div class="content">'+body+'</div>'+bottom;
+}
+function personal(s){
+  const g=s.g, mine=g&&byId(g,me), p=run.score?.people.find(a=>a.id===me), ended=g&&!g.before.includes(me);
+  let title='',desc='',badge='',note='',color='mint',bubble='',step='진행자 메모';
+  const record=s.mode==='score';
+  if(s.mode==='welcome'){
+    badge='참가자 '+me.slice(1);title='입장과 점검 완료';
+    desc='내 이름을 확인하고 준비를 눌렀어요. 공용 화면에서 계획을 시작하면 명단이 고정돼요.';
+    bubble=document.body.classList.contains('film')?'17번 참가자 윤슬의 순위와 이동을 따라갑니다.':'이름을 누르면 그 사람의 진행 경로를 따라갑니다.';
+    note='공용 화면에서 방을 열고 참가자들이 각자 폰으로 들어옵니다. 소리·진동을 점검한 뒤 인원에 맞는 계획을 저장합니다.';
+  }else if(record){
+    badge='최종 '+p.place+'위';title=p.place===1?'오늘의 우승자':p.place===2?'오늘의 준우승자':'모임 종료';
+    desc=p.played+'경기 출전 · 1위 '+p.wins+'회<br>탈락 매치 '+p.sideGo+'회 출전 · '+p.sideLive+'회 생존';
+    color='gold';
+    bubble=run.score.awards.filter(a=>a.ids.includes(me)).map(a=>esc(a.title)).join(' · ')||'오늘의 기록에 내 성적이 남았어요.';
+    note='앱의 계획은 '+hr(run.plan.time[1])+', 가상 참가자는 우승 확정까지 '+hr(run.games.at(-1).endAt)+'이 걸렸어요. 실제 모임 시간과 다를 수 있어요.';
+    step='시간 비교';
+  }else if(s.mode==='draw'||s.mode==='ready'){
+    const inGame=g.players.includes(me);
+    badge=ended?'탈락 후 관전':inGame?'이번 경기 출전':'생존 · 대기';
+    title=ended?'관전 중':inGame?s.mode==='ready'?'준비 완료':kind[g.kind]+' 출전':'이번 경기는 관전';
+    color=ended?'coral':inGame?'mint':'blue';
+    desc=ended?'이번 모임에 부활전이 없어서 남은 경기는 관전해요.':inGame?g.kind==='semi'?'기본 30칩 + 갬빗 '+g.bonuses[me]+'개<br>총 '+(30+g.bonuses[me])+'칩으로 시작해요.':g.kind==='final'?'결승 상대는 '+name(g.players.find(x=>x!==me))+' 님입니다.':g.kind==='death'?'상대는 '+name(g.players.find(x=>x!==me))+' 님입니다. 지면 탈락해요.':g.kind==='prison'?'이번 경기에 '+g.players.length+'명이 함께 나갑니다.':'설명을 듣고 휴대폰에서 준비를 눌러요.':run.games[g.i-2]?.next?.queue?.includes(me)?'데스매치 순서가 오면 참가해요.':run.plan.rounds[g.no-1]?.semi?'결승에 직행했어요. 남은 한 자리가 정해질 때까지 기다립니다.':'탈락 매치가 끝나면 다음 라운드에 돌아와요.';
+    if(!ended&&g.kind!=='semi'&&g.kind!=='final')bubble='경기 전 보유 갬빗 '+g.bal[me]+'개';
+    note=s.mode==='ready'?'모두 준비하면 바로 시작합니다. 평균의 3분의 2는 5분이 지나면 과반이 준비돼야 시작해요.':g.options.length>1?'종목을 골라 줄 필요가 없어요. 조건이 맞는 후보 중 오늘 덜 해 본 종목을 우선합니다.':'참가 인원과 탈락 조건을 확인한 결과 현재 추첨 후보는 한 종목입니다.';
+    if(s.mode==='ready'&&g.id!=='two-thirds')note='준비가 부족하면 다음으로 넘어가지 않아요. 여기서는 가상 참가자들이 준비를 눌렀습니다.';
+  }else{
+    badge=mine?rankText(g,mine)+' / '+g.players.length+'명':ended?'탈락 후 관전':'생존 · 관전';
+    bubble=g.phone[me]||'';
+    note=tip(g);
+    if(g.issue){
+      title='판정 대기';color='gold';desc='표식과 남은 시간이 모두 같아 공동 순위가 나왔어요. 이 경기의 탈락자는 아직 없습니다.';
+    }else if(g.champion){
+      title=g.champion===me?'우승 확정':g.out.includes(me)?'준우승':'결승 관전 완료';color='gold';
+      desc='최종 '+p.place+'위 · '+p.played+'경기 출전<br>우승자는 '+name(g.champion)+' 님입니다.';
+    }else if(g.out.includes(me)||ended){
+      title=ended?'관전 중':g.kind==='main'?'즉시 탈락':'탈락';color='coral';
+      desc=ended?'이미 탈락해서 남은 경기를 지켜봅니다.':'이번 모임은 부활전이 없어 다음 경기부터 관전합니다.';
+    }else if(g.next.queue?.includes(me)){
+      title='데스매치 대기';color='lilac';desc='지금은 '+names(g.next.players,' · ')+' 두 사람이 겨룹니다. 그다음 대결에 나가요.';
+    }else if(g.next.players.includes(me)){
+      const k=g.next.kind;
+      title=k==='prison'?(g.kind==='prison'?'감옥동 재대결':'감옥동으로 이동'):k==='death'?'데스매치 출전':k==='final'?(g.kind==='final'?'결승 계속':'결승 진출'):k==='semi'?'준결승 진출':g.next.round.no+'라운드 진출';
+      color=side(k)?'gold':'mint';
+      desc=k==='prison'?g.next.players.length+'명 중 '+g.next.left+'명이 탈락할 때까지 감옥동에서 겨룹니다.':k==='death'?name(g.next.players.find(x=>x!==me))+' 님과 1대1로 겨룹니다. 지면 탈락해요.':k==='final'?name(g.next.players.find(x=>x!==me))+' 님과 우승을 겨룹니다.':g.next.players.length+'명이 다시 모여 '+kind[k]+'에 참가해요.';
+    }else{
+      const semi=run.plan.rounds[g.no-1]?.semi;
+      title=semi?'결승 직행':'생활동에서 대기';color=semi?'gold':'blue';
+      desc=semi?'한 자리를 먼저 확보했어요. 다른 결승 진출자를 기다립니다.':'이번 라운드는 통과했어요. 탈락 매치가 끝나면 '+(g.no+1)+'라운드에 복귀합니다.';
+    }
+    if(mine&&!g.issue)desc='<span class="small">'+esc(mine.l)+'</span><br>'+desc;
+  }
+  if(s.mode==='ready'&&g.id==='two-thirds')note='5분 안에는 전원이 준비해야 바로 시작합니다. 5분이 지나면 과반이 준비했을 때 시작해요.';
+  const future=g&&s.mode==='result'&&!g.issue&&!g.champion?run.games.slice(g.i).find(x=>x.players.includes(me)):null;
+  const wait=future&&g.after.includes(me)&&future.i>g.i+1?'<div class="badge-wait">다음 출전 추첨까지 <b>'+clock(future.drawAt-g.endAt)+'</b></div>':'';
+  const label=record?'내가 받은 상':s.mode==='result'?'앱의 휴대폰 안내':s.mode==='welcome'?(document.body.classList.contains('film')?'이번 리허설':'시점 바꾸기'):'개인 기록';
+  $('personal').innerHTML='<div class="who"><div class="portrait num">'+me.slice(1)+'</div><b>'+name(me)+'</b><span class="push">'+badge+'</span></div>'+
+    '<div><h3 class="'+color+'">'+title+'</h3><p class="detail">'+desc+'</p>'+wait+'</div>'+
+    (bubble?'<div class="bubble"><div class="label">'+label+'</div>'+esc(bubble)+'</div>':'')+
+    '<div class="phonefoot"><b class="tag">'+icons.star+step+'</b>'+note+'</div>';
+}
+function roundNav(){
+  const num=nowScene().round;
+  const btn=(i,a,b)=>{
+    const to=scenes.findIndex(s=>s.round===i);
+    return '<button data-pos="'+to+'" class="'+(i<num?'done':i===num?'here':'')+'" '+(to<0?'disabled':'')+(i===num?' aria-current="step"':'')+'><b>'+a+'</b><span>'+b+'</span></button>';
+  };
+  $('track').innerHTML=btn(0,'입장','대기실')+run.plan.entries.map((x,j)=>btn(j+1,j===run.plan.R-1?'준결승':(j+1)+'R',x+'명')).join('')+btn(run.plan.R+1,'결승','2명')+(run.score?btn(run.plan.R+2,'기록','시상'):'');
+  const cur=$('track').querySelector('.here');
+  if(cur)$('track').scrollLeft=cur.offsetLeft-$('track').offsetLeft-($('track').clientWidth-cur.offsetWidth)/2;
+  $('rail').innerHTML=scenes.map((s,i)=>'<button title="'+esc(s.title)+'" aria-label="'+esc(s.title)+'" data-pos="'+i+'" class="'+(i<pos?'past':i===pos?'active':'')+'"></button>').join('');
+}
+function show(){
+  const s=nowScene();roundNav();scenePanel(s);personal(s);$('filmName').textContent=run.names[me];
+  $('prev').disabled=pos===0;$('next').disabled=pos===endPos();
+  $('end').textContent=run.stopped?'중단 장면':'최종 결과';$('end').disabled=pos===endPos();
+  const tt=scenes.slice(0,-1).reduce((t,s)=>t+duration(s),0)/speed;
+  $('footer').innerHTML='<b>'+ (pos+1)+' / '+scenes.length+' 장면</b>　'+run.build+' · 봇 자동 진행 기록 · 전체 재생 약 '+spent(Math.round(tt))+' · 실제 시간과 다를 수 있음';
+  if(!document.body.classList.contains('film')&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+    document.querySelector('.content').animate([{opacity:0,transform:'translateY(5px)'},{opacity:1,transform:'none'}],{duration:230,easing:'ease-out'});
+  }
+  controls();setBar();
+}
+function setBar(){
+  const pc=pos===endPos()?100:Math.max(6,100*elapsed/nowScene().ms);
+  $('rail').style.setProperty('--pc',pc+'%');
+}
+function controls(){
+  $('play').innerHTML=playing?icons.pause+'일시정지':pos===endPos()?icons.again+'다시 보기':icons.play+(pos?'계속 진행':'자동 진행');
+}
+function stop(){playing=false;cancelAnimationFrame(frame);frame=0;prevTime=0;controls();}
+function animate(t){
+  if(!playing)return;
+  if(prevTime)elapsed+=Math.min(240,t-prevTime)*speed;
+  prevTime=t;
+  if(elapsed>=nowScene().ms){
+    if(pos<endPos()){elapsed=0;pos++;show();}
+    if(pos===endPos()){stop();return;}
+  }
+  setBar();frame=requestAnimationFrame(animate);
+}
+function play(){
+  if(playing){stop();return;}
+  if(pos===endPos())jump(0);
+  playing=true;controls();prevTime=0;frame=requestAnimationFrame(animate);
+}
+function jump(i){stop();pos=Math.min(endPos(),Math.max(0,i));elapsed=0;show();}
+function pick(id){
+  if(!Object.hasOwn(run.names,id))return;
+  me=id;$('player').value=me;
+  document.querySelectorAll('.chip').forEach(t=>{const yes=t.dataset.id===id;t.classList.toggle('focus',yes);t.setAttribute('aria-pressed',yes);});
+  personal(nowScene());
+}
+function loadRun(idx,goEnd=false){
+  stop();run=reports[idx];$('people').value=run.n;
+  $('run').innerHTML=reports.map((r,i)=>r.n===run.n?opt(i,r.final==='bo3'?'결승 2선승':r.stopped?'추첨 '+pad(r.seed)+' · 동점':'추첨 '+pad(r.seed)+' · 단판'):'').join('');
+  $('run').value=idx;
+  $('player').innerHTML=Object.entries(run.names).map(([id,n])=>opt(id,id.slice(1)+'  '+n)).join('');
+  me=run.stopped?run.games.at(-1).ranks.find(r=>tied(run.games.at(-1),r))?.ids[0]||'U01':run.score.champ;
+  $('player').value=me;scenes=makeScenes();jump(goEnd?endPos():0);
+}
+function table(head,items){
+  return '<table><thead><tr>'+head.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+items.map(row=>'<tr>'+row.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+}
+function modal(title,html){
+  stop();$('modalTitle').textContent=title;$('inside').innerHTML=html;
+  if(!$('modal').open)$('modal').showModal();
+  $('modal').scrollTop=0;
+}
+function stats(){
+  const g=run.games, secs=g.at(-1).endAt;
+  const vals=['main','semi','prison','death','final'].map(k=>[kind[k],g.filter(x=>x.kind===k).reduce((s,a)=>s+a.endAt-a.playAt,0)]);
+  vals.push(['설명·준비·전환',secs-vals.reduce((s,row)=>s+row[1],0)]);
+  const max=Math.max(...vals.map(x=>x[1]));
+  return '<div class="breakdown">'+vals.filter(x=>x[1]>0).map(([k,v])=>'<div class="barrow"><span>'+k+'</span><i><b style="width:'+v/max*100+'%"></b></i><span>'+hr(v)+'</span></div>').join('')+'</div>';
+}
+// 한 경기가 끝난 순간부터 본인이 다시 나가는 경기의 추첨까지. 마지막 탈락 후의 관전은 별도 집계한다.
+function waitingTime(){
+  const gs=run.games, end=gs.at(-1).endAt;
+  const rows=Object.keys(run.names).map(id=>{
+    const played=gs.filter(x=>x.players.includes(id));
+    const intervals=played.slice(1).map((next,i)=>({from:played[i],next,secs:next.drawAt-played[i].endAt}));
+    const longest=intervals.sort((a,b)=>b.secs-a.secs)[0];
+    const gone=gs.find(g=>g.out.includes(id));
+    return {id,played:played.length,longest,after:gone?end-gone.endAt:null,gone};
+  }).sort((a,b)=>(b.longest?.secs??0)-(a.longest?.secs??0));
+  const top=rows[0].longest, people=rows.filter(r=>r.longest?.from.i===top?.from.i&&r.longest?.next.i===top?.next.i);
+  let note=top?'<p><span class="cap">'+people.length+'명의 가장 긴 대기는 '+clock(top.secs)+'</span>입니다. '+matchLabel(top.from)+' 《'+esc(top.from.game)+'》 결과부터 '+matchLabel(top.next)+' 《'+esc(top.next.game)+'》 추첨까지입니다.</p>':'';
+  const info='<p>본인이 출전한 경기의 결과가 나온 순간부터 다음 출전 경기의 추첨까지를 쟀습니다. 탈락 후 관전은 별도입니다. 시·분·초로 표시합니다.</p>';
+  return note+info+table(['참가자','출전','최장 대기','경기 번호','탈락 후 관전'],rows.map(({id,played,longest:l,after})=>[
+    '<button data-view="'+id+'">'+name(id)+'</button>',played+'회',
+    '<span class="clockdata">'+(l?clock(l.secs):'–')+'</span>',l?l.from.i+' → '+l.next.i:'–',
+    '<span class="clockdata">'+(after!==null?clock(after):'–')+'</span>'
+  ]))+'<h3>해석할 때</h3><p>참가자 이름을 누르면 그 사람 시점으로 바뀝니다. '+(run.stopped?'이 기록은 동점으로 멈춘 시점까지만 집계합니다. ':'')+'자동 추첨 사이의 시간까지 포함합니다. 실제 모임의 대화나 이동 시간을 예측한 값은 아닙니다.</p>';
+}
+function detail(key){
+  const g=nowScene().g;
+  if(key==='waits')modal('참가자별 대기 시간',waitingTime());
+  else if(key==='rank'&&g){
+    modal(esc(g.game)+' · 순위와 이동','<p>'+rule(g)+'</p>'+
+      table(['순위','참가자','판정 근거','다음'],g.ranks.map(r=>[rankText(g,r),'<span class="word">'+name(r.ids[0])+'</span>',esc(r.l),routeName(g,r.ids[0])[0]]))+
+      '<h3>공용 화면 안내</h3>'+quote(g)+'<h3>이 경기의 시간</h3><p>추첨 '+g.drawSec+'초 · 설명 '+spent(g.explainSec)+' · 준비 '+spent(g.readySec)+' · 경기 '+clock(g.endAt-g.playAt)+(g.issue?' · 자동 진행 보류':' · 결과 20초')+'</p>'+
+      '<p>'+tip(g)+'</p>');
+  }else if(key==='awards'&&run.score){
+    modal('오늘의 기록과 시상',table(['상','참가자','기록'],run.score.awards.map(a=>[esc(a.title),names(a.ids),esc(a.text)]))+
+      '<h3>전체 순위</h3>'+table(['순위','참가자','출전','1위','탈락 매치 생존'],run.score.people.map(q=>[q.place+'위',esc(q.name),q.played+'회',q.wins+'회',q.sideLive+' / '+q.sideGo+'회'])));
+  }else if(key==='history'){
+    modal('경기 목록 · '+run.games.length+'경기','<p>게임 이름을 누르면 해당 순위 발표로 이동합니다. 시간은 봇이 게임을 플레이한 가상 시간입니다.</p>'+
+      table(['순서','구간','게임','생존','경기 시간'],run.games.map(x=>[x.i,matchLabel(x),'<button data-pos="'+scenes.findIndex(z=>z.g===x&&z.mode==='result')+'">'+esc(x.game)+'</button>',x.issue?'보류':x.after.length+'명',clock(x.endAt-x.playAt)]))+
+      '<h3>구간별 가상 시간</h3>'+stats());
+  }else{
+    const cases=reports.filter(r=>r.n===17),ok=cases.filter(r=>r.score),mins=ok.map(r=>r.score.minutes);
+    modal('모임 진행 방법과 시간 비교',
+      '<h3>진행자가 할 일</h3><p>① 공용 화면에서 방을 열고 모두 폰으로 입장합니다. 각자 준비를 누르고 소리와 진동을 점검합니다.</p>'+
+      '<p>② ‘오늘 게임 짜기’에서 인원과 라운드, 결승 방식을 정하고 ‘저장하고 대기실로’를 누릅니다. ‘계획대로 자동 추첨’을 누르면 명단이 고정됩니다.</p>'+
+      '<p>③ 딜러가 종목을 뽑고 설명합니다. 각 경기의 상의 조건과 준비 인원이 충족되면 시작합니다. 경기 결과를 20초간 보여 준 뒤 다음 추첨으로 넘어갑니다. 자리를 옮길 시간이 더 필요하면 공용 화면에서 ‘결과 더 보기’를 누르고 준비가 되면 ‘자동 진행 재개’를 누르세요.</p>'+
+      '<p>④ 마지막 한 명이 남으면 오늘의 기록을 엽니다. 동점으로 순위를 확정하지 못하면 자동 진행을 멈춥니다. 이 기록들은 패자부활전을 넣지 않았습니다.</p>'+
+      '<h3>리허설 조작</h3><p>이름 또는 순위 칸을 눌러 시점을 바꾸세요. 상단에서 원하는 라운드로 이동하고, 경기 목록에서 바로 결과를 볼 수 있습니다. 스페이스 키로 재생과 정지, 좌우 화살표로 장면을 이동합니다.</p>'+
+      '<h3>선택한 기록 · '+run.n+'명</h3><p>계획 기준 '+hr(run.plan.time[1])+' · '+(run.score?'우승 확정':'동점 보류')+'까지 '+hr(run.games.at(-1).endAt)+' · 가상 입력 '+run.inputs.toLocaleString('ko-KR')+'건</p>'+stats()+
+      '<h3>17명으로 추첨을 바꾼 '+cases.length+'회</h3><p>'+ok.length+'회 완주 · '+(cases.length-ok.length)+'회 정지. 완주 시간은 '+hr(Math.min(...mins)*60)+'~'+hr(Math.max(...mins)*60)+'입니다. 앱은 인원별 대표 종목으로 어림합니다. 힛스테이의 판 수와 여러 번 열리는 감옥동 경기는 충분히 반영되지 않습니다.</p>'+
+      table(['추첨','결과','가상 시간','힛스테이','이동'],cases.map(r=>[pad(r.seed),r.score?'완주':'동점 정지',hr(r.games.at(-1).endAt),r.games.some(x=>x.kind==='semi')?r.games.find(x=>x.kind==='semi').hands+'판':'–','<button data-case="'+reports.indexOf(r)+'">보기</button>']))+
+      '<h3>어떻게 만들었나요?</h3><p>버전 '+esc(run.build)+'의 딜러·게임·가상 폰을 메모리에서 실행했습니다. 5~20명으로 진행한 기록 '+reports.length+'개를 담은 오프라인 재생본입니다. 같은 기록을 다시 보면 결과도 같습니다. 폰 안내 인용은 앱의 결과 배너 문구이고 이동 설명과 화면 구성은 리허설용입니다.</p>'+
+      '<p>실제 모임에 연결되지 않습니다. 가상 시계는 첫 추첨부터 경과한 시간입니다. 설명은 규칙 화면의 표시 시간으로 계산했습니다. 음성 재생, 실제 이동과 휴식, 기기별 진동은 측정하지 않았습니다.</p>');
+  }
+}
+$('prev').innerHTML=icons.back+'이전';$('next').innerHTML='다음'+icons.next;
+$('people').innerHTML=[...new Set(reports.map(r=>r.n))].sort((a,b)=>a-b).map(n=>opt(n,n+'명')).join('');
+$('people').onchange=()=>loadRun(reports.findIndex(r=>r.n===Number($('people').value)&&r.final==='one'&&r.seed===1));
+$('run').onchange=()=>loadRun(Number($('run').value));
+$('player').onchange=()=>pick($('player').value);
+$('speed').onchange=()=>{speed=Number($('speed').value);show();};
+$('prev').onclick=()=>jump(pos-1);$('next').onclick=()=>jump(pos+1);$('play').onclick=play;
+$('waits').onclick=()=>detail('waits');$('history').onclick=()=>detail('history');$('end').onclick=()=>jump(endPos());$('help').onclick=$('info').onclick=()=>detail('info');
+$('halt').onclick=()=>loadRun(reports.findIndex(r=>r.n===(run.n===8?8:17)&&r.stopped),true);
+$('close').onclick=()=>$('modal').close();
+document.addEventListener('click',e=>{
+  const btn=e.target.closest('button');if(!btn)return;
+  const v=btn.dataset;
+  if(v.id)pick(v.id);
+  if(v.view){$('modal').close();pick(v.view);}
+  if(v.detail)detail(v.detail);
+  if(v.pos!==undefined||v.case!==undefined){
+    if($('modal').open)$('modal').close();
+    if(v.pos!==undefined)jump(Number(v.pos));
+    if(v.case!==undefined)loadRun(Number(v.case),!!reports[v.case].stopped);
+  }
+});
+document.addEventListener('keydown',e=>{
+  if($('modal').open||e.altKey||e.metaKey||e.ctrlKey||e.target.matches('select,input,textarea'))return;
+  if(e.code==='Space'&&!e.target.matches('button')){e.preventDefault();play();}
+  if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();jump(pos+(e.key==='ArrowLeft'?-1:1));}
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
+loadRun(reports.findIndex(r=>r.n===17&&r.seed===1));
+</script>
+</body>
+</html>
