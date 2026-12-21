@@ -1,12 +1,13 @@
 // 공용 화면(호스트). 이 창이 방의 진행과 판정을 맡는다.
 
 import { guideView, presenter } from './presenter.js';
-import { preview, resumePreview, drawHtml, resultLine, resultBanner, narration } from './dealer-view.js';
+import { preview, resumePreview, drawHtml, closingLines, resultBanner, narration } from './dealer-view.js';
 import { primeSound, drawChime, stopChime } from './sound.js';
 import { lobbyOutIds } from '../core/roster.js';
 import { CONFIG } from '../config.js';
 import { connect, transportName } from '../core/transport.js';
-import { HostEngine, problemWith, majorityOf } from '../core/engine.js';
+import { readyInfo, roundLine } from './round-guide.js';
+import { HostEngine, problemWith } from '../core/engine.js';
 import { GAMES, GAME_LIST } from '../core/registry.js';
 import { createRoom, P, L, GRANT_HINT, readGrant, claimHost, takeRoom } from '../core/room.js';
 import { normalizeCode, SERVER_TS } from '../core/util.js';
@@ -321,9 +322,12 @@ function readRules() {
 
 /** 게임 화면이 정해 둔 안내 문장을 소리 내어 읽는다. 같은 안내는 한 번만 읽는다. */
 let spokenKey = null;
+let closingKey = null;
 let drawn = null;
 function announce() {
   const pub = engine && engine.pub;
+  // 진행자가 바로 다음 추첨이나 대기실로 넘어가도 지난 경기의 다음 문장이 뒤늦게 들리지 않게 한다.
+  if (closingKey && (pub?.phase !== 'result' || closingKey !== pub.game?.gid)) stopReading();
   if (!pub || pub.paused || engine.yielded || engine.halted) return;
   if (pub.phase !== 'setup' || !speech.on || !pub.dealer) stopChime();
   if (pub.phase === 'setup' && pub.dealer && !pub.dealer.issue && pub.dealer.serial !== drawn) {
@@ -343,10 +347,9 @@ function announce() {
   spokenKey = key;
   const message = a ? narration(pub.game.id, viewState, a.text, screenNow()) : '';
   if (end) {
-    const line = resultLine(pub, nameOf);
-    const endLine = pub.game.id === 'two-thirds' && viewState.end === 'done'
-      ? (viewState.round === 10 ? '열' : viewState.round) + ' 판을 모두 마쳤습니다.' : pub.result.name + ', 여기서 마무리할게요.';
-    say([message, endLine, line.win, line.next].filter(Boolean).join(' '));
+    const lines = closingLines(pub, nameOf, message);
+    const gid = pub.game.gid;
+    if (sayAll(lines, () => { if (closingKey === gid) closingKey = null; })) closingKey = gid;
   } else say(message);
 }
 
@@ -748,15 +751,13 @@ function readyHtml(pub) {
   const r = pub.rules;
   if (!r) return `<p class="hint">참가자 ${picked.length}명: ${esc(picked.map(nameOf).join(', '))}</p>`;
   const ok = new Set(r.ok);
-  const need = majorityOf(picked.length);
-  if (!r.read) return `<div class="ready-box"><b>준비 ${ok.size} / ${picked.length}명</b>${r.talkUntil ? ' · 상의 ' + timer(r.talkUntil, screenNow()) : ''}</div>`;
-  const note = r.talkUntil && r.talkAllReady ? `자유 상의 ${timer(r.talkUntil, screenNow())} · 모두 준비하면 바로 시작해요 · 시간이 끝난 뒤에는 ${need}명 이상 준비하면 시작해요`
-    : r.talkUntil ? `자유 상의 ${timer(r.talkUntil, screenNow())} · 시간이 끝난 뒤 ${need}명 이상 준비하면 시작해요`
-    : pub.wait ? '끊긴 분을 기다리고 있어요'
-    : r.waitExpired ? '접속한 참가자의 과반이 준비하면 시작해요'
-    : ok.size >= need ? '곧 시작합니다' : `${need - ok.size}명 더 준비되면 시작합니다`;
-  return `<div class="ready-box"><p class="ready-count"><b>준비 ${ok.size} / ${picked.length}명</b> <span class="hint">${note}</span></p>
-    <ul class="ready-list">${picked.map((id) => `<li class="${ok.has(id) ? 'ok' : ''}"><i class="dot ${ui.online[id] ? 'on' : ''}"></i>${esc(nameOf(id))}${ok.has(id) ? '<b>✓</b>' : ''}</li>`).join('')}</ul></div>`;
+  const { count, clock, note } = readyInfo(pub, screenNow(), true);
+  if (!r.read) return `<div class="ready-box"><b>${count}</b> · ${clock || note}</div>`;
+  return `<div class="ready-box"><p class="ready-count"><b>${count}</b> <span class="hint">${clock} ${note}</span></p>
+    <ul class="ready-list">${picked.map(id => {
+      const offline = engine.online && !ui.online[id];
+      return `<li class="${offline ? 'offline' : ok.has(id) ? 'ok' : ''}"><i class="dot ${ui.online[id] ? 'on' : ''}"></i>${esc(nameOf(id))}${offline ? ' · 끊김' : ok.has(id) ? '<b>✓</b>' : ''}</li>`;
+    }).join('')}</ul></div>`;
 }
 
 /** 규칙 안내에서 설명을 읽고 있는지. */
@@ -890,8 +891,10 @@ function phaseHtml(pub, x) {
   if (pub.phase === 'rules') {
     const meta = GAMES.get(pub.setup.gameId).meta;
     const guide = guideView(meta, pub.setup.picked.length, pub.setup, pub.rules);
-    return `<section class="rules ${pub.rules?.read ? 'discussing' : 'teaching'}"><div class="rules-top"><div class="rules-title"><div class="g-head"><h2>${esc(meta.name)}</h2>${voiceState(pub)}</div><p class="big">${guide.goal}</p></div>${readyHtml(pub)}</div>${guide.html}</section>
-      <footer class="controls">${btn(pub.dealer ? '자동 종료 · 직접 고르기' : '뒤로', 'rules.back', {}, 'left')}${pub.rules ? btn('설명 다시 읽기', 'rules.reread', {}) : ''}${btn('지금 시작', 'rules.start', {}, 'primary', !!pub.wait)}</footer>`;
+    const route = roundLine(pub.dealer?.step, meta.id);
+    const blocked = !!pub.wait || (!pub.rules?.waitExpired && !!pub.rules?.offlineCount);
+    return `<section class="rules ${pub.rules?.read ? 'discussing' : 'teaching'}"><div class="rules-top"><div class="rules-title"><div class="g-head"><h2>${esc(meta.name)}</h2>${voiceState(pub)}</div>${route ? `<p class="lesson-route">${esc(route)}</p>` : ''}</div>${readyHtml(pub)}</div>${guide.html}</section>
+      <footer class="controls">${btn(pub.dealer ? '자동 종료 · 직접 고르기' : '뒤로', 'rules.back', {}, 'left')}${pub.rules ? btn('설명 다시 읽기', 'rules.reread', {}) : ''}${btn('지금 시작', 'rules.start', {}, 'primary', blocked)}</footer>`;
   }
   if (pub.phase === 'play') {
     const view = VIEWS[pub.game.id];

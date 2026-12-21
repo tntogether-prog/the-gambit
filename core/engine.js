@@ -491,6 +491,12 @@ export class HostEngine {
     if (s.phase === 'rules') {
       const r = s.rules;
       const missing = s.setup.picked.filter((uid) => !this.online[uid]);
+      // 상의와 대기 만료 뒤에는 접속만 바뀌어도 시작 안내를 갱신한다.
+      // 참가자 교체로 끊긴 수가 같더라도 준비한 수는 달라질 수 있다.
+      const counts = this.readyCounts();
+      const previous = this.pub?.rules;
+      if (previous?.n === r.n && ((previous.offlineCount || 0) !== missing.length ||
+          (r.waitExpired && previous.onlineReady !== counts.ready))) this.dirty = true;
       // 첫 설명과 상의는 공용 화면의 시계만 따른다. 다시 읽어도 기존 마감은 그대로다.
       if (r.talkUntil || (!r.read && !r.talkStarted && !r.wait)) {
         if (r.talkUntil && r.wait) { delete r.wait; this.dirty = true; }
@@ -1387,13 +1393,18 @@ export class HostEngine {
     return ok();
   }
 
+  // 자동 시작과 화면의 준비 수는 같은 사람을 센다. 한도 뒤에도 경기 명단·준비 표시는 보존한다.
+  readyCounts() {
+    const s = this.s;
+    const voters = s.rules.waitExpired ? s.setup.picked.filter(uid => this.online?.[uid]) : s.setup.picked;
+    return { total: voters.length, ready: voters.filter(uid => s.rules.ok[uid]).length };
+  }
+
   /** 설명이 끝나야 자동 시작한다. 상의 중 조기 시작은 허용한 게임에서만, 이번 경기 참가자 전원이 준비했을 때만 가능하다. */
   autoStart(ctx) {
     const s = this.s;
     if (s.phase !== 'rules' || !s.rules?.read) return false;
-    // 한도 뒤에는 접속 중인 이번 참가자만 과반 계산에 넣는다. 게임 명단과 기존 준비는 보존한다.
-    const voters = s.rules.waitExpired ? s.setup.picked.filter(uid => this.online?.[uid]) : s.setup.picked;
-    const total = voters.length, ready = voters.filter(uid => s.rules.ok[uid]).length;
+    const { total, ready } = this.readyCounts();
     if (s.rules.talkUntil) {
       if (!s.rules.talkAllReady || !total || ready !== total) return false;
     } else if (ready * 2 <= total) return false;
@@ -1404,6 +1415,9 @@ export class HostEngine {
   buildPublic() {
     const s = this.s;
     const g = s.game;
+    // 연결이 끊긴 사람의 이름과 아이디 목록은 보내지 않는다.
+    const offlineCount = s.phase === 'rules' && s.rosterLock && this.online
+      ? s.setup.picked.filter(id => !this.online[id]).length : 0;
     const logic = this.logic();
     const order = s.check && s.check.order;
     return {
@@ -1423,6 +1437,8 @@ export class HostEngine {
       setup: s.dealer && s.phase === 'setup' ? { gameId: null, picked: s.setup.picked } : s.setup,
       ...(s.dealer ? { dealer: s.dealer } : {}),
       rules: s.phase === 'rules' && s.rules ? { n: s.rules.n,
+        ...(offlineCount ? { offlineCount } : {}),
+        ...(s.rules.waitExpired && this.online ? { onlineReady: this.readyCounts().ready } : {}),
         ...(s.rules.scene != null ? { scene: s.rules.scene, held: !!s.rules.held } : {}),
         ...(s.rules.waitExpired ? { waitExpired: true } : {}),
         ...(s.rules.talkUntil ? { talkUntil: s.rules.talkUntil } : {}),

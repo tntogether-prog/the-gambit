@@ -17,10 +17,10 @@ function coreRules(meta, n, cfg) {
       '혼자 낸 숫자는 작을수록 점수가 커요. 예를 들어 2를 혼자 내면 ' + (n - 1) + '점이에요.', r[1],
     ];
     case 'two-thirds': return [
-      '2분 30초 동안 대화하며 0부터 100까지 정수 하나를 몰래 내세요. 모두 확정하면 바로 공개해요.',
-      '마감 30초 전에 공용 화면과 아직 안 낸 사람의 폰에 알려요. 안 내면 평균에서 빠지고 벌점 101점을 받아요.',
-      '내 수를 포함해 제출한 숫자들의 평균을 내요. 평균을 3으로 나누고 2를 곱하면 이번 판 기준점이에요.',
-      '내 숫자와 기준점의 차이가 벌점이에요. 매 판 내 폰에서 확인하고, 순위는 마지막에 함께 봐요.',
+      '매 판 2분 30초 동안 대화하며 0~100 중 하나를 몰래 내세요. 모두 확정하면 바로 공개해요.',
+      '낸 숫자들의 평균에 3분의 2를 곱하면 기준점이에요. 내 숫자도 평균에 들어가요.',
+      '기준점과 내 숫자의 차이가 벌점이에요. 열 판의 벌점 합이 가장 적으면 이겨요.',
+      '마감 30초 전에 아직 안 낸 사람에게 알려요. 못 내면 평균에서 빠지고 벌점 101점을 받아요.',
     ];
     case 'russian-roulette': return [
       '16크레딧으로 시작해요. 화살표부터 시계 방향으로 카드 한 장씩을 맡아요.',
@@ -42,6 +42,9 @@ function coreRules(meta, n, cfg) {
 }
 
 const goals = {
+  'price-market': '가장 싸게 부른 사람이 그 시장의 물건을 다 팔아요. 매출 1위를 노리세요.',
+  'bluff-relay': '받은 말이 참인지 거짓인지 맞혀 보세요. 틀리면 표식을 떠안고 벌점을 받아요.',
+  'russian-roulette': '여섯 장 중 두 장이 검정이에요. 끝날 때 내 앞에 검정 카드가 없도록 하세요.',
   'monorail': '두 역과 모든 타일을 한 고리로 이으면 이겨요.',
   'double-sided-poker': '앞면이나 뒷면으로 겨뤄 상대 칩을 모으세요.',
   'card-janggi': '상대 큰 말을 잡거나 내 큰 말로 상대 출발 칸을 차지하세요.',
@@ -53,9 +56,9 @@ const goals = {
   'nine-mens-morris': '상대 말을 둘로 줄이거나 못 움직이게 하세요.',
   'wall-baduk-2': '벽을 세워 내 말이 있는 땅을 가장 넓게 만드세요.',
   'square-count': '남보다 먼저 정답을 맞혀 2점을 모으면 통과해요.',
-  'two-thirds': '열 판의 벌점 합이 가장 적으면 이겨요.',
+  'two-thirds': '기준점에 가까운 수를 내서 열 판의 벌점을 줄이는 게임입니다.',
   'gyeol-hap': '열 판 동안 합과 결을 외쳐 점수를 더 많이 얻으면 이겨요.',
-  'time-auction': '한정된 시간을 나눠 써서 경매 표식을 최대한 많이 모으세요.',
+  'time-auction': '버튼을 가장 오래 누르면 표식을 받아요. 표식을 가장 많이 모으세요.',
   'formula-tower': '목표 탑을 만들어 점수를 얻으세요. 누군가 7점에 닿으면 꼴찌가 탈락해요.',
   'sniper-holdem': '저격을 피해 칩을 모으세요. 끝까지 생존선에 못 닿은 한 명이 탈락해요.',
   'color-link': '길을 이을 수 없는 순간을 찾아내거나, 이을 수 있다고 증명해 먼저 3점을 얻으세요.',
@@ -67,6 +70,7 @@ export function lesson(meta, n, cfg = {}) {
 }
 
 const bans = {
+  'time-auction': ['남의 폰과 손 엿보기 금지', '남의 폰이나 손을 보거나, 손을 떼자는 신호를 주고받지 마세요.'],
   'sniper-holdem': ['손패 공개 금지', '말로 약속해도 내 손패를 보여 주면 안 돼요.'],
   'russian-roulette': ['양옆과만 작게|메모 금지', '양옆하고만 작게 말하고, 메모하거나 크레딧을 주고받지 마세요.'],
   'piggy-bank': ['메모 금지|도구 금지', '적어 두거나 세는 도구를 쓰면 안 돼요.'],
@@ -74,22 +78,29 @@ const bans = {
 
 const slide = (title, graphic, text) => ({ title, graphic, text, line: text });
 
+// 시간은 방의 남은 시계를 쓴다. 특정 약속이나 연합을 요구하지 않는다.
+const discussionPrompt = {
+  'two-thirds': '첫 판의 평균은 얼마일까요? 남은 시간에 혼자 예상하거나 함께 이야기해 보세요.',
+  'lone-number': '다른 사람과 겹치지 않을 숫자는 뭘까요? 남은 시간에 생각해 보세요.',
+  'price-market': '어느 시장에 얼마를 부를까요? 남은 시간에 판매 전략을 세워 보세요.',
+  'trust-pairs': '첫 짝과 협력할까요? 남은 시간에 각자 전략을 생각해 보세요.',
+  'bluff-relay': '표식을 받으면 맞힐까요, 넘길까요? 남은 시간에 생각해 보세요.',
+  'doubt-bet': '어떤 선언에 점수를 걸까요? 남은 시간에 전략을 정해 보세요.',
+};
+
 // 설명 전에는 예정 시간, 상의 중에는 방의 마감만 공개된다. 다시 읽어도 새 시간을 안내하지 않는다.
 export function guideEnd(id, count, rules, inGame = false) {
   const talkMs = rules?.talkMs;
   const duration = talkMs % 60000 === 0 ? talkMs / 60000 + '분' : Math.ceil(talkMs / 1000) + '초';
   if (!inGame && rules?.talkAllReady && (talkMs || rules.talkUntil)) {
-    const invite = id === 'two-thirds' ? '자유롭게 대화해요.' : '자유롭게 상의하세요.';
     return rules.talkUntil
-      ? slide('자유 상의', '상의 중|모두 준비하면 시작', id === 'two-thirds'
-        ? '남은 시간에 혼자 평균을 예상하거나 함께 의논해 보세요. 서로 떠봐도 좋아요.'
-        : '남은 시간에 상의하세요. 모두 준비되면 바로 시작해요.')
-      : slide('자유 상의', '최대 ' + duration + '|모두 준비하면 시작', duration + ' 동안 ' + invite + ' 모두 준비되면 바로 시작해요.');
+      ? slide('자유 상의', '전략을 생각할 시간|폰에서 준비', discussionPrompt[id] || '남은 시간에 상의하세요. 준비되면 폰에서 알려 주세요.')
+      : slide('자유 상의', '최대 ' + duration + '|모두 준비하면 시작', '첫 판 전 ' + duration + ' 동안 자유롭게 대화해요. 모두 준비되면 바로 시작해요.');
   }
   const last = inGame ? slide('다시 보기', '설명 닫기', '설명을 닫으면 게임으로 돌아가요.')
-    : rules?.talkUntil ? slide('자유 상의', '상의 중|폰에서 준비', '남은 시간 동안 상의하세요. 준비되면 폰에서 눌러 주세요.')
-    : talkMs ? slide('자유 상의', '상의 ' + duration + '|폰에서 준비', '이제 ' + duration + ' 동안 상의하세요. 준비되면 폰에서 눌러 주세요.')
-    : slide('시작 준비', '내 폰|준비됐어요', '준비가 되면 폰에서 준비됐어요를 눌러 주세요.');
+    : rules?.talkUntil ? slide('자유 상의', '상의 중|폰에서 준비', discussionPrompt[id] || '남은 시간 동안 상의하세요. 준비되면 폰에서 알려 주세요.')
+    : talkMs ? slide('자유 상의', '상의 ' + duration + '|폰에서 준비', '첫 판 전 ' + duration + ' 동안 상의하세요. 준비되면 폰에서 알려 주세요.')
+    : slide('시작 준비', '참가자만|준비됐어요', '이번 경기 참가자는 폰에서 준비됐어요를 눌러 주세요.');
   if (id === 'trust-pairs') { last.demo = count - 1; delete last.graphic; }
   return last;
 }
@@ -98,36 +109,50 @@ export function guideEnd(id, count, rules, inGame = false) {
 export function guideFrames(meta, n, cfg, captions, rules, inGame = false) {
   const { goal } = lesson(meta, n, cfg);
   const id = meta.id;
-  const frames = [{ ...slide('게임 목표', meta.name, goal), line: meta.name + '. ' + goal }];
+  const frames = [{ ...slide('게임 목표', meta.name, goal), intro: true, line: meta.name + '. ' + goal }];
   if (id === 'heavy13') frames.push(slide('내기', '0 ~ 6|색 칩 하나|7라운드 뒤 보충', '숫자 한 장과 색 칩 하나를 몰래 내요. 일곱 라운드 뒤 다시 받아요.'));
+  if (id === 'time-auction') frames.push(slide('입찰 방법', '예고 중에 누르기|신호 뒤에 떼기', '예고가 끝날 때까지 버튼을 누르고 있어야 경매에 참여해요.'));
+  if (id === 'russian-roulette') frames.push(slide('내 차례', '조사|회전|적립', '각자 16크레딧으로 시작해요. 내 차례에 세 가지 중 하나를 고르세요.'));
+  if (id === 'price-market') frames.push(slide('내 선택', '시장 한 곳|가격 1~12', '시장과 가격을 몰래 정하세요. 같은 가격은 두 번까지 쓸 수 있어요.'));
+  const labels = id === 'two-thirds' ? ['숫자 확정', '함께 공개', '평균', '기준점', '내 벌점', '다른 사람', '내 합계', '못 냈다면', '최종 순위'] : [];
   captions.forEach(([text, sec], demo) => {
-    frames.push({ title: '플레이 예시', demo, sec, text, line: text });
-    if (!demo && ['twelve-janggi', 'monorail', 'nine-mens-morris', 'laser-janggi'].includes(id)) {
-      const time = id === 'laser-janggi' ? '60초' : '90초';
-      frames.push(slide('한 차례', time + ' 초과|패배', '한 차례에 ' + time + '를 넘기면 그 판을 져요.'));
-    }
-    if (!demo && id === 'color-link') frames.push(slide('한 차례', '3분 초과|상대 +1점', '3분을 넘기면 상대가 1점을 얻어요.'));
-    if (demo === 2 && id === 'card-janggi') frames.push(slide('한 수', '90초 초과|상대가 선택', '90초를 넘기면 상대가 내 수를 골라요.'));
-    if (demo === 1 && id === 'point-omok') frames.push(slide('시간이 끝나면', '안 건 사람|1 · 1 · 1', '시간 안에 안 걸면 각 점에 1씩 걸려요.'));
-    if (demo === 1 && id === 'hit-stay') frames.push(slide('한 차례', '45초 초과|베팅 포기 · 받기 멈춤', '45초가 지나면 베팅은 포기, 카드 받기는 멈춤이에요.'));
-    if (demo === 1 && id === 'price-market') frames.push(slide('시간이 끝나면', '확정 안 함|매출 0', '시간 안에 확정하지 않으면 이번 매출은 0이에요.'));
-    if (!demo && id === 'bluff-relay') frames.push(slide('첫 전달', '시간 초과|벌점 3점', '처음 보낼 때 시간을 넘기면 벌점 3점이에요.'));
-    if (demo === 1 && id === 'bluff-relay') frames.push(slide('받은 뒤', '시간 초과|표식과 벌점 1점', '받은 뒤 시간을 넘기면 표식을 떠안고 벌점 1점을 더 받아요.'));
-    if (!demo && id === 'split-steal') frames.push(slide('시간이 끝나면', '자동 선택|나눠 갖기', '확정하지 않으면 나눠 갖기를 고른 것으로 봐요.'));
-    if (demo === 2 && id === 'doubt-bet') frames.push(slide('시간이 끝나면', '확정 안 함|−2점', '시간 안에 확정하지 않으면 2점을 잃어요.'));
-    if (!demo && id === 'sniper-holdem') frames.push(slide('베팅 시간', '45초 초과|포기', '베팅할 때 45초를 넘기면 포기한 걸로 봐요.'));
-    if (demo === 3 && id === 'sniper-holdem') frames.push(slide('저격 시간', '30초 초과|지나감', '저격할 때 30초를 넘기면 다음 사람에게 넘어가요.'));
+    frames.push({ title: labels[demo] || '플레이 예시', demo, sec, text, line: text,
+      exception: id === 'two-thirds' && demo === 7 });
   });
+  // 한 판의 원인과 결과를 먼저 잇고, 시간 초과와 금지 사항은 그 뒤에 설명한다.
+  const caution = (...args) => frames.push({ ...slide(...args), exception: true });
+  if (['twelve-janggi', 'monorail', 'nine-mens-morris', 'laser-janggi'].includes(id)) {
+    const time = id === 'laser-janggi' ? '60초' : '90초';
+    caution('한 차례', time + ' 초과|패배', '한 차례에 ' + time + '를 넘기면 그 판을 져요.');
+  }
+  if (id === 'color-link') caution('한 차례', '3분 초과|상대 +1점', '3분을 넘기면 상대가 1점을 얻어요.');
+  if (id === 'card-janggi') caution('한 수', '90초 초과|상대가 선택', '90초를 넘기면 상대가 내 수를 골라요.');
+  if (id === 'point-omok') caution('시간이 끝나면', '안 건 사람|1 · 1 · 1', '시간 안에 안 걸면 각 점에 1씩 걸려요.');
+  if (id === 'hit-stay') caution('한 차례', '45초 초과|베팅 포기 · 받기 멈춤', '45초가 지나면 베팅은 포기, 카드 받기는 멈춤이에요.');
+  if (id === 'price-market') caution('시간이 끝나면', '확정 안 함|매출 0', '시간 안에 확정하지 않으면 이번 매출은 0이에요.');
+  if (id === 'bluff-relay') {
+    caution('첫 전달', '시간 초과|벌점 3점', '처음 보낼 때 시간을 넘기면 벌점 3점이에요.');
+    caution('받은 뒤', '시간 초과|표식과 벌점 1점', '받은 뒤 시간을 넘기면 표식을 떠안고 벌점 1점을 더 받아요.');
+  }
+  if (id === 'split-steal') caution('시간이 끝나면', '자동 선택|나눠 갖기', '확정하지 않으면 나눠 갖기를 고른 것으로 봐요.');
+  if (id === 'doubt-bet') caution('시간이 끝나면', '확정 안 함|−2점', '시간 안에 확정하지 않으면 2점을 잃어요.');
+  if (id === 'sniper-holdem') {
+    caution('베팅 시간', '45초 초과|포기', '베팅할 때 45초를 넘기면 포기한 걸로 봐요.');
+    caution('저격 시간', '30초 초과|지나감', '저격할 때 30초를 넘기면 다음 사람에게 넘어가요.');
+  }
   if (id === 'gradation' && n === 3) frames.push(slide('세 명일 때', '승자와 쉰 사람|다음 대국', '이긴 사람이 쉬던 사람과 겨뤄요. 연달아 이기면 결승에 가요.'));
-  if (id === 'heavy13') frames.push(slide('열네 라운드 뒤', '벌점이 많은 순|탈락 ' + (n === 7 ? '2명' : '1명'), '열네 라운드 뒤 벌점이 많은 ' + (n === 7 ? '두 명' : '한 명') + '이 탈락해요.'));
-  if (bans[id]) frames.push({ ...slide('이건 안 돼요', ...bans[id]), exception: true });
+  if (id === 'heavy13' && cfg.role === 'main') frames.push(slide('열네 라운드 뒤', '벌점이 적은 순', '열네 라운드가 끝나면 벌점이 적은 순서로 순위를 정해요.'));
+  else if (id === 'heavy13') frames.push(slide('열네 라운드 뒤', '벌점이 많은 순|탈락 ' + (n === 7 ? '2명' : '1명'), '열네 라운드 뒤 벌점이 많은 ' + (n === 7 ? '두 명' : '한 명') + '이 탈락해요.'));
+  if (bans[id]) caution('이건 안 돼요', ...bans[id]);
   frames.push(guideEnd(id, captions.length, rules, inGame));
   return frames;
 }
 
 const order = ['첫', '두', '세', '네', '다섯'];
-export function voiceLines({ line }) {
-  // 한 장면마다 음성 한 건. 점수는 한국어로 읽고 소수점과 참가자 번호를 구분한다.
+export function voiceLines({ line, intro, graphic, text }) {
+  // 제목은 독립적으로 읽어 게임 이름과 첫 문장 사이에 쉴 틈을 둔다.
+  if (intro) return [graphic.replace(/ II$/, ' 투'), ...voiceLines({ line: text })];
+  // 점수는 한국어로 읽고 소수점과 참가자 번호를 구분한다.
   const signed = line.replace(/([+−-])\s*(?=\d{1,3}점(?!\d))/g, (_, sign) => sign === '+' ? '플러스 ' : '마이너스 ');
   return [signed.replace(/(?<![\d.])(\d{1,3})점(?!\d)/g, (_, num) => {
     const v = Number(num), k = '영일이삼사오육칠팔구';

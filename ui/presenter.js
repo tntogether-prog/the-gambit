@@ -5,10 +5,10 @@ import { attr, esc } from './dom.js';
 import { lesson, guideFrames, guideEnd, playGuide } from './lesson.js';
 import { VIEWS } from './views.js';
 
-export function guideView(meta, n, setup, r, gameId = '') {
+export function guideView(meta, n, setup, r, gameId = '', spectator = false) {
   const options = { role: setup?.role, gbEnabled: setup?.gbEnabled };
   const { goal, rules } = lesson(meta, n, { ...CONFIG.games[meta.id], ...options });
-  const key = [meta.id, n, options, r?.n ?? null, gameId];
+  const key = [meta.id, n, options, r?.n ?? null, gameId, spectator];
   return {
     goal: esc(goal),
     html: '<div class="lesson" data-presentation data-k="' + attr(key) + '">' +
@@ -41,7 +41,7 @@ function stageHtml(example, host) {
 }
 
 function mount(root, r, controls) {
-  const [id, n, options, sequence] = JSON.parse(root.dataset.k);
+  const [id, n, options, sequence, , spectator] = JSON.parse(root.dataset.k);
   const meta = GAMES.get(id).meta, cfg = { ...CONFIG.games[id], ...options };
   const example = VIEWS[id].rulesHtml?.(n, cfg) || '';
   const host = !!controls;
@@ -70,6 +70,9 @@ function mount(root, r, controls) {
     return [text, parseFloat(page.style.getPropertyValue('--page-sec')) || 0];
   });
   const frames = guideFrames(meta, n, cfg, captions, r, sequence === null);
+  // 관전하는 폰에는 참가자용 준비 버튼이 없다. 공용 장면 번호와 재생 시간은 그대로 둔다.
+  const waiting = { title: '관전 안내', graphic: '이번 경기 관전', text: '참가자들이 준비하면 경기가 열려요. 이 폰으로 함께 볼 수 있어요.' };
+  const ready = { title: '준비 완료', graphic: '준비 완료', text: '경기가 시작되면 이 화면이 자동으로 바뀌어요.' };
   const discussion = state => !!(state?.talkMs || state?.talkUntil);
   let state = r;
   // 장면마다 크기가 다르다. 가로·세로 중 먼저 닿는 쪽까지만 확대한다.
@@ -108,7 +111,10 @@ function mount(root, r, controls) {
       }
     },
     show(i, { paused, ms, freeze, ended, detached, follow }) {
-      const step = frames[i];
+      const confirmed = !host && ended && state?.readyHere && !state.talkUntil;
+      const step = spectator && i === frames.length - 1 ? waiting : confirmed ? ready : frames[i];
+      root.classList.toggle('opening', !!step.intro);
+      root.classList.toggle('discussion-open', ended && discussion(state));
       root.classList.toggle('held', paused);
       if (!freeze) {
         root.classList.toggle('manual', paused);
@@ -136,6 +142,12 @@ function mount(root, r, controls) {
         track.hidden = review || !step.graphic;
         track.innerHTML = step.graphic ? step.graphic.split('|').map((s, k) =>
           '<b style="--part:' + k + '">' + esc(s) + '</b>').join('') : '';
+        if (step.intro && id === 'two-thirds') {
+          track.insertAdjacentHTML('beforeend', '<span class="lesson-preview">숫자 하나 선택 <i>→</i> 평균의 ⅔ <i>→</i> 차이만큼 벌점</span>');
+        }
+        if (ended && !host && !spectator && id === 'two-thirds' && state?.talkUntil) {
+          track.innerHTML = '<div class="lesson-next"><small>지금 · 첫 판 전</small><strong>자유롭게 대화하세요</strong><span>숫자는 첫 판이 열리면 내세요.</span></div>';
+        }
         fit();
         root.classList.toggle('caution', !!step.exception);
         get('.lesson-index strong').textContent = step.title;
@@ -154,7 +166,9 @@ function mount(root, r, controls) {
       button('next').disabled = i === frames.length - 1;
       button('toggle').textContent = ended ? '처음부터' : paused ? '여기서 재생' : '멈춤';
       if (host) button('finish').hidden = released || ended;
-      get('.lesson-note').textContent = !host ? follow ? '공용 화면과 함께 보고 있어요.' : '내 폰만 조작 중 · 게임 시계는 계속 가요.'
+      const phoneNote = !follow ? '내 폰만 조작 중 · 공용 진행은 계속돼요.'
+        : ended ? '' : '공용 화면과 함께 보고 있어요.';
+      get('.lesson-note').textContent = !host ? phoneNote
         : released || ended ? '다시 볼 때에도 준비와 상의 시간은 그대로예요.'
         : paused ? '멈췄어요. 재생하면 이 장면을 처음부터 읽어요.' : '멈춘 뒤 이전·다음으로 한 장씩 볼 수 있어요.';
     },
@@ -165,7 +179,8 @@ function mount(root, r, controls) {
   };
   return {
     sync(next) {
-      const changed = !!state?.talkUntil !== !!next?.talkUntil || state?.talkMs !== next?.talkMs;
+      const changed = !!state?.talkUntil !== !!next?.talkUntil || state?.talkMs !== next?.talkMs ||
+        (!next?.talkUntil && state?.readyHere !== next?.readyHere);
       state = next;
       player.sync(next, changed ? guideEnd(id, captions.length, next, sequence === null) : null);
     },

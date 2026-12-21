@@ -103,9 +103,21 @@ export function sayAll(parts, onEnd = () => {}, onStart, dwellMs) {
       u.onerror = (ev) => { if (!r.done) r.finish(ev && ev.error === 'not-allowed' ? 'blocked' : 'error'); };
       return u;
     });
-    r.list[r.list.length - 1].onend = () => r.finish('end');
+    // 제목과 목표를 한 번에 대기열에 넣으면 기기에 따라 두 문장이 붙어 들린다.
+    // 앞말이 실제로 끝난 뒤에만 다음 말을 예약한다. 멈춤·이동은 finish에서 예약도 지운다.
+    r.list.forEach((u, i) => {
+      u.onend = () => {
+        if (r.done) return;
+        const next = r.list[i + 1];
+        if (!next) return r.finish('end');
+        r.timers.push(setTimeout(() => {
+          if (r.done) return;
+          try { synth.speak(next); } catch { r.finish('error'); }
+        }, 550));
+      };
+    });
     reading = r;
-    for (const u of r.list) synth.speak(u);
+    synth.speak(r.list[0]);
     speech.last = parts.join(' ');
   } catch { reading = null; return false; }
   r.timers.push(setTimeout(() => { if (!r.started) r.finish('blocked'); }, 4000));

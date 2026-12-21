@@ -152,6 +152,11 @@ try {
     assert.equal(await host.locator('.tt-final tbody tr').count(), 8);
     assert.equal((await announcements()).length, 1);
     assert.ok(await host.evaluate(() => window.spoken.some(s => s.includes('열 판을 모두 마쳤습니다.'))));
+    await host.waitForFunction(() => window.spoken.some(s => s.includes('대기실에서 다음 게임')));
+    const resultVoice = await host.evaluate(() => window.spoken.slice(-3));
+    assert.match(resultVoice[0], /마지막 판 평균은.*기준점은.*열 판을 모두/);
+    assert.match(resultVoice[1], /1위/);
+    assert.match(resultVoice[2], /대기실에서 다음 게임/);
     await check(host, 'host10');
     await check(phones[0], 'phone10');
     console.log('150초 실시간 설정 · 공용 음성 1회, 미제출 폰만 경고, 진동 미지원, 재개, 조기 공개와 열 판 순위 확인');

@@ -107,7 +107,27 @@ try {
             failures.push([meta.id, count, '상의 없는 게임']);
           }
           sync(null, null);
+          if (!host) {
+            const watching = { n: r.n, read: true, scene: size - 1, talkUntil: talkMs ? Date.now() + talkMs : undefined };
+            get('.lesson').outerHTML = guideView(meta, count, { role: meta.kind }, watching, '', true).html;
+            sync(app, watching);
+            if (get('.lesson-index strong').textContent !== '관전 안내' ||
+                get('.lesson-caption').textContent.includes('눌러') || get('.lesson-next')) {
+              failures.push([meta.id, count, '관전 폰의 마지막 장면']);
+            }
+            sync(null, null);
+          }
         }
+      }
+      if (!host) {
+        const { drawHtml } = await import('/ui/dealer-view.js');
+        const step = { kind: 'prison', round: { no: 1 }, players: [...'ABCDEF'], left: 2 };
+        app.innerHTML = '<main class="phone phase-setup">' + drawHtml({
+          step, order: ['russian-roulette'], until: 4000, at: 0
+        }, { now: 1000, name: x => x }, '이번 라운드 통과 · 다음 라운드에 다시 참가해요') + '</main>';
+        const card = get('.deal-cards b');
+        if (card.offsetHeight > parseFloat(getComputedStyle(card).fontSize) * 1.8 ||
+            document.documentElement.scrollWidth > innerWidth) failures.push(['한 종목 카드 줄바꿈']);
       }
       return { failures, total };
     }, width > 1000);

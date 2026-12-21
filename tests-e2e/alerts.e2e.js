@@ -39,11 +39,16 @@ watch(host, '공용');
 await host.addInitScript(() => {                       // 읽어 주기 호출을 기록한다
   window.__spoken = [];
   const real = window.speechSynthesis.speak.bind(window.speechSynthesis);
-  window.speechSynthesis.speak = (u) => { window.__spoken.push({ text: u.text, lang: u.lang, volume: u.volume }); if (document.querySelector('.lesson') && u.onstart) {
-    setTimeout(() => { u.onstart?.(); u.onend?.(); }, 5);
-    return;
-  }
-  try { real(u); } catch { /* 소리 장치가 없는 환경 */ } };
+  window.speechSynthesis.speak = (u) => {
+    const call = { text: u.text, lang: u.lang, volume: u.volume };
+    window.__spoken.push(call);
+    if (document.querySelector('.lesson') && u.onstart) {
+      call.at = performance.now();
+      setTimeout(() => { u.onstart?.(); call.end = performance.now(); u.onend?.(); }, 5);
+      return;
+    }
+    try { real(u); } catch { /* 소리 장치가 없는 환경 */ }
+  };
 });
 await host.goto(`${base}/host.html?new=1`);
 await host.waitForSelector('.code.xl');
@@ -131,21 +136,30 @@ await host.click('.game-card:has(h3:text-is("흑과 백"))');
 await host.click('button:has-text("규칙 안내로")');
 // 규칙 안내: 공용 화면이 게임 설명을 소리 내어 읽고(문장마다 나눠서), 폰마다 "준비됐어요"를 누르면 공용 화면에 명단과 명수가 나온다
 await host.waitForSelector('.ready-box');
-await host.waitForFunction(() => window.__spoken.some((s) => s.text.startsWith('흑과 백.')));
+await host.waitForFunction(() => window.__spoken.some((s) => s.text === '흑과 백'));
 const frames = await host.evaluate(() => Number(document.querySelector('.lesson-index span').textContent.split('/')[1]));
 await host.waitForFunction(() => window.__engine.s.rules.read);
 const read = (await host.evaluate(() => window.__spoken)).filter((s) => s.volume !== 0);
-const readFrom = read.findIndex((s) => s.text.startsWith('흑과 백.'));
-assert.equal(read.length - readFrom, frames, '목표와 시연, 마무리 안내를 장면마다 한 번씩 건다');
+const readFrom = read.findIndex((s) => s.text === '흑과 백');
+assert.equal(read.length - readFrom, frames + 1, '제목과 목표는 나누고 나머지 장면은 한 번씩 읽는다');
+assert.ok(read[readFrom + 1].at - read[readFrom].end >= 540, '제목 끝 신호 뒤 한 박자 쉬고 목표를 읽는다');
+assert.match(read[readFrom + 1].text, /^타일을 한 장씩/);
 assert.ok(read[read.length - 1].text.includes('준비됐어요를 눌러 주세요'));
 assert.ok(read.every((s) => s.lang === 'ko-KR'));
 assert.ok((await host.textContent('.rules .g-head')).includes('설명 끝'));
-log(`규칙 안내 읽기: ${frames}문장을 차례로 읽기 호출`);
+log(`규칙 안내 읽기: ${frames}장면에서 ${frames + 1}번 읽기 호출`);
 await me.page.click('button:has-text("설명 확인, 준비됐어요")');
 await host.waitForFunction(() => document.querySelector('.ready-count').textContent.includes('준비 1 / 2명'));
 assert.deepEqual(await host.$$eval('.ready-list li.ok', (els) => els.map((e) => e.textContent.replace('✓', '').trim())), [me.name]);
 await you.page.waitForFunction(() => document.querySelector('.ready-bar').textContent.includes('준비 1 / 2명'));
 await me.page.waitForSelector('button:has-text("준비 완료 (누르면 취소)")');
+await me.page.waitForSelector('.lesson-index strong:has-text("준비 완료")');
+assert.match(await me.page.innerText('.lesson-caption'), /자동으로 바뀌어요/);
+assert.match(await you.page.innerText('.lesson-caption'), /준비됐어요를 눌러/);
+await me.page.click('[data-act="rulesOk"]');
+await me.page.waitForSelector('.lesson-caption:has-text("준비됐어요를 눌러")');
+await me.page.click('[data-act="rulesOk"]');
+await me.page.waitForSelector('.lesson-index strong:has-text("준비 완료")');
 assert.equal(await host.evaluate(() => window.__engine.s.phase), 'rules', '2명 중 1명은 과반이 아니다');
 const spokenBefore = await host.evaluate(() => window.__spoken.length);
 await you.page.click('button:has-text("설명 확인, 준비됐어요")');
@@ -215,6 +229,23 @@ if ((await host.evaluate(() => window.__engine.s.phase)) === 'play') {
   await host.waitForFunction(() => window.__engine.s.phase === 'lobby');
   log('게임 중단: 확인 줄 → 취소로 돌아옴 → 중단하기로 대기실');
 }
+
+// 제목과 목표 사이에 멈추면 예약한 목표가 새 장면에 끼어들지 않는다.
+const stopped = await host.evaluate(async () => {
+  const { sayAll, stopReading } = await import('/ui/speech.js');
+  const synth = window.speechSynthesis, previous = synth.speak;
+  const events = [];
+  try {
+    synth.speak = u => {
+      events.push(u.text);
+      setTimeout(() => { u.onstart(); u.onend(); stopReading(); }, 5);
+    };
+    sayAll(['중단할 제목', '읽지 않을 목표'], reason => events.push(reason));
+    await new Promise(resolve => setTimeout(resolve, 700));
+    return events;
+  } finally { synth.speak = previous; }
+});
+assert.deepEqual(stopped, ['중단할 제목', 'stop']);
 
 // 음성 안내 끄기
 await host.click('[data-act=voice]');

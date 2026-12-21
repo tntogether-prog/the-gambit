@@ -32,7 +32,8 @@ test('32종 시연은 인원·역할·갬빗별로 빈 장면 없이 목표 → 
         for (const f of frames) {
           assert.ok(f.text && (f.graphic || captions[f.demo]), m.id);
           if (f.demo != null && f !== frames.at(-1)) assert.equal(f.line, captions[f.demo][0]);
-          assert.equal(voiceLines(f).length, 1);
+          assert.equal(voiceLines(f).length, f.intro ? 2 : 1);
+          if (f.intro) assert.deepEqual(voiceLines(f), [m.name.replace(/ II$/, ' 투'), ...voiceLines({ line: goal })]);
         }
         assert.doesNotMatch([html,goal,rules,frames.map(f => f.text)].join(' '), /undefined|NaN/);
         const seconds = frames.reduce((a, f) => a + dwell(f), 0) / 1000;
@@ -44,16 +45,16 @@ test('32종 시연은 인원·역할·갬빗별로 빈 장면 없이 목표 → 
 
 test('평균의 양쪽 거리·누적, 혼자 숫자 8~20명, 협력과 배신 양쪽 순서와 시간·홀수 쉼', () => {
   const avg = script('two-thirds', 20);
-  assert.match(avg.frames.map(f => f.text).join(' '), /101점.*여덟 명.*60.*40.*45.*5.*35.*5점.*7점.*12점/);
+  assert.match(avg.frames.map(f => f.text).join(' '), /45.*여덟 명.*60.*40.*45.*5.*35.*5점.*7점.*12점.*101점.*108점/);
   assert.match(avg.goal, /열 판/);
   assert.match(avg.rules.join(' '), /2분 30초.*대화.*모두 확정.*30초 전.*아직 안 낸/);
   assert.match(avg.html, /마감 30초 전 알림/);
   assert.match(avg.html, /10판 · 벌점/);
-  assert.match(avg.frames[2].text, /평균에서 빠지고.*벌점.*101점/);
-  assert.match(avg.html, /낸 숫자 없음.*평균에서 제외.*벌점 101점/);
+  assert.match(avg.frames.at(-3).text, /평균에서 빠지고.*벌점.*101점.*합계는 108점/);
+  assert.match(avg.html, /낸 숫자 없음.*평균에서 제외.*7 \+ 101.*108점/);
   assert.match(avg.frames.at(-1).graphic, /모두 준비하면 시작/);
   assert.match(avg.html, /480 ÷ 8/);
-  const other = avg.frames.find(f => f.demo === 6);
+  const other = avg.frames.find(f => f.title === '다른 사람');
   assert.match(other.text, /같은 판에 35를 낸 사람.*5점/);
   assert.match(spoken(voiceLines(other)[0]), /같은 판에 35를 낸 사람.*오 점/);
   assert.ok(dwell(avg.frames.at(-3)) >= 7000);
@@ -71,8 +72,20 @@ test('평균의 양쪽 거리·누적, 혼자 숫자 8~20명, 협력과 배신 �
     assert.equal(pair.frames.at(-1).demo, pair.captions.length - 1);
   }
   assert.deepEqual(voiceLines({ line: '1번 시장 1점, 3점, 0점, 101점.' }), ['첫 번째 시장 일 점, 삼 점, 영 점, 백일 점.']);
-  assert.match(script('doubt-bet', 8).frames.map(s => s.text).join(' '), /다섯 명.*6개.*2점권.*확정하지 않으면 2점.*전체 개수/);
-  assert.match(script('split-steal', 3).frames[2].line, /확정하지 않으면 나눠 갖기/);
+  assert.match(script('doubt-bet', 8).frames.map(s => s.text).join(' '), /다섯 명.*6개.*2점권.*전체 개수.*확정하지 않으면 2점/);
+  assert.match(script('split-steal', 3).frames.at(-2).line, /확정하지 않으면 나눠 갖기/);
+});
+
+test('시연의 흐름을 유지하고, 메인 매치에서 감옥동 탈락 조건을 읽지 않는다', () => {
+  for (const { meta } of GAME_LIST) {
+    const { frames } = script(meta.id, meta.maxPlayers, meta.kind);
+    const demos = frames.flatMap((frame, i) => frame.demo != null && i < frames.length - 1 ? [i] : []);
+    assert.ok(demos.length >= 3, meta.name);
+    assert.equal(demos.at(-1) - demos[0], demos.length - 1, meta.name);
+  }
+  assert.doesNotMatch(script('heavy13', 7).frames.map(f => f.line).join(' '), /탈락/);
+  assert.match(script('heavy13', 7, 'elim').frames.at(-2).line, /두 명이 탈락/);
+  assert.match(script('time-auction', 6).frames.at(-2).text, /신호/);
 });
 
 test('진행자 음성은 숫자를 한글로 읽을 때도 가점과 벌점을 구분한다', () => {
