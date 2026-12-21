@@ -560,4 +560,78 @@ test('통과 경계 동점은 결과와 대기실에 두 이름과 미정 사유
   assert.ok(!w.cmd('dealer.resume', { serial }).ok);
   assert.ok(!w.cmd('dealer.start').ok);
   assert.equal(w.s.eve.games, 1);
+  // 진행자가 수동으로 동점을 정리하고 새 틀을 확정한 경로만 허용한다.
+  assert.ok(w.cmd('eve.out',{uid:tied[1]}).ok);
+  assert.ok(!w.cmd('dealer.start').ok);
+  assert.ok(w.cmd('plan.save',{plan:savedOf(defaultPlan(w.engine.aliveIds().length))}).ok);
+  const record = structuredClone(w.s.eve.log), bal = structuredClone(w.s.gb.bal);
+  assert.ok(w.engine.dealerRestartReady());
+  assert.ok(w.cmd('dealer.start').ok);
+  assert.deepEqual(w.s.eve.log,record);
+  assert.deepEqual(w.s.gb.bal,bal);
+  assert.ok(!w.s.dealer.step.players.includes(tied[1]));
+});
+
+test('손 탈락 뒤 새 생존자 틀을 저장하고 시작하면 기존 경기·갬빗·종목 기록을 유지한다', async () => {
+  const w = await lobby();
+  await w.readyCommand('dealer.start');
+  await w.idle(9000);
+  await play(w);
+  assert.ok(w.cmd('result.close').ok);
+  const {serial} = w.engine.dealerResume();
+  const played = w.s.eve.log.at(-1).id;
+  const lost = w.engine.aliveIds()[0];
+  assert.ok(w.cmd('eve.out',{uid:lost}).ok);
+  assert.ok(w.engine.dealerResume().issue.includes(w.s.roster[lost].name));
+  assert.ok(!w.cmd('dealer.resume',{serial}).ok);
+  assert.ok(!w.cmd('dealer.start').ok);
+  assert.ok(w.cmd('plan.save',{plan:savedOf(defaultPlan(8))}).ok);
+  assert.equal(w.engine.dealerRestartReady(),false);
+  const n = w.engine.aliveIds().length;
+  assert.ok(w.cmd('plan.save',{plan:savedOf(defaultPlan(n))}).ok);
+  assert.equal(w.engine.dealerRestartReady(),true);
+  // 저장 뒤 인원 재변경은 다시 저장해야 한다.
+  assert.ok(w.cmd('eve.in',{uid:lost}).ok);
+  assert.ok(!w.cmd('dealer.start').ok);
+  assert.ok(w.cmd('eve.out',{uid:lost}).ok);
+  assert.ok(!w.cmd('dealer.start').ok);
+  assert.ok(w.cmd('plan.save',{plan:savedOf(defaultPlan(n))}).ok);
+  const oldLog = structuredClone(w.s.eve.log), oldWallet = structuredClone(w.s.gb), out = structuredClone(w.s.eve.out);
+  await w.idle(1200);
+  await w.bootHost({freshConn:true});
+  await w.idle(1500);
+  assert.equal(w.engine.dealerRestartReady(),true);
+  assert.ok(w.cmd('dealer.start').ok);
+  assert.equal(w.s.dealer.step.index,0);
+  assert.equal(w.s.dealer.step.players.length,n);
+  assert.ok(!w.s.dealer.order.includes(played),'이미 한 메인 종목을 다시 추첨하지 않는다');
+  assert.deepEqual(w.s.eve.log,oldLog);
+  assert.deepEqual(w.s.eve.out,out);
+  assert.deepEqual(w.s.gb.bal,oldWallet.bal);
+  assert.deepEqual(w.s.gb.log,oldWallet.log);
+  assert.equal(w.s.eve.resume.restart,undefined);
+  assert.ok(!w.cmd('dealer.start').ok);
+  assert.ok(w.cmd('setup.close').ok);
+  assert.ok(w.engine.dealerResume().step);
+  assert.ok(!w.cmd('dealer.resume',{serial}).ok);
+  assert.ok(!w.cmd('dealer.start').ok);
+});
+
+test('틀만 바꿨다 원래대로 저장하면 유효한 이어 가기 우선, 탈락 기록을 종료했다 켜면 새 자동 추첨 가능', async () => {
+  const w = await lobby();
+  await w.readyCommand('dealer.start');
+  assert.ok(w.cmd('setup.close').ok);
+  const old = w.engine.dealerResume();
+  assert.ok(w.cmd('plan.save',{plan:savedOf(defaultPlan(8,null,null,null,'bo3'))}).ok);
+  assert.ok(w.engine.dealerRestartReady());
+  assert.ok(w.cmd('plan.save',{plan:savedOf(defaultPlan(8))}).ok);
+  assert.deepEqual(w.engine.dealerResume().step,old.step);
+  assert.equal(w.engine.dealerRestartReady(),false);
+  assert.ok(!w.cmd('dealer.start').ok);
+  assert.ok(w.cmd('eve.end').ok);
+  assert.equal(w.engine.dealerResume(),null);
+  assert.ok((await w.readyCommand('eve.start')).ok);
+  assert.equal(w.s.eve.resume,undefined);
+  assert.ok(w.cmd('dealer.start').ok);
+  assert.equal(w.s.dealer.step.index,0);
 });

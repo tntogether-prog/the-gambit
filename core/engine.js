@@ -982,13 +982,28 @@ export class HostEngine {
     return ok();
   }
 
-  // 공용 화면의 복구 기록에만 둔다. 결과를 닫거나 추첨을 취소해도 다음 차례는 보존한다.
-  saveDealerStep(step, order, issue) {
+  // 공용 화면의 복구 기록에만 쓰는 대진 확인용 정보.
+  dealerCheckpoint() {
     const s = this.s, e = s.eve;
-    e.resume = clone({
-      serial: s.dealerSeq, plan: planSaved(s.plan), games: e.games, logSize: e.log.length,
-      last: e.log.at(-1) || null, alive: this.aliveIds(), out: e.out, step, order, issue
-    });
+    return { plan: planSaved(s.plan), games: e.games, logSize: e.log.length,
+      last: e.log.at(-1) || null, alive: this.aliveIds(), out: e.out };
+  }
+
+  saveDealerStep(step, order, issue) {
+    const s = this.s;
+    s.eve.resume = clone({ serial: s.dealerSeq, ...this.dealerCheckpoint(), step, order, issue });
+  }
+
+  // 새 틀로 시작하려면 진행자가 현재 생존 명단으로 직접 저장해야 한다.
+  // 저장 뒤 다시 명단이나 경기 기록이 바뀌면 그 틀로는 시작하지 않는다.
+  dealerRestartReady() {
+    const s = this.s, restart = s.eve?.resume?.restart;
+    if (!restart || !s.plan || !this.dealerResume()?.issue) return false;
+    if (JSON.stringify(restart) !== JSON.stringify(this.dealerCheckpoint())) return false;
+    const plan = readPlan(s.plan);
+    if (!plan.ok) return false;
+    const step = seats(plan, 0, this.aliveIds());
+    return !step.issue && candidates(this.games, step, problemWith, s.eve.log).length > 0;
   }
 
   // 미리보기와 확정이 같은 검사를 거친다. 인원수가 같아도 순서나 참가자를 짐작하지 않는다.
@@ -998,9 +1013,16 @@ export class HostEngine {
     const { step, order, serial } = saved;
     const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     if (!s.plan || !equal(saved.plan, planSaved(s.plan)))
-      return { issue: '저장한 게임 틀이 달라졌어요. 이전 틀을 확인해 주세요.' };
-    if (!equal(saved.alive, this.aliveIds()) || !equal(saved.out, e.out))
-      return { issue: '남은 참가자나 탈락 기록이 달라져 이어 갈 수 없어요.' };
+      return { issue: '저장한 게임 틀이 달라졌어요. 이전 틀과 기록이 맞으면 이어 갈 수 있어요.' };
+    if (!equal(saved.alive, this.aliveIds()) || !equal(saved.out, e.out)) {
+      const alive = this.aliveIds();
+      const changed = [...new Set([...saved.alive.filter(id => !alive.includes(id)),
+        ...alive.filter(id => !saved.alive.includes(id)),
+        ...Object.keys({ ...saved.out, ...e.out }).filter(id => !equal(saved.out[id], e.out[id]))])];
+      const names = changed.map(id => s.roster[id]?.name || '명단에 없는 참가자').join(', ');
+      return { issue: (names ? names + ' 님의 생존·탈락 또는 참가 상태가 바뀌었어요. ' : '') +
+        '남은 참가자나 탈락 기록이 달라져 이어 갈 수 없어요.' };
+    }
     if (e.games !== saved.games || e.log.length !== saved.logSize || !equal(saved.last, e.log.at(-1) || null))
       return { issue: '마지막 경기나 참가 기록이 달라져 이어 갈 수 없어요.' };
     if (saved.issue) return { issue: saved.issue };
@@ -1090,13 +1112,16 @@ export class HostEngine {
         return this.startDraw(saved.step, ctx.now, saved.order);
       }
       case 'dealer.start': {
-        if (s.eve?.resume) return fail(this.dealerResume()?.issue || '대기실에서 다음 대진을 확인하고 이어 가세요.');
         if (s.phase !== 'lobby' || !s.plan) return fail('대기실에서 오늘 게임을 먼저 저장해 주세요.');
+        const resume = this.dealerResume();
+        if (resume && !this.dealerRestartReady())
+          return fail(resume.issue ? resume.issue + ' 지금 남은 인원으로 틀을 다시 저장해 주세요.' :
+            '대기실에서 다음 대진을 확인하고 이어 가세요.');
         const plan = readPlan(s.plan);
         if (!plan.ok) return fail(plan.reason);
         const step = seats(plan, 0, ctx.members || this.aliveIds());
         if (step.issue) return fail(step.issue);
-        if (!candidates(this.games, step, problemWith).length) return fail('첫 게임 조건에 맞는 추첨 후보가 없습니다.');
+        if (!candidates(this.games, step, problemWith, s.eve?.log).length) return fail('첫 게임 조건에 맞는 추첨 후보가 없습니다.');
         if (!s.eve) {
           const start = this.hostCommand('eve.start', {}, ctx);
           if (!start.ok) return start;
@@ -1159,6 +1184,13 @@ export class HostEngine {
         const plan = checkPlan(p.plan);
         if (!plan.ok) return fail(plan.reason || '오늘 게임 틀이 맞지 않습니다');
         s.plan = { ...planSaved(plan), at: ctx.now };
+        if (s.eve?.resume) {
+          delete s.eve.resume.restart;
+          // 같은 틀로 되돌려 이어 가기가 유효해졌으면 원래 다음 대진을 우선한다.
+          const first = seats(plan, 0, this.aliveIds());
+          if (this.dealerResume()?.issue && !first.issue && candidates(this.games, first, problemWith, s.eve.log).length)
+            s.eve.resume.restart = clone(this.dealerCheckpoint());
+        }
         return ok();
       }
       case 'setup.open':
