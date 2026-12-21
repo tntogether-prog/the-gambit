@@ -193,6 +193,15 @@ async function roomB() {
     const v = await R.host.evaluate(() => ({ idx: document.querySelector('.lesson-index span')?.textContent || '', cap: document.querySelector('.lesson-caption')?.textContent || '', until: window.__engine.pub.rules?.talkUntil || 0 }));
     if (v.idx !== last) { last = v.idx; say(T, `설명 장면 ${v.idx}: ${v.cap}`); }
     const [a, b] = v.idx.split('/').map((x) => +x);
+    if (a === 3 && !R.s3) { R.s3 = true; await sleep(+process.env.S3_WAIT || 1500);   // 장면 3(안 냈을 때): 자막 줄 수, 그림 속 글자, 넘침
+      for (const [i, p] of [[-1, R.host], [0, P[0]], [1, P[1]], [2, P[2]]]) {
+        const m = await p.evaluate(() => { const cap = document.querySelector('.lesson-caption'), pic = document.querySelector('.lesson-picture'), cur = document.querySelector('.lesson-clip .demo-scene.is-current') || pic;
+          const lh = parseFloat(getComputedStyle(cap).lineHeight) || 20, fig = document.querySelector('.lesson-clip .demo'), pr = pic.getBoundingClientRect(), fr = fig?.getBoundingClientRect();
+          return { cap: cap.textContent, lines: Math.round(cap.getBoundingClientRect().height / lh), clipped: cap.scrollHeight - cap.clientHeight, pic: cur.innerText.replace(/\s+/g, ' ').trim(), figOut: fr ? Math.round(Math.max(pr.left - fr.left, fr.right - pr.right, pr.top - fr.top, fr.bottom - pr.bottom, 0)) : null, overX: document.documentElement.scrollWidth - innerWidth }; });
+        const nm = i < 0 ? '공용' : '폰' + SIZES[i][0];
+        expect(T, /평균에서 빠지고/.test(m.cap) && m.clipped <= 1 && m.overX <= 2 && (m.figOut ?? 0) <= 1, `장면 3 ${nm}: 자막 ${m.lines}줄, 잘림·넘침 없음`, JSON.stringify(m));
+        await p.screenshot({ path: `${OUT}/${T}-0-장면3-${nm}.png` });
+      } }
     if (!lastShot && a && a === b) { lastShot = true; await sleep(700); await R.shotH('1-설명-마지막-장면-공용'); await shot(R, P[0], '1-설명-마지막-장면-폰320'); await shot(R, P[2], '1-설명-마지막-장면-폰390'); }
     if (v.until) break;
     await sleep(400);
@@ -207,6 +216,7 @@ async function roomB() {
   for (const p of P.slice(0, 4)) await btn(p).tap();
   await R.okN(4);
   say(T, `4명 준비: ${await R.box()}`);
+  if (process.env.B_SHORT) return;
   // 5분이 다 지날 때까지
   s = await R.st();
   await sleep(Math.max(0, until - s.now - 4000));
