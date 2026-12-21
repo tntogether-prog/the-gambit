@@ -1,7 +1,7 @@
 // 공용 화면(호스트). 이 창이 방의 진행과 판정을 맡는다.
 
 import { guideView, presenter } from './presenter.js';
-import { preview, drawHtml, resultLine, resultBanner, narration } from './dealer-view.js';
+import { preview, resumePreview, drawHtml, resultLine, resultBanner, narration } from './dealer-view.js';
 import { primeSound, drawChime, stopChime } from './sound.js';
 import { lobbyOutIds } from '../core/roster.js';
 import { CONFIG } from '../config.js';
@@ -600,8 +600,10 @@ function planCountNote(plan) {
   const pub = engine.pub;
   if (!pub || !plan) return '';
   if (pub.rosterLocked) {
-    const n = engine.s.rosterLock.members.length;
-    return plan.n !== n ? `계획은 ${plan.n}명, 오늘 확정한 참가자는 ${n}명입니다.` : '';
+    const restart = pub.eve && engine.dealerResume()?.issue;
+    const n = restart ? pub.roster.filter(r => !r.out).length : engine.s.rosterLock.members.length;
+    const who = restart ? '지금 생존자' : '오늘 확정한 참가자';
+    return plan.n !== n ? `계획은 ${plan.n}명, ${who}는 ${n}명입니다.` : '';
   }
   const who = pub.eve ? '생존자' : '참가자';
   const now = pub.roster.filter((r) => !r.out).length;
@@ -802,7 +804,21 @@ function phaseHtml(pub, x) {
     const scBtn = eve && eve.n ? `<button class="btn small sc-open" data-act="sc-open" title="오늘 지금까지의 라운드별 결과, 특별상, 사람별 성적을 공용 화면에 띄웁니다">오늘 결과 보기</button>` : '';
     // 오늘 게임 짜기(QUESTIONS 55): 저장한 틀이 있으면 버튼 안에 "17명 · 8라운드"를 작게. 참가자가 없어도 열 수 있다(미리 짜 두기)
     const sp = engine.s.plan;
-    const dealBtn = sp ? btn('계획대로 자동 추첨', 'dealer.start', {}, 'primary', !!pub.checkingRoster || !pub.roster.length) : '';
+    const resume = engine.dealerResume();
+    const label = resume?.step && (resume.step.kind === 'final' ? '결승' : resume.step.round.no + '라운드');
+    const restartReady = resume?.issue && engine.dealerRestartReady();
+    const dealBtn = resume && !resume.issue
+      ? btn(label + '부터 이어서', 'dealer.resume', { serial: resume.serial }, 'primary')
+      : sp && (!resume || restartReady) ? btn('계획대로 자동 추첨', 'dealer.start', {}, 'primary', !!pub.checkingRoster || !pub.roster.length) : '';
+    const dealerPreview = resume
+      ? resumePreview(resume, nameOf) + (resume.issue
+        ? restartReady
+          ? '<p class="hint">새 틀의 첫 라운드를 시작할 수 있어요. 오늘의 경기 기록과 갬빗은 그대로 유지합니다.</p>' + preview(sp, problemWith, engine.s.eve?.log)
+          : alive >= MIN_PLAYERS && alive <= MAX_PLAYERS
+            ? `<p class="hint">지금 인원(${alive}명)으로 오늘 게임 짜기를 다시 저장하면 새 틀로 시작할 수 있어요.</p>`
+            : `<p class="hint">지금 인원(${alive}명)은 새 틀의 ${MIN_PLAYERS}~${MAX_PLAYERS}명 범위 밖입니다. 대기실에서 직접 진행해 주세요.</p>`
+        : '')
+      : sp ? preview(sp, problemWith, engine.s.eve?.log) : '';
     const planBtn = `<button class="btn small plan-open" data-act="plan-open" title="총 인원, 총 라운드, 라운드별 입장 인원, 감옥동/데스매치, 패자부활전, 결승 방식을 빈 스코어카드 위에서 정합니다">오늘 게임 짜기${planBtnSmall(sp)}</button>`;
     const head = eve ? `<h2 class="roster-head">생존 ${alive}명 <small>(탈락 ${lobbyOutIds(pub).length}명 · 접속 ${online}명)</small> ${planBtn}${scBtn}${settlementControl(gb, btn)}${eveBtn}</h2>` : `<h2 class="roster-head">참가자 ${pub.roster.length}명 <small>(접속 ${online}명)</small> ${planBtn}${eveBtn}</h2>`;
     const eveTip = eve ? '<p class="hint lobby-tip">게임이 끝나면 탈락한 사람이 아래 칸으로 내려가고 다음 게임의 참가자에서 빠집니다. 더 떨어뜨리거나 되돌릴 때는 이름 옆의 <b>탈락</b>, <b>되살리기</b>를 두 번 누르세요.</p>' : '';
@@ -810,7 +826,7 @@ function phaseHtml(pub, x) {
       : pub.rosterLocked ? `오늘 참가 명단이 정해졌습니다. ${planCountNote(sp)}`
       : pub.rosterLocked === false ? `준비 ${pub.roster.filter((r) => r.ready).length} / ${pub.roster.length}명 · 탈락 기록이나 첫 게임 설명이 시작되면 준비한 분만 오늘 참가합니다.` : '';
     const body = `<section class="lobby"><div class="join-box ${qr ? 'has-qr' : ''} ${eve ? 'compact' : ''}">${qr ? `<div class="join-qr" data-url="${esc(joinUrl())}">${qr}</div>` : ''}<div class="join-text"><p>${pub.rosterLocked ? '참가한 폰으로 다시 연결하세요' : '폰으로 들어오세요'}</p>${qr ? '<p class="hint">폰 카메라로 QR 코드를 찍거나, 방 코드를 넣으세요</p>' : ''}<p class="code xl">${esc(code)}</p><p class="url">${esc(joinUrl())}</p></div></div>
-      ${head}${sp ? preview(sp, problemWith, engine.s.eve?.log) : ''}${pub.rosterLocked ? '<p class="hint">지금 명단으로 계속할 수 있어요. 친구를 바꾸려면 새 방을 만들어 새 코드를 알려 주세요.</p>' : ''}${rosterNote ? `<p class="hint" role="status">${esc(rosterNote)}</p>` : ''}${rosterHtml(pub, { kick: true })}${eveTip}
+      ${head}${dealerPreview}${pub.rosterLocked ? '<p class="hint">지금 명단으로 계속할 수 있어요. 친구를 바꾸려면 새 방을 만들어 새 코드를 알려 주세요.</p>' : ''}${rosterNote ? `<p class="hint" role="status">${esc(rosterNote)}</p>` : ''}${rosterHtml(pub, { kick: true })}${eveTip}
       ${pub.roster.length && !pub.sensed ? '<p class="hint lobby-tip">게임을 시작하기 전에 <b>시작 전 점검</b>에서 각자 폰의 경고음 볼륨과 진동을 맞춰 주세요.</p>' : ''}${eveLogHtml()}</section>`;
     if (ui.confirm && ui.confirm.key === 'eveEnd' && !eve) ui.confirm = null;
     if (ui.confirm && ui.confirm.key === 'eveEnd') {
@@ -891,7 +907,7 @@ function phaseHtml(pub, x) {
     const forward = auto ? btn(d.until ? '결과 더 보기' : '자동 진행 재개', 'dealer.hold', { serial: d.serial }) +
       btn(d.champion ? '오늘의 기록 보기' : '지금 추첨', 'dealer.advance', { serial: d.serial }, 'primary') : '';
     return `${resultBanner(pub, x)}<section class="game g-cols even">${resultHtml(pub.result, nameOf)}<div class="final g-${pub.game.id}">${view.publicHtml(pub.game.view, x)}</div></section>
-      <footer class="controls">${eveNoteHtml(auto)}${auto ? '' : newRoom}${btn(auto ? '자동 종료 · 대기실로' : '대기실로', 'result.close', {}, auto ? '' : 'primary')}${forward}</footer>`;
+      <footer class="controls">${eveNoteHtml(auto)}${auto ? '' : newRoom}${btn(auto && !d.champion ? '멈추고 대기실로' : '대기실로', 'result.close', {}, auto ? '' : 'primary')}${forward}</footer>`;
   }
   return '';
 }

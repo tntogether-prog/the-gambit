@@ -840,6 +840,12 @@ export class HostEngine {
       s.paused = null;
       if (s.dealer) this.dealerResult(Math.max(now, this.conn.serverNow()));
       this.recordResult(now);
+      // 기록과 정산을 마친 뒤의 상태만 저장한다. 이어 갈 때 결과 처리를 다시 호출하지 않는다.
+      if (s.dealer) {
+        const { next, champion, issue } = s.dealer;
+        if (champion) delete s.eve.resume;
+        else this.saveDealerStep(next, null, issue);
+      }
       delete s.game.exchange;
     }
     if (s.gb) tradeWindow(s, s.phase === 'play' && s.game.role === 'main' && logic.gbBreak?.(s.game.st), now);
@@ -954,14 +960,15 @@ export class HostEngine {
   }
 
   // 추첨은 방의 저장된 난수기로 딱 한 번 한다. 다시 열면 같은 순서와 마감으로 연출만 이어진다.
-  startDraw(step, now) {
+  startDraw(step, now, previousOrder = null) {
     const s = this.s;
     if (step.issue) return fail(step.issue);
     const alive = this.aliveIds();
     if (![...step.players, ...(step.queue || [])].every(id => alive.includes(id))) return fail('명단이 바뀌어 추첨을 멈췄습니다.');
     const ids = candidates(this.games, step, problemWith, s.eve?.log);
     if (!ids.length) return fail(`${summarize(step)} 조건에 맞는 자동 대진이 없습니다. 대기실에서 직접 진행해 주세요.`);
-    const order = rngOf(s, 'rng').shuffle(ids);
+    // 이미 추첨한 경기를 취소했다가 돌아와도 종목과 대진은 그대로다.
+    const order = previousOrder || rngOf(s, 'rng').shuffle(ids);
     const gameId = order[order.length - 1], role = roleOf(step.kind);
     const picked = alive.filter(id => step.players.includes(id));
     if (s.gb) s.gb.show = null;
@@ -971,7 +978,63 @@ export class HostEngine {
     const until = now + (order.length === 1 ? 3500 : 7200);
     s.dealerSeq = (s.dealerSeq || 0) + 1;
     s.dealer = { step, order, at: now, until, serial: s.dealerSeq };
+    this.saveDealerStep(step, order);
     return ok();
+  }
+
+  // 공용 화면의 복구 기록에만 쓰는 대진 확인용 정보.
+  dealerCheckpoint() {
+    const s = this.s, e = s.eve;
+    return { plan: planSaved(s.plan), games: e.games, logSize: e.log.length,
+      last: e.log.at(-1) || null, alive: this.aliveIds(), out: e.out };
+  }
+
+  saveDealerStep(step, order, issue) {
+    const s = this.s;
+    s.eve.resume = clone({ serial: s.dealerSeq, ...this.dealerCheckpoint(), step, order, issue });
+  }
+
+  // 새 틀로 시작하려면 진행자가 현재 생존 명단으로 직접 저장해야 한다.
+  // 저장 뒤 다시 명단이나 경기 기록이 바뀌면 그 틀로는 시작하지 않는다.
+  dealerRestartReady() {
+    const s = this.s, restart = s.eve?.resume?.restart;
+    if (!restart || !s.plan || !this.dealerResume()?.issue) return false;
+    if (JSON.stringify(restart) !== JSON.stringify(this.dealerCheckpoint())) return false;
+    const plan = readPlan(s.plan);
+    if (!plan.ok) return false;
+    const step = seats(plan, 0, this.aliveIds());
+    return !step.issue && candidates(this.games, step, problemWith, s.eve.log).length > 0;
+  }
+
+  // 미리보기와 확정이 같은 검사를 거친다. 인원수가 같아도 순서나 참가자를 짐작하지 않는다.
+  dealerResume() {
+    const s = this.s, e = s.eve, saved = e?.resume;
+    if (!saved) return null;
+    const { step, order, serial } = saved;
+    const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    if (!s.plan || !equal(saved.plan, planSaved(s.plan)))
+      return { issue: '저장한 게임 틀이 달라졌어요. 이전 틀과 기록이 맞으면 이어 갈 수 있어요.' };
+    if (!equal(saved.alive, this.aliveIds()) || !equal(saved.out, e.out)) {
+      const alive = this.aliveIds();
+      const changed = [...new Set([...saved.alive.filter(id => !alive.includes(id)),
+        ...alive.filter(id => !saved.alive.includes(id)),
+        ...Object.keys({ ...saved.out, ...e.out }).filter(id => !equal(saved.out[id], e.out[id]))])];
+      const names = changed.map(id => s.roster[id]?.name || '명단에 없는 참가자').join(', ');
+      return { issue: (names ? names + ' 님의 생존·탈락 또는 참가 상태가 바뀌었어요. ' : '') +
+        '남은 참가자나 탈락 기록이 달라져 이어 갈 수 없어요.' };
+    }
+    if (e.games !== saved.games || e.log.length !== saved.logSize || !equal(saved.last, e.log.at(-1) || null))
+      return { issue: '마지막 경기나 참가 기록이 달라져 이어 갈 수 없어요.' };
+    if (saved.issue) return { issue: saved.issue };
+    const plan = readPlan(s.plan);
+    if (!plan.ok || !step || serial !== s.dealerSeq ||
+        !equal(step.round, plan.rounds[step.index]) || !Array.isArray(step.players) ||
+        ![...step.players, ...(step.queue || [])].every(id => saved.alive.includes(id)))
+      return { issue: '다음 대진과 저장된 라운드가 맞지 않아요.' };
+    const ids = candidates(this.games, step, problemWith, e.log);
+    if (!ids.length || (order && (order.length !== ids.length || !ids.every(id => order.includes(id)))))
+      return { issue: '이어 갈 대진에 맞는 추첨 후보가 달라졌어요.' };
+    return { step, serial, order, ids };
   }
 
   dealerResult(now) {
@@ -983,6 +1046,13 @@ export class HostEngine {
     // 이전 안내의 건너뛰기 요청이 새 추첨에 적용되지 않도록 식별 번호를 바꾼다.
     const next = move.next;
     let issue = move.issue || next?.issue;
+    if (move.ties) {
+      const details = move.ties.map(t => {
+        const names = t.ids.map(id => s.roster[id].name).join(', ');
+        return `${names} 님이 공동 ${t.rank}위라 ${t.pending.join(' 및 ')} 대상을 정할 수 없어요.`;
+      });
+      issue = `${d.step.round.no}라운드 · ${details.join(' ')} 동점 판정 전까지 자동 진행을 멈춥니다.`;
+    }
     if (!issue && next && !candidates(this.games, next, problemWith).length) {
       issue = summarize(next) + ' 대진은 직접 정해 주세요. 자동 진행을 멈췄습니다.';
     }
@@ -1034,13 +1104,24 @@ export class HostEngine {
         loseWallet(s, p.uid, ctx.now);
         return ok();
       }
+      case 'dealer.resume': {
+        if (s.phase !== 'lobby') return fail('대기실에서만 이어 갈 수 있습니다.');
+        const saved = this.dealerResume();
+        if (saved?.issue) return fail(saved.issue);
+        if (!saved || saved.serial !== p.serial) return fail('지금 대진을 다시 확인해 주세요.');
+        return this.startDraw(saved.step, ctx.now, saved.order);
+      }
       case 'dealer.start': {
         if (s.phase !== 'lobby' || !s.plan) return fail('대기실에서 오늘 게임을 먼저 저장해 주세요.');
+        const resume = this.dealerResume();
+        if (resume && !this.dealerRestartReady())
+          return fail(resume.issue ? resume.issue + ' 지금 남은 인원으로 틀을 다시 저장해 주세요.' :
+            '대기실에서 다음 대진을 확인하고 이어 가세요.');
         const plan = readPlan(s.plan);
         if (!plan.ok) return fail(plan.reason);
         const step = seats(plan, 0, ctx.members || this.aliveIds());
         if (step.issue) return fail(step.issue);
-        if (!candidates(this.games, step, problemWith).length) return fail('첫 게임 조건에 맞는 추첨 후보가 없습니다.');
+        if (!candidates(this.games, step, problemWith, s.eve?.log).length) return fail('첫 게임 조건에 맞는 추첨 후보가 없습니다.');
         if (!s.eve) {
           const start = this.hostCommand('eve.start', {}, ctx);
           if (!start.ok) return start;
@@ -1103,6 +1184,13 @@ export class HostEngine {
         const plan = checkPlan(p.plan);
         if (!plan.ok) return fail(plan.reason || '오늘 게임 틀이 맞지 않습니다');
         s.plan = { ...planSaved(plan), at: ctx.now };
+        if (s.eve?.resume) {
+          delete s.eve.resume.restart;
+          // 같은 틀로 되돌려 이어 가기가 유효해졌으면 원래 다음 대진을 우선한다.
+          const first = seats(plan, 0, this.aliveIds());
+          if (this.dealerResume()?.issue && !first.issue && candidates(this.games, first, problemWith, s.eve.log).length)
+            s.eve.resume.restart = clone(this.dealerCheckpoint());
+        }
         return ok();
       }
       case 'setup.open':

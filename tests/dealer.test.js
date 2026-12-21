@@ -8,7 +8,7 @@ import { GAMES } from '../core/registry.js';
 import { problemWith } from '../core/engine.js';
 import { defaultPlan, savedOf } from '../core/day-plan.js';
 import { seats, candidates, progression } from '../core/dealer.js';
-import { preview, narration, resultLine } from '../ui/dealer-view.js';
+import { preview, narration, resultLine, resultBanner, resumePreview } from '../ui/dealer-view.js';
 
 async function lobby(n = 8, seed = 731) {
   const w = new World({ seed });
@@ -393,4 +393,245 @@ test('2분 상의도 설명 중에는 세지 않고 다시 읽기 중 마감돼�
   await w.idle(3000);
   assert.equal(w.pub.phase, 'play');
   assert.equal(w.pub.paused, false);
+});
+
+const rankedRows = (people, ranks) => people.map((id, i) => ({ ids: [id], rank: ranks[i] }));
+
+test('시간 경매 공동 순위는 묶음 경계만 검사하고 수동 진행과 같은 갬빗을 정산한다', async () => {
+  const { newWallet, walletResult, autoSettle } = await import('../core/gambit.js');
+  const p = defaultPlan(8), ids = [...'ABCDEF'], step = seats(p, 1, ids);
+  for (const [ranks, paid] of [
+    [[1,2,2,4,5,6], { A: 2 }],       // 공동 2위는 보상 경계에 걸리지만 두 사람 모두 통과
+    [[1,2,2,4,4,6], { A: 2 }],       // 8명 추첨 3: 공동 4위 둘 모두 데스매치
+    [[1,1,3,4,5,6], { A: 1, B: 1 }],
+    [[1,2,3,4,4,6], { A: 2, B: 1 }]
+  ]) {
+    const rankings = rankedRows(ids, ranks);
+    const move = progression(p, step, { rankings }, ids);
+    assert.deepEqual(move.out, ['F']);
+    assert.deepEqual(move.next.players, ['D','E']);
+    const run = out => {
+      const s = { gb: newWallet(ids), game: { role: 'main', players: ids }, result: { res: { rankings } } };
+      walletResult(s, 1, out, []);
+      autoSettle(s, ids.slice(0, 5), 2);
+      return s.gb.log.at(-1).paid;
+    };
+    assert.deepEqual(run(move.out), run([]));
+    assert.deepEqual(run(move.out), paid);
+    assert.deepEqual(rankings, rankedRows(ids, ranks));
+  }
+});
+
+test('공동 3위 통과 경계, 공동 5위 바로 탈락 경계, 준결승 공동 1위는 판정 보류', () => {
+  const p = defaultPlan(8), ids = [...'ABCDEF'];
+  for (const [ranks, pending] of [
+    [[1,2,3,3,5,6], '라운드 통과'], [[1,2,3,4,5,5], '바로 탈락'], [[1,1,3,4], '결승 직행']
+  ]) {
+    const players = ids.slice(0, ranks.length);
+    const move = progression(p, seats(p, players.length === 4 ? 2 : 1, players),
+      { rankings: rankedRows(players, ranks) }, players);
+    assert.ok(move.issue && !move.out && !move.next);
+    assert.deepEqual(move.ties[0].pending, [pending]);
+  }
+  const semi = seats(p, 2, ids.slice(0,4));
+  assert.deepEqual(progression(p, semi, {rankings: [{ids:['A'],rank:1},{ids:['B','C'],rank:2},{ids:['D'],rank:4}]},
+    semi.players).next.players, ['B','C','D']);
+  for (const bad of [rankedRows([...'ABCCEF'], [1,2,3,4,5,6]), rankedRows(ids, [1,2,2,3,4,5])])
+    assert.ok(progression(p, seats(p, 1, ids), { rankings: bad }, ids).issue);
+});
+
+test('첫 결과에서 공용 호명과 폰의 통과·탈락 매치·즉시 탈락·관전 안내를 구분한다', () => {
+  const players = [...'ABCDEF'], p = defaultPlan(8), step = seats(p, 1, players);
+  const rankings = rankedRows(players, [1,2,2,4,4,6]);
+  const move = progression(p, step, { rankings }, players);
+  const pub = { result: { res: { rankings, eliminated: move.out } }, dealer: { step, ...move } };
+  const view = me => resultBanner(pub, { name:id => '<'+id+'>', me });
+  assert.match(view(null), /&lt;F&gt; 님은 여기서 탈락/);
+  assert.match(view('A'), /이번 라운드 통과/);
+  assert.match(view('D'), /다음 게임에 참가/);
+  assert.match(view('F'), /탈락했어요/);
+  assert.match(view('X'), /관전/);
+});
+
+test('이어 가기: 결과마다 대기실로 나가도 감옥동·데스매치·결승 승수와 사용 종목, 장부가 보존된다', async () => {
+  const w = await lobby();
+  assert.ok(w.cmd('plan.save', {plan: savedOf(defaultPlan(8,null,null,null,'bo3'))}).ok);
+  await w.readyCommand('dealer.start');
+  const seen = new Set();
+  for (let i=0; i<14; i++) {
+    await w.idle(9000);
+    assert.equal(w.s.phase, 'rules');
+    await play(w);
+    const { next, champion, issue } = w.s.dealer;
+    assert.ok(!issue, issue);
+    if (champion) {
+      assert.equal(w.s.eve.resume, undefined);
+      assert.ok(seen.has('prison') && seen.has('death') && seen.has('final') && seen.has('승수'));
+      return;
+    }
+    const log = structuredClone(w.s.eve.log), wallet = structuredClone(w.s.gb.bal);
+    assert.ok(w.cmd('result.close').ok);
+    await w.idle(1000);
+    await w.bootHost({freshConn:true});
+    await w.idle(1500);
+    const resume = w.engine.dealerResume();
+    assert.deepEqual(resume.step, next);
+    assert.equal(w.pub.eve.resume, undefined);
+    assert.match(resumePreview(resume, id=>id), /이번 대진/);
+    seen.add(next.kind);
+    if (next.wins?.some(Boolean)) {
+      seen.add('승수');
+      for (const id of next.used) assert.ok(!resume.ids.includes(id));
+    }
+    const key = {serial:resume.serial};
+    assert.ok(!w.cmd('dealer.start').ok);
+    assert.ok(w.cmd('dealer.resume', key).ok);
+    assert.ok(!w.cmd('dealer.resume', key).ok);
+    assert.deepEqual(w.s.dealer.step, next);
+    assert.deepEqual(w.s.eve.log, log);
+    assert.deepEqual(w.s.gb.bal, wallet);
+    const order = [...w.s.dealer.order];
+    assert.ok(w.cmd('setup.close').ok);
+    assert.ok(!w.cmd('dealer.resume', key).ok);
+    assert.ok(w.cmd('dealer.resume',{serial:w.engine.dealerResume().serial}).ok);
+    assert.deepEqual(w.s.dealer.order,order);
+  }
+  assert.fail('결승이 끝나지 않음');
+});
+
+test('저장한 틀, 마지막 경기, 같은 인원 다른 명단, 탈락 후 수동 복귀는 이어 가기 거부', async () => {
+  const w = await lobby();
+  await w.readyCommand('dealer.start');
+  await w.idle(9000);
+  await play(w);
+  assert.ok(w.cmd('result.close').ok);
+  const key = {serial:w.engine.dealerResume().serial};
+  const denied = pattern => {
+    assert.match(w.engine.dealerResume().issue, pattern);
+    assert.equal(w.cmd('dealer.resume', key).ok, false);
+    assert.equal(w.s.phase, 'lobby');
+  };
+  w.s.plan.final = 'bo3';
+  denied(/틀/);
+  w.s.plan.final = 'one';
+  const last = w.s.eve.log.at(-1);
+  last.at++;
+  denied(/마지막/);
+  last.at--;
+  const old = w.s.eve.resume.alive[0];
+  w.s.eve.resume.alive[0] = 'unknown';
+  denied(/참가자/);
+  w.s.eve.resume.alive[0] = old;
+  assert.ok(w.cmd('eve.out',{uid:old}).ok);
+  assert.ok(w.cmd('eve.in',{uid:old}).ok);
+  denied(/마지막/);
+  assert.ok(w.cmd('eve.end').ok);
+  assert.equal(w.engine.dealerResume(), null);
+});
+
+test('통과 경계 동점은 결과와 대기실에 두 이름과 미정 사유를 남기고 추첨을 차단한다', async () => {
+  const w = await lobby();
+  await w.readyCommand('dealer.start');
+  await w.idle(9000);
+  assert.ok(w.cmd('rules.start').ok);
+  await w.idle(1200);
+  const { players, round } = w.s.dealer.step;
+  const pass = round.x - round.d - round.m;
+  const tied = players.slice(pass - 1, pass + 1);
+  const rankings = rankedRows(players, players.map((_, i) => i === pass ? pass : i + 1));
+  // 실제 첫 경기의 종료 판정만 경계 동점으로 바꿔 결과 기록과 대기실 복구를 거친다.
+  const logic = w.engine.logic();
+  w.engine.logic = () => ({ ...logic, isOver: () => true, getResult: () => ({ rankings }) });
+  w.engine.afterStep(w.sim.now);
+  delete w.engine.logic;
+  const { issue, serial, next, until } = w.s.dealer;
+  assert.match(issue, /1라운드.*공동.*라운드 통과/);
+  for (const id of tied) assert.ok(issue.includes(w.s.roster[id].name));
+  assert.equal(next, undefined);
+  assert.equal(until, undefined);
+  assert.deepEqual(w.s.eve.log.at(-1).out, []);
+  assert.ok(w.cmd('result.close').ok);
+  await w.idle(1200);
+  await w.bootHost({freshConn:true});
+  await w.idle(1500);
+  const resume = w.engine.dealerResume();
+  assert.deepEqual(resume, { issue });
+  assert.ok(resumePreview(resume, id => id).includes(issue));
+  assert.ok(!w.cmd('dealer.resume', { serial }).ok);
+  assert.ok(!w.cmd('dealer.start').ok);
+  assert.equal(w.s.eve.games, 1);
+  // 진행자가 수동으로 동점을 정리하고 새 틀을 확정한 경로만 허용한다.
+  assert.ok(w.cmd('eve.out',{uid:tied[1]}).ok);
+  assert.ok(!w.cmd('dealer.start').ok);
+  assert.ok(w.cmd('plan.save',{plan:savedOf(defaultPlan(w.engine.aliveIds().length))}).ok);
+  const record = structuredClone(w.s.eve.log), bal = structuredClone(w.s.gb.bal);
+  assert.ok(w.engine.dealerRestartReady());
+  assert.ok(w.cmd('dealer.start').ok);
+  assert.deepEqual(w.s.eve.log,record);
+  assert.deepEqual(w.s.gb.bal,bal);
+  assert.ok(!w.s.dealer.step.players.includes(tied[1]));
+});
+
+test('손 탈락 뒤 새 생존자 틀을 저장하고 시작하면 기존 경기·갬빗·종목 기록을 유지한다', async () => {
+  const w = await lobby();
+  await w.readyCommand('dealer.start');
+  await w.idle(9000);
+  await play(w);
+  assert.ok(w.cmd('result.close').ok);
+  const {serial} = w.engine.dealerResume();
+  const played = w.s.eve.log.at(-1).id;
+  const lost = w.engine.aliveIds()[0];
+  assert.ok(w.cmd('eve.out',{uid:lost}).ok);
+  assert.ok(w.engine.dealerResume().issue.includes(w.s.roster[lost].name));
+  assert.ok(!w.cmd('dealer.resume',{serial}).ok);
+  assert.ok(!w.cmd('dealer.start').ok);
+  assert.ok(w.cmd('plan.save',{plan:savedOf(defaultPlan(8))}).ok);
+  assert.equal(w.engine.dealerRestartReady(),false);
+  const n = w.engine.aliveIds().length;
+  assert.ok(w.cmd('plan.save',{plan:savedOf(defaultPlan(n))}).ok);
+  assert.equal(w.engine.dealerRestartReady(),true);
+  // 저장 뒤 인원 재변경은 다시 저장해야 한다.
+  assert.ok(w.cmd('eve.in',{uid:lost}).ok);
+  assert.ok(!w.cmd('dealer.start').ok);
+  assert.ok(w.cmd('eve.out',{uid:lost}).ok);
+  assert.ok(!w.cmd('dealer.start').ok);
+  assert.ok(w.cmd('plan.save',{plan:savedOf(defaultPlan(n))}).ok);
+  const oldLog = structuredClone(w.s.eve.log), oldWallet = structuredClone(w.s.gb), out = structuredClone(w.s.eve.out);
+  await w.idle(1200);
+  await w.bootHost({freshConn:true});
+  await w.idle(1500);
+  assert.equal(w.engine.dealerRestartReady(),true);
+  assert.ok(w.cmd('dealer.start').ok);
+  assert.equal(w.s.dealer.step.index,0);
+  assert.equal(w.s.dealer.step.players.length,n);
+  assert.ok(!w.s.dealer.order.includes(played),'이미 한 메인 종목을 다시 추첨하지 않는다');
+  assert.deepEqual(w.s.eve.log,oldLog);
+  assert.deepEqual(w.s.eve.out,out);
+  assert.deepEqual(w.s.gb.bal,oldWallet.bal);
+  assert.deepEqual(w.s.gb.log,oldWallet.log);
+  assert.equal(w.s.eve.resume.restart,undefined);
+  assert.ok(!w.cmd('dealer.start').ok);
+  assert.ok(w.cmd('setup.close').ok);
+  assert.ok(w.engine.dealerResume().step);
+  assert.ok(!w.cmd('dealer.resume',{serial}).ok);
+  assert.ok(!w.cmd('dealer.start').ok);
+});
+
+test('틀만 바꿨다 원래대로 저장하면 유효한 이어 가기 우선, 탈락 기록을 종료했다 켜면 새 자동 추첨 가능', async () => {
+  const w = await lobby();
+  await w.readyCommand('dealer.start');
+  assert.ok(w.cmd('setup.close').ok);
+  const old = w.engine.dealerResume();
+  assert.ok(w.cmd('plan.save',{plan:savedOf(defaultPlan(8,null,null,null,'bo3'))}).ok);
+  assert.ok(w.engine.dealerRestartReady());
+  assert.ok(w.cmd('plan.save',{plan:savedOf(defaultPlan(8))}).ok);
+  assert.deepEqual(w.engine.dealerResume().step,old.step);
+  assert.equal(w.engine.dealerRestartReady(),false);
+  assert.ok(!w.cmd('dealer.start').ok);
+  assert.ok(w.cmd('eve.end').ok);
+  assert.equal(w.engine.dealerResume(),null);
+  assert.ok((await w.readyCommand('eve.start')).ok);
+  assert.equal(w.s.eve.resume,undefined);
+  assert.ok(w.cmd('dealer.start').ok);
+  assert.equal(w.s.dealer.step.index,0);
 });

@@ -680,3 +680,16 @@ test('오늘 게임 틀(ChatGPT 3차 검수 G-1218-104759 1): 손으로 바꾼 �
   const k = setKind(rv, 1, rv.kinds[0] === 'prison' ? 'death' : 'prison');
   if (k.ok && !k.blocked) assert.doesNotMatch(setRevive(k, { after: 5, count: 1 }).notice || '', /손으로/);
 });
+
+test('준결승 힛스테이와 감옥동 2명 탈락의 한 경기·두 경기 어림을 구분한다', () => {
+  const round = { x: 4, kind: 'prison', m: 3, e: 2 };
+  const delta = (m,i) => timeOf([{...round,m}])[i] - timeOf([{...round,m,e:1}])[i];
+  assert.equal(delta(3,1),0);
+  assert.equal(delta(4,1),594);
+  assert.equal(delta(5,1),594);
+  assert.equal(delta(6,1),0);
+  assert.ok(delta(6,2)>0);
+  assert.equal(delta(7,2),0);
+  const other = timeOf([])[1] + 594;
+  assert.equal(timeOf([{...round,semi:true}])[1]-other,25*(13*6+10)+90);
+});
