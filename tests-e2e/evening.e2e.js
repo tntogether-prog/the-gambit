@@ -810,6 +810,24 @@ async function startGame(title, players) {
     assert.deepEqual(await host.evaluate(() => { const g = window.__engine.s.game.st.q.grid; return [g.length, g[0].length]; }), [3, 3], '첫 문제는 3×3 판이어야 한다');
     await host.waitForSelector('.countdown', { state: 'detached' });
     log('  네모 세기: 예시 문제 → 3, 2, 1 → 3×3 판 순서 확인');
+
+    // 폰들이 정답을 보내기 전에 첫 문제로 두 번 확인을 시험한다. 폰의 정답으로
+    // 다음 문제가 열린 것을 첫 클릭의 효과로 오인하거나, 남의 점수를 없애지 않는다.
+    const qi = await host.evaluate(() => window.__engine.s.game.st.qi);
+    await host.click('button:has-text("이 문제 넘기기")');
+    await host.waitForSelector('.controls.ask button.danger');
+    assert.ok(await host.evaluate(qi => {
+      const st = window.__engine.s.game.st;
+      return st.qi === qi && st.phase === 'q' && !window.__engine.s.hostQ?.length;
+    }, qi), '한 번 눌러서는 문제가 닫히거나 대신 진행이 예약되지 않는다');
+    await armHost();
+    await host.click('.controls.ask button.danger');
+    assert.ok(await forceLanded(qi => {
+      const st = window.__engine.s.game.st;
+      return st.phase === 'gap' && st.last?.qi === qi && st.last.why === 'skip';
+    }, qi), '한 번 더 확인하면 공용 화면에서 바로 그 문제를 넘긴다');
+    await host.waitForSelector('text=넘긴 문제');
+    log('  공용 화면에서 문제 넘기기 → 정답 공개 후 다음 문제');
   }
 }
 
@@ -982,7 +1000,6 @@ async function reloadHost() {
 // ───── 게임 32개 ─────
 let pending = [];
 const bg = (promise) => pending.push(promise.catch((e) => errors.push(`끼워 넣은 상황 실패: ${e.message}`)));
-let skipped = false;
 let gapSeen = { qi: null, until: 0 }, early = 0, pillSeen = false;           // "준비 완료"로 일찍 넘어간 문제 수, 공용 화면의 "준비 ○ / ○" 표시를 봤는지
 const r1 = await playThrough('네모 세기', phones, { capSec: 300, chaos: async (k) => {
   // 풀이가 떠 있는 동안 다음 문제 시각이 앞당겨지는지 본다(통과하지 않은 폰이 모두 "준비 완료"를 누르면 앞당겨진다)
@@ -991,32 +1008,6 @@ const r1 = await playThrough('네모 세기', phones, { capSec: 300, chaos: asyn
     if (gapSeen.qi !== gap.qi) gapSeen = { ...gap, counted: false };
     else if (gap.until < gapSeen.until && !gapSeen.counted) { gapSeen.counted = true; early++; }
     if (!pillSeen) pillSeen = /준비 \d+ \/ \d+/.test(await host.textContent('.g-head').catch(() => ''));
-  }
-  if (k >= 20 && !skipped && await host.$('button:has-text("이 문제 넘기기")')) {   // 공용 화면에서 문제를 넘긴다(두 번 눌러야 실행)
-    skipped = true;
-    const qi = await host.evaluate(() => window.__engine.s.game.st.qi);
-    await host.click('button:has-text("이 문제 넘기기")');
-    assert.equal(await host.evaluate(() => window.__engine.s.game.st.qi), qi, '한 번 눌러서는 넘어가지 않는다');
-    try {
-      await host.click('.controls.ask button.danger', { timeout: 1600 });
-    } catch (e) {
-      // 첫 클릭 직전 도착한 정답으로 확인 줄 자체가 사라진 경우에만 아래의 재시도 경로로 간다.
-      if (e.name !== 'TimeoutError' || !await host.evaluate(qi => {
-        const last = window.__engine.s.game?.st?.last;
-        return last?.qi === qi && last.why !== 'skip';
-      }, qi)) throw e;
-    }
-    // 공용 화면 버튼은 누른 시각에 줄을 세웠다가 0.3초 순서 확인 뒤 적용한다(12.13-16). 그 사이에 누르기 전에 서버에 들어온 정답이 있으면
-    // 그 정답으로 문제가 먼저 닫히고 넘기기는 건너뛴다(맞힌 사람의 점수가 사라지지 않게). 그때는 다음 문제에서 다시 해 본다.
-    await host.waitForFunction((qi) => { const g = window.__engine.s.game; const st = g && g.st; return !st || st.qi !== qi || (st.last && st.last.qi === qi); }, qi);
-    const why = await host.evaluate((qi) => { const g = window.__engine.s.game; const st = g && g.st; return st && st.last && st.last.qi === qi ? st.last.why : null; }, qi);
-    if (why === 'skip') {
-      await host.waitForSelector('text=넘긴 문제');
-      log('  공용 화면에서 문제 넘기기 → 정답 공개 후 다음 문제');
-    } else {
-      skipped = false;
-      log(`  문제 넘기기를 누르기 전에 들어온 입력으로 문제가 먼저 닫힘(${why}) → 넘기기는 건너뛰고 다음 문제에서 다시`);
-    }
   }
   if (k === 6) bg(sleepPhone(phones[3], 3000));
   if (k === 10) bg(reloadPhone(phones[5]));
@@ -1047,7 +1038,6 @@ if (N >= 8) {
   assert.ok(gone.every((name) => !r1.rankings.some((r) => r.name === name)), '그만둔 사람과 뺀 사람은 통과하지 못한다');
   assert.ok(gone.every((name) => r1.unranked.some((r) => r.name === name && /^그만둠/.test(r.label))), '결과에 그만둠으로 나온다');
 }
-assert.ok(skipped, '문제 넘기기를 한 번은 해 봤어야 한다');
 assert.ok(early >= 3, `폰들이 모두 "준비 완료"를 눌러 일찍 넘어간 문제가 있어야 한다(본 것 ${early}문제)`);
 assert.ok(pillSeen, '풀이가 떠 있는 동안 공용 화면에 "준비 ○ / ○" 표시가 보여야 한다');
 log(`  풀이가 떠 있는 동안 폰들이 "준비 완료"를 눌러 일찍 넘어간 문제: ${early}개`);
