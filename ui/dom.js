@@ -5,7 +5,7 @@ import { beep, primeSound } from './sound.js';
 export { esc };
 
 /** 올린 판을 구분하는 표시. 공용 화면 오른쪽 위에 보인다. 새로 올린 뒤 이 값이 바뀌어 보이면 새 파일이 열린 것이다. */
-export const BUILD = '12.22-2';
+export const BUILD = '12.22-3';
 
 /**
  * 움직이는 예시(규칙 안내와 폰의 "게임 설명"에 붙인다). 장면 [{ html, caption }]을 sec초씩 차례로 되풀이해 보여 준다.
@@ -316,11 +316,11 @@ export function connectionBanner(pub, now, names = []) {
   if (!w) return '';
   const until = Math.min(w.until, w.goAt ?? Infinity);
   const waiting = w.count && names.length === w.count
-    ? names.map(esc).join('·') + ' 님 폰을 기다리고 있어요'
-    : '연결을 기다리고 있어요 · ' + w.count + '명';
+    ? names.map(esc).join('·') + ' 님의 연결을 기다려요'
+    : '연결이 끊긴 ' + w.count + '명을 기다려요';
   const clock = `<b data-wait-until="${until}">${leftText(until - now)}</b>`;
   const action = pub.phase === 'rules' ? '시작 준비를 이어가요' : '다시 시작해요';
-  const end = pub.phase === 'rules' ? '이후에는 접속한 분의 과반이 준비하면 원래 명단으로 시작해요.' : '시간이 끝나면 기다리지 않고 이어서 진행해요.';
+  const end = pub.phase === 'rules' ? '' : '시간이 끝나면 경기를 이어가요.';
   return `<div class="banner hot" role="status">${w.count ? `${waiting} · ${clock} 남음. ${end}` : `모두 돌아왔어요. ${clock} 뒤 ${action}.`}</div>`;
 }
 

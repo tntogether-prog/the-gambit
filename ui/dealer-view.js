@@ -1,5 +1,6 @@
 import { esc, timer } from './dom.js';
 import { summarize, prisonOut, seats, candidates, readPlan } from '../core/dealer.js';
+import { roundLine, seatLine } from './round-guide.js';
 import { GAMES } from '../core/registry.js';
 
 const game = id => GAMES.get(id).meta.name;
@@ -38,7 +39,7 @@ export function resumePreview(saved, name) {
     <div>이번 대진 · ${esc(namesOf(step, name) + queue)}</div><div>${esc(draw)}</div></aside>`;
 }
 
-export function drawHtml(d, x) {
+export function drawHtml(d, x, seat = '') {
   const { step, order, at } = d;
   const size = order.length, chosen = order[size - 1];
   const elapsed = Math.max(0, x.now - at);
@@ -51,9 +52,10 @@ export function drawHtml(d, x) {
     ? '이번 게임에서 탈락자가 나오면 나머지 분들이 다시 겨룹니다.'
     : '이번 게임에서 생존자가 정해집니다.') : '';
   return `<section class="game deal-draw" aria-live="polite">
-    <p class="deal-line">${esc(summarize(step))}</p>
-    <h2>${size > 1 ? '마지막까지 남는 게임은?' : '조건에 맞는 게임이 하나예요'}</h2>
-    <p class="hint">${step.kind === 'prison' || step.kind === 'death' || step.kind === 'final' ? esc(namesOf(step, x.name)) : '참가 인원과 탈락 조건을 확인했어요.'} ${route}</p>
+    <p class="deal-line">${esc(roundLine(step))}</p>
+    ${seat ? `<p class="deal-seat">${esc(seat)}</p>` : ''}
+    <h2>${size > 1 ? '마지막까지 남는 게임은?' : place[step.kind] + ' 종목이 정해졌어요'}</h2>
+    <p class="hint">${step.kind === 'prison' || step.kind === 'death' || step.kind === 'final' ? '참가자 · ' + esc(namesOf(step, x.name)) : step.players.length + '명이 함께합니다.'}${route ? '<br>' + route : ''}</p>
     <ul class="deal-cards${size === 6 ? ' six' : ''}">${cards.join('')}</ul>
     <p class="deal-pick" style="animation-delay:${(size === 1 ? 400 : 5400) - elapsed}ms">이번 게임은 <strong>${esc(game(chosen))}</strong></p>
     ${d.issue ? `<p class="bad">${esc(d.issue)}</p>` : `<p class="hint">규칙 안내까지 ${timer(d.until, x.now)}</p>`}
@@ -89,18 +91,35 @@ export function resultLine(pub, name) {
   return { win, next: `살아남은 ${next.players.length}명과 함께 ${next.round.no}라운드 ${place[next.kind]}를 시작할게요.` };
 }
 
-export function resultBanner(pub, x) {
-  const d = pub.dealer, line = resultLine(pub, x.name);
-  const playing = d?.next?.players;
-  let who = x.me && playing && !d.issue ? (playing.includes(x.me) ? '다음 게임에 참가해요' : d.next.queue?.includes(x.me) ? '데스매치 순서를 기다려 주세요' : '다음 게임은 관전해요') : '';
-  if (x.me && d?.step.kind === 'main' && d.step.players.includes(x.me)) {
-    if (pub.result.res.eliminated?.includes(x.me)) who = '탈락했어요. 이제부터는 편하게 구경해요';
-    else if (playing && !d.issue && !playing.includes(x.me) && !d.next.queue?.includes(x.me)) {
-      who = '이번 라운드 통과! 다음 라운드에 다시 나가요';
+// 결과는 20초다. 마지막 판, 순위·탈락, 다음 행동에 한 박자씩 둔다.
+// 긴 대기 명단은 결과 화면에 남겨 두고, 지금 겨룰 두 사람 또는 확인할 곳만 안내한다.
+export function closingLines(pub, name, message) {
+  const { win, next } = resultLine(pub, name);
+  const d = pub.dealer, v = pub.game.view;
+  const done = pub.game.id === 'two-thirds' && v.end === 'done'
+    ? (v.round === 10 ? '열' : v.round) + ' 판을 모두 마쳤습니다.' : '';
+  let action = next;
+  if (d && !d.issue && !d.champion) {
+    const s = d.next;
+    if (s.kind === 'prison') action = '다음은 감옥동입니다. 각자 폰에서 참가 여부를 확인해 주세요.';
+    if (s.kind === 'death' && s.queue?.length) {
+      action = `${name(s.players[0])} 님과 ${name(s.players[1])} 님의 데스매치입니다. 대기 순서는 화면을 봐 주세요.`;
     }
   }
+  return [[message, done].filter(Boolean).join(' '), win, action].filter(Boolean);
+}
+
+export function resultBanner(pub, x) {
+  const d = pub.dealer, line = resultLine(pub, x.name);
+  const who = seatLine(pub, x.me);
+  // 작은 폰에서 순위표를 끝까지 내리지 않아도 현재 경기의 확정 순위와 다음 행동이 보인다.
+  const rows = pub.result.res.rankings || [];
+  const myRank = who && d.step.kind === 'main' ? rows.find(r => r.ids.includes(x.me))?.rank : null;
+  const tied = myRank && rows.some(r => r.rank === myRank && (r.ids.length > 1 || !r.ids.includes(x.me)));
+  const mine = (myRank ? (tied ? '공동 ' : '') + myRank + '위 · ' : '') + who;
+  const out = pub.result.res.eliminated || [];
   const clock = d?.until ? `<span>${d.champion ? '기록 보기' : '다음 추첨'}까지 ${timer(d.until, x.now)}</span>` : d?.left ? '<span>자동 진행 멈춤</span>' : '';
-  return `<div class="deal-result" role="status"><div><strong>${esc(line.win)}</strong> ${esc(line.next)} ${who ? `<b>${who}</b>` : ''}</div>${clock}</div>`;
+  return `<div class="deal-result" role="status"><div${out.includes(x.me) ? ' class="just-out"' : ''}>${who ? `<b>${esc(mine)}</b>` : ''}<strong${out.length && !d?.champion ? ' class="with-out"' : ''}>${esc(line.win)}</strong> ${esc(line.next)}</div>${clock}</div>`;
 }
 
 function scoreVoice(text) {

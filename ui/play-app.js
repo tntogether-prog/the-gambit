@@ -5,7 +5,7 @@ import { CONFIG } from '../config.js';
 import { connect } from '../core/transport.js';
 import { PlayerSession } from '../core/client.js';
 import { GAMES, detailOf } from '../core/registry.js';
-import { majorityOf } from '../core/util.js';
+import { readyInfo, seatLine } from './round-guide.js';
 import { normalizeCode } from '../core/util.js';
 import { guideView, presenter } from './presenter.js';
 import { resultBanner, drawHtml } from './dealer-view.js';
@@ -69,7 +69,8 @@ function render() {
   document.body.classList.toggle('sheet-open', ui.sheet || !!ui.wallet);
   if (ui.more && !ui.sheet && !(session && session.pub && session.pub.phase === 'rules')) ui.more = false;   // 설명을 닫거나 규칙 안내를 떠나면 자세한 규칙은 다시 접는다
   morph(app, html());
-  syncGuide(app, session?.pub?.rules);
+  const rules = session?.pub?.rules;
+  syncGuide(app, rules && { ...rules, readyHere: rules.ok.includes(session.uid) });
   settleHold();
 }
 
@@ -210,11 +211,11 @@ function saveZoom(z) { try { localStorage.setItem(ZOOM_KEY, String(z)); } catch 
  * 게임 설명: 요약, 규칙 목록, 예시(있는 게임만). 규칙 안내 화면과 게임 중의 "게임 설명"이 같이 쓴다.
  * 맨 아래 "자세한 규칙 보기"를 누르면 읽어 주지 않는 전체 규칙(meta.detail, 인원에 따라 다르면 detailFor: 동점, 시간 초과, 한도 등)이 펼쳐진다.
  */
-function rulesContent(meta, n) {
+function rulesContent(meta, n, spectator = false) {
   // n: 이번 참가 인원. 인원에 따라 규칙이 다른 게임(나눌까 가질까 등)은 그 인원의 문구와 예시를 보인다(core/registry.js rulesOf)
   const setup = session.pub.setup;
   const gcfg = { ...CONFIG.games[meta.id], role: setup?.role, gbEnabled: setup?.gbEnabled };
-  const guide = guideView(meta, n, setup, session.pub.rules, session.pub.game?.gid);
+  const guide = guideView(meta, n, setup, session.pub.rules, session.pub.game?.gid, spectator);
   const detail = detailOf(meta, n, gcfg);                                     // 인원·설정에 따라 다른 게임은 읽는 문구와 같은 값으로 만든다
   const more = !(detail && detail.length) ? '' : `<div class="rule-more"><button class="btn small" data-act="more" aria-expanded="${ui.more ? 'true' : 'false'}">${ui.more ? '자세한 규칙 접기' : '자세한 규칙 보기 (동점, 시간 초과 등)'}</button>
     ${ui.more ? `<ol class="rule-list rule-detail">${detail.map((r) => `<li>${esc(r)}</li>`).join('')}</ol>` : ''}</div>`;
@@ -225,20 +226,13 @@ function rulesContent(meta, n) {
 function readyBar(pub, x, inGame) {
   const r = pub.rules;
   if (!r) return '';
-  const total = pub.setup.picked.length, ok = r.ok.length, need = majorityOf(total);
+  const { count, clock, note } = readyInfo(pub, x.now);
   const mine = r.ok.includes(x.me);
   const beforeTalk = r.talkAllReady && r.talkMs;
-  const note = r.talkUntil && r.talkAllReady ? `상의 ${timer(r.talkUntil, x.now)}<br>모두 준비하면 바로 시작해요`
-    : r.talkUntil ? `자유 상의 ${timer(r.talkUntil, x.now)} · 이후 ${need}명 준비`
-    : !r.read && r.talkMs ? '설명 뒤 자유 상의'
-    : !r.read ? `설명 후 ${need}명 준비 시 시작`
-    : pub.wait ? '끊긴 분을 기다리고 있어요'
-    : r.waitExpired ? '접속한 참가자의 과반이 준비하면 시작해요'
-    : ok >= need ? '곧 시작합니다' : `${need - ok}명 더 준비되면 시작합니다`;
   const label = beforeTalk ? '상의가 시작되면 준비할 수 있어요' : mine ? '준비 완료 (누르면 취소)'
     : r.talkAllReady && r.talkUntil ? '상의 끝, 준비됐어요' : '설명 확인, 준비됐어요';
   const button = inGame ? `<button class="btn ${mine ? 'ok' : 'primary'} wide" ${x.busy || beforeTalk ? 'disabled' : ''} data-act="rulesOk">${label}</button>` : '';
-  return `<div class="ready-bar">${button}<p class="hint center"><b>준비 ${ok} / ${total}명</b> · ${note}</p></div>`;
+  return `<div class="ready-bar">${button}<p class="hint center"><b>${count}</b>${clock ? ' · ' + clock + '<br>' : ' · '}${inGame ? note : '관전 중에는 준비를 누르지 않아도 돼요'}</p></div>`;
 }
 
 function phaseHtml(pub, priv, x, mine) {
@@ -268,21 +262,21 @@ function phaseHtml(pub, priv, x, mine) {
     const parts = [needTap ? tap : '', needSense ? sense : '', secret, needTap ? '' : tap, needSense ? '' : sense];
     return parts.join('') || '<div class="panel center"><p class="big">시작 전 점검</p><p class="hint">공용 화면의 안내를 따라 주세요</p></div>';
   }
-  if (pub.phase === 'setup' && pub.dealer) return drawHtml(pub.dealer, x);
+  if (pub.phase === 'setup' && pub.dealer) return drawHtml(pub.dealer, x, seatLine(pub, x.me));
   if (pub.phase === 'setup' || pub.phase === 'rules') {
     const meta = pub.setup && pub.setup.gameId ? GAMES.get(pub.setup.gameId).meta : null;
     if (!meta) return `<div class="panel center"><p class="big">게임을 고르는 중</p><p class="hint">공용 화면을 봐 주세요</p></div>`;
     const inGame = pub.setup.picked.includes(x.me);
     if (pub.phase !== 'rules') return `<div class="panel"><p class="big">${esc(meta.name)}</p><p>${esc(meta.summary)}</p><p class="tag ${inGame ? 'ok' : ''}">${inGame ? '이번 게임 참가자입니다' : '이번 게임은 관전합니다'}</p></div>`;
-    return `<div class="panel phone-lesson"><p class="big">${esc(meta.name)} <small>${inGame ? '참가' : '관전'}</small></p>
-      ${rulesContent(meta, pub.setup.picked.length)}</div>${readyBar(pub, x, inGame)}`;
+    return `<div class="panel phone-lesson"><p class="big">${esc(meta.name)} <small class="lesson-seat">${esc(seatLine(pub, x.me) || (inGame ? '참가' : '관전'))}</small></p>
+      ${rulesContent(meta, pub.setup.picked.length, !inGame)}</div>${readyBar(pub, x, inGame)}`;
   }
   if (pub.phase === 'play' || pub.phase === 'result') {
     const game = pub.game;
     const view = VIEWS[game.id];
     const result = pub.phase === 'result' ? resultBanner(pub, x) + resultHtml(pub.result, x.name, x.me) : '';
     if (!game.players.includes(x.me) || pub.phase === 'result') {
-      return `${result}${pub.phase === 'play' ? '<p class="tag">관전 중</p>' : ''}<div class="spectate g-${game.id}">${safe(() => view.publicHtml(game.view, x))}</div>`;
+      return `${result}${pub.phase === 'play' ? `<p class="tag watching">${esc(seatLine(pub, x.me) || '관전 중')}</p>` : ''}<div class="spectate g-${game.id}">${safe(() => view.publicHtml(game.view, x))}</div>`;
     }
     if (!priv || priv.gid !== game.gid || !priv.view) return `<div class="panel center"><p class="hint">내 화면을 받는 중…</p></div>`;
     x.gb = priv.gbAvailable ?? undefined;

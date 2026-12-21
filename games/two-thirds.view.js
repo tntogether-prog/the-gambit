@@ -139,20 +139,22 @@ export function publicHtml(v, x) {
 }
 
 /** 판마다 공개된 평균과 기준점만 읽는다. 중간 순위나 사람별 숫자는 말하지 않는다. */
-function roundAnnouncement(r) {
+function roundAnnouncement(r, last = false) {
   if (!r) return null;
-  const text = r.n ? `${r.round}판 평균은 ${spoken(avgOf(r))}입니다. 평균의 3분의 2를 계산한 이번 판 기준점은 ${spoken(targetOf(r))}입니다.` : '아무도 숫자를 내지 않았습니다.';
+  const round = last ? '마지막 판' : r.round + '판';
+  const reminder = r.round === 1 && !last ? '평균의 3분의 2인 ' : '';
+  const text = r.n ? `${round} 평균은 ${spoken(avgOf(r))}입니다. ${reminder}기준점은 ${spoken(targetOf(r))}입니다.` : '아무도 숫자를 내지 않았습니다.';
   return { key: `r${r.round}`, text };
 }
 
 export function announce(v) {
-  if (v.phase === 'gap' && v.round === 0) return { key: 'start', text: '평균의 3분의 2를 시작합니다.' };
+  if (v.phase === 'gap' && v.round === 0) return { key: 'start', text: '첫 판입니다. 폰에서 숫자를 골라 확정해 주세요.' };
   return v.phase === 'show' ? roundAnnouncement(v.last) : null;
 }
 
 // 마지막 판은 공개 화면을 건너뛴다. 중도 종료로 직전 판을 다시 읽지 않는다.
 export function announceResult(v) {
-  return v.phase === 'over' && v.end === 'done' ? roundAnnouncement(v.last) : null;
+  return v.phase === 'over' && v.end === 'done' ? roundAnnouncement(v.last, true) : null;
 }
 
 /** 공용 화면의 "참가자 빼기"에 띄울 사람들: 아직 빠지지 않은 사람. */
@@ -199,7 +201,7 @@ export function phoneHtml(v, pv, x) {
     const key = (d) => `<button class="key" data-ui='${attr({ k: 'd', d })}'>${d}</button>`;
     const pending = !x.busy && v.players.some(p => p.id === x.me && !p.quit && !p.done);
     return `${pending ? urgent(v.deadline) : ''}<p class="status">${roundPill(v)}${pending ? reminder(v, x, '마감 임박 · 확정하세요') : ''}</p>
-      <p class="center tt-guide">대화하면서 언제든 숫자를 내세요.<br>기준점은 그 평균의 <b>3분의 2</b>예요.</p>
+      <p class="center tt-guide">대화하면서 숫자 하나를 확정하세요.<br>숫자들의 평균 × <b>2/3</b>에 가까울수록 유리해요.</p>
       <div class="sq-entry tt-entry"><output class="sq-n">${n === '' ? '<i>0~100</i>' : esc(n)}</output>
         <button class="btn primary" ${n === '' || over || x.busy ? 'disabled' : ''} data-send='${attr({ t: 'pick', r: v.round, x: Number(n) })}' data-clear="1">이 숫자로 확정</button></div>
       ${over ? '<p class="hint bad center">100보다 클 수 없습니다</p>' : `<p class="hint center">확정하면 바꿀 수 없어요 · 안 내면 벌점 ${MISS}점</p>`}
@@ -241,22 +243,22 @@ export function rulesHtml() {
     <span>0</span><span>100</span></div>`;
   const shot = (caption, html, sec = 4) => ({ caption, html, sec });
   return pagedDemoHtml([
-    shot('대화하면서 0부터 100까지 하나를 몰래 내요.',
-      '<div class="story-phone mine">나 · 내 폰<b class="reveal-num">45</b><small>0 ~ 100 · 확정</small></div><small>마감 30초 전 알림</small>'),
-    shot(`2분 30초 안에 못 내면 평균에서 빠지고 벌점 ${MISS}점이에요.`,
-      `<div class="story-phone">낸 숫자 없음<small>평균에서 제외</small><b class="loss reveal-num">벌점 ${MISS}점</b></div>`),
-    shot('예를 들어 여덟 명이 내면 이름 없이 점 여덟 개만 보여요.', plot(3) + '<small>초록 점은 설명용으로만 표시해요</small>'),
-    shot(`낸 수의 평균은 ${avg}이에요.`,
+    shot('2분 30초 동안 대화하며 0부터 100까지 하나를 내요.',
+      '<div class="story-phone mine">내 폰 · 0~100<b class="reveal-num">45</b><small>이 숫자로 확정</small></div><small>2분 30초 · 확정하면 바꿀 수 없어요</small>'),
+    shot('저는 45를 냈어요. 여덟 명 다 냈네요.', plot(3) + '<small>이름은 가려져요 · 초록 점은 설명에서만 표시</small>'),
+    shot(`제 숫자까지 합친 평균은 ${avg}이에요.`,
       `<small>${r.sum} ÷ ${r.n}</small>${plot(4)}<strong class="reveal-num">평균 ${avg}</strong>`),
-    shot(`평균의 3분의 2인 ${target}이 이번 판 기준점이에요.`,
+    shot(`평균 ${avg}의 3분의 2, 바로 ${target}이 기준점이에요.`,
       `<small>평균 ${avg} ÷ 3 = ${avg / 3} → × 2</small>${plot(5)}<strong class="reveal-num">기준점 ${target}</strong>`, 5),
-    shot(`나는 ${mine}를 냈으니 기준점과의 차이 ${d}가 이번 판 벌점이에요.`,
+    shot(`제가 낸 ${mine}는 ${target}보다 ${d}만큼 크죠. 벌점은 ${d}점이에요.`,
       `<small>${trail}</small>${plot(6, mine)}<strong>${mine} − ${target} = <b class="reveal-num loss">벌점 ${d}점</b></strong>`, 6),
-    shot(`같은 판에 35를 낸 사람도 5만큼 떨어져 벌점이 ${d}점이에요.`,
+    shot(`같은 판에 35를 낸 사람도 벌점은 ${d}점이에요.`,
       `<small>${trail}</small>${plot(7, 35)}<strong>${target} − 35 = <b class="reveal-num loss">벌점 ${points(35)}점</b></strong>`, 5),
-    shot(`지난 판까지 7점이면 내 폰에 보이는 합계는 이제 ${7 + d}점이에요.`,
-      `<small>${trail} → 벌점 ${d}점</small><div class="story-phone mine">나 · 내 폰<b>7점 + ${d}점</b><b class="reveal-num">합계 ${7 + d}점</b></div>`, 7),
-    shot('열 판 뒤 벌점 합계가 가장 적은 사람이 이겨요.',
-      '<div class="story-rounds">' + '<i></i>'.repeat(10) + '</div><strong>10판 · 벌점 합계가 적은 순</strong>'),
+    shot(`지난 판까지 7점, 이제 ${7 + d}점이에요.`,
+      `<small>내 폰에서 확인</small><div class="story-phone mine">45로 확정<b>7점 + ${d}점</b><b class="reveal-num">합계 ${7 + d}점</b></div>`, 5),
+    shot(`못 내면 평균에서 빠지고 벌점 ${MISS}점이 추가돼요. 그러면 합계는 ${7 + MISS}점이에요.`,
+      `<small>낸 숫자 없음 · 평균에서 제외</small><div class="story-pair"><div class="mine">45로 확정<b>7 + ${d}</b><strong>${7 + d}점</strong></div><div>미제출<b>7 + ${MISS}</b><strong class="loss reveal-num">${7 + MISS}점</strong></div></div><small>마감 30초 전 알림 · 모두 확정하면 바로 공개</small>`, 7),
+    shot('열 판의 벌점 합계가 가장 적으면 이깁니다.',
+      '<div class="story-rounds">' + '<i></i>'.repeat(10) + '</div><strong>10판 · 벌점 합계가 적은 순</strong><small>순위는 마지막에 함께 확인해요</small>', 4),
   ], '움직이는 예시 · 여덟 명이 낸 한 판');
 }

@@ -188,11 +188,11 @@ export function rulesHtml() {
   const lastFace = Object.fromEntries(hit.cards.map((c, i) => [i, c]));
   const outIds = DEMO_IDS.filter((id) => hit.losers.includes(id));
   return demoHtml([
-    { caption: '화살표 자리부터 카드 1~6이 대응합니다. A가 1·2를 모두에게 보입니다(1).',
+    { caption: '화살표부터 1번이에요. A는 1크레딧으로 1번과 2번을 모두에게 보여 줘요.',
       html: `${demoRing(names, 0, { late: { 0: peek.view.shown.colors[0], 1: peek.view.shown.colors[1] } })}${line('<b>A</b>: 1·2 공개 조사 · 2는 검정(B 앞)', 'demo-after')}` },
-    { caption: '화살표를 한 자리 돌리면(3) 카드가 통째로 옆자리로 넘어갑니다.',
+    { caption: '3크레딧을 써서 화살표를 한 칸 돌리면 카드가 옆자리로 넘어가요.',
       html: `${demoRing(names, 1, { move: 1 })}${line('<b>B</b>: 화살표 한 자리 · 검정 2는 이제 C 앞', 'demo-after')}` },
-    { caption: '혼자 보기(2)와 적립(1~3)은 남에게 똑같이 봉투로 보입니다.',
+    { caption: '혼자 보기는 2크레딧, 적립은 1~3크레딧이에요. 남들은 봉투만 봐요.',
       html: `${demoRing(names, 1)}<div class="rr-demo-envs">${env('C', '혼자 보기')}${env('D', `적립 ${d.a.n}`)}${env('E', `적립 ${e.a.n}`)}</div>` },
     { caption: '적립 합계를 6으로 채운 C가 미리 고른 두 칸을 바꾸고, 결과는 혼자 봅니다.',
       html: `${demoRing(names, 1, { sel: [x, y] })}${line(`<b>C</b> ✉ 봉투 <small>(적립 ${hit.a.n} · 합계 6)</small>`)}${line(`${x + 1}·${y + 1}을 바꿈 · C만 봄: ${x + 1} ${COLOR[hit.mine.colors[0]]}, ${y + 1} ${COLOR[hit.mine.colors[1]]}`, 'demo-late')}` },

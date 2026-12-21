@@ -56,3 +56,45 @@
 .ft-demo-vals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .3em; text-align: center; font-weight: 800; } .ft-demo-vals .none { color: var(--dim); font-weight: 400; font-size: .85em; } .ft-demo-vals .hit { color: var(--mint); }
 .ft-demo-line { text-align: center; margin: 0; } .ft-demo-line b { color: var(--amber); } .ft-demo-line.strong { font-weight: 700; color: var(--amber); }
 .demo .ft-demo-goal { margin: 0; } .demo .ft-demo-goal .ft-goal { font-size: 1.3em; } .ft-demo-scores li { background: var(--panel2); } .ft-demo-scores .demo-swap > span { display: inline-block; }
+
+/* 설명과 실제 경기의 경계, 내 출전 순서 */
+/* 가운데 정렬한 목록이 글자 폭으로 줄면 모바일에서 그 너비의 45%만 카드에 남는다. */
+body.phone .deal-draw .deal-cards { width: 100%; }
+body.phone .deal-draw .deal-cards li:only-child { width: 82%; font-size: 1.05em; word-break: keep-all; }
+.deal-result div { word-break: keep-all; overflow-wrap: anywhere; }
+.deal-result strong.with-out { color: var(--ink); }
+body.phone .deal-result div.just-out > b { border-color: var(--amber); background: #342a20; }
+body.host .rules-title .lesson-route { color: var(--dim); font-size: .91em; word-break: keep-all; line-height: 1.3; }
+body.host .ready-list li.offline { color: var(--amber); border-color: currentColor; }
+body:not(.host) .phone-lesson .lesson-seat, body:not(.host) .tag.watching {
+  color: #c0cfde; white-space: normal; word-break: keep-all; line-height: 1.35;
+}
+.deal-draw .deal-seat, body.phone .deal-result div > b {
+  color: var(--ink); border-left: .18em solid var(--mint); padding: .4em .65em;
+  text-align: left; background: #1a3636; margin-bottom: .45em; font-weight: 700; word-break: keep-all;
+}
+body .lesson.opening .lesson-track b {
+  font-size: clamp(1.6rem, 6.2vw, 4.5rem); font-weight: 800; letter-spacing: -.035em;
+  background: none; border: 0; border-radius: 0; padding: .2em; color: var(--ink);
+}
+body .lesson.opening .lesson-track b::after {
+  display: block; content: ""; margin: .45em auto 0; width: 1.4em; height: .065em; background: var(--mint);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lesson.opening:not(.manual,.held) .lesson-caption { animation: lesson-in .36s ease-out .8s both; }
+  .lesson.opening:not(.manual) .lesson-track b::after { animation: demo-page-time .7s ease-out both; }
+  .lesson.discussion-open .lesson-caption { animation: lesson-in .24s ease-out; }
+  @keyframes lesson-in { from { opacity: 0; translate: 0 .2em; } to { opacity: 1; } }
+}
+.lesson.opening .lesson-track { flex-direction: column; gap: .1em; }
+.lesson-preview { font-size: .68em; color: #cedbe7; font-weight: 600; word-spacing: .04em; }
+.lesson-preview i { font-style: normal; margin: 0 .4em; color: var(--mint); }
+body.phone .lesson-preview { font-size: clamp(12px,3.5vw,15px); white-space: nowrap; }
+body.phone .lesson-note:empty { display: none; }
+.lesson-next { display: grid; gap: .45em; text-align: center; }
+.lesson-next small { color: var(--mint); font-weight: 700; }
+.lesson-next strong { font-size: 1.42em; }
+.lesson-next span { color: #c1cbd5; }
+@media (prefers-reduced-motion: no-preference) {
+  .lesson.opening:not(.manual,.held) .lesson-preview { animation: lesson-in .36s ease-out 1.25s both; }
+}
