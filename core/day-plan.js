@@ -363,20 +363,28 @@ export function check(plan) {
 
 /**
  * 예상 시간(초, [빠름, 기준, 느림]): 메인 매치 + 탈락 매치 + 부활전 + 결승. round-plan.js의 가정 시간을 쓴다.
- * 감옥동은 m명 한 판, 데스매치는 1:1을 e판(떨어지는 수만큼) 차례로 한다고 본다(동시에 하면 더 짧다. 어림이므로 길게 잡음).
- * 보통 데스매치는 m = 2e라 예전 "m/2판"과 같고, 준결승 데스매치(m = x−1명이 1:1을 이어서)는 x−2판이다.
- * 감옥동에서 2명을 두 게임 연달아 떨어뜨리면 실제로는 더 길다(GPT 검수 G-1214-130447-3 3번). 어느 쪽인지는 게임을 고를 때
- * 정해지므로 지금은 한 판으로 센다(QUESTIONS 55-사).
+ * 힛스테이는 공개 카드 선택(동시), 베팅 두 번과 카드 선택, 결과 10초로 어림한다.
+ * 빠름·기준·느림은 실제 모임 통계나 보장된 상한이 아니다. 판수와 선택 속도를 가정한 시나리오다.
  */
+export function semiSeconds(n) {
+  return [[10, 3], [25, 6], [80, 10]].map(([hands, seconds]) =>
+    hands * ((1 + 3 * n) * seconds + 10));
+}
+
 export function timeOf(rounds, final = 'one') {
   const one = (p) => gameSeconds(p).map((s) => s + OVERHEAD);
   const t = [0, 0, 0];
   const add = (a) => { for (let i = 0; i < 3; i++) t[i] += a[i]; };
   for (const r of rounds) {
     if (r.revive) { add(one(r.p)); continue; }
-    add(one(r.x));
-    if (r.kind === 'prison') add(one(r.m));
-    else for (let j = 0; j < r.e; j++) add(one(2));
+    add(r.semi ? semiSeconds(r.x).map(s => s + OVERHEAD) : one(r.x));
+    if (r.kind === 'prison') {
+      // 2명 탈락: 3명은 그라데이션, 7명은 무거운 13 한 번. 4·5명은 한 명씩 두 번.
+      // 6명은 러시안 룰렛 한 번을 우선하지만 이미 한 종목이면 두 번에 나눌 수도 있다.
+      add(one(r.m));
+      if (r.e === 2 && (r.m === 4 || r.m === 5)) add(one(r.m - 1));
+      if (r.e === 2 && r.m === 6) t[2] += one(5)[2];
+    } else for (let j = 0; j < r.e; j++) add(one(2));
   }
   // 결승: 단판 1판, 3판 2선승은 빠르면 2판·기준 2.5판·느리면 3판
   const g = FINAL_GAMES[final] || FINAL_GAMES.one, f = one(2);

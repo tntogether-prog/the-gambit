@@ -65,7 +65,8 @@ export const readPlan = saved => check(saved && Array.isArray(saved.picked) && N
   ? { ...saved, picked: saved.picked.slice(0, saved.R) } : saved);
 
 const invalid = () => ({ issue: '순위나 탈락자를 확정할 수 없어 자동 진행을 멈췄습니다. 결과와 명단을 확인해 주세요.' });
-const same = (a, b) => a.length === b.length && new Set(a).size === a.length && b.every(id => a.includes(id));
+const same = (a, b) => a.length === b.length && new Set(a).size === a.length &&
+  new Set(b).size === b.length && b.every(id => a.includes(id));
 
 // 반환값 out은 이번 게임에서 실제로 탈락할 사람. 특히 2선승제에서는 1패만으로 탈락 기록이나 지갑을 건드리지 않는다.
 export function progression(plan, step, res, alive, gameId, shuffle) {
@@ -74,12 +75,29 @@ export function progression(plan, step, res, alive, gameId, shuffle) {
   const n = players.length;
   if (!players.every(id => alive.includes(id)) || !plan.ok) return invalid();
   if (kind === 'main' || kind === 'semi') {
-    const rows = [...(res.rankings || [])].sort((a, b) => a.rank - b.rank);
-    if (out.length || res.unranked?.length || !same(alive, players) || rows.length !== n ||
-        rows.some((r, i) => r.ids.length !== 1 || r.rank !== i + 1) || !same(rows.map(r => r.ids[0]), players)) return invalid();
-    const order = rows.map(r => r.ids[0]);
-    const end = n - round.d;
-    const next = { index, kind: round.kind, players: order.slice(end - round.m, end), left: round.e, round };
+    // 공동 2위 두 명 다음은 4위. 결과 원본은 그대로 두어 수동 진행과 같은 갬빗 계산을 쓴다.
+    const rows = res.rankings || [];
+    if (out.length || res.unranked?.length || !same(alive, players) || round.x !== n ||
+        rows.some(r => !Array.isArray(r.ids) || !r.ids.length || !Number.isInteger(r.rank))) return invalid();
+    const rankedIds = rows.flatMap(r => r.ids.map(id => ({ id, rank: r.rank }))).sort((a, b) => a.rank - b.rank);
+    const order = rankedIds.map(r => r.id);
+    if (!same(order, players)) return invalid();
+    const end = n - round.d, pass = end - round.m;
+    if ((kind === 'semi' && pass !== 1) || pass < 1 || end > n || pass >= end) return invalid();
+    const ties = [];
+    for (let i = 0; i < n;) {
+      const rank = rankedIds[i].rank;
+      if (rank !== i + 1) return invalid();
+      let j = i + 1;
+      while (j < n && rankedIds[j].rank === rank) j++;
+      const pending = [];
+      if (i < pass && pass < j) pending.push(kind === 'semi' ? '결승 직행' : '라운드 통과');
+      if (i < end && end < j) pending.push('바로 탈락');
+      if (pending.length) ties.push({ rank, ids: order.slice(i, j), pending });
+      i = j;
+    }
+    if (ties.length) return { issue: '동점으로 다음 대진을 정하지 못했습니다.', ties };
+    const next = { index, kind: round.kind, players: order.slice(pass, end), left: round.e, round };
     if (next.kind === 'death' && next.players.length > 2) {
       // 55번. 메인에서 갈 사람은 순위로 정해졌다. 대진 순서만 한 번 추첨해 저장한다.
       const queue = shuffle(next.players);

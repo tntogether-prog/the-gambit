@@ -29,6 +29,15 @@ export function preview(saved, problemWith, log = []) {
     ${note ? `<div class="bad">${esc(note)}</div>` : ''}</aside>`;
 }
 
+export function resumePreview(saved, name) {
+  if (saved.issue) return `<aside class="deal-plan bad" role="status">${esc(saved.issue)}</aside>`;
+  const { step, order, ids } = saved;
+  const draw = order ? '이미 뽑은 게임 · ' + game(order.at(-1)) : '추첨 후보 · ' + ids.map(game).join(' / ');
+  const queue = step.queue?.length ? ' · 대기 ' + step.queue.map(name).join(', ') : '';
+  return `<aside class="deal-plan" role="status"><b>${esc(summarize(step))}</b>
+    <div>이번 대진 · ${esc(namesOf(step, name) + queue)}</div><div>${esc(draw)}</div></aside>`;
+}
+
 export function drawHtml(d, x) {
   const { step, order, at } = d;
   const size = order.length, chosen = order[size - 1];
@@ -58,9 +67,10 @@ export function resultLine(pub, name) {
   // 실제로 확정한 탈락자만 호명한다. 결승 첫 패배나 판정 보류 때는 추측하지 않는다.
   const elim = d ? ['death', 'prison'].includes(d.step.kind) : pub.setup?.role === 'elim';
   const out = pub.result.res.eliminated || [];
-  const win = elim && out.length
+  let win = elim && out.length
     ? `이번 경기에서 ${out.map(id => name(id)).join(', ')} 님이 탈락했습니다.`
     : first ? `${first} 님이 1위를 차지했습니다!` : '모두 수고하셨습니다.';
+  if (d?.step.kind === 'main' && out.length) win += ` ${out.map(name).join(', ')} 님은 여기서 탈락입니다.`;
   if (!d) return { win, next: '결과를 확인한 뒤 대기실에서 다음 게임을 골라 주세요.' };
   if (d.champion) return { win: `오늘의 우승자는 ${name(d.champion)} 님입니다! 축하합니다.`, next: '이제 오늘의 기록을 함께 볼게요.' };
   if (d.issue) return { win, next: d.issue };
@@ -82,7 +92,13 @@ export function resultLine(pub, name) {
 export function resultBanner(pub, x) {
   const d = pub.dealer, line = resultLine(pub, x.name);
   const playing = d?.next?.players;
-  const who = x.me && playing && !d.issue ? (playing.includes(x.me) ? '다음 게임에 참가해요' : d.next.queue?.includes(x.me) ? '데스매치 순서를 기다려 주세요' : '다음 게임은 관전해요') : '';
+  let who = x.me && playing && !d.issue ? (playing.includes(x.me) ? '다음 게임에 참가해요' : d.next.queue?.includes(x.me) ? '데스매치 순서를 기다려 주세요' : '다음 게임은 관전해요') : '';
+  if (x.me && d?.step.kind === 'main' && d.step.players.includes(x.me)) {
+    if (pub.result.res.eliminated?.includes(x.me)) who = '탈락했어요. 이제부터는 편하게 구경해요';
+    else if (playing && !d.issue && !playing.includes(x.me) && !d.next.queue?.includes(x.me)) {
+      who = '이번 라운드 통과! 다음 라운드에 다시 나가요';
+    }
+  }
   const clock = d?.until ? `<span>${d.champion ? '기록 보기' : '다음 추첨'}까지 ${timer(d.until, x.now)}</span>` : d?.left ? '<span>자동 진행 멈춤</span>' : '';
   return `<div class="deal-result" role="status"><div><strong>${esc(line.win)}</strong> ${esc(line.next)} ${who ? `<b>${who}</b>` : ''}</div>${clock}</div>`;
 }

@@ -88,7 +88,7 @@ export function planHtml(plan, { msg = '', note = '', actions = true, saving = '
   const kinds = plan.kinds || [];
   const nP = kinds.filter((k) => k === 'prison').length, nD = kinds.filter((k) => k === 'death').length;
   // 예상 시간은 머리 줄 오른쪽에 크게(YS: "예상 시간도 좀 눈에 띄게"). 어림이라는 것은 아래 안내 줄에 적는다.
-  const time = plan.time ? `<span class="pl-time"><small>예상</small>${spanText(plan.time[1])}</span>` : '';
+  const time = plan.time ? `<span class="pl-time"><small>어림</small>${spanText(plan.time[1])}</span>` : '';
   // "가로로 보기"는 폰 세로 화면에서만 보인다(style.css .pl-rot). 돌린 뒤에는 "세로로 보기"로 되돌린다.
   const rot = `<button class="btn pl-rot" data-act="plan-rotate" aria-pressed="${rotated}">${rotated ? '세로로 보기' : '가로로 보기'}</button>`;
   const head = `<header class="sc-head"><span class="brand">바보 중에 젤 똑똑이</span><span class="ttl">오늘 게임 짜기</span>`
@@ -145,7 +145,7 @@ export function planHtml(plan, { msg = '', note = '', actions = true, saving = '
     : locked ? `<span class="bad">${esc(locked)}</span>`
     : saving ? `<span class="pl-note">${esc(saving)}</span>`
     : notes.length ? `<span class="pl-note">${notes.join(' ')}</span>`
-    : '탈락 수를 바꾸면 다음 라운드 입장 인원도 바뀝니다. 저장 후 대기실에서 ‘계획대로 자동 추첨’을 눌러 주세요.';
+    : `준결승 힛스테이 25판 기준(최대 80판) · 감옥동은 탈락 인원과 종목에 따라 1~2경기 · 빠르면 ${spanText(plan.time[0])}, 길게 잡으면 ${spanText(plan.time[2])}`;
   const buttons = !actions ? null
     : locked ? '<button class="btn" data-act="plan-close">닫기</button>'
     : saving ? '<button class="btn" data-act="plan-close">닫기</button><button class="btn primary" disabled>저장하는 중…</button>'
