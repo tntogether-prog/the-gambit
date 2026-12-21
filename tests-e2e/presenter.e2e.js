@@ -27,7 +27,8 @@ try {
       for (const { meta } of GAME_LIST) {
         for (const count of new Set([Math.max(meta.minPlayers, Math.min(8, meta.maxPlayers)), meta.maxPlayers])) {
           const talkMs = meta.kind === 'main' ? CONFIG.games[meta.id]?.talkMs : undefined;
-          const r = { n: total + 1, scene: 0, held: true, read: false, talkMs };
+          const talkAllReady = talkMs && CONFIG.games[meta.id].talkAllReady;
+          const r = { n: total + 1, scene: 0, held: true, read: false, talkMs, talkAllReady };
           const guide = guideView(meta, count, { role: meta.kind, gbEnabled: true }, r);
           const bar = '<header class="topbar"><b>방 1234</b><span>연결됨</span></header>';
           app.innerHTML = bar + (host ?
@@ -69,7 +70,7 @@ try {
             get('[data-guide="finish"]').click();
           }
           if (talkMs) {
-            const talking = { n: r.n, read: true, talkUntil: Date.now() + talkMs };
+            const talking = { n: r.n, read: true, talkUntil: Date.now() + talkMs, talkAllReady };
             const check = async label => {
               await next();
               if (get('.lesson-index strong').textContent !== '자유 상의' || !get('.lesson-caption').textContent.includes('남은 시간')) {

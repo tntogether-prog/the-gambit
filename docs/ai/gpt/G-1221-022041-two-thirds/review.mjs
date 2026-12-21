@@ -1,4 +1,4 @@
-// 4판 검토용 재생본. 같은 저장소 tools/shorts/build-mg.mjs (1142d5b1)의 장면 계산을 24fps에 맞췄다.
+// 5판 검토용 재생본. 같은 저장소 tools/shorts/build-mg.mjs (1142d5b1)의 장면 계산을 24fps에 맞췄다.
 
 import { readFileSync, writeFileSync, existsSync, realpathSync } from 'node:fs';
 
@@ -56,7 +56,7 @@ function subsHtml() {
   const out = [];
   for (const l of lines) {
     if (TF && l.i === 0) continue;   // 제목 프레임의 한 줄 정의가 자막을 대신한다
-    const parts = {pick:['판마다 모두 영부터 백까지 숫자 하나를 몰래 내고','한 번 내면 바꿀 수 없습니다'],timeout:['일 분 사십 초 안에 내지 않으면 평균 계산에서 빠집니다','지난 판까지 칠 점이었다면','백일 점을 더해 총 백팔 점입니다'],mine:['나는 사십오를 냈고','기준점보다 오만큼 높아서 벌점은 오 점입니다'],mirror:['같은 판에 삼십오를 낸 사람은','오만큼 낮아서 벌점이 똑같이 오 점입니다'],total:['지난 판까지 칠 점이었다면','이번 판 오 점을 더해 합계는 십이 점이 됩니다']}[l.key]??l.subs;
+    const parts = {talk:['첫 판 전 오 분 동안 자유롭게 연합을 꾸려 보세요','모두 준비되면 바로 시작합니다'],pick:['판마다 모두 영부터 백까지 숫자 하나를 몰래 내고','한 번 내면 바꿀 수 없습니다'],timeout:['일 분 사십 초 안에 내지 않으면 평균 계산에서 빠집니다','지난 판까지 칠 점이었다면','백일 점을 더해 총 백팔 점입니다'],mine:['나는 사십오를 냈고','기준점보다 오만큼 높아서 벌점은 오 점입니다'],mirror:['같은 판에 삼십오를 낸 사람은','오만큼 낮아서 벌점이 똑같이 오 점입니다'],total:['지난 판까지 칠 점이었다면','이번 판 오 점을 더해 합계는 십이 점이 됩니다']}[l.key]??l.subs;
     const total = parts.reduce((n, s) => n + syll(s), 0);
     let acc = 0;
     l.subs.forEach((s, k) => {
@@ -186,7 +186,7 @@ function preview({style,markup,meta}, audio='') {
   const safe = JSON.stringify(data).replaceAll('<', '\\u003c');
   return `<!doctype html><html lang="ko"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>평균의 3분의 2 · 4판 수정본</title>
+<title>평균의 3분의 2 · 5판</title>
 <style>
 body{background:#10141c;color:#f4f6fe;max-width:1280px;margin:auto;font:16px/1.5 system-ui,sans-serif}
 #screen{position:relative;aspect-ratio:16/9;overflow:hidden}

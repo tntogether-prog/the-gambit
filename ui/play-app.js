@@ -227,11 +227,15 @@ function readyBar(pub, x, inGame) {
   if (!r) return '';
   const total = pub.setup.picked.length, ok = r.ok.length, need = majorityOf(total);
   const mine = r.ok.includes(x.me);
-  const note = r.talkUntil ? `자유 상의 ${timer(r.talkUntil, x.now)} · 이후 ${need}명 준비`
+  const beforeTalk = r.talkAllReady && r.talkMs;
+  const note = r.talkUntil && r.talkAllReady ? `상의 ${timer(r.talkUntil, x.now)} · 전원 준비 시 즉시 시작 · 종료 후 ${need}명 이상`
+    : r.talkUntil ? `자유 상의 ${timer(r.talkUntil, x.now)} · 이후 ${need}명 준비`
     : !r.read && r.talkMs ? '설명 뒤 자유 상의'
     : !r.read ? `설명 후 ${need}명 준비 시 시작`
     : ok >= need ? '곧 시작합니다' : `${need - ok}명 더 준비되면 시작합니다`;
-  const button = inGame ? `<button class="btn ${mine ? 'ok' : 'primary'} wide" ${x.busy ? 'disabled' : ''} data-act="rulesOk">${mine ? '준비 완료 (누르면 취소)' : '설명 확인, 준비됐어요'}</button>` : '';
+  const label = beforeTalk ? '상의가 시작되면 준비할 수 있어요' : mine ? '준비 완료 (누르면 취소)'
+    : r.talkAllReady && r.talkUntil ? '상의 끝, 준비됐어요' : '설명 확인, 준비됐어요';
+  const button = inGame ? `<button class="btn ${mine ? 'ok' : 'primary'} wide" ${x.busy || beforeTalk ? 'disabled' : ''} data-act="rulesOk">${label}</button>` : '';
   return `<div class="ready-bar">${button}<p class="hint center"><b>준비 ${ok} / ${total}명</b> · ${note}</p></div>`;
 }
 

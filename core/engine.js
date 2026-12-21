@@ -638,8 +638,13 @@ export class HostEngine {
       // 주고(setup.rules의 rulesSeq) 폰이 그 번호를 함께 보낸다. 번호가 다르면 받지 않는다.
       // 번호가 없는 입력은 받는다: 이 판을 올리기 전에 열어 둔 폰(새로고침 전)이 준비를 못 누르는 일이 없게(그런 폰만 예전과 같다).
       if (payload && payload.g != null && s.rules.g != null && payload.g !== s.rules.g) return fail('지난 게임 설명에 누른 준비라 받지 않았습니다. 지금 설명을 보고 다시 눌러 주세요');
-      if (payload && payload.on) s.rules.ok[uid] = true; else delete s.rules.ok[uid];
-      return this.autoStart(ctx) ? { ok: true, note: '준비한 사람이 과반이 되어 게임을 시작합니다' } : ok();
+      // 상의를 일찍 마칠 수 있는 게임은 설명 도중의 준비로 상의 전체가 생략되지 않도록 한다.
+      const r = s.rules;
+      if (r.talkAllReady && (!r.talkStarted || (r.talkUntil && ctx.at < r.talkUntil - r.talkMs))) {
+        return fail('설명이 끝나고 상의가 시작되면 준비를 눌러 주세요');
+      }
+      if (payload && payload.on) r.ok[uid] = true; else delete r.ok[uid];
+      return this.autoStart(ctx) ? { ok: true, note: r.talkUntil ? '모두 준비되어 게임을 시작합니다' : '준비한 사람이 과반이 되어 게임을 시작합니다' } : ok();
     }
     if (type === 'leave') {                                         // 대기실에서만. 확정 뒤에는 당일 탈주
       if (s.phase !== 'lobby') return fail('대기실에서만 나갈 수 있습니다');
@@ -1141,8 +1146,12 @@ export class HostEngine {
         // "다 읽음"·"준비"가 새 안내에 붙을 수 있었다. ChatGPT 검수 G-1218-013400 A). g는 "다시 읽기"에도 그대로다(같은 설명).
         s.rulesSeq = Math.max(s.rulesSeq || 0, (s.rules && s.rules.n) || 0) + 1;
         s.rules = { n: s.rulesSeq, g: s.rulesSeq, read: false, ok: {} };
-        const talk = this.gameCfg[s.setup.gameId]?.talkMs;
-        if (s.setup.role === 'main' && Number.isFinite(talk) && talk > 0) s.rules.talkMs = talk;
+        const { talkMs, talkAllReady } = this.gameCfg[s.setup.gameId] || {};
+        if (s.setup.role === 'main' && Number.isFinite(talkMs) && talkMs > 0) {
+          s.rules.talkMs = talkMs;
+          // 방을 다시 열어도 처음 안내한 조건을 유지한다. 구판에서 시작한 상의에는 적용하지 않는다.
+          if (talkAllReady) s.rules.talkAllReady = true;
+        }
         tradeWindow(s, true, ctx.now);
         return ok();
       }
@@ -1280,12 +1289,14 @@ export class HostEngine {
     return ok();
   }
 
-  /** 규칙 안내의 자동 시작: 설명을 다 읽었고 이번 게임 참가자의 과반(절반 초과)이 준비했으면 시작한다. 시작했으면 true. */
+  /** 설명이 끝나야 자동 시작한다. 상의 중 조기 시작은 허용한 게임에서만, 이번 경기 참가자 전원이 준비했을 때만 가능하다. */
   autoStart(ctx) {
     const s = this.s;
-    if (s.phase !== 'rules' || !s.rules || !s.rules.read || s.rules.talkUntil) return false;
-    const picked = s.setup.picked;
-    if (readyCount(s) * 2 <= picked.length) return false;
+    if (s.phase !== 'rules' || !s.rules?.read) return false;
+    const total = s.setup.picked.length, ready = readyCount(s);
+    if (s.rules.talkUntil) {
+      if (!s.rules.talkAllReady || !total || ready !== total) return false;
+    } else if (ready * 2 <= total) return false;
     return this.startGame(ctx).ok;
   }
 
@@ -1315,6 +1326,7 @@ export class HostEngine {
         ...(s.rules.scene != null ? { scene: s.rules.scene, held: !!s.rules.held } : {}),
         ...(s.rules.talkUntil ? { talkUntil: s.rules.talkUntil } : {}),
         ...(s.rules.talkMs && !s.rules.talkStarted ? { talkMs: s.rules.talkMs } : {}),
+        ...(s.rules.talkAllReady && (!s.rules.talkStarted || s.rules.talkUntil) ? { talkAllReady: true } : {}),
         ...(s.rules.g != null ? { g: s.rules.g } : {}), read: s.rules.read, ok: s.setup.picked.filter((id) => s.rules.ok[id]) } : null,
       wait: waitView(s),
       game: g && { id: g.id, gid: g.gid, players: g.players, view: logic.publicView(g.st),

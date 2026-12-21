@@ -789,7 +789,7 @@ async function startGame(title, players) {
     assert.equal(talk.talkMs, 2000);
     assert.ok(talk.talkStarted);
     await Promise.all(players.slice(0, Math.floor(players.length / 2) + 1)
-      .map(p => p.page.click('button:has-text("설명 확인, 준비됐어요")')));
+      .map(p => p.page.click('[data-act="rulesOk"]')));
     await host.waitForFunction(() => window.__engine.s.phase === 'play');
     assert.ok(!talk.talkUntil || await host.evaluate(() => window.__engine.conn.serverNow()) >= talk.talkUntil);
     log('  평균의 3분의 2: 상의 2초와 과반 준비 뒤 자동 시작');

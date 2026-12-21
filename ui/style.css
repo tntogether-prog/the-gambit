@@ -1883,6 +1883,10 @@ main.phone .phone-lesson { padding: .3em; min-width: 0; max-width: 100%; overflo
 .phone-lesson ~ .ready-bar { padding: .27em .12em; gap: .15em; }
 .phone-lesson ~ .ready-bar .btn { padding-block: .44em; }
 .phone-lesson ~ .ready-bar .hint { font-size: .78em; text-wrap: balance; word-break: keep-all; }
+/* 짧은 폰에서도 두 줄짜리 상의 안내가 설명 조작 버튼을 가리지 않게 한다. */
+@media (max-height: 630px) {
+  main.phone .lesson[data-game="two-thirds"] .lesson-picture { height: clamp(108px, 22dvh, 139px); }
+}
 @media (max-width: 950px), (max-height: 610px) {
   body.host .lesson-script { grid-template-columns: 1fr 17em; grid-template-areas: "progress progress" "caption controls" "index links"; }
   body.host .lesson-index { flex-direction: row; }
