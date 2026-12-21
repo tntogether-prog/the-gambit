@@ -232,6 +232,8 @@ function readyBar(pub, x, inGame) {
     : r.talkUntil ? `자유 상의 ${timer(r.talkUntil, x.now)} · 이후 ${need}명 준비`
     : !r.read && r.talkMs ? '설명 뒤 자유 상의'
     : !r.read ? `설명 후 ${need}명 준비 시 시작`
+    : pub.wait ? '끊긴 분을 기다리고 있어요'
+    : r.waitExpired ? '접속한 참가자의 과반이 준비하면 시작해요'
     : ok >= need ? '곧 시작합니다' : `${need - ok}명 더 준비되면 시작합니다`;
   const label = beforeTalk ? '상의가 시작되면 준비할 수 있어요' : mine ? '준비 완료 (누르면 취소)'
     : r.talkAllReady && r.talkUntil ? '상의 끝, 준비됐어요' : '설명 확인, 준비됐어요';

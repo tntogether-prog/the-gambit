@@ -28,7 +28,7 @@ const original = await readFile(new URL('../config.js', import.meta.url), 'utf8'
 // 저격 홀덤은 판 결과를 보여 주는 12초를 0.7초로, 50판을 8판으로 줄인다. 벽바둑 II는 3인전 결과를 보여 주는 15초를 0.8초로 줄인다. 수식의 탑은 문제 결과를 보여 주는 12초를 0.7초로, 끝나는 점수 7점을 3점으로, 20문제를 6문제로 줄인다.
 const config = original.replace('gapMs: 18000, countMs: 3000', 'gapMs: 6000, countMs: 700').replaceAll("gapMs: 6000 }", "gapMs: 900 }")
   .replace('awayMs: 20000,', 'awayMs: 2500,')
-  .replace('connectionWaitMs: 120000,', 'connectionWaitMs: 8000,')
+  .replace('connectionWaitMs: 60000,', 'connectionWaitMs: 8000,')
   .replace('hexagon: { memoMs: 30000,', 'hexagon: { mainBoards: 3, memoMs: 1200,')
   .replace("'time-auction': { readyMs: 5000,", "'time-auction': { rounds: 5, readyMs: 1500,")
   .replace("'russian-roulette': { turnMs: 45000, showMs: 6000 }", "'russian-roulette': { turnMs: 45000, showMs: 500 }")
@@ -930,12 +930,17 @@ async function awayAndBack(p) {
   const game = () => { const e = window.__engine; return e && e.s && e.s.phase === 'play' && e.s.game ? e.s.game.st : null; };   // 공용 화면이 새로고침되는 동안에는 엔진이 없다
   await p.page.goto('about:blank');
   try {
-    await host.waitForFunction(() => window.__engine.pub.pausedBy === 'connection');
-    await host.waitForSelector('text=게임을 잠시 멈췄어요');
-    assert.equal(await host.locator('.game.g-square-count').count(), 0);
-    await shot(host, 'host-네모 세기-자동정지');
+    // 공용 화면이 폰의 이탈을 감지한 뒤에도 네모 세기는 계속 보여야 한다.
+    await host.waitForFunction(uid => window.__engine.online && !window.__engine.online[uid], p.uid);
+    const checkPlaying = async () => {
+      assert.equal(await host.evaluate(() => window.__engine.pub.pausedBy), null, '폰이 끊겨도 네모 세기는 멈추지 않는다');
+      assert.ok(await host.locator('.game.g-square-count').isVisible(), '공용 화면에 네모 세기가 계속 보인다');
+    };
+    await checkPlaying();
+    await shot(host, 'host-네모 세기-끊겨도 계속 진행');
     await host.waitForFunction(`(${game})() && !!((${game})().away || {})[${JSON.stringify(p.uid)}]`, null, { timeout: 20000 });
     await goneTag(names[p.i], '자리 비움');
+    await checkPlaying();
     await shot(host, 'host-네모 세기-자리 비움');
     await sleep(1000);
   } finally {                                                               // 어떤 경우에도 폰은 다시 들어온다
@@ -1018,7 +1023,7 @@ const r1 = await playThrough('네모 세기', phones, { capSec: 300, chaos: asyn
   if (N >= 8 && k === 12) {
     const p = (await stillPlaying(busy))[0];
     await awayAndBack(p);
-    log(`  폰 연결 끊김: ${names[p.i]} → 자동 정지 → 대기 만료 후 자리 비움 → 복귀`);
+    log(`  폰 연결 끊김: ${names[p.i]} → 네모 세기 계속 진행 → 자리 비움 → 복귀`);
   }
 } });
 await Promise.all(pending); pending = [];
