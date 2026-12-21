@@ -45,6 +45,9 @@ test('32종 시연은 인원·역할·갬빗별로 빈 장면 없이 목표 → 
 test('평균의 양쪽 거리·누적, 혼자 숫자 8~20명, 협력과 배신 양쪽 순서와 시간·홀수 쉼', () => {
   const avg = script('two-thirds', 20);
   assert.match(avg.frames.map(f => f.text).join(' '), /101점.*여덟 명.*60.*40.*45.*5.*35.*5점.*7점.*12점/);
+  assert.match(avg.frames[2].text, /평균에서 빠지고.*벌점.*101점/);
+  assert.match(avg.html, /낸 숫자 없음.*평균에서 제외.*벌점 101점/);
+  assert.match(avg.frames.at(-1).graphic, /모두 준비하면 시작/);
   assert.match(avg.html, /480 ÷ 8/);
   const other = avg.frames.find(f => f.demo === 6);
   assert.match(other.text, /같은 판에 35를 낸 사람.*5점/);

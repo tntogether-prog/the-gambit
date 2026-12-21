@@ -228,7 +228,7 @@ function readyBar(pub, x, inGame) {
   const total = pub.setup.picked.length, ok = r.ok.length, need = majorityOf(total);
   const mine = r.ok.includes(x.me);
   const beforeTalk = r.talkAllReady && r.talkMs;
-  const note = r.talkUntil && r.talkAllReady ? `상의 ${timer(r.talkUntil, x.now)} · 전원 준비 시 즉시 시작 · 종료 후 ${need}명 이상`
+  const note = r.talkUntil && r.talkAllReady ? `상의 ${timer(r.talkUntil, x.now)}<br>모두 준비하면 바로 시작해요`
     : r.talkUntil ? `자유 상의 ${timer(r.talkUntil, x.now)} · 이후 ${need}명 준비`
     : !r.read && r.talkMs ? '설명 뒤 자유 상의'
     : !r.read ? `설명 후 ${need}명 준비 시 시작`
