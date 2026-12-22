@@ -120,16 +120,16 @@ export function roundOk(x, k, kind = 'death', semi = false) {
 }
 
 /**
- * 라운드마다의 종류: 1라운드 감옥동부터 번갈아. picked[i]에 YS가 고른 종류가 있으면 그것을 쓴다.
+ * 라운드마다의 종류: short17은 첫 감옥동 뒤 데스매치, 기존 틀은 감옥동부터 번갈아. picked[i]에 YS가 고른 종류가 있으면 그것을 쓴다.
  * 그 인원으로 원하는 종류가 안 되면(사람이 적어 감옥동에 3명이 못 가는 등) 다른 종류로 둔다.
  * picked에는 YS가 직접 누른 것만 들어간다(기본값이나 대신 넣은 종류는 넣지 않음). 그래야 라운드 수를 바꿔도
  * 대신 넣은 종류가 굳지 않고, 새 인원에서 다시 번갈아 나눈다.
  */
-export function defaultKinds(entries, ks, picked = null) {
+export function defaultKinds(entries, ks, picked = null, preset = null) {
   const last = entries.length - 1;                                             // 마지막 라운드 = 준결승
   return entries.map((x, i) => {
     const mine = picked && isKind(picked[i]) ? picked[i] : null;
-    const want = mine || (i % 2 === 0 ? 'prison' : 'death');
+    const want = mine || ((preset === 'short17' ? i === 0 : i % 2 === 0) ? 'prison' : 'death');
     if (roundOk(x, ks[i], want, i === last)) return want;
     const other = want === 'prison' ? 'death' : 'prison';
     return roundOk(x, ks[i], other, i === last) ? other : want;
@@ -161,8 +161,9 @@ export function reviveSpots(R) {
  */
 export function shapeError(plan, { full = false } = {}) {
   if (!plan || typeof plan !== 'object') return '틀이 없습니다.';
-  const { n, R, entries, revive, picked, final, fixedR } = plan;
+  const { n, R, entries, revive, picked, final, fixedR, preset } = plan;
   if (!Number.isInteger(n) || n < MIN_PLAYERS || n > MAX_PLAYERS) return `참가 인원은 ${MIN_PLAYERS}~${MAX_PLAYERS}명입니다.`;
+  if (preset != null && (preset !== 'short17' || n !== 17)) return '기본 틀 종류가 잘못되었습니다.';
   if (final != null && final !== 'one' && final !== 'bo3') return '결승은 단판 또는 3판 2선승입니다.';
   if (fixedR != null && typeof fixedR !== 'boolean') return '라운드 수를 직접 정했는지 값이 잘못되었습니다.';
   if (!Number.isInteger(R) || R < 1) return '라운드 수는 1 이상의 정수입니다.';
@@ -259,21 +260,22 @@ export function bestDrops(n, R, revive = null) {
  * 반환: { n, R, entries: [x1..xR], revive, picked, final, fixedR, kinds: ['prison' | 'death', …], ok, reason? }
  * 실패하면 { n, R, revive, ok: false, reason }만 돌려준다(entries 없음). 화면은 실패한 틀을 들고 있지 말고 앞의 틀을 쓴다.
  */
-export function defaultPlan(n, R = null, revive = null, picked = null, final = 'one', fixedR = false) {
-  if (R == null && Number.isInteger(n)) R = recommendedRounds(n, revive && Number.isInteger(revive.count) ? revive : null);
+export function defaultPlan(n, R = null, revive = null, picked = null, final = 'one', fixedR = false, preset = n === 17 ? 'short17' : null) {
+  if (R == null && Number.isInteger(n)) R = recommendedRounds(n, revive && Number.isInteger(revive.count) ? revive : null, preset);
   // 라운드를 줄일 때 앞의 틀이 고른 종류 목록은 새 라운드 수만큼만 쓴다. 모양 검사(라운드 수보다 긴 목록은 거절)보다 먼저 자른다.
   if (Array.isArray(picked) && Number.isInteger(R)) picked = picked.slice(0, R);
-  const bad = shapeError({ n, R, revive, picked, final });
+  const bad = shapeError({ n, R, revive, picked, final, preset });
   if (bad) return { n, R, revive, ok: false, reason: bad };
   const ks = bestDrops(n, R, revive);
   if (!ks) return { n, R, revive, ok: false, reason: `${n}명 ${R}라운드${revive ? `, ${revive.after}·${revive.after + 1} 사이 ${revive.count}명 부활` : ''}로는 틀을 만들 수 없습니다.` };
   const entries = [n];
   for (let i = 0; i < R - 1; i++) entries.push(entries[i] - ks[i] + (revive && revive.after === i + 1 ? revive.count : 0));
-  return check({ n, R, entries, revive, picked: picked || null, final, fixedR });
+  return check({ n, R, entries, revive, picked: picked || null, final, fixedR, preset });
 }
 
 /**
- * 기본 라운드 수.
+ * 기본 라운드 수. 2026-12-22 YS 결정: 새 17명 틀(short17)은 6라운드.
+ * 이미 저장한 틀은 preset이 없으므로 옛 종류와 수를 유지한다.
  *  - 10명(CORE_PLAYERS) 이하로 시작하면: 한 라운드에 많아야 2명(SOFT_MAX_DROP)이 떨어지는 가장 적은 라운드 수
  *    (10명 → 10·8·6·4 → 결승 2명, 4라운드). 5~10명으로 시작하는 하루가 기본 모양이다.
  *  - 그보다 많으면: 10명까지는 라운드마다 3명(FAST_DROP)씩 빨리 줄이고, 그 뒤는 10명으로 시작한 것과 같은 수의 라운드를 더한다.
@@ -286,8 +288,10 @@ export function defaultPlan(n, R = null, revive = null, picked = null, final = '
  */
 export const CORE_PLAYERS = 10;
 export const FAST_DROP = 3;
-export function recommendedRounds(n, revive = null) {
+export function recommendedRounds(n, revive = null, preset = n === 17 ? 'short17' : null) {
   const add = revive ? revive.count : 0;
+  // YS 12-22: 17명 6라운드, 한 라운드 3명까지. 부활은 기존 수동 선택을 유지.
+  if (n === 17 && preset === 'short17') return 6;
   if (n <= CORE_PLAYERS) return Math.ceil(((n - 2) + add) / SOFT_MAX_DROP);
   return Math.ceil((n - CORE_PLAYERS) / FAST_DROP) + Math.ceil(((CORE_PLAYERS - 2) + add) / SOFT_MAX_DROP);
 }
@@ -302,7 +306,7 @@ export function drops(plan) {
 }
 
 /**
- * 저장할 값만 꺼낸다(n, R, entries, revive, picked, final, fixedR 일곱). 공용 화면의 "저장하고 대기실로"가 엔진에 넘기고
+ * 저장할 값만 꺼낸다(n, R, entries, revive, picked, final, fixedR 및 선택적 preset). 공용 화면의 "저장하고 대기실로"가 엔진에 넘기고
  * (core/engine.js의 plan.save), 엔진은 check로 다시 본 뒤 이 값만 방에 남긴다. 계산 결과(rounds·time·kinds)와 한 번만 보일 알림은
  * 저장하지 않는다(다시 열 때 check가 새로 만든다). 배열·객체는 복사해 화면 쪽 틀과 엮이지 않게 한다.
  */
@@ -315,6 +319,7 @@ export function savedOf(plan) {
     picked: Array.isArray(p.picked) ? p.picked.map((k) => (isKind(k) ? k : null)) : null,
     final: p.final === 'bo3' ? 'bo3' : 'one',
     fixedR: p.fixedR === true,
+    ...(p.preset === 'short17' ? { preset: p.preset } : {}),
   };
 }
 
@@ -331,14 +336,14 @@ export function savedOf(plan) {
  */
 export function check(plan) {
   const base = plan && typeof plan === 'object'
-    ? { n: plan.n, R: plan.R, entries: plan.entries, revive: plan.revive ?? null, picked: plan.picked ?? null, final: plan.final ?? 'one', fixedR: plan.fixedR ?? false }
+    ? { n: plan.n, R: plan.R, entries: plan.entries, revive: plan.revive ?? null, picked: plan.picked ?? null, final: plan.final ?? 'one', fixedR: plan.fixedR ?? false, preset: plan.preset ?? null }
     : plan;
   const bad = shapeError(base, { full: true });
   if (bad) return { ...(base || {}), ok: false, reason: bad };
   plan = base;
   const { R, entries, revive } = plan;
   const ks = drops(plan);
-  const kinds = defaultKinds(entries, ks, plan.picked);
+  const kinds = defaultKinds(entries, ks, plan.picked, plan.preset);
   const swapped = kinds.map((k, i) => (plan.picked && plan.picked[i] && plan.picked[i] !== k ? i + 1 : 0)).filter(Boolean);
   plan = { ...plan, kinds, swapped };
   const rounds = [];
@@ -448,7 +453,7 @@ export function setRounds(plan, R) {
       notice = `패자부활전을 ${a}·${a + 1} 사이로 옮겼습니다.`;
     }
   }
-  const next = defaultPlan(cur.n, R, rv, cur.picked, cur.final, R !== recommendedRounds(cur.n, rv));
+  const next = defaultPlan(cur.n, R, rv, cur.picked, cur.final, R !== recommendedRounds(cur.n, rv, cur.preset), cur.preset);
   if (!next.ok) return keep(plan, next.reason);
   return notice ? { ...next, notice } : next;
 }
@@ -492,7 +497,7 @@ export function setRevive(plan, revive) {
   // 라운드 머리 칸의 ±로 입장 인원을 손으로 바꿔 둔 틀인가(지금 틀이 같은 조건의 기본 나눔과 다름). 부활전을 바꾸면 인원을 기본으로
   // 다시 나누므로 손으로 바꾼 인원이 사라진다. 전에는 말없이 사라져(17명 8라운드 4·5 사이에서 2라운드 15→14명으로 바꾼 뒤 5·6 사이로
   // 옮기면 다시 15명) 알아채기 어려웠다. 다시 나눌 때 알린다(ChatGPT 3차 검수 G-1218-104759 1).
-  const base = defaultPlan(cur.n, cur.R, cur.revive, cur.picked, cur.final, cur.fixedR);
+  const base = defaultPlan(cur.n, cur.R, cur.revive, cur.picked, cur.final, cur.fixedR, cur.preset);
   const manual = base.ok && base.entries.some((x, i) => x !== cur.entries[i]);
   let fail = '';
   for (const { R, why } of reviveTries(cur, revive)) {
@@ -509,7 +514,7 @@ export function setRevive(plan, revive) {
         notes.push(`패자부활전은 ${a}·${a + 1} 사이로 옮겼습니다.`);
       }
     }
-    const next = defaultPlan(cur.n, R, rv, cur.picked, cur.final, cur.fixedR);  // 라운드 수를 직접 정했는지는 그대로
+    const next = defaultPlan(cur.n, R, rv, cur.picked, cur.final, cur.fixedR, cur.preset);  // 라운드 수를 직접 정했는지는 그대로
     if (!next.ok) { fail = next.reason; continue; }                             // 마지막(지금 라운드 수로 해 본) 까닭을 보여 준다
     if (manual) notes.push('손으로 바꾼 라운드 입장 인원은 새 틀에 맞춰 다시 나눴습니다.');
     return notes.length ? { ...next, notice: notes.join(' ') } : next;
@@ -534,7 +539,7 @@ function reviveTries(cur, revive) {
   const who = revive ? `부활 ${revive.count}명이면` : '패자부활전이 없으면';
   const tries = [];
   if (!cur.fixedR && countOf(cur.revive) !== countOf(revive)) {
-    const rec = Math.min(recommendedRounds(cur.n, revive), most);
+    const rec = Math.min(recommendedRounds(cur.n, revive, cur.preset), most);
     if (rec !== cur.R) tries.push({ R: rec, why: `${who} 추천 라운드가 ${rec}개라 ${rec}라운드로 맞췄습니다.` });
   }
   tries.push(cur.R > most ? { R: most, why: `${who} 라운드는 많아야 ${most}개라 ${most}라운드로 줄였습니다.` } : { R: cur.R, why: '' });
@@ -554,7 +559,7 @@ export function reviveSpotsFor(plan, count) {
   for (const { R } of reviveTries(cur, { after: 1, count })) {                 // after는 차례를 정하는 데 쓰지 않는다(인원만 봄)
     const sp = reviveSpots(R);
     if (!sp) continue;
-    for (let a = sp[0]; a <= sp[1]; a++) if (defaultPlan(cur.n, R, { after: a, count }, cur.picked, cur.final, cur.fixedR).ok) return sp;
+    for (let a = sp[0]; a <= sp[1]; a++) if (defaultPlan(cur.n, R, { after: a, count }, cur.picked, cur.final, cur.fixedR, cur.preset).ok) return sp;
   }
   return reviveSpots(cur.R);
 }
@@ -625,15 +630,16 @@ export function setPlayers(plan, n) {
   };
   // 해 볼 차례: [라운드 수, 부활전, 직접 정함으로 남길지]. 직접 정한 수 → 새 인원의 추천 수(부활전 그대로) → 부활전 없이 추천 수
   const fixed = cur.fixedR === true;
+  const preset = n === cur.n ? cur.preset : n === 17 ? 'short17' : null;
   const tries = [];
   if (fixed) tries.push([cur.R, cur.revive, true]);
-  tries.push([recommendedRounds(n, cur.revive), cur.revive, false]);
-  tries.push([recommendedRounds(n, null), null, false]);
+  tries.push([recommendedRounds(n, cur.revive, preset), cur.revive, false]);
+  tries.push([recommendedRounds(n, null, preset), null, false]);
   for (const [R0, rv0, keepFixed] of tries) {
     const most = (n - 2) + (rv0 ? rv0.count : 0);
     const R = Math.min(R0, most);
     const rv = clampRv(rv0, R);
-    const next = defaultPlan(n, R, rv, null, cur.final, keepFixed);
+    const next = defaultPlan(n, R, rv, null, cur.final, keepFixed, preset);
     if (!next.ok) continue;
     const notes = [];
     if (fixed && R !== cur.R) notes.push(`${n}명이면 ${R}라운드로 맞췄습니다.`);

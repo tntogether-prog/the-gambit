@@ -32,10 +32,10 @@ test('실제 대진의 통과선, 감옥동 2차전과 결승은 설명 속 예�
   const p = defaultPlan(17);
   const main = seats(p, 0, Array.from({ length: 17 }, (_, i) => i));
   assert.equal(roundLine(main), '1라운드 · 1~10위 통과 · 11~16위 감옥동 · 17위 바로 탈락');
-  const prison = { kind: 'prison', round: p.rounds[2], left: 2, players: [...'abcd'] };
+  const prison = { kind: 'prison', round: p.rounds[0], left: 2, players: [...'abcd'] };
   assert.match(roundLine(prison), /총 2명 탈락/);
   assert.match(roundLine(prison, 'piggy-bank'), /이번 경기 1명 탈락.*다시 대결/);
-  assert.match(roundLine(seats(p, 6, [...'abcd'])), /준결승 · 1위 결승 직행/);
+  assert.match(roundLine(seats(p, p.R - 1, [...'abcd'])), /준결승 · 1위 결승 직행/);
   assert.match(roundLine({ kind: 'final', goal: 2, wins: [1, 0] }), /2선승.*1 대 0/);
   for (let n = 5; n <= 20; n++) {
     const plan = defaultPlan(n);
