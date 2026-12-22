@@ -88,7 +88,7 @@ export function planHtml(plan, { msg = '', note = '', actions = true, saving = '
   const kinds = plan.kinds || [];
   const nP = kinds.filter((k) => k === 'prison').length, nD = kinds.filter((k) => k === 'death').length;
   // 예상 시간은 머리 줄 오른쪽에 크게(YS: "예상 시간도 좀 눈에 띄게"). 어림이라는 것은 아래 안내 줄에 적는다.
-  const time = plan.time ? `<span class="pl-time"><small>어림</small>${spanText(plan.time[1])}</span>` : '';
+  const time = plan.time ? `<span class="pl-time"><small>보통 어림</small>${spanText(plan.time[1])}</span>` : '';
   // "가로로 보기"는 폰 세로 화면에서만 보인다(style.css .pl-rot). 돌린 뒤에는 "세로로 보기"로 되돌린다.
   const rot = `<button class="btn pl-rot" data-act="plan-rotate" aria-pressed="${rotated}">${rotated ? '세로로 보기' : '가로로 보기'}</button>`;
   const head = `<header class="sc-head"><span class="brand">바보 중에 젤 똑똑이</span><span class="ttl">오늘 게임 짜기</span>`
@@ -115,7 +115,7 @@ export function planHtml(plan, { msg = '', note = '', actions = true, saving = '
   const reviveCtl = `<div class="pl-ctl"><span class="pl-lbl">패자부활전</span>${spots.join('')}</div>`;
   const countCtl = revive ? `<div class="pl-ctl"><span class="pl-lbl">부활</span>${btn('plan-revive-count', { d: -1 }, '−', count > REVIVE_MIN && canSetRevive(plan, { ...revive, count: count - 1 }), '부활 인원 줄이기')}<b class="pl-val">${count}명</b>${btn('plan-revive-count', { d: 1 }, '+', count < REVIVE_MAX && canSetRevive(plan, { ...revive, count: count + 1 }), '부활 인원 늘리기')}</div>` : '';
   // 라운드별 입장 인원 ±와 감옥동/데스매치 바꾸기, 결승 방식은 표 안에 둔다(YS 18:11 "위 줄이 40%" → 위쪽 설정은 한 줄).
-  const set = `<section class="pl-set"><div class="pl-row">${playersCtl}${roundsCtl}${reviveCtl}${countCtl}</div></section>`;
+  const set = `<section class="pl-set"><div class="pl-row">${playersCtl}${roundsCtl}${reviveCtl}${countCtl}</div><p class="hint">시작 전 설명·준비 10분(한 번) · 라운드 사이 쉬는 시간 없음</p></section>`;
 
   // ----- 아래 빈 스코어카드(약 80%) -----
   const cols = [...plan.rounds.map((r) => (r.revive ? { kind: 'revive', r } : { kind: 'round', r })), { kind: 'final' }];
@@ -145,7 +145,7 @@ export function planHtml(plan, { msg = '', note = '', actions = true, saving = '
     : locked ? `<span class="bad">${esc(locked)}</span>`
     : saving ? `<span class="pl-note">${esc(saving)}</span>`
     : notes.length ? `<span class="pl-note">${notes.join(' ')}</span>`
-    : `준결승 힛스테이 25판 기준(최대 80판) · 감옥동은 탈락 인원과 종목에 따라 1~2경기 · 빠르면 ${spanText(plan.time[0])}, 길게 잡으면 ${spanText(plan.time[2])}`;
+    : `기존 종목별 어림(단축 설정 반영 전) · 준결승 힛스테이 25판 기준(최대 80판) · 빠르면 ${spanText(plan.time[0])}, 길게 잡으면 ${spanText(plan.time[2])}`;
   const buttons = !actions ? null
     : locked ? '<button class="btn" data-act="plan-close">닫기</button>'
     : saving ? '<button class="btn" data-act="plan-close">닫기</button><button class="btn primary" disabled>저장하는 중…</button>'

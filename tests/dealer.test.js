@@ -281,7 +281,7 @@ test('평균의 3분의 2 · 전원 준비로만 5분 전 시작, 관전·취소
   assert.ok(w.sim.now < until);
   assert.equal(w.pub.game.players.length, 8);
   assert.equal(w.s.game.st.cfg.pickMs, 150000);
-  assert.equal(w.s.game.st.cfg.rounds, 10);
+  assert.equal(w.s.game.st.cfg.rounds, 8);
 });
 
 test('평균의 3분의 2 · 5분 뒤에는 과반 기준을 유지하고 절반이면 기다린다', async () => {

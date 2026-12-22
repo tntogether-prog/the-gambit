@@ -46,10 +46,10 @@ test('32종 시연은 인원·역할·갬빗별로 빈 장면 없이 목표 → 
 test('평균의 양쪽 거리·누적, 혼자 숫자 8~20명, 협력과 배신 양쪽 순서와 시간·홀수 쉼', () => {
   const avg = script('two-thirds', 20);
   assert.match(avg.frames.map(f => f.text).join(' '), /45.*여덟 명.*60.*40.*45.*5.*35.*5점.*7점.*12점.*101점.*108점/);
-  assert.match(avg.goal, /열 판/);
+  assert.match(avg.goal, /여덟 판/);
   assert.match(avg.rules.join(' '), /2분 30초.*대화.*모두 확정.*30초 전.*아직 안 낸/);
   assert.match(avg.html, /마감 30초 전 알림/);
-  assert.match(avg.html, /10판 · 벌점/);
+  assert.match(avg.html, /8판 · 벌점/);
   assert.match(avg.frames.at(-3).text, /평균에서 빠지고.*벌점.*101점.*합계는 108점/);
   assert.match(avg.html, /낸 숫자 없음.*평균에서 제외.*7 \+ 101.*108점/);
   assert.match(avg.frames.at(-1).graphic, /모두 준비하면 시작/);
@@ -197,4 +197,16 @@ test('방 재접속 시 공용 위치·멈춤을 복구하고 옛 장면은 거�
   assert.equal(w.pub.rules.g, g); assert.equal(w.pub.rules.scene, undefined); assert.equal(send(2).ok, false);
   w.cmd('rules.read', { n: w.pub.rules.n });
   assert.equal(w.pub.rules.talkUntil, until);
+});
+
+test('평균의 3분의 2: 여덟 판 기본과 다른 판의 기존 방도 동일한 설정을 설명한다', () => {
+  const m = GAMES.get('two-thirds').meta;
+  for (const rounds of [8, 10, 3]) {
+    const cfg = { ...CONFIG.games['two-thirds'], rounds };
+    const word = rounds === 8 ? '여덟' : rounds === 10 ? '열' : '3';
+    const d = lesson(m, 8, cfg);
+    assert.ok(d.goal.includes(word + ' 판'));
+    assert.ok(d.rules.join(' ').includes(word + ' 판'));
+    assert.ok(VIEWS[m.id].rulesHtml(8, cfg).includes(rounds + '판 · 벌점'));
+  }
 });

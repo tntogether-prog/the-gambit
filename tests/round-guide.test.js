@@ -9,14 +9,14 @@ import { connectionBanner } from '../ui/dom.js';
 import { closingLines, resultBanner } from '../ui/dealer-view.js';
 
 test('마지막 판은 결과와 다음 행동을 나누고 이름이 긴 대기열은 화면에서만 안내한다', () => {
-  const game = { id: 'two-thirds', view: { round: 10, end: 'done' } };
+  const game = { id: 'two-thirds', view: { round: 8, end: 'done' } };
   const result = { res: { rankings: [{ rank: 1, ids: ['윤슬'] }] } };
   const step = { kind: 'main', players: ['윤슬', '서우', '수현', '가람'] };
   const next = { kind: 'prison', players: ['서우', '수현', '가람'], left: 1 };
   const pub = { game, result, dealer: { step, next } }, name = id => id;
   const lines = () => closingLines(pub, name, '마지막 판 평균은 60입니다. 기준점은 40입니다.');
   const [score, winner, action] = lines();
-  assert.match(score, /기준점은 40입니다. 열 판을 모두 마쳤습니다/);
+  assert.match(score, /기준점은 40입니다. 여덟 판을 모두 마쳤습니다/);
   assert.match(winner, /윤슬.*1위/);
   assert.match(action, /감옥동.*폰/);
   assert.doesNotMatch(action, /서우/);
