@@ -376,14 +376,18 @@ export function semiSeconds(n) {
     hands * ((1 + 3 * n) * seconds + 10));
 }
 
-export const PREPARATION_SECONDS = 10 * 60;
+export const PREPARATION_SECONDS = 5 * 60;
+export const BREAK_SECONDS = 3 * 60;
+export const breakAfter = R => R >= 2 ? Math.floor(R / 2) : 0;
 export function timeOf(rounds, final = 'one') {
-  const one = (p) => gameSeconds(p).map((s) => s + OVERHEAD);
-  const t = [PREPARATION_SECONDS, PREPARATION_SECONDS, PREPARATION_SECONDS];
+  // 준비와 휴식은 즉시 완료 / 절반 / 전부 사용을 가정한다. 상의는 준비에 포함.
+  const match = seconds => seconds.map((s, i) => s + OVERHEAD + i * PREPARATION_SECONDS / 2);
+  const one = p => match(gameSeconds(p));
+  const t = breakAfter(rounds.filter(r => !r.revive).length) ? [0, BREAK_SECONDS / 2, BREAK_SECONDS] : [0, 0, 0];
   const add = (a) => { for (let i = 0; i < 3; i++) t[i] += a[i]; };
   for (const r of rounds) {
     if (r.revive) { add(one(r.p)); continue; }
-    add(r.semi ? semiSeconds(r.x).map(s => s + OVERHEAD) : one(r.x));
+    add(r.semi ? match(semiSeconds(r.x)) : one(r.x));
     if (r.kind === 'prison') {
       // 2명 탈락: 3명은 그라데이션, 7명은 무거운 13 한 번. 4·5명은 한 명씩 두 번.
       // 6명은 러시안 룰렛 한 번을 우선하지만 이미 한 종목이면 두 번에 나눌 수도 있다.

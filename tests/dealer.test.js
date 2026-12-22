@@ -7,7 +7,7 @@ import { BOTS } from '../core/bots.js';
 import { GAMES } from '../core/registry.js';
 import { problemWith } from '../core/engine.js';
 import { defaultPlan, savedOf } from '../core/day-plan.js';
-import { seats, candidates, progression } from '../core/dealer.js';
+import { seats, candidates, progression, prisonOut } from '../core/dealer.js';
 import { preview, narration, resultLine, resultBanner, resumePreview } from '../ui/dealer-view.js';
 
 async function lobby(n = 8, seed = 731) {
@@ -58,6 +58,7 @@ test('저장한 8명 계획을 추첨부터 우승까지 이어서 진행한다.
   assert.deepEqual(w.s.dealer.order, order);
   assert.equal(w.s.rosterLock.members.length, 8);
   const sizes = [], outs = [];
+  let breaks = 0;
   for (let i = 0; i < 12; i++) {
     await w.idle(9000);
     assert.equal(w.s.phase, 'rules', w.s.dealer?.issue);
@@ -87,9 +88,19 @@ test('저장한 8명 계획을 추첨부터 우승까지 이어서 진행한다.
       assert.ok(w.pub.eve.card);
       break;
     }
-    await w.idle(17000);
+    if (w.s.dealer.rest) {
+      breaks++;
+      const { rest, until, serial } = w.s.dealer;
+      assert.equal(until - rest.at, 180000);
+      assert.deepEqual(rest.players, w.engine.aliveIds());
+      assert.ok(!w.cmd('dealer.hold', { serial }).ok);
+      await w.idle(until - w.sim.now - 500);
+      assert.ok(w.s.dealer.rest);
+      await w.idle(2500);
+    } else await w.idle(17000);
     assert.equal(w.s.phase, 'setup');
   }
+  assert.equal(breaks, 1);
   assert.deepEqual(sizes, [8, 4, 3, 6, 2, 4, 3, 2]);
   assert.deepEqual(outs, [0, 1, 1, 1, 1, 0, 2, 1]);
   assert.equal(w.engine.aliveIds().length, 1);
@@ -634,4 +645,135 @@ test('틀만 바꿨다 원래대로 저장하면 유효한 이어 가기 우선,
   assert.equal(w.s.eve.resume,undefined);
   assert.ok(w.cmd('dealer.start').ok);
   assert.equal(w.s.dealer.step.index,0);
+});
+
+test('자동 진행은 설명 직후 5분을 한 번만 열고 전원 준비 또는 만료에 출발한다', async () => {
+  for (const early of [false, true]) {
+    const w = await lobby();
+    await w.readyCommand('dealer.start');
+    await w.idle(9000);
+    const { n, g, talkMs } = w.pub.rules;
+    assert.equal(talkMs, 300000);
+    assert.equal(w.pub.rules.talkUntil, undefined);
+    const send = p => p.session.send('rulesOk', { g, on: true });
+    send(w.phones[0]);
+    await w.idle(1200);
+    assert.deepEqual(w.pub.rules.ok, []);
+    assert.ok(w.cmd('rules.read', { n }).ok);
+    await w.idle(1200);
+    const end = w.pub.rules.talkUntil;
+    assert.ok(end - w.sim.now > 298000 && end - w.sim.now <= 300000);
+    assert.ok(w.cmd('rules.read', { n }).ok);
+    assert.equal(w.pub.rules.talkUntil, end);
+    if (early) {
+      w.phones.slice(1).forEach(send);
+      await w.idle(1200);
+      assert.equal(w.pub.rules.ok.length, 7);
+      send(w.phones[0]);
+    } else {
+      await w.idle(end - w.sim.now - 500);
+      assert.equal(w.s.phase, 'rules');
+    }
+    await w.idle(2000);
+    assert.equal(w.s.phase, 'play');
+    if (early) assert.ok(w.sim.now < end);
+  }
+});
+
+test('중간 휴식은 생존자만 준비한다. 복구·취소·늦은 입력 후에도 전원 완료 즉시 추첨한다', async () => {
+  const w = await lobby();
+  await w.readyCommand('dealer.start');
+  await w.idle(800);
+  await w.bootHost({ freshConn: true });
+  for (let i = 0; i < 4; i++) {
+    await w.idle(9000);
+    await play(w);
+    if (w.s.dealer.rest) break;
+    await w.idle(17000);
+  }
+  const { serial, rest, until } = w.s.dealer;
+  const [first, ...others] = rest.players;
+  const out = w.phones.find(p => !rest.players.includes(p.uid)).uid;
+  const send = (id, on = true, key = serial) => w.phone(id).session.send('breakReady', { on, serial: key });
+  const banner = me => resultBanner(w.pub, { me, now: w.sim.now, name: id => id });
+  assert.doesNotMatch(banner(out), /breakReady/);
+  assert.match(banner(first), /breakReady/);
+  send(out);
+  send(first, true, serial - 1);
+  await w.idle(1200);
+  assert.deepEqual(w.pub.dealer.rest.ok, []);
+  send(first);
+  await w.idle(1200);
+  await w.bootHost({ freshConn: true });
+  await w.idle(1500);
+  assert.equal(w.s.dealer.until, until);
+  assert.deepEqual(w.s.dealer.rest.ok, [first]);
+  send(first, false);
+  await w.idle(1200);
+  others.forEach(id => send(id));
+  await w.idle(1200);
+  assert.equal(w.s.dealer.rest.ok.length, others.length);
+  send(first);
+  await w.idle(1200);
+  assert.ok(w.sim.now < until);
+  assert.equal(w.s.phase, 'setup');
+  assert.ok(w.s.eve.breakTaken);
+});
+
+test('17명 6라운드의 3R 뒤 부활 위치와 20명 5라운드 2명 복귀 시 준결승 충돌', async () => {
+  const { planHtml } = await import('../ui/plan-view.js');
+  const plan = defaultPlan(17, 6, null, null, 'one', true);
+  assert.equal(plan.revive, null);
+  const html = planHtml(plan);
+  assert.match(html, /data-after="3"/);
+  assert.doesNotMatch(html, /data-after="[45]"/);
+  for (const count of [1, 2]) assert.equal(defaultPlan(17, 6, {after: 3, count}).rounds[3].revive, true);
+  const twenty = defaultPlan(20, 5, {after: 3, count: 2});
+  assert.equal(twenty.entries.at(-1), 6);
+  assert.deepEqual(candidates(GAMES, {kind:'semi', players: Array(6)}, problemWith), []);
+  assert.match(planHtml(twenty), /준결승 6명.*힛스테이/);
+});
+
+test('17명 6라운드 모의 결과: 세 번째 탈락 매치 뒤 한 번 쉬고 부활 판정을 기다린다', async () => {
+  const w = await lobby(17);
+  const plan = defaultPlan(17, 6, { after: 3, count: 2 }, ['prison', 'death', 'death', 'death', 'death', 'death'], 'one', true);
+  assert.ok(w.cmd('plan.save', {plan: savedOf(plan)}).ok);
+  await w.readyCommand('dealer.start');
+  // 종목별 승패는 시험용 고정 순위로 대체하고, 대진·정산·휴식은 실제 엔진으로 진행한다.
+  for (let i = 0; i < 15; i++) {
+    await w.idle(9000);
+    assert.equal(w.s.phase, 'rules', w.s.dealer.issue);
+    const { players, kind, round } = w.s.dealer.step;
+    const { g, n } = w.pub.rules;
+    assert.ok(w.cmd('rules.read', { n }).ok);
+    await w.idle(1300);
+    assert.equal(w.pub.rules.strategy, true);
+    for (const uid of players) w.phone(uid).session.send('rulesOk', { g, on: true });
+    await w.idle(1500);
+    assert.equal(w.s.phase, 'play');
+    const logic = w.engine.logic();
+    const rankings = players.map((id, i) => ({rank: i + 1, ids: [id]}));
+    const k = kind === 'main' ? 0 : kind === 'death' ? 1 : prisonOut(w.s.game.id, players.length);
+    const eliminated = k ? players.slice(-k) : [];
+    w.engine.logic = () => ({ ...logic, isOver: () => true, getResult: () => ({ rankings, eliminated }) });
+    w.engine.afterStep(w.sim.now);
+    delete w.engine.logic;
+    const {rest, issue, serial} = w.s.dealer;
+    if (rest) {
+      assert.equal(round.no, 3);
+      assert.equal(kind, 'death');
+      assert.match(issue, /패자부활전/);
+      assert.equal(rest.players.length, 8);
+      for (const uid of rest.players) w.phone(uid).session.send('breakReady', { serial, on: true });
+      await w.idle(2000);
+      assert.equal(w.s.dealer.rest, undefined);
+      assert.equal(w.s.dealer.until, undefined);
+      assert.equal(w.s.dealer.issue, issue);
+      assert.equal(w.engine.aliveIds().length, 8);
+      return;
+    }
+    assert.ok(!issue, issue);
+    assert.ok(w.cmd('dealer.advance', {serial}).ok);
+  }
+  assert.fail('3라운드 휴식이 열리지 않았습니다');
 });

@@ -107,6 +107,8 @@ export function planHtml(plan, { msg = '', note = '', actions = true, saving = '
   const spots = [`<button class="btn pl-spot ${revive ? '' : 'on'}" data-act="plan-revive" data-after="0" aria-pressed="${!revive}" ${revive && !canSetRevive(plan, null) ? 'disabled' : ''}>없음</button>`];
   if (sp) {
     for (let a = sp[0]; a <= sp[1]; a++) {
+      // 17명 6라운드의 새 선택만 제한한다. 이미 저장한 다른 자리는 그대로 표시한다.
+      if (n === 17 && R === 6 && a !== 3 && revive?.after !== a) continue;
       const on = !!(revive && revive.after === a);
       const can = on || canSetRevive(plan, { after: a, count });
       spots.push(`<button class="btn pl-spot red ${on ? 'on' : ''}" data-act="plan-revive" data-after="${a}" aria-pressed="${on}" ${can ? '' : 'disabled'}>${a}·${a + 1} 사이</button>`);
@@ -139,7 +141,10 @@ export function planHtml(plan, { msg = '', note = '', actions = true, saving = '
   // 4명 이상 떨어지는 라운드(YS 12:42 "라운드마다 1~3명, 후반에 많이 떨어뜨리지 마"). 막지 않고 알리기만 한다(55-거).
   const heavy = plan.rounds.filter((r) => !r.revive && r.k > DROP_WARN).map((r) => r.no);
   const heavyText = heavy.length ? `${heavy.join('·')}라운드에서 ${DROP_WARN + 1}명 이상 떨어집니다(라운드마다 1~${DROP_WARN}명 권장).` : '';
-  const notes = [note && esc(note), swappedText, heavyText].filter(Boolean);
+  const semi = plan.rounds.find(r => r.semi);
+  const conflict = semi && (semi.x < 3 || semi.x > 5)
+    ? `준결승 ${semi.x}명으로는 힛스테이(3~5명)를 진행할 수 없어요. 인원이나 라운드를 조정하세요.` : '';
+  const notes = [conflict, note && esc(note), swappedText, heavyText].filter(Boolean);
   // 평소 안내: 감옥동·데스매치 인원과 탈락 수는 딜러의 추천일 뿐 고정이 아니다(YS 12:42 "추천이지 하드코딩이 아니야")
   const line = msg ? `<span class="bad">${esc(msg)}</span>`
     : locked ? `<span class="bad">${esc(locked)}</span>`
@@ -152,7 +157,7 @@ export function planHtml(plan, { msg = '', note = '', actions = true, saving = '
     : '<button class="btn" data-act="plan-close">저장하지 않고 닫기</button><button class="btn primary" data-act="plan-save">저장하고 대기실로</button>';
   const buttonsHtml = buttons !== null ? buttons
     : '<span class="pl-trial">시안이라 눌러 봐도 저장되지 않습니다</span>';
-  const foot = `<footer class="sc-foot"><span class="hint pl-prep">시작 전 설명·준비 10분 한 번 · 라운드 사이 휴식 없음 · 지금 어림은 실제보다 짧을 수 있음</span><span class="hint">${line}</span>${buttonsHtml}</footer>`;
+  const foot = `<footer class="sc-foot"><span class="hint pl-prep">설명 뒤 준비 최대 5분${R > 1 ? " · 중간 휴식 1회 최대 3분" : ""} · 전원 준비 시 바로 진행 · 실제로는 더 걸릴 수 있음</span><span class="hint">${line}</span>${buttonsHtml}</footer>`;
   // 저장을 기다리는 중이거나 멈췄으면 위쪽 설정을 흐리게 막는다(.pl.busy). 공용 화면의 버튼 처리도 이때 닫기만 받는다.
   return `<div class="sc pl${saving || locked ? ' busy' : ''}${rotated ? ' rot' : ''}">${head}${set}${card}${foot}</div>`;
 }

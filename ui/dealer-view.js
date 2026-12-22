@@ -75,6 +75,7 @@ export function resultLine(pub, name) {
   if (d?.step.kind === 'main' && out.length) win += ` ${out.map(name).join(', ')} 님은 여기서 탈락입니다.`;
   if (!d) return { win, next: '결과를 확인한 뒤 대기실에서 다음 게임을 골라 주세요.' };
   if (d.champion) return { win: `오늘의 우승자는 ${name(d.champion)} 님입니다! 축하합니다.`, next: '이제 오늘의 기록을 함께 볼게요.' };
+  if (d.rest) return { win, next: '최대 3분 쉽니다. 남은 참가자가 모두 준비하면 바로 이어갑니다.' };
   if (d.issue) return { win, next: d.issue };
   const next = d.next;
   if (next.kind === 'death') {
@@ -111,6 +112,13 @@ export function closingLines(pub, name, message) {
 
 export function resultBanner(pub, x) {
   const d = pub.dealer, line = resultLine(pub, x.name);
+  if (d?.rest) {
+    const { players, ok } = d.rest;
+    const button = players.includes(x.me)
+      ? `<button class="btn primary" data-act="breakReady">${ok.includes(x.me) ? '준비 완료 (누르면 취소)' : '휴식 끝, 준비됐어요'}</button>`
+      : x.me ? '관전 중' : '전원 준비 시 바로 진행';
+    return `<div class="deal-result" role="status"><div>${esc(line.win)} <strong>중간 휴식 · ${timer(d.until, x.now)}</strong> 준비 ${ok.length} / ${players.length}명</div>${button}</div>`;
+  }
   const who = seatLine(pub, x.me);
   // 작은 폰에서 순위표를 끝까지 내리지 않아도 현재 경기의 확정 순위와 다음 행동이 보인다.
   const rows = pub.result.res.rankings || [];

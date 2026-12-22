@@ -907,7 +907,7 @@ function phaseHtml(pub, x) {
     const view = VIEWS[pub.game.id];
     const d = pub.dealer;
     const auto = d && !d.issue;
-    const forward = auto ? btn(d.until ? '결과 더 보기' : '자동 진행 재개', 'dealer.hold', { serial: d.serial }) +
+    const forward = auto && !d.rest ? btn(d.until ? '결과 더 보기' : '자동 진행 재개', 'dealer.hold', { serial: d.serial }) +
       btn(d.champion ? '오늘의 기록 보기' : '지금 추첨', 'dealer.advance', { serial: d.serial }, 'primary') : '';
     return `${resultBanner(pub, x)}<section class="game g-cols even">${resultHtml(pub.result, nameOf)}<div class="final g-${pub.game.id}">${view.publicHtml(pub.game.view, x)}</div></section>
       <footer class="controls">${eveNoteHtml(auto)}${auto ? '' : newRoom}${btn(auto && !d.champion ? '멈추고 대기실로' : '대기실로', 'result.close', {}, auto ? '' : 'primary')}${forward}</footer>`;

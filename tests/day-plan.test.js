@@ -736,17 +736,22 @@ test('준결승 힛스테이와 감옥동 2명 탈락의 한 경기·두 경기 
   const round = { x: 4, kind: 'prison', m: 3, e: 2 };
   const delta = (m,i) => timeOf([{...round,m}])[i] - timeOf([{...round,m,e:1}])[i];
   assert.equal(delta(3,1),0);
-  assert.equal(delta(4,1),594);
-  assert.equal(delta(5,1),594);
+  assert.equal(delta(4,1),594 + 150);
+  assert.equal(delta(5,1),594 + 150);
   assert.equal(delta(6,1),0);
   assert.ok(delta(6,2)>0);
   assert.equal(delta(7,2),0);
-  const other = timeOf([])[1] + 594;
-  assert.equal(timeOf([{...round,semi:true}])[1]-other,25*(13*6+10)+90);
+  const other = timeOf([])[1] + 594 + 150;
+  assert.equal(timeOf([{...round,semi:true}])[1]-other,25*(13*6+10)+90+150);
 });
 
-test('한 게임 예상: 결승 단판에 시작 전 설명·준비 600초가 한 번만 더해진다', () => {
+test('한 게임 예상: 경기마다 준비 0·150·300초, 중간 휴식 한 번', () => {
   // 2명 대표 경기(19회 × 5/10/18초)와 경기당 진행 여유 90초.
-  assert.deepEqual(timeOf([]), [600+95+90, 600+190+90, 600+342+90]);
-  assert.deepEqual(timeOf([], 'bo3'), [600+2*185, 600+2.5*280, 600+3*432]);
+  assert.deepEqual(timeOf([]), [185, 280+150, 432+300]);
+  assert.deepEqual(timeOf([], 'bo3'), [2*185, 2.5*430, 3*732]);
+  const round = {x: 4, kind: 'death', e: 1};
+  const noBreak = timeOf([round]).map((t,i) => t - timeOf([])[i]);
+  for (const n of [2, 6]) {
+    assert.deepEqual(timeOf(Array(n).fill(round)).map((t,i) => t - timeOf([])[i] - n * noBreak[i]), [0,90,180]);
+  }
 });

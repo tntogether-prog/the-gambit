@@ -69,9 +69,11 @@ export function readyInfo(pub, now, host = false) {
   const need = majorityOf(total);
   const count = r.waitExpired && ok == null ? '연결 확인 중'
     : (r.waitExpired ? '현재 연결된 분 중 ' : '') + '준비 ' + ok + ' / ' + total + '명';
-  const clock = r.talkUntil ? '상의 ' + timer(r.talkUntil, now) : '';
+  const clock = r.talkUntil ? (r.strategy ? '작전 준비 ' : '상의 ') + timer(r.talkUntil, now) : '';
   let note;
   if (pub.wait) note = pub.wait.count ? '기다린 뒤에는 연결된 분만 세어요' : '다시 시작할 준비 중이에요';
+  else if (r.strategy && !r.read) note = r.talkUntil ? '다시 들어도 남은 시간은 그대로예요' : '설명 뒤 작전 준비 최대 5분';
+  else if (r.strategy && r.talkUntil && !r.offlineCount) note = '전원 준비 또는 시간 종료 시 바로 시작해요';
   else if (!r.read) note = r.talkUntil ? '다시 듣는 동안에도 상의 시간은 흘러요'
     : r.talkMs ? '설명 뒤 자유 상의' : '설명 후 ' + need + '명 준비 시 시작';
   else if (r.talkUntil && r.offlineCount) {

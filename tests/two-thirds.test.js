@@ -516,6 +516,6 @@ test('평균의 3분의 2: 공개 20초 동안만 다음 판 시계를 보이고
 
 test('평균의 3분의 2: 예시를 직접 넘길 수 있고 기준점 계산과 벌점 두 쪽의 읽을 시간을 준다', () => {
   const html = view.rulesHtml();
-  assert.deepEqual([...html.matchAll(/--page-sec:(\d+)s/g)].map((m) => Number(m[1])), [4, 4, 4, 5, 6, 5, 5, 7, 4]);
+  assert.deepEqual([...html.matchAll(/--page-sec:(\d+)s/g)].map((m) => Number(m[1])), [4, 4, 7, 4, 4, 5, 6, 5, 5, 4, 6, 7]);
   for (const label of ['이전', '멈춤', '다음', '합계 12점', '7 + 101', '108점']) assert.ok(html.includes(label));
 });

@@ -26,7 +26,7 @@ import { P, unpack, isDenied } from './room.js';
 import { continuesOffline, currentWait, missingPlayers, updateWait, waitView } from './connection-wait.js';
 import { activeIds, isActive, leaveRoster } from './roster.js';
 import { finalCardOf, wonOf } from './scorecard.js';
-import { check as checkPlan, savedOf as planSaved } from './day-plan.js';
+import { check as checkPlan, savedOf as planSaved, PREPARATION_SECONDS, BREAK_SECONDS, breakAfter } from './day-plan.js';
 import { newWallet, privateWallet, tradeWindow, walletInput, loseWallet, reviveWallet, walletResult, walletCommand, autoSettle } from './gambit.js';
 import { roleProblem, canBuy, spendable, charge, revealUses, chipBonus, convert, undoExchange } from './gambit-play.js';
 
@@ -641,6 +641,15 @@ export class HostEngine {
     if (type === 'gb.send' || type === 'gb.take' || type === 'gb.back') {
       return walletInput(s, uid, type, payload, ctx.at, pausedAt(s, ctx.at));
     }
+    if (type === 'breakReady') {
+      const d = s.dealer, rest = d?.rest;
+      if (s.phase !== 'result' || !rest || payload?.serial !== d.serial || ctx.at < rest.at ||
+          !rest.players.includes(uid)) return fail('지금 휴식에 참여하는 사람이 아닙니다.');
+      rest.ok = rest.ok.filter(id => id !== uid);
+      if (payload.on) rest.ok.push(uid);
+      if (rest.ok.length === rest.players.length) return this.advanceDealer(ctx.now);
+      return ok();
+    }
     if (type === 'rulesOk') {                                       // 규칙 안내: "설명 확인, 준비됐어요"
       if (s.phase !== 'rules' || !s.rules) return fail('규칙 안내 중이 아닙니다');
       if (!s.setup.picked.includes(uid)) return fail('이번 게임 참가자가 아닙니다');
@@ -846,6 +855,16 @@ export class HostEngine {
       s.paused = null;
       if (s.dealer) this.dealerResult(Math.max(now, this.conn.serverNow()));
       this.recordResult(now);
+      // 탈락 정산이 끝난 라운드 경계만 사용한다. 연속 대결 사이에는 쉬지 않는다.
+      const d = s.dealer;
+      if (d && ['death', 'prison'].includes(d.step.kind) && !s.eve.breakTaken && d.step.round?.no === breakAfter(s.plan.R) &&
+          d.next && (d.next.index === d.step.index + 1 ||
+            (d.next.issue && s.plan.revive?.after === d.step.round.no))) {
+        const at = Math.max(now, this.conn.serverNow());
+        s.eve.breakTaken = true;
+        d.rest = { at, players: this.aliveIds(), ok: [] };
+        d.until = at + BREAK_SECONDS * 1000;
+      }
       // 기록과 정산을 마친 뒤의 상태만 저장한다. 이어 갈 때 결과 처리를 다시 호출하지 않는다.
       if (s.dealer) {
         const { next, champion, issue } = s.dealer;
@@ -1068,6 +1087,12 @@ export class HostEngine {
   advanceDealer(now) {
     const s = this.s, d = s.dealer;
     if (s.phase === 'result') {
+      if (d.rest) {
+        delete d.rest;
+        delete d.until;
+        // 부활 인원이나 다음 대진이 미정이면 원래의 수동 진행 안내에서 멈춘다.
+        if (d.issue) return ok();
+      }
       if (d.champion) return this.hostCommand('result.close', {}, { now });
       return this.startDraw(d.next, now);
     }
@@ -1136,7 +1161,7 @@ export class HostEngine {
       }
       case 'dealer.advance': case 'dealer.hold': {
         const d = s.dealer;
-        if (!d || d.issue || d.serial !== p.serial || !['result', 'setup'].includes(s.phase)) return fail('이미 지나간 안내입니다.');
+        if (!d || d.rest || d.issue || d.serial !== p.serial || !['result', 'setup'].includes(s.phase)) return fail('이미 지나간 안내입니다.');
         if (type === 'dealer.advance') return this.advanceDealer(ctx.now);
         if (s.phase !== 'result') return fail('결과 화면에서만 멈출 수 있습니다.');
         if (d.until) { d.left = Math.max(1000, d.until - ctx.now); delete d.until; }
@@ -1247,7 +1272,10 @@ export class HostEngine {
         s.rulesSeq = Math.max(s.rulesSeq || 0, (s.rules && s.rules.n) || 0) + 1;
         s.rules = { n: s.rulesSeq, g: s.rulesSeq, read: false, ok: {} };
         const { talkMs, talkAllReady } = this.gameCfg[s.setup.gameId] || {};
-        if (s.setup.role === 'main' && Number.isFinite(talkMs) && talkMs > 0) {
+        if (s.dealer) {
+          // 자동 추첨에서는 기존 상의 시계 하나만 사용한다. 수동 연습과 저장된 방은 유지한다.
+          Object.assign(s.rules, { strategy: true, talkMs: PREPARATION_SECONDS * 1000, talkAllReady: true });
+        } else if (s.setup.role === 'main' && Number.isFinite(talkMs) && talkMs > 0) {
           s.rules.talkMs = talkMs;
           // 방을 다시 열어도 처음 안내한 조건을 유지한다. 구판에서 시작한 상의에는 적용하지 않는다.
           if (talkAllReady) s.rules.talkAllReady = true;
@@ -1407,6 +1435,9 @@ export class HostEngine {
     const { total, ready } = this.readyCounts();
     if (s.rules.talkUntil) {
       if (!s.rules.talkAllReady || !total || ready !== total) return false;
+    } else if (s.rules.strategy && s.rules.talkStarted && !s.rules.waitExpired) {
+      // 준비 시간 만료. 끊긴 참가자는 startGame과 기존 연결 대기 정책을 거친다.
+      return this.startGame(ctx).ok;
     } else if (ready * 2 <= total) return false;
     return this.startGame(ctx).ok;
   }
@@ -1437,6 +1468,7 @@ export class HostEngine {
       setup: s.dealer && s.phase === 'setup' ? { gameId: null, picked: s.setup.picked } : s.setup,
       ...(s.dealer ? { dealer: s.dealer } : {}),
       rules: s.phase === 'rules' && s.rules ? { n: s.rules.n,
+        ...(s.rules.strategy ? { strategy: true } : {}),
         ...(offlineCount ? { offlineCount } : {}),
         ...(s.rules.waitExpired && this.online ? { onlineReady: this.readyCounts().ready } : {}),
         ...(s.rules.scene != null ? { scene: s.rules.scene, held: !!s.rules.held } : {}),
