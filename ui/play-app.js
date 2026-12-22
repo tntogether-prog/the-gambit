@@ -229,11 +229,12 @@ function readyBar(pub, x, inGame) {
   const { count, clock, note } = readyInfo(pub, x.now);
   const mine = r.ok.includes(x.me);
   const beforeTalk = r.talkAllReady && r.talkMs;
-  const label = r.strategy && beforeTalk ? '설명 뒤에 준비할 수 있어요'
+  const earlyWait = !!pub.wait?.earlyStrategy;
+  const label = earlyWait ? '작전 준비가 끝났어요' : r.strategy && beforeTalk ? '설명 뒤에 준비할 수 있어요'
     : r.strategy && r.talkUntil && !mine ? '작전 준비 완료'
     : beforeTalk ? '상의가 시작되면 준비할 수 있어요' : mine ? '준비 완료 (누르면 취소)'
     : r.talkAllReady && r.talkUntil ? '상의 끝, 준비됐어요' : '설명 확인, 준비됐어요';
-  const button = inGame ? `<button class="btn ${mine ? 'ok' : 'primary'} wide" ${x.busy || beforeTalk ? 'disabled' : ''} data-act="rulesOk">${label}</button>` : '';
+  const button = inGame ? `<button class="btn ${mine ? 'ok' : 'primary'} wide" ${x.busy || beforeTalk || earlyWait ? 'disabled' : ''} data-act="rulesOk">${label}</button>` : '';
   return `<div class="ready-bar">${button}<p class="hint center"><b>${count}</b>${clock ? ' · ' + clock + '<br>' : ' · '}${inGame ? note : '관전 중에는 준비를 누르지 않아도 돼요'}</p></div>`;
 }
 

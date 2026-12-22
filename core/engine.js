@@ -500,6 +500,18 @@ export class HostEngine {
       // 첫 설명과 상의는 공용 화면의 시계만 따른다. 다시 읽어도 기존 마감은 그대로다.
       if (r.talkUntil || (!r.read && !r.talkStarted && !r.wait)) {
         if (r.talkUntil && r.wait) { delete r.wait; this.dirty = true; }
+        // YS #262: 자동 작전 준비 중 연결된 참가자가 모두 준비하면 남은 준비 대신
+        // 기존 연결 대기 한 번만 쓴다. 아무도 연결되지 않았거나 아직 확인할 준비 입력이
+        // 있으면 줄이지 않는다(먼저 도착한 준비 취소를 반영할 기회를 보장).
+        if (r.strategy && r.read && r.talkUntil > now && !r.waitExpired &&
+            missing.length > 0 && missing.length < s.setup.picked.length &&
+            s.setup.picked.every(uid => !this.online[uid] || r.ok[uid]) &&
+            ![...this.pending.values()].some(e => e.type === 'rulesOk' && s.setup.picked.includes(e.uid))) {
+          delete r.talkUntil;
+          r.wait = { at: now, until: now + limit, missing, goAt: null, earlyStrategy: true };
+          this.dirty = true;
+          return;
+        }
         if (this.autoStart({ now })) { s.lastAt = now; this.dirty = true; }
         return;
       }
@@ -509,11 +521,14 @@ export class HostEngine {
         this.dirty = true;
       }
       if (r.wait) {
-        const state = updateWait(r.wait, missing, now);
+        const early = r.wait.earlyStrategy;
+        // 조기 준비 종료 뒤에는 모두 돌아온 관측 시각에 즉시 시작한다.
+        // 일반 연결 대기의 재개 예고와는 달리 이 경우에만 3초 예고를 덧붙이지 않는다.
+        const state = early && !missing.length ? 'end' : updateWait(r.wait, missing, now);
         if (state !== 'same') this.dirty = true;
         if (state !== 'end') return;
         delete r.wait;
-        if (missing.length) r.waitExpired = true;
+        if (early || missing.length) r.waitExpired = true;
       }
       if (this.autoStart({ now })) { s.lastAt = now; this.dirty = true; }
       return;
@@ -661,6 +676,7 @@ export class HostEngine {
       if (payload && payload.g != null && s.rules.g != null && payload.g !== s.rules.g) return fail('지난 게임 설명에 누른 준비라 받지 않았습니다. 지금 설명을 보고 다시 눌러 주세요');
       // 상의를 일찍 마칠 수 있는 게임은 설명 도중의 준비로 상의 전체가 생략되지 않도록 한다.
       const r = s.rules;
+      if (r.wait?.earlyStrategy) return fail('작전 준비가 이미 끝났습니다.');
       if (r.talkAllReady && (!r.talkStarted || (r.talkUntil && ctx.at < r.talkUntil - r.talkMs))) {
         return fail('설명이 끝나고 상의가 시작되면 준비를 눌러 주세요');
       }

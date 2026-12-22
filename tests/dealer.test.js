@@ -851,3 +851,137 @@ for (const recover of [true, false]) test('자동 진행의 1대1에서 준비�
   assert.deepEqual(w.s.game.absentAtStart, recover ? undefined : [picked[0]]);
   assert.equal(w.s.paused, null);
 });
+
+async function strategyWorld(duel = false) {
+  const w = await lobby();
+  await w.readyCommand('dealer.start');
+  for (let i = 0; i < 5; i++) {
+    await w.idle(9000);
+    if (!duel || w.s.setup.picked.length === 2) break;
+    await play(w);
+    if (w.s.dealer.rest) {
+      for (const uid of w.s.dealer.rest.players) w.phone(uid).session.send('breakReady', { serial: w.s.dealer.serial, on: true });
+      await w.idle(2000);
+    }
+    await w.idle(17000);
+  }
+  assert.equal(w.s.phase, 'rules');
+  const picked = [...w.s.setup.picked];
+  assert.equal(picked.length, duel ? 2 : 8);
+  const g = w.s.rules.g;
+  const send = (uid, on = true) => w.phone(uid).session.send('rulesOk', { g, on });
+  assert.ok(w.cmd('rules.read', { n: w.s.rules.n }).ok);
+  await w.idle(1500);
+  return { w, picked, send, end: w.s.rules.talkUntil };
+}
+
+test('#262: 8명 중 6명만 준비, 취소 후 재준비 및 추가 단절·공용 복구 뒤에도 처음 1분으로만 기다린다', async () => {
+  const { w, picked, send, end } = await strategyWorld();
+  const [missing, extra, ...six] = picked;
+  w.phone(missing).conn.setOffline(true);
+  await w.idle(1800);
+  six.forEach(uid => send(uid));
+  await w.idle(1600);
+  assert.equal(w.s.rules.talkUntil, end);
+  assert.equal(w.s.rules.wait, undefined);
+  send(six[0], false);
+  send(extra);
+  await w.idle(1800);
+  assert.equal(w.s.rules.talkUntil, end);
+  assert.equal(w.s.rules.wait, undefined);
+  send(six[0]);
+  await w.idle(1500);
+  assert.equal(w.s.rules.talkUntil, undefined);
+  const wait = { ...w.s.rules.wait };
+  assert.equal(wait.earlyStrategy, true);
+  assert.equal(wait.until - wait.at, CONFIG.engine.connectionWaitMs);
+  assert.ok(wait.until < end);
+  assert.deepEqual(wait.missing, [missing]);
+  assert.equal(w.pub.wait.earlyStrategy, true);
+  assert.deepEqual(Object.keys(w.pub.wait).sort(), ['count','earlyStrategy','goAt','until']);
+  send(six[0], false); // 이미 끝난 준비를 늦게 취소해도 재시작하지 않는다.
+  await w.idle(1800);
+  assert.equal(w.s.rules.ok[six[0]], true);
+  assert.equal(w.s.rules.wait.until, wait.until);
+  w.phone(extra).conn.setOffline(true);
+  await w.idle(1800);
+  assert.deepEqual(w.s.rules.wait.missing, [missing, extra]);
+  assert.equal(w.s.rules.wait.until, wait.until);
+  await w.bootHost({ freshConn: true });
+  await w.idle(1500);
+  assert.equal(w.s.rules.wait.at, wait.at);
+  assert.equal(w.s.rules.wait.until, wait.until);
+  assert.equal(w.s.rules.wait.earlyStrategy, true);
+  w.phone(extra).conn.setOffline(false);
+  await w.idle(4000);
+  assert.deepEqual(w.s.rules.wait.missing, [missing]);
+  assert.equal(w.s.rules.wait.until, wait.until);
+  await w.idle(wait.until - w.engine.conn.serverNow() - 500);
+  assert.equal(w.s.phase, 'rules');
+  await w.idle(1500);
+  assert.equal(w.s.phase, 'play');
+  assert.deepEqual(w.s.game.players, picked);
+  assert.deepEqual(w.s.game.absentAtStart, [missing]);
+  assert.equal(w.s.paused, null);
+  assert.equal(w.s.game.waited, 0);
+  assert.deepEqual(w.mismatches(), []);
+  assert.deepEqual(w.log, []);
+});
+
+for (const duel of [false, true]) test('#262: ' + (duel ? '1대1' : '8인') + ' 조기 대기 2초 이후 복귀도 재준비·3초 예고 없이 즉시 시작', async () => {
+  const { w, picked, send, end } = await strategyWorld(duel);
+  const [missing, ...online] = picked;
+  w.phone(missing).conn.setOffline(true);
+  await w.idle(1800);
+  online.forEach(uid => send(uid));
+  await w.idle(1800);
+  const wait = { ...w.s.rules.wait };
+  assert.equal(wait.earlyStrategy, true);
+  assert.equal(wait.until - wait.at, 60000);
+  assert.ok(wait.until < end);
+  assert.equal(w.s.rules.ok[missing], undefined);
+  await w.idle(11000);
+  const before = w.sim.now;
+  w.phone(missing).conn.setOffline(false);
+  // 전송 지연을 포함해도 기존 재개 예고 3초보다 앞서야 한다.
+  await w.idle(2000);
+  assert.equal(w.s.phase, 'play');
+  assert.ok(w.sim.now - before < 3000);
+  assert.deepEqual(w.s.game.players, picked);
+  assert.equal(w.s.game.absentAtStart, undefined);
+  assert.equal(w.s.paused, null);
+  assert.deepEqual(w.mismatches(), []);
+});
+
+test('#262: 접속자가 0명이면 준비를 줄이지 않고 일반 5분 뒤 대기로 들어간다', async () => {
+  const { w, picked, end } = await strategyWorld();
+  picked.forEach(uid => w.phone(uid).conn.setOffline(true));
+  await w.idle(1800);
+  assert.equal(w.s.rules.talkUntil, end);
+  assert.equal(w.s.rules.wait, undefined);
+  await w.idle(end - w.engine.conn.serverNow() - 500);
+  assert.equal(w.s.rules.talkUntil, end);
+  await w.idle(1500);
+  assert.equal(w.s.rules.wait.earlyStrategy, undefined);
+  assert.deepEqual(w.s.rules.wait.missing, picked);
+  assert.equal(w.s.rules.wait.until - w.s.rules.wait.at, 60000);
+});
+
+test('#262: 1대1 조기 대기 만료 시에는 원래 명단으로 출발해 다시 기다리지 않는다', async () => {
+  const { w, picked, send, end } = await strategyWorld(true);
+  w.phone(picked[0]).conn.setOffline(true);
+  await w.idle(1800);
+  send(picked[1]);
+  await w.idle(1500);
+  const wait = w.s.rules.wait;
+  assert.equal(wait.earlyStrategy, true);
+  assert.ok(wait.until < end);
+  await w.idle(wait.until - w.engine.conn.serverNow() - 500);
+  assert.equal(w.s.phase, 'rules');
+  await w.idle(1500);
+  assert.equal(w.s.phase, 'play');
+  assert.deepEqual(w.s.game.players, picked);
+  assert.deepEqual(w.s.game.absentAtStart, [picked[0]]);
+  assert.equal(w.s.paused, null);
+  assert.deepEqual(w.mismatches(), []);
+});
