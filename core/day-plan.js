@@ -371,9 +371,10 @@ export function semiSeconds(n) {
     hands * ((1 + 3 * n) * seconds + 10));
 }
 
+export const PREPARATION_SECONDS = 10 * 60;
 export function timeOf(rounds, final = 'one') {
   const one = (p) => gameSeconds(p).map((s) => s + OVERHEAD);
-  const t = [0, 0, 0];
+  const t = [PREPARATION_SECONDS, PREPARATION_SECONDS, PREPARATION_SECONDS];
   const add = (a) => { for (let i = 0; i < 3; i++) t[i] += a[i]; };
   for (const r of rounds) {
     if (r.revive) { add(one(r.p)); continue; }

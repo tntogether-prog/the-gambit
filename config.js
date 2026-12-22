@@ -76,7 +76,7 @@ export const CONFIG = {
     // 평균의 3분의 2(8~20명): 10판, 판마다 대화와 숫자 제출을 함께 하는 150초, 공개를 보여 주는 20초(마지막 3초는 3, 2, 1). 모두 확정하면 바로 공개한다.
     // ChatGPT 지시서는 모두 확정해도 80초까지는 기다려 대화할 시간을 지키자고 했다. 그렇게 하려면 minPickMs: 80000 (QUESTIONS.md 50-가).
     // 첫 판 전 자유 대화와 전략 구상 5분. 상의를 시작한 뒤 전원이 준비하면 남은 시간을 건너뛴다.
-    'two-thirds': { rounds: 10, pickMs: 150000, showMs: 20000, countMs: 3000, minPickMs: 0, talkMs: 300000, talkAllReady: true },
+    'two-thirds': { rounds: 8, pickMs: 150000, showMs: 20000, countMs: 3000, minPickMs: 0, talkMs: 300000, talkAllReady: true },
     // 혼자 숫자(8~20명): 10판, 판마다 숫자 내기 85초, 공개 20초(마지막 3초는 3, 2, 1). 동점이면 한 번만 다시 고르기(45초, 범위는 동점자 수 × spread, 결과 15초).
     // ChatGPT 지시서는 모두 확정해도 65초까지 기다리자고 했다. 그렇게 하려면 minPickMs: 65000 (QUESTIONS.md 51-가).
     'lone-number': { rounds: 10, pickMs: 85000, showMs: 20000, countMs: 3000, minPickMs: 0, playMs: 45000, playShowMs: 15000, spread: 5, talkMs: 120000 },

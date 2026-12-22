@@ -1,5 +1,6 @@
 // 화면·음성 공통 대본. 실제 참가자나 이번 판의 비공개 상태는 받지 않는다.
 import { rulesOf } from '../core/registry.js';
+import { roundCountText } from '../games/two-thirds.logic.js';
 
 function coreRules(meta, n, cfg) {
   const r = rulesOf(meta, n, cfg);
@@ -15,11 +16,12 @@ function coreRules(meta, n, cfg) {
     case 'lone-number': return [
       '처음 ' + n + '명이면 1부터 ' + n + '까지 하나를 몰래 내세요. 다음 판에 같은 숫자를 또 내도 돼요.',
       '혼자 낸 숫자는 작을수록 점수가 커요. 예를 들어 2를 혼자 내면 ' + (n - 1) + '점이에요.', r[1],
+      '동점인 사람끼리 다시 고를 때 안 내면 겹친 사람보다 뒤예요.',
     ];
     case 'two-thirds': return [
       '매 판 2분 30초 동안 대화하며 0~100 중 하나를 몰래 내세요. 모두 확정하면 바로 공개해요.',
       '낸 숫자들의 평균에 3분의 2를 곱하면 기준점이에요. 내 숫자도 평균에 들어가요.',
-      '기준점과 내 숫자의 차이가 벌점이에요. 열 판의 벌점 합이 가장 적으면 이겨요.',
+      '기준점과 내 숫자의 차이가 벌점이에요. ' + roundCountText(cfg.rounds) + ' 판의 벌점 합이 가장 적으면 이겨요.',
       '마감 30초 전에 아직 안 낸 사람에게 알려요. 못 내면 평균에서 빠지고 벌점 101점을 받아요.',
     ];
     case 'russian-roulette': return [
@@ -56,7 +58,6 @@ const goals = {
   'nine-mens-morris': '상대 말을 둘로 줄이거나 못 움직이게 하세요.',
   'wall-baduk-2': '벽을 세워 내 말이 있는 땅을 가장 넓게 만드세요.',
   'square-count': '남보다 먼저 정답을 맞혀 2점을 모으면 통과해요.',
-  'two-thirds': '기준점에 가까운 수를 내서 열 판의 벌점을 줄이는 게임입니다.',
   'gyeol-hap': '열 판 동안 합과 결을 외쳐 점수를 더 많이 얻으면 이겨요.',
   'time-auction': '버튼을 가장 오래 누르면 표식을 받아요. 표식을 가장 많이 모으세요.',
   'formula-tower': '목표 탑을 만들어 점수를 얻으세요. 누군가 7점에 닿으면 꼴찌가 탈락해요.',
@@ -66,7 +67,7 @@ const goals = {
 
 
 export function lesson(meta, n, cfg = {}) {
-  return { goal: goals[meta.id] || meta.summary, rules: coreRules(meta, n, cfg) };
+  return { goal: meta.id === 'two-thirds' ? '기준점에 가까운 수를 내서 ' + roundCountText(cfg.rounds) + ' 판의 벌점을 줄이는 게임입니다.' : goals[meta.id] || meta.summary, rules: coreRules(meta, n, cfg) };
 }
 
 const bans = {

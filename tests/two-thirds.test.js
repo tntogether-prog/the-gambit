@@ -261,7 +261,7 @@ test('평균의 3분의 2: 모두 확정해도 minPickMs가 있으면 그때 공
   assert.ok(t > opened + 80000);
 });
 
-test('평균의 3분의 2: 10판 뒤 끝나고, 결과에 모두가 한 번씩 겹치지 않는 순위로 있다. 일시정지는 시계를 민다', () => {
+test('평균의 3분의 2: 8판 뒤 끝나고, 결과에 모두가 한 번씩 겹치지 않는 순위로 있다. 일시정지는 시계를 민다', () => {
   for (const n of [8, 17, 20]) {
     const { st, act, fire } = game(n, {}, n);
     const rng = makeRng(n);
@@ -277,7 +277,7 @@ test('평균의 3분의 2: 10판 뒤 끝나고, 결과에 모두가 한 번씩 �
       }
       now += 5000;
     }
-    assert.equal(st.hist.length, 10);
+    assert.equal(st.hist.length, 8);
     const res = tt.getResult(st);
     assert.equal(res.rankings.length, n);
     assert.deepEqual(res.rankings.map((r) => r.rank), Array.from({ length: n }, (_, i) => i + 1));
@@ -376,10 +376,10 @@ test('평균의 3분의 2: 설명의 여덟 명 예시를 실제로 채점하면
 
 test('평균의 3분의 2: 5분 상의 뒤 매 판 150초 안에 언제든 확정하고 전원이 내면 바로 공개한다', () => {
   const cfg = CONFIG.games['two-thirds'];
-  assert.deepEqual([cfg.talkMs, cfg.talkAllReady, cfg.rounds, cfg.pickMs, cfg.minPickMs], [300000, true, 10, 150000, 0]);
+  assert.deepEqual([cfg.talkMs, cfg.talkAllReady, cfg.rounds, cfg.pickMs, cfg.minPickMs], [300000, true, 8, 150000, 0]);
   const { st, act, fire, open } = game(8, cfg);
   const deadline = open();
-  for (let r = 1; r <= 10; r++) {
+  for (let r = 1; r <= 8; r++) {
     assert.equal(st.round, r);
     assert.equal(st.until - st.openAt, 150000);
     const end = st.until;
@@ -387,14 +387,14 @@ test('평균의 3분의 2: 5분 상의 뒤 매 판 150초 안에 언제든 확�
       const at = i === 1 ? st.openAt : i === 8 ? end - 1 : end - 30000;
       assert.ok(act('P' + i, { t: 'pick', r, x: i }, at).ok);
     }
-    assert.equal(st.phase, r === 10 ? 'over' : 'show');
-    if (r < 10) {
+    assert.equal(st.phase, r === 8 ? 'over' : 'show');
+    if (r < 8) {
       assert.equal(st.until, end - 1 + 20000);
       fire(st.until);
     }
   }
   assert.equal(deadline, T0 + 3000 + 150000);
-  assert.equal(tt.publicView(st).final.rounds.length, 10);
+  assert.equal(tt.publicView(st).final.rounds.length, 8);
 });
 
 test('평균의 3분의 2: 30초부터 공용과 미제출 폰만 표시하고 0을 확정해도 경고를 끝낸다', () => {

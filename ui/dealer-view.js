@@ -97,7 +97,7 @@ export function closingLines(pub, name, message) {
   const { win, next } = resultLine(pub, name);
   const d = pub.dealer, v = pub.game.view;
   const done = pub.game.id === 'two-thirds' && v.end === 'done'
-    ? (v.round === 10 ? '열' : v.round) + ' 판을 모두 마쳤습니다.' : '';
+    ? (v.round === 8 ? '여덟' : v.round === 10 ? '열' : v.round) + ' 판을 모두 마쳤습니다.' : '';
   let action = next;
   if (d && !d.issue && !d.champion) {
     const s = d.next;

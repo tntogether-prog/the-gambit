@@ -3,7 +3,7 @@
 // 폰: 숫자판으로 0~100을 적고 "이 숫자로 확정"(한 번뿐). 아래에 판마다 내 숫자·기준점·차이와 내 차이 합. 내 기록은 내 폰에만 나온다.
 
 import { esc, attr, timer, countdown, urgent, pagedDemoHtml } from '../ui/dom.js';
-import { createState, applyAction, scaledDist, MISS, MAX_PICK, UNIT, shown } from './two-thirds.logic.js';
+import { createState, applyAction, scaledDist, MISS, MAX_PICK, UNIT, shown, DEFAULT_ROUNDS, roundCountText } from './two-thirds.logic.js';
 
 const fix2 = (n) => n.toFixed(2);
 /** 기준점(평균의 3분의 2)와 평균. 낸 사람이 없으면 null. 화면용 소수이고, 판정은 규칙 파일이 정수로 한다. */
@@ -228,7 +228,8 @@ function demoRound() {
   return st.hist[0];
 }
 
-export function rulesHtml() {
+export function rulesHtml(n, cfg = {}) {
+  const rounds = cfg.rounds ?? DEFAULT_ROUNDS;
   const h = demoRound();
   const r = { n: h.n, sum: h.sum, miss: 0, dots: h.xs.slice().sort((a, b) => a - b) };
   const points = x => scaledDist(x, h.n, h.sum) / UNIT;
@@ -258,7 +259,7 @@ export function rulesHtml() {
       `<small>내 폰에서 확인</small><div class="story-phone mine">45로 확정<b>7점 + ${d}점</b><b class="reveal-num">합계 ${7 + d}점</b></div>`, 5),
     shot(`못 내면 평균에서 빠지고 벌점 ${MISS}점이 추가돼요. 그러면 합계는 ${7 + MISS}점이에요.`,
       `<small>낸 숫자 없음 · 평균에서 제외</small><div class="story-pair"><div class="mine">45로 확정<b>7 + ${d}</b><strong>${7 + d}점</strong></div><div>미제출<b>7 + ${MISS}</b><strong class="loss reveal-num">${7 + MISS}점</strong></div></div><small>마감 30초 전 알림 · 모두 확정하면 바로 공개</small>`, 7),
-    shot('열 판의 벌점 합계가 가장 적으면 이깁니다.',
-      '<div class="story-rounds">' + '<i></i>'.repeat(10) + '</div><strong>10판 · 벌점 합계가 적은 순</strong><small>순위는 마지막에 함께 확인해요</small>', 4),
+    shot(roundCountText(rounds) + ' 판의 벌점 합계가 가장 적으면 이깁니다.',
+      '<div class="story-rounds">' + '<i></i>'.repeat(rounds) + '</div><strong>' + rounds + '판 · 벌점 합계가 적은 순</strong><small>순위는 마지막에 함께 확인해요</small>', 4),
   ], '움직이는 예시 · 여덟 명이 낸 한 판');
 }

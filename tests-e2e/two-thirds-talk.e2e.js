@@ -100,7 +100,7 @@ try {
   await host.waitForFunction(() => window.__engine.pub.phase === 'play');
   assert.ok(await host.evaluate(deadline => window.__engine.conn.serverNow() < deadline, until));
   assert.equal(await host.evaluate(() => window.__engine.s.game.st.cfg.pickMs), 150000);
-  assert.equal(await host.evaluate(() => window.__engine.s.game.st.cfg.rounds), 10);
+  assert.equal(await host.evaluate(() => window.__engine.s.game.st.cfg.rounds), 8);
   await Promise.all(phones.map(p => p.locator('.keypad').waitFor()));
   const submit = async (p, digit) => {
     await button(p, String(digit)).tap();
@@ -138,7 +138,7 @@ try {
     await phones[0].locator('.tt-done').waitFor();
     assert.equal(await phones[0].locator('[data-remind], [data-urgent]').count(), 0);
     await Promise.all(phones.slice(2).map((p, i) => submit(p, i)));
-    for (let r = 2; r <= 10; r++) {
+    for (let r = 2; r <= 8; r++) {
       await host.waitForFunction(round => {
         const v = window.__engine.pub.game.view;
         return v.phase === 'show' && v.round === round;
@@ -148,18 +148,18 @@ try {
       await Promise.all(phones.map((p, i) => submit(p, i)));
     }
     await host.waitForFunction(() => window.__engine.pub.phase === 'result');
-    assert.equal(await host.locator('.tt-final thead tr:first-child th').count(), 12);
+    assert.equal(await host.locator('.tt-final thead tr:first-child th').count(), 10);
     assert.equal(await host.locator('.tt-final tbody tr').count(), 8);
     assert.equal((await announcements()).length, 1);
-    assert.ok(await host.evaluate(() => window.spoken.some(s => s.includes('열 판을 모두 마쳤습니다.'))));
+    assert.ok(await host.evaluate(() => window.spoken.some(s => s.includes('여덟 판을 모두 마쳤습니다.'))));
     await host.waitForFunction(() => window.spoken.some(s => s.includes('대기실에서 다음 게임')));
     const resultVoice = await host.evaluate(() => window.spoken.slice(-3));
-    assert.match(resultVoice[0], /마지막 판 평균은.*기준점은.*열 판을 모두/);
+    assert.match(resultVoice[0], /마지막 판 평균은.*기준점은.*여덟 판을 모두/);
     assert.match(resultVoice[1], /1위/);
     assert.match(resultVoice[2], /대기실에서 다음 게임/);
-    await check(host, 'host10');
-    await check(phones[0], 'phone10');
-    console.log('150초 실시간 설정 · 공용 음성 1회, 미제출 폰만 경고, 진동 미지원, 재개, 조기 공개와 열 판 순위 확인');
+    await check(host, 'host8');
+    await check(phones[0], 'phone8');
+    console.log('150초 실시간 설정 · 공용 음성 1회, 미제출 폰만 경고, 진동 미지원, 재개, 조기 공개와 여덟 판 순위 확인');
   }
   assert.deepEqual(errors, []);
   console.log('평균의 3분의 2 · 설명 중 준비 차단, 5분 상의, 준비 취소, 7명 유지와 8명 조기 시작 확인');
