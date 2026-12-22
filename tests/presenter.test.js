@@ -19,7 +19,8 @@ function script(id, n, role = 'main', gbEnabled = false) {
 test('32종 시연은 인원·역할·갬빗별로 빈 장면 없이 목표 → 한 판 → 준비 순서이며 규칙은 3~5개', () => {
   for (const { meta: m } of GAME_LIST) {
     const complex = ['heavy13','russian-roulette','piggy-bank','sniper-holdem','formula-tower','hit-stay'].includes(m.id);
-    const limit = m.id === 'two-thirds' ? 100 : complex ? 75 : m.kind === 'duel' ? 45 : 60;
+    // #252: 결! 합!·컬러 링크만 완결된 문장을 위해 시험 상한을 2초 더 허용한다.
+    const limit = m.id === 'two-thirds' ? 100 : complex ? 75 : ['gyeol-hap', 'color-link'].includes(m.id) ? 47 : m.kind === 'duel' ? 45 : 60;
     for (let n = m.minPlayers; n <= m.maxPlayers; n++) {
       for (const role of ['main','semi','death','final']) for (const gb of [true,false]) {
         const { captions, frames, html, goal, rules } = script(m.id, n, role, gb);
@@ -40,6 +41,63 @@ test('32종 시연은 인원·역할·갬빗별로 빈 장면 없이 목표 → 
         assert.ok(seconds <= limit, `${m.id} ${n}명 ${role} ${seconds}초 > ${limit}초`);
       }
     }
+  }
+});
+
+test('32종 설명에 실제 시간 초과 판정이 빠지지 않는다', () => {
+  const expected = {
+    'square-count': [/정답이 없으면 점수 없이 다음 문제로 넘어가/],
+    heavy13: [/못하면 앱이 대신 내고 놓/],
+    'black-white': [/첫 선.*추첨/, /남은 가장 작은 숫자/],
+    'black-white-2': [/첫 선.*추첨/, /앱이 0을 내/],
+    'gyeol-hap': [/안 외치면 넘어가고/, /번호를 못 대면 1점을 잃어요/],
+    hexagon: [/90초 동안 버저가 없으면 판을 닫/, /버저를 누르고 못 고르면 1점을 잃어요/, /동점 뒤 마지막 판에서는 바로 져요/],
+    'formula-signal': [/비밀식은 앱이 정/, /못 낸 추측은 색 힌트가 없/],
+    'time-auction': [/예고.*끝나기 전에 뗀.*빠져/, /내 시간을 다 쓰면 내 입찰이 끝/],
+    'russian-roulette': [/못 고르면 앱이 1크레딧으로 1번과 2번을 공개 조사/],
+    'piggy-bank': [/못 넣으면 다음 사람에게 검정 1개/, /답 못 하면 −1점/, /의심·도전은 건너뛰/],
+    'wall-baduk': [/못하면 앱이 대신 둬/],
+    'wall-baduk-2': [/못하면 앱이 대신 둬/],
+    gradation: [/배치를 못 하면 앱이 정/, /남은 맨 왼쪽 통/],
+    'indian-poker': [/시간 안에 베팅하지 않으면 포기/],
+    'double-sided-poker': [/베팅 시간이 끝나면 포기/, /양면에 답하지 못하면 공개/],
+    monorail: [/90초를 넘기면 그 판을 져/, /증명 시간 안에 못 이으면 선언한 쪽이 이겨/],
+    'twelve-janggi': [/90초를 넘기면 그 판을 져/],
+    'nine-mens-morris': [/90초를 넘기면 그 판을 져/],
+    'laser-janggi': [/60초를 넘기면 그 판을 져/],
+    'point-omok': [/세 점을 못 고르면 앱이 고르/, /안 걸면 각 점에 1씩/],
+    'card-janggi': [/순서를 못 짜면 앱이 정/, /수를 못 두면 상대가, 상대도 안 두면 앱/],
+    'color-link': [/3분 안에 못 두면 상대가 1점을 얻어요/, /증명 시간을 넘기면 선언한 사람이 1점을 얻어요/],
+    'hit-stay': [/못 고르면 첫 카드 공개/, /베팅은 포기/, /카드 받기는 멈춤/],
+    'sniper-holdem': [/45초를 넘기면 포기/, /30초를 넘기면 다음 사람/, /못 나누면 칩이 적은 사람부터 고르게/],
+    'formula-tower': [/아무도 안 부르면 0점/, /시간 안에 못 마치면 실패예요/],
+    'two-thirds': [/내지 않으면 평균에서 빠져/, /벌점 101점/],
+    'lone-number': [/안 낸 사람도 0점/, /동점끼리 다시 고를 때 안 내면 겹친 사람보다 뒤/],
+    'trust-pairs': [/짝이 안 내면 나는 뭘 냈든 2점, 안 낸 짝은 0점/],
+    'price-market': [/확정하지 않으면 매출은 0, 가격 횟수는 그대로/],
+    'doubt-bet': [/선언을 못 하면 앱이 대신 정하고 2점을 잃어요/, /베팅을 확정하지 않아도 2점을 잃어요/],
+    'bluff-relay': [/처음 보낼 때 시간을 넘기면 벌점 3점/, /받은 뒤 시간을 넘기면 표식을 떠안고 벌점 1점/],
+    'split-steal': [/확정하지 않으면 나눠 갖기/],
+  };
+  assert.deepEqual(Object.keys(expected).sort(), GAME_LIST.map(g => g.meta.id).sort());
+  for (const { meta } of GAME_LIST) for (const n of [meta.minPlayers, meta.maxPlayers]) {
+    for (const role of ['main', 'semi', 'death', 'final']) {
+      const { frames } = script(meta.id, n, role);
+      const lines = frames.map(f => f.line).join(' ');
+      for (const pattern of expected[meta.id]) assert.match(lines, pattern, meta.id + ' ' + n + ' ' + role);
+      const lastDemo = frames.findLastIndex((f, i) => i < frames.length - 1 && f.demo != null);
+      if (meta.id !== 'two-thirds') assert.ok(frames.every((f, i) => !f.exception || i > lastDemo), meta.id);
+    }
+  }
+});
+
+test('의심 베팅의 선언·베팅 두 미응답 벌점이 각각 자막·큰 칸·읽는 말에 있다', () => {
+  for (const n of [5, 8, 9]) {
+    const f = script('doubt-bet', n).frames.find(f => f.exception && f.title === '시간이 끝나면');
+    assert.ok(f);
+    assert.match(f.text, /선언을 못 하면 앱이 대신 정하고 2점을 잃어요\. 베팅을 확정하지 않아도 2점을 잃어요\./);
+    assert.deepEqual(f.graphic.split('|'), ['선언 못 하면 −2점', '베팅 안 하면 −2점']);
+    assert.equal(spoken(voiceLines(f)[0]), '선언을 못 하면 앱이 대신 정하고 이 점을 잃어요. 베팅을 확정하지 않아도 이 점을 잃어요.');
   }
 });
 
@@ -72,7 +130,7 @@ test('평균의 양쪽 거리·누적, 혼자 숫자 8~20명, 협력과 배신 �
     assert.equal(pair.frames.at(-1).demo, pair.captions.length - 1);
   }
   assert.deepEqual(voiceLines({ line: '1번 시장 1점, 3점, 0점, 101점.' }), ['첫 번째 시장 일 점, 삼 점, 영 점, 백일 점.']);
-  assert.match(script('doubt-bet', 8).frames.map(s => s.text).join(' '), /다섯 명.*6개.*2점권.*전체 개수.*확정하지 않으면 2점/);
+  assert.match(script('doubt-bet', 8).frames.map(s => s.text).join(' '), /다섯 명.*6개.*2점권.*전체 개수.*확정하지 않아도 2점/);
   assert.match(script('split-steal', 3).frames.at(-2).line, /확정하지 않으면 나눠 갖기/);
 });
 
