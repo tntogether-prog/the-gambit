@@ -19,7 +19,7 @@ function script(id, n, role = 'main', gbEnabled = false) {
 test('32종 시연은 인원·역할·갬빗별로 빈 장면 없이 목표 → 한 판 → 준비 순서이며 규칙은 3~5개', () => {
   for (const { meta: m } of GAME_LIST) {
     const complex = ['heavy13','russian-roulette','piggy-bank','sniper-holdem','formula-tower','hit-stay'].includes(m.id);
-    const limit = complex ? 75 : m.kind === 'duel' ? 45 : 60;
+    const limit = m.id === 'two-thirds' ? 100 : complex ? 75 : m.kind === 'duel' ? 45 : 60;
     for (let n = m.minPlayers; n <= m.maxPlayers; n++) {
       for (const role of ['main','semi','death','final']) for (const gb of [true,false]) {
         const { captions, frames, html, goal, rules } = script(m.id, n, role, gb);
@@ -28,7 +28,7 @@ test('32종 시연은 인원·역할·갬빗별로 빈 장면 없이 목표 → 
         assert.equal(frames[0].title, '게임 목표');
         const talk = role === 'main' && CONFIG.games[m.id]?.talkMs;
         assert.equal(frames.at(-1).title, talk ? '자유 상의' : '시작 준비');
-        if (talk) assert.match(frames.at(-1).text, m.id === 'two-thirds' ? /5분 동안 자유롭게 대화.*모두 준비되면 바로 시작/ : /2분 동안 상의/);
+        if (talk) assert.match(frames.slice(-2).map(f => f.text).join(' '), m.id === 'two-thirds' ? /5분 동안 자유롭게 대화.*모두 준비되면 바로 시작/ : /2분 동안 상의/);
         for (const f of frames) {
           assert.ok(f.text && (f.graphic || captions[f.demo]), m.id);
           if (f.demo != null && f !== frames.at(-1)) assert.equal(f.line, captions[f.demo][0]);
@@ -45,19 +45,19 @@ test('32종 시연은 인원·역할·갬빗별로 빈 장면 없이 목표 → 
 
 test('평균의 양쪽 거리·누적, 혼자 숫자 8~20명, 협력과 배신 양쪽 순서와 시간·홀수 쉼', () => {
   const avg = script('two-thirds', 20);
-  assert.match(avg.frames.map(f => f.text).join(' '), /45.*여덟 명.*60.*40.*45.*5.*35.*5점.*7점.*12점.*101점.*108점/);
+  assert.match(avg.frames.map(f => f.text).join(' '), /45.*평균에서 빠져.*101점.*108점.*여덟 명.*이름 없이.*60.*40.*45.*5.*35.*5점.*7점.*12점.*여덟 판.*2분 30초.*30초.*한 번.*휴대폰.*5분.*혼자.*함께.*헷갈리게.*모두 준비/);
   assert.match(avg.goal, /여덟 판/);
   assert.match(avg.rules.join(' '), /2분 30초.*대화.*모두 확정.*30초 전.*아직 안 낸/);
   assert.match(avg.html, /마감 30초 전 알림/);
   assert.match(avg.html, /8판 · 벌점/);
-  assert.match(avg.frames.at(-3).text, /평균에서 빠지고.*벌점.*101점.*합계는 108점/);
+  assert.match(avg.frames.flatMap(voiceLines).join(' '), /평균에서 빠져.*백일 점.*백팔 점.*십이 점.*여덟 판.*30초가 남으면.*함께 의논/);
   assert.match(avg.html, /낸 숫자 없음.*평균에서 제외.*7 \+ 101.*108점/);
   assert.match(avg.frames.at(-1).graphic, /모두 준비하면 시작/);
   assert.match(avg.html, /480 ÷ 8/);
   const other = avg.frames.find(f => f.title === '다른 사람');
   assert.match(other.text, /같은 판에 35를 낸 사람.*5점/);
   assert.match(spoken(voiceLines(other)[0]), /같은 판에 35를 낸 사람.*오 점/);
-  assert.ok(dwell(avg.frames.at(-3)) >= 7000);
+  assert.ok(dwell(avg.frames.find(f => f.title === '미제출 벌점')) >= 7000);
   for (let n = 8; n <= 20; n++) {
     const lone = script('lone-number', n);
     assert.ok(lone.html.includes('1부터 ' + n + '까지'));

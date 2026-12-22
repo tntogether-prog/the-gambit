@@ -229,7 +229,9 @@ function readyBar(pub, x, inGame) {
   const { count, clock, note } = readyInfo(pub, x.now);
   const mine = r.ok.includes(x.me);
   const beforeTalk = r.talkAllReady && r.talkMs;
-  const label = beforeTalk ? '상의가 시작되면 준비할 수 있어요' : mine ? '준비 완료 (누르면 취소)'
+  const label = r.strategy && beforeTalk ? '설명 뒤에 준비할 수 있어요'
+    : r.strategy && r.talkUntil && !mine ? '작전 준비 완료'
+    : beforeTalk ? '상의가 시작되면 준비할 수 있어요' : mine ? '준비 완료 (누르면 취소)'
     : r.talkAllReady && r.talkUntil ? '상의 끝, 준비됐어요' : '설명 확인, 준비됐어요';
   const button = inGame ? `<button class="btn ${mine ? 'ok' : 'primary'} wide" ${x.busy || beforeTalk ? 'disabled' : ''} data-act="rulesOk">${label}</button>` : '';
   return `<div class="ready-bar">${button}<p class="hint center"><b>${count}</b>${clock ? ' · ' + clock + '<br>' : ' · '}${inGame ? note : '관전 중에는 준비를 누르지 않아도 돼요'}</p></div>`;
@@ -367,6 +369,10 @@ app.addEventListener('click', (ev) => {
   }
   if (kind === 'ready') { const mine = session.pub.roster.find((r) => r.id === session.uid); session.send('ready', { on: !(mine && mine.ready) }); }
   // g: 어느 게임 설명에 누른 준비인지(엔진이 다른 설명의 늦은 준비를 거절함, G-1218-013400 A)
+  if (kind === 'breakReady') {
+    const d = session.pub.dealer;
+    if (d?.rest && !session.busy && session.online) session.send('breakReady', { serial: d.serial, on: !d.rest.ok.includes(session.uid) });
+  }
   if (kind === 'rulesOk' && session.pub.rules) session.send('rulesOk', { on: !session.pub.rules.ok.includes(session.uid), g: session.pub.rules.g });
   if (kind === 'sc-page') { ui.scPage = Number(act.getAttribute('data-p')) || 0; ui.scWide = false; }
   if (kind === 'sc-close') { ui.scHide = session.pub && session.pub.eve ? cardKey(session.pub.eve.card) : null; ui.scWide = false; }

@@ -90,7 +90,10 @@ for (let i=1; i<=80; ++i) {
     assert.equal(prev.next.kind,kind);
     assert.deepEqual(new Set(prev.next.players),new Set(picked));
     assert.deepEqual(new Set(prev.after),new Set(before));
-    assert.ok(Math.abs(match.drawAt-prev.endAt-20)<=1);
+    if (prev.break) {
+      prev.breakSec = match.drawAt - prev.endAt;
+      assert.ok(prev.breakSec > 0 && prev.breakSec < 180, '봇 전원 준비 시 휴식 조기 종료');
+    } else assert.ok(Math.abs(match.drawAt-prev.endAt-20)<=1);
   }
   await until(()=>w.s.phase==='rules',12000);
   const r=w.s.rules, cfg={...CONFIG.games[id],role:w.s.setup.role,gbEnabled:w.s.setup.gbEnabled};
@@ -167,7 +170,14 @@ for (let i=1; i<=80; ++i) {
   }
   match.count=id==='two-thirds'?w.s.game.st.hist.length:undefined;
   if(id==='two-thirds') assert.equal(match.count,8);
-  assert.ok(match.holdSec===20);
+  match.break = !!d.rest;
+  if (d.rest) {
+    assert.equal(no, Math.floor(plan.R/2));
+    assert.deepEqual(new Set(d.rest.players), new Set(match.after));
+    assert.equal(match.holdSec, 180);
+  } else assert.equal(match.holdSec, 20);
+  assert.equal(match.talkSec, 300);
+  assert.ok(match.startWhenAll && match.readySec < 300);
   assert.deepEqual(new Set(match.after),new Set(before.filter(x=>!rec.out.includes(x))));
   assert.ok(match.out.every(x=>picked.includes(x)));
   if (kind==='main'||kind==='semi') {
@@ -182,7 +192,7 @@ for (let i=1; i<=80; ++i) {
   await run(2000);
   checkPhones();
   console.log(i,no,kind,match.game,picked.length,'out',list(match.out),'alive',match.after.length,'t',match.endAt);
-  await until(()=>w.s.phase!=='result',23000);
+  await until(()=>w.s.phase!=='result', match.break ? 183000 : 23000);
   if (d.champion) {champ=d.champion; break;}
 }
 assert.deepEqual(w.log,[]);
@@ -191,6 +201,7 @@ if(stopped){
   report.stopped=stopped;
   report.totalSec=report.games.at(-1).endAt;
 } else {
+  assert.equal(report.games.filter(g=>g.break).length,plan.R > 1 ? 1 : 0);
   await run(2500);
   assert.equal(w.s.phase,'lobby');
   assert.deepEqual(w.engine.aliveIds(),[champ]);

@@ -244,10 +244,13 @@ export function rulesHtml(n, cfg = {}) {
     <span>0</span><span>100</span></div>`;
   const shot = (caption, html, sec = 4) => ({ caption, html, sec });
   return pagedDemoHtml([
-    shot('2분 30초 동안 대화하며 0부터 100까지 하나를 내요.',
+    shot('매 판 0부터 100까지 숫자 하나를 몰래 내요. 저는 45를 골랐어요. 한 번 확정하면 바꿀 수 없어요.',
       '<div class="story-phone mine">내 폰 · 0~100<b class="reveal-num">45</b><small>이 숫자로 확정</small></div><small>2분 30초 · 확정하면 바꿀 수 없어요</small>'),
-    shot('저는 45를 냈어요. 여덟 명 다 냈네요.', plot(3) + '<small>이름은 가려져요 · 초록 점은 설명에서만 표시</small>'),
-    shot(`제 숫자까지 합친 평균은 ${avg}이에요.`,
+    shot('2분 30초 안에 내지 않으면 평균에서 빠져요.', '<div class="story-phone">제한 시간<b class="loss">0:00</b>미제출 · 평균에서 제외</div>'),
+    shot(`지난 판까지 7점이었다면 벌점 ${MISS}점이 추가돼요. 그러면 합계는 ${7 + MISS}점이에요.`,
+      `<small>낸 숫자 없음 · 평균에서 제외</small><div class="story-pair"><div class="mine">45로 확정<b>7 + ${d}</b><strong>${7 + d}점</strong></div><div>미제출<b>7 + ${MISS}</b><strong class="loss reveal-num">${7 + MISS}점</strong></div></div>`, 7),
+    shot('이번에는 여덟 명 모두 냈어요. 결과는 바로 공개되지만 이름 없이 점으로만 보여요.', plot(3) + '<small>이름은 가려져요 · 초록 점은 설명에서만 표시</small>'),
+    shot(`여덟 숫자의 합 ${r.sum}을 8로 나누면 평균은 ${avg}이에요.`,
       `<small>${r.sum} ÷ ${r.n}</small>${plot(4)}<strong class="reveal-num">평균 ${avg}</strong>`),
     shot(`평균 ${avg}의 3분의 2, 바로 ${target}이 기준점이에요.`,
       `<small>평균 ${avg} ÷ 3 = ${avg / 3} → × 2</small>${plot(5)}<strong class="reveal-num">기준점 ${target}</strong>`, 5),
@@ -255,11 +258,13 @@ export function rulesHtml(n, cfg = {}) {
       `<small>${trail}</small>${plot(6, mine)}<strong>${mine} − ${target} = <b class="reveal-num loss">벌점 ${d}점</b></strong>`, 6),
     shot(`같은 판에 35를 낸 사람도 벌점은 ${d}점이에요.`,
       `<small>${trail}</small>${plot(7, 35)}<strong>${target} − 35 = <b class="reveal-num loss">벌점 ${points(35)}점</b></strong>`, 5),
-    shot(`지난 판까지 7점, 이제 ${7 + d}점이에요.`,
-      `<small>내 폰에서 확인</small><div class="story-phone mine">45로 확정<b>7점 + ${d}점</b><b class="reveal-num">합계 ${7 + d}점</b></div>`, 5),
-    shot(`못 내면 평균에서 빠지고 벌점 ${MISS}점이 추가돼요. 그러면 합계는 ${7 + MISS}점이에요.`,
-      `<small>낸 숫자 없음 · 평균에서 제외</small><div class="story-pair"><div class="mine">45로 확정<b>7 + ${d}</b><strong>${7 + d}점</strong></div><div>미제출<b>7 + ${MISS}</b><strong class="loss reveal-num">${7 + MISS}점</strong></div></div><small>마감 30초 전 알림 · 모두 확정하면 바로 공개</small>`, 7),
+    shot(`지난 판까지 7점에 이번 벌점 ${d}점을 더하면 합계는 ${7 + d}점이에요.`,
+      `<small>내 폰에서 확인</small><div class="story-pair"><div class="mine">45로 확정<b>7점 + ${d}점</b><strong>합계 ${7 + d}점</strong></div><div>미제출<b>7 + ${MISS}</b><strong>${7 + MISS}점</strong></div></div>`, 5),
     shot(roundCountText(rounds) + ' 판의 벌점 합계가 가장 적으면 이깁니다.',
       '<div class="story-rounds">' + '<i></i>'.repeat(rounds) + '</div><strong>' + rounds + '판 · 벌점 합계가 적은 순</strong><small>순위는 마지막에 함께 확인해요</small>', 4),
+    shot('매 판 2분 30초 동안 대화하면서 언제든 숫자를 내세요. 모두 확정하면 바로 공개해요.',
+      '<strong>2:30</strong><small>대화와 숫자 제출 · 모두 확정하면 바로 공개</small>', 6),
+    shot('30초가 남으면 공용 화면에서 한 번 알려요. 아직 내지 않은 분의 휴대폰에도 알림이 옵니다.',
+      '<small>마감 30초 전 알림</small><strong>0:30</strong><div class="story-pair"><div>공용 화면<b>음성 한 번</b></div><div>미확정자 폰<b>알림 · 진동</b></div></div>', 7),
   ], '움직이는 예시 · 여덟 명이 낸 한 판');
 }

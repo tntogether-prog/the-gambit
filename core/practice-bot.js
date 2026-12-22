@@ -290,6 +290,14 @@ export class PracticeBot {
       s.send('tap', {});
       return this.acted('순서 점검 버튼을 누름');
     }
+    if (pub.phase === 'result' && pub.dealer?.rest) {
+      const { serial, rest } = pub.dealer;
+      if (!rest.players.includes(s.uid) || rest.ok.includes(s.uid) ||
+          !this.due('break' + serial, now, { range: sec(3, 12) })) return false;
+      this.key = null;
+      s.send('breakReady', { serial, on: true });
+      return this.acted('휴식 끝, 준비 표시');
+    }
     if (pub.phase === 'rules') {                                      // 규칙 안내: 설명을 읽는 사람처럼 몇 초 뒤에 "준비됐어요"를 누른다
       const r = pub.rules;
       if (!r || !pub.setup.picked.includes(s.uid)) { this.key = null; this.say('규칙 안내'); return false; }

@@ -93,9 +93,15 @@ const discussionPrompt = {
 export function guideEnd(id, count, rules, inGame = false) {
   const talkMs = rules?.talkMs;
   const duration = talkMs % 60000 === 0 ? talkMs / 60000 + '분' : Math.ceil(talkMs / 1000) + '초';
+  if (!inGame && rules?.strategy && id !== 'two-thirds' && (talkMs || rules.talkUntil)) {
+    return rules.talkUntil
+      ? slide('작전 준비', '남은 시간에 준비 | 폰에서 준비 완료', '이번 경기 참가자만 준비해 주세요. 모두 준비하거나 시간이 다 되면 시작해요.')
+      : slide('작전 준비', '최대 ' + duration + '|모두 준비하면 시작', '이제 최대 ' + duration + ' 동안 작전을 생각해 보세요. 참가자가 모두 준비하면 바로 시작해요.');
+  }
   if (!inGame && rules?.talkAllReady && (talkMs || rules.talkUntil)) {
     return rules.talkUntil
       ? slide('자유 상의', '전략을 생각할 시간|폰에서 준비', discussionPrompt[id] || '남은 시간에 상의하세요. 준비되면 폰에서 알려 주세요.')
+      : id === 'two-thirds' ? slide('자유 상의', '최대 ' + duration + '|모두 준비하면 시작', '폰에서 준비를 눌러 주세요. 모두 준비되면 바로 시작해요.')
       : slide('자유 상의', '최대 ' + duration + '|모두 준비하면 시작', '첫 판 전 ' + duration + ' 동안 자유롭게 대화해요. 모두 준비되면 바로 시작해요.');
   }
   const last = inGame ? slide('다시 보기', '설명 닫기', '설명을 닫으면 게임으로 돌아가요.')
@@ -115,10 +121,10 @@ export function guideFrames(meta, n, cfg, captions, rules, inGame = false) {
   if (id === 'time-auction') frames.push(slide('입찰 방법', '예고 중에 누르기|신호 뒤에 떼기', '예고가 끝날 때까지 버튼을 누르고 있어야 경매에 참여해요.'));
   if (id === 'russian-roulette') frames.push(slide('내 차례', '조사|회전|적립', '각자 16크레딧으로 시작해요. 내 차례에 세 가지 중 하나를 고르세요.'));
   if (id === 'price-market') frames.push(slide('내 선택', '시장 한 곳|가격 1~12', '시장과 가격을 몰래 정하세요. 같은 가격은 두 번까지 쓸 수 있어요.'));
-  const labels = id === 'two-thirds' ? ['숫자 확정', '함께 공개', '평균', '기준점', '내 벌점', '다른 사람', '내 합계', '못 냈다면', '최종 순위'] : [];
+  const labels = id === 'two-thirds' ? ['숫자 확정', '시간 초과', '미제출 벌점', '함께 공개', '평균', '기준점', '내 벌점', '다른 사람', '내 합계', '최종 순위', '대화와 제출', '마감 알림'] : [];
   captions.forEach(([text, sec], demo) => {
     frames.push({ title: labels[demo] || '플레이 예시', demo, sec, text, line: text,
-      exception: id === 'two-thirds' && demo === 7 });
+      exception: id === 'two-thirds' && (demo === 1 || demo === 2) });
   });
   // 한 판의 원인과 결과를 먼저 잇고, 시간 초과와 금지 사항은 그 뒤에 설명한다.
   const caution = (...args) => frames.push({ ...slide(...args), exception: true });
@@ -145,6 +151,11 @@ export function guideFrames(meta, n, cfg, captions, rules, inGame = false) {
   if (id === 'heavy13' && cfg.role === 'main') frames.push(slide('열네 라운드 뒤', '벌점이 적은 순', '열네 라운드가 끝나면 벌점이 적은 순서로 순위를 정해요.'));
   else if (id === 'heavy13') frames.push(slide('열네 라운드 뒤', '벌점이 많은 순|탈락 ' + (n === 7 ? '2명' : '1명'), '열네 라운드 뒤 벌점이 많은 ' + (n === 7 ? '두 명' : '한 명') + '이 탈락해요.'));
   if (bans[id]) caution('이건 안 돼요', ...bans[id]);
+  if (id === 'two-thirds' && !inGame && (rules?.talkMs || rules?.talkUntil)) {
+    frames.push(slide('작전 준비', '혼자 판단하기 | 함께 의논하기 | 상대의 예상 흔들기',
+      (rules.talkUntil ? '남은 시간에 대화해요.' : '첫 판 전에는 최대 ' + (rules.talkMs / 60000) + '분 동안 자유롭게 대화해요.') +
+      ' 혼자 판단할까요? 함께 의논할까요? 아니면 다른 사람을 헷갈리게 해 볼까요?'));
+  }
   frames.push(guideEnd(id, captions.length, rules, inGame));
   return frames;
 }
