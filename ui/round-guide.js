@@ -1,6 +1,7 @@
 // 대진과 준비 안내에 쓰는 값은 공용 상태에서만 가져온다. 준비를 세는 대상은 엔진과 같다.
 import { majorityOf } from '../core/util.js';
 import { prisonOut } from '../core/dealer.js';
+import { PREPARATION_SECONDS } from '../core/day-plan.js';
 import { esc, timer } from './dom.js';
 
 const rank = (a, b) => (a === b ? a : a + '~' + b) + '위';
@@ -71,9 +72,18 @@ export function readyInfo(pub, now, host = false) {
     : (r.waitExpired ? '현재 연결된 분 중 ' : '') + '준비 ' + ok + ' / ' + total + '명';
   const clock = r.talkUntil ? (r.strategy ? '작전 준비 ' : '상의 ') + timer(r.talkUntil, now) : '';
   let note;
-  if (pub.wait) note = pub.wait.count ? '기다린 뒤에는 연결된 분만 세어요' : '다시 시작할 준비 중이에요';
-  else if (r.strategy && !r.read) note = r.talkUntil ? '다시 들어도 남은 시간은 그대로예요' : '설명 뒤 작전 준비 최대 5분';
-  else if (r.strategy && r.talkUntil && !r.offlineCount) note = '전원 준비 또는 시간 종료 시 바로 시작해요';
+  if (pub.wait) note = r.strategy
+    ? (pub.wait.count ? '연결을 기다린 뒤 바로 시작해요' : '다시 시작할 준비 중이에요')
+    : (pub.wait.count ? '기다린 뒤에는 연결된 분만 세어요' : '다시 시작할 준비 중이에요');
+  else if (r.strategy && !r.read) {
+    const seconds = (r.talkMs ?? PREPARATION_SECONDS * 1000) / 1000;
+    const duration = seconds % 60 === 0 ? seconds / 60 + '분' : seconds + '초';
+    note = r.talkUntil ? '다시 들어도 남은 시간은 그대로예요' : r.talkMs ? '설명 뒤 작전 준비 최대 ' + duration : '설명을 마치면 진행해요';
+  }
+  else if (r.strategy && r.talkUntil) note = r.offlineCount
+    ? '연결 끊김 ' + r.offlineCount + '명 · 준비 시간은 계속돼요'
+    : '모두 준비하거나 시간이 끝나면 바로 시작해요';
+  else if (r.strategy) note = '곧 시작합니다';
   else if (!r.read) note = r.talkUntil ? '다시 듣는 동안에도 상의 시간은 흘러요'
     : r.talkMs ? '설명 뒤 자유 상의' : '설명 후 ' + need + '명 준비 시 시작';
   else if (r.talkUntil && r.offlineCount) {

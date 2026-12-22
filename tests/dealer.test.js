@@ -777,3 +777,77 @@ test('17명 6라운드 모의 결과: 세 번째 탈락 매치 뒤 한 번 쉬�
   }
   assert.fail('3라운드 휴식이 열리지 않았습니다');
 });
+
+test('자동 진행의 작전 준비가 만료되고 연결 대기도 끝나면 준비 수와 무관하게 원래 명단으로 시작한다', async () => {
+  const w = await lobby();
+  await w.readyCommand('dealer.start');
+  await w.idle(9000);
+  const picked = [...w.s.setup.picked];
+  const missing = picked[0];
+  assert.ok(w.cmd('rules.read', { n: w.s.rules.n }).ok);
+  await w.idle(1500);
+  const end = w.s.rules.talkUntil;
+  assert.ok(Number.isFinite(end));
+  w.phone(missing).conn.setOffline(true);
+  await w.idle(end - w.engine.conn.serverNow() - 500);
+  assert.equal(w.s.phase, 'rules');
+  assert.equal(w.s.rules.wait, undefined);
+  await w.idle(1500);
+  assert.equal(w.s.phase, 'rules');
+  const wait = w.s.rules.wait;
+  assert.ok(wait);
+  assert.equal(wait.until - wait.at, CONFIG.engine.connectionWaitMs);
+  assert.deepEqual(wait.missing, [missing]);
+  await w.bootHost({ freshConn: true });
+  await w.idle(1500);
+  assert.equal(w.s.rules.wait.until, wait.until);
+  assert.deepEqual(w.pub.rules.ok, []);
+  await w.idle(wait.until - w.engine.conn.serverNow() - 500);
+  assert.equal(w.s.phase, 'rules');
+  await w.idle(1500);
+  assert.equal(w.s.phase, 'play');
+  assert.deepEqual(w.s.game.players, picked);
+  assert.deepEqual(w.s.game.absentAtStart, [missing]);
+  assert.equal(w.s.paused, null);
+  assert.deepEqual(w.mismatches(), []);
+});
+
+for (const recover of [true, false]) test('자동 진행의 1대1에서 준비하지 않은 참가자가 ' + (recover ? '대기 중 복귀' : '대기 만료까지 미복귀') + '해도 시작한다', async () => {
+  const w = await lobby();
+  // 실제 첫 경기를 끝내고 다음 감옥동/데스매치 중 1대1인 대결까지 진행한다.
+  await w.readyCommand('dealer.start');
+  for (let i = 0; i < 5; i++) {
+    await w.idle(9000);
+    if (w.s.setup.picked.length === 2) break;
+    await play(w);
+    if (w.s.dealer.rest) {
+      for (const uid of w.s.dealer.rest.players) w.phone(uid).session.send('breakReady', {serial:w.s.dealer.serial,on:true});
+      await w.idle(2000);
+    }
+    await w.idle(17000);
+  }
+  assert.equal(w.s.phase, 'rules');
+  const picked = [...w.s.setup.picked];
+  assert.equal(picked.length, 2);
+  assert.ok(w.cmd('rules.read', { n: w.s.rules.n }).ok);
+  await w.idle(1500);
+  const end = w.s.rules.talkUntil;
+  assert.ok(Number.isFinite(end));
+  w.phone(picked[0]).conn.setOffline(true);
+  await w.idle(end - w.engine.conn.serverNow() + 1000);
+  assert.ok(w.s.rules.wait);
+  const until = w.s.rules.wait.until;
+  if (recover) {
+    w.phone(picked[0]).conn.setOffline(false);
+    await w.idle(6000);
+    assert.ok(w.engine.conn.serverNow() < until);
+  } else {
+    await w.idle(until - w.engine.conn.serverNow() - 500);
+    assert.equal(w.s.phase, 'rules');
+    await w.idle(1500);
+  }
+  assert.equal(w.s.phase, 'play');
+  assert.deepEqual(w.s.game.players, picked);
+  assert.deepEqual(w.s.game.absentAtStart, recover ? undefined : [picked[0]]);
+  assert.equal(w.s.paused, null);
+});
