@@ -164,3 +164,19 @@ test('자동 진행 준비 안내는 실제 설정 시간과 만료 효과를 �
   assert.match(note({ read: true }, { count: 1 }), /연결을 기다린 뒤 바로 시작/);
   assert.equal(note({ read: true, waitExpired: true, onlineReady: 0, offlineCount: 1 }), '곧 시작합니다');
 });
+
+test('#262: 조기 준비 종료의 공용·폰 공통 안내는 대기 인원·한도를 알리고 과반이나 추가 준비를 요구하지 않는다', () => {
+  const pub = { phase: 'rules', setup: { picked: ['A','B','C','D'] },
+    rules: { strategy: true, read: true, ok: ['A','B','C'], offlineCount: 1 },
+    wait: { count: 1, until: 61000, goAt: null, earlyStrategy: true } };
+  for (const host of [true, false]) {
+    const info = readyInfo(pub, 1000, host);
+    assert.equal(info.count, '작전 준비 종료');
+    assert.equal(info.clock, '');
+    assert.match(info.note, /연결이 끊긴 1명을 최대 1분만 기다린 뒤 시작/);
+    assert.doesNotMatch(info.note, /과반|계속/);
+  }
+  assert.match(connectionBanner(pub, 2000), /59초<\/b> 남음/);
+  pub.wait.count = 2;
+  assert.match(readyInfo(pub, 2000).note, /끊긴 2명/);
+});

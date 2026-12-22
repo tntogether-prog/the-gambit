@@ -43,5 +43,5 @@ export function currentWait(s) {
 // 복구 기록에는 uid를 두되 공개 안내에는 인원과 시각만 보낸다.
 export function waitView(s) {
   const w = currentWait(s);
-  return w ? { count: w.missing.length, until: w.until, goAt: w.goAt ?? null } : null;
+  return w ? { count: w.missing.length, until: w.until, goAt: w.goAt ?? null, ...(w.earlyStrategy ? { earlyStrategy: true } : {}) } : null;
 }
