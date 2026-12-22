@@ -665,7 +665,7 @@ export class HostEngine {
         return fail('설명이 끝나고 상의가 시작되면 준비를 눌러 주세요');
       }
       if (payload && payload.on) r.ok[uid] = true; else delete r.ok[uid];
-      return this.autoStart(ctx) ? { ok: true, note: r.talkUntil ? '모두 준비되어 게임을 시작합니다' : '준비한 사람이 과반이 되어 게임을 시작합니다' } : ok();
+      return this.autoStart(ctx) ? { ok: true, note: r.strategy ? '게임을 시작합니다' : r.talkUntil ? '모두 준비되어 게임을 시작합니다' : '준비한 사람이 과반이 되어 게임을 시작합니다' } : ok();
     }
     if (type === 'leave') {                                         // 대기실에서만. 확정 뒤에는 당일 탈주
       if (s.phase !== 'lobby') return fail('대기실에서만 나갈 수 있습니다');
@@ -1435,8 +1435,9 @@ export class HostEngine {
     const { total, ready } = this.readyCounts();
     if (s.rules.talkUntil) {
       if (!s.rules.talkAllReady || !total || ready !== total) return false;
-    } else if (s.rules.strategy && s.rules.talkStarted && !s.rules.waitExpired) {
-      // 준비 시간 만료. 끊긴 참가자는 startGame과 기존 연결 대기 정책을 거친다.
+    } else if (s.rules.strategy && s.rules.talkStarted) {
+      // 작전 준비가 끝나면 과반 조건을 다시 요구하지 않는다. startGame이 연결
+      // 확인·대기 중에는 거절하고, 복귀하거나 1분 한도를 쓰면 원래 명단으로 출발한다.
       return this.startGame(ctx).ok;
     } else if (ready * 2 <= total) return false;
     return this.startGame(ctx).ok;

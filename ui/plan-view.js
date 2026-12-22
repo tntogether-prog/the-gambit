@@ -37,7 +37,7 @@
 // 데스매치 빨강)과 글자로 나눈다(두 행으로 나누면 1366×768 화면에서 칸 글자가 잘렸다).
 
 import { esc } from './dom.js';
-import { canAdjust, canToggleKind, canSetRounds, canSetRevive, canSetPlayers, reviveSpotsFor, KINDS, FINALS, REVIVE_MIN, REVIVE_MAX, MIN_PLAYERS, MAX_PLAYERS, DROP_WARN } from '../core/day-plan.js';
+import { canAdjust, canToggleKind, canSetRounds, canSetRevive, canSetPlayers, reviveSpotsFor, KINDS, FINALS, REVIVE_MIN, REVIVE_MAX, MIN_PLAYERS, MAX_PLAYERS, DROP_WARN, PREPARATION_SECONDS, BREAK_SECONDS } from '../core/day-plan.js';
 
 /** 초 → "약 2시간 5분" */
 export function spanText(sec) {
@@ -157,7 +157,7 @@ export function planHtml(plan, { msg = '', note = '', actions = true, saving = '
     : '<button class="btn" data-act="plan-close">저장하지 않고 닫기</button><button class="btn primary" data-act="plan-save">저장하고 대기실로</button>';
   const buttonsHtml = buttons !== null ? buttons
     : '<span class="pl-trial">시안이라 눌러 봐도 저장되지 않습니다</span>';
-  const foot = `<footer class="sc-foot"><span class="hint pl-prep">설명 뒤 준비 최대 5분${R > 1 ? " · 중간 휴식 1회 최대 3분" : ""} · 전원 준비 시 바로 진행 · 실제로는 더 걸릴 수 있음</span><span class="hint">${line}</span>${buttonsHtml}</footer>`;
+  const foot = `<footer class="sc-foot"><span class="hint pl-prep">설명 뒤 준비 최대 ${PREPARATION_SECONDS / 60}분${R > 1 ? " · 중간 휴식 1회 최대 " + BREAK_SECONDS / 60 + "분" : ""} · 모두 준비하면 바로 이어 가요 · 실제로는 더 걸릴 수 있음</span><span class="hint">${line}</span>${buttonsHtml}</footer>`;
   // 저장을 기다리는 중이거나 멈췄으면 위쪽 설정을 흐리게 막는다(.pl.busy). 공용 화면의 버튼 처리도 이때 닫기만 받는다.
   return `<div class="sc pl${saving || locked ? ' busy' : ''}${rotated ? ' rot' : ''}">${head}${set}${card}${foot}</div>`;
 }

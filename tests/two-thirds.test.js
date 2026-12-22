@@ -519,3 +519,10 @@ test('평균의 3분의 2: 예시를 직접 넘길 수 있고 기준점 계산�
   assert.deepEqual([...html.matchAll(/--page-sec:(\d+)s/g)].map((m) => Number(m[1])), [4, 4, 7, 4, 4, 5, 6, 5, 5, 4, 6, 7]);
   for (const label of ['이전', '멈춤', '다음', '합계 12점', '7 + 101', '108점']) assert.ok(html.includes(label));
 });
+
+test('평균의 3분의 2: 미제출 벌점 장면은 미제출만, 뒤의 합계 장면은 두 결과를 함께 보여준다', () => {
+  const scene = view.rulesHtml().split('class="demo-scene"').slice(1);
+  assert.match(scene[2], /미제출.*7 \+ 101.*108점/s);
+  assert.doesNotMatch(scene[2], /45로 확정|합계 12점|7 \+ 5/);
+  assert.match(scene[8], /45로 확정.*합계 12점.*미제출.*7 \+ 101.*108점/s);
+});

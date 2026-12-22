@@ -99,7 +99,7 @@ test('진행자 음성은 숫자를 한글로 읽을 때도 가점과 벌점을 
   }
 });
 
-function setup(opts = {}) {
+function setup(opts = {}, frames = ['하나', '둘', '셋'].map(line => ({ line, text: line, sec: 5 }))) {
   let now = 0, serial = 0, done = 0;
   const timers = new Map(), seen = [];
   const clock = {
@@ -117,7 +117,6 @@ function setup(opts = {}) {
     }
     now = until;
   };
-  const frames = ['하나', '둘', '셋'].map(line => ({ line, text: line, sec: 5 }));
   const player = playGuide(frames, { clock, show: (i, detail) => seen.push({ i, ...detail }), onFinish: () => done++, ...opts });
   return { ...player, advance, done: () => done, state: () => seen.at(-1) };
 }
@@ -209,4 +208,21 @@ test('평균의 3분의 2: 여덟 판 기본과 다른 판의 기존 방도 동�
     assert.ok(d.rules.join(' ').includes(word + ' 판'));
     assert.ok(VIEWS[m.id].rulesHtml(8, cfg).includes(rounds + '판 · 벌점'));
   }
+});
+
+test('평균의 3분의 2 무음 설명은 전체 장면의 읽을 시간을 지키고 한 번만 완료한다', () => {
+  const { frames } = script('two-thirds', 8);
+  const total = frames.reduce((ms, f) => ms + dwell(f), 0);
+  assert.ok(total >= 90000 && total <= 100000, total);
+  const p = setup({}, frames);
+  for (let i = 0; i < frames.length; i++) {
+    assert.equal(p.state().i, i);
+    p.advance(dwell(frames[i]) - 1);
+    assert.equal(p.state().i, i);
+    assert.equal(p.done(), 0);
+    p.advance(1);
+  }
+  assert.equal(p.done(), 1);
+  p.advance(300000);
+  assert.equal(p.done(), 1);
 });

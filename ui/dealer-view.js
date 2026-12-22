@@ -116,7 +116,7 @@ export function resultBanner(pub, x) {
     const { players, ok } = d.rest;
     const button = players.includes(x.me)
       ? `<button class="btn primary" data-act="breakReady">${ok.includes(x.me) ? '준비 완료 (누르면 취소)' : '휴식 끝, 준비됐어요'}</button>`
-      : x.me ? '관전 중' : '전원 준비 시 바로 진행';
+      : x.me ? '관전 중' : '모두 준비하면 바로 이어 가요';
     return `<div class="deal-result" role="status"><div>${esc(line.win)} <strong>중간 휴식 · ${timer(d.until, x.now)}</strong> 준비 ${ok.length} / ${players.length}명</div>${button}</div>`;
   }
   const who = seatLine(pub, x.me);

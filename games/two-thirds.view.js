@@ -248,7 +248,7 @@ export function rulesHtml(n, cfg = {}) {
       '<div class="story-phone mine">내 폰 · 0~100<b class="reveal-num">45</b><small>이 숫자로 확정</small></div><small>2분 30초 · 확정하면 바꿀 수 없어요</small>'),
     shot('2분 30초 안에 내지 않으면 평균에서 빠져요.', '<div class="story-phone">제한 시간<b class="loss">0:00</b>미제출 · 평균에서 제외</div>'),
     shot(`지난 판까지 7점이었다면 벌점 ${MISS}점이 추가돼요. 그러면 합계는 ${7 + MISS}점이에요.`,
-      `<small>낸 숫자 없음 · 평균에서 제외</small><div class="story-pair"><div class="mine">45로 확정<b>7 + ${d}</b><strong>${7 + d}점</strong></div><div>미제출<b>7 + ${MISS}</b><strong class="loss reveal-num">${7 + MISS}점</strong></div></div>`, 7),
+      `<small>낸 숫자 없음 · 평균에서 제외</small><div class="story-phone">미제출<b>7 + ${MISS}</b><strong class="loss reveal-num">${7 + MISS}점</strong></div>`, 7),
     shot('이번에는 여덟 명 모두 냈어요. 결과는 바로 공개되지만 이름 없이 점으로만 보여요.', plot(3) + '<small>이름은 가려져요 · 초록 점은 설명에서만 표시</small>'),
     shot(`여덟 숫자의 합 ${r.sum}을 8로 나누면 평균은 ${avg}이에요.`,
       `<small>${r.sum} ÷ ${r.n}</small>${plot(4)}<strong class="reveal-num">평균 ${avg}</strong>`),

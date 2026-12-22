@@ -151,3 +151,16 @@ test('상의 시계가 도는 동안은 끊긴 인원만, 대기 만료 뒤에�
   assert.equal(read().phase, 'play');
   assert.equal(read().game.players.length, 8);
 });
+
+test('자동 진행 준비 안내는 실제 설정 시간과 만료 효과를 표시하고 과반을 요구하지 않는다', () => {
+  const now = 1000, setup = { picked: ['A','B','C','D'] };
+  const base = { strategy: true, talkMs: 120000, ok: [] };
+  const note = (r, wait) => readyInfo({ setup, rules: { ...base, ...r }, wait }, now, true).note;
+  assert.match(note({ read: false }), /최대 2분/);
+  assert.match(note({ read: false, talkMs: 45000 }), /최대 45초/);
+  assert.match(note({ read: true, talkUntil: 121000 }), /모두 준비하거나 시간이 끝나면 바로 시작/);
+  assert.match(note({ read: true, talkUntil: 121000, offlineCount: 1 }), /끊김 1명.*계속/);
+  assert.match(note({ read: false, talkUntil: 121000 }), /남은 시간은 그대로/);
+  assert.match(note({ read: true }, { count: 1 }), /연결을 기다린 뒤 바로 시작/);
+  assert.equal(note({ read: true, waitExpired: true, onlineReady: 0, offlineCount: 1 }), '곧 시작합니다');
+});
