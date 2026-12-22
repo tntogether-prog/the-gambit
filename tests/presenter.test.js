@@ -43,6 +43,53 @@ test('32종 시연은 인원·역할·갬빗별로 빈 장면 없이 목표 → 
   }
 });
 
+test('32종 설명에 실제 시간 초과 판정이 빠지지 않는다', () => {
+  const expected = {
+    'square-count': [/정답이 없으면 득점 없이 문제를 닫/],
+    heavy13: [/못하면 앱이 대신 내고 놓/],
+    'black-white': [/첫 선.*추첨/, /남은 최소 숫자/],
+    'black-white-2': [/첫 선.*추첨/, /앱이 0을 내/],
+    'gyeol-hap': [/안 외치면 패스/, /번호를 못 대면 −1점/],
+    hexagon: [/90초 동안 버저가 없으면 판을 닫/, /버저 뒤 못 고르면 −1점/, /동점 단판이면 패배/],
+    'formula-signal': [/비밀식은 앱이 정/, /못 낸 추측은 색 힌트가 없/],
+    'time-auction': [/예고.*끝나기 전에 뗀.*빠져/, /내 시간을 다 쓰면 내 입찰이 끝/],
+    'russian-roulette': [/못 고르면 앱이 1크레딧으로 1번과 2번을 공개 조사/],
+    'piggy-bank': [/못 넣으면 다음 사람에게 검정 1개/, /답 못 하면 −1점/, /의심·도전은 건너뛰/],
+    'wall-baduk': [/못하면 앱이 대신 둬/],
+    'wall-baduk-2': [/못하면 앱이 대신 둬/],
+    gradation: [/배치를 못 하면 앱이 정/, /남은 맨 왼쪽 통/],
+    'indian-poker': [/시간 안에 베팅하지 않으면 포기/],
+    'double-sided-poker': [/베팅 시간이 끝나면 포기/, /양면에 답하지 못하면 공개/],
+    monorail: [/90초를 넘기면 그 판을 져/, /증명 시간 안에 못 이으면 선언한 쪽이 이겨/],
+    'twelve-janggi': [/90초를 넘기면 그 판을 져/],
+    'nine-mens-morris': [/90초를 넘기면 그 판을 져/],
+    'laser-janggi': [/60초를 넘기면 그 판을 져/],
+    'point-omok': [/세 점을 못 고르면 앱이 고르/, /안 걸면 각 점에 1씩/],
+    'card-janggi': [/순서를 못 짜면 앱이 정/, /수를 못 두면 상대가, 상대도 안 두면 앱/],
+    'color-link': [/3분 초과 상대 \+1점/, /증명 초과 선언자 \+1점/, /선 미선택은 패자부터/],
+    'hit-stay': [/못 고르면 첫 카드 공개/, /베팅은 포기/, /카드 받기는 멈춤/],
+    'sniper-holdem': [/45초를 넘기면 포기/, /30초를 넘기면 다음 사람/, /못 나누면 칩이 적은 사람부터 고르게/],
+    'formula-tower': [/아무도 안 부르면 0점/, /낮추기 마감 뒤 최저 횟수/, /못 마치면 실패/],
+    'two-thirds': [/내지 않으면 평균에서 빠져/, /벌점 101점/],
+    'lone-number': [/안 낸 사람도 0점/, /동점끼리 다시 고를 때 안 내면 겹친 사람보다 뒤/],
+    'trust-pairs': [/짝이 안 내면 나는 뭘 냈든 2점, 안 낸 짝은 0점/],
+    'price-market': [/확정하지 않으면 매출은 0, 가격 횟수는 그대로/],
+    'doubt-bet': [/선언하지 못하면 앱이 정/, /확정하지 않으면 2점을 잃/],
+    'bluff-relay': [/처음 보낼 때 시간을 넘기면 벌점 3점/, /받은 뒤 시간을 넘기면 표식을 떠안고 벌점 1점/],
+    'split-steal': [/확정하지 않으면 나눠 갖기/],
+  };
+  assert.deepEqual(Object.keys(expected).sort(), GAME_LIST.map(g => g.meta.id).sort());
+  for (const { meta } of GAME_LIST) for (const n of [meta.minPlayers, meta.maxPlayers]) {
+    for (const role of ['main', 'semi', 'death', 'final']) {
+      const { frames } = script(meta.id, n, role);
+      const lines = frames.map(f => f.line).join(' ');
+      for (const pattern of expected[meta.id]) assert.match(lines, pattern, meta.id + ' ' + n + ' ' + role);
+      const lastDemo = frames.findLastIndex((f, i) => i < frames.length - 1 && f.demo != null);
+      if (meta.id !== 'two-thirds') assert.ok(frames.every((f, i) => !f.exception || i > lastDemo), meta.id);
+    }
+  }
+});
+
 test('평균의 양쪽 거리·누적, 혼자 숫자 8~20명, 협력과 배신 양쪽 순서와 시간·홀수 쉼', () => {
   const avg = script('two-thirds', 20);
   assert.match(avg.frames.map(f => f.text).join(' '), /45.*평균에서 빠져.*101점.*108점.*여덟 명.*이름 없이.*60.*40.*45.*5.*35.*5점.*7점.*12점.*여덟 판.*2분 30초.*30초.*한 번.*휴대폰.*5분.*혼자.*함께.*헷갈리게.*모두 준비/);
