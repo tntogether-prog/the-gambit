@@ -16,7 +16,7 @@ async function open(seed, count = 5) {
   return w;
 }
 
-test('오늘 게임 짜기: 저장한 틀은 일곱 값만 방에 남고, 공용 화면을 다시 켜도 남으며, 폰에는 가지 않는다', async () => {
+test('오늘 게임 짜기: 저장한 틀은 입력값과 새 기본 틀 표시만 방에 남고, 공용 화면을 다시 켜도 남으며, 폰에는 가지 않는다', async () => {
   const w = await open(71);
   assert.equal(w.s.plan, null);
   let p = setRounds(defaultPlan(17), 6);
@@ -26,10 +26,12 @@ test('오늘 게임 짜기: 저장한 틀은 일곱 값만 방에 남고, 공용
   const { at, ...kept } = w.s.plan;
   assert.equal(typeof at, 'number');
   assert.deepEqual(kept, savedOf(p));
-  assert.deepEqual(Object.keys(kept).sort(), ['R', 'entries', 'final', 'fixedR', 'n', 'picked', 'revive']);
+  assert.deepEqual(Object.keys(kept).sort(), ['R', 'entries', 'final', 'fixedR', 'n', 'picked', 'preset', 'revive']);
   assert.equal(check(w.s.plan).ok, true);                                            // 다시 열면 같은 틀이 된다
   assert.deepEqual(check(w.s.plan).entries, p.entries);
-  assert.equal(JSON.stringify(w.pub).includes('"fixedR"'), false);                  // 폰에 가는 공개 정보에는 없다
+  assert.equal(JSON.stringify(w.pub).includes('"fixedR"'), false);
+  assert.equal(JSON.stringify(w.pub).includes('"preset"'), false);
+  assert.deepEqual(check(w.s.plan).kinds, p.kinds);                  // 폰에 가는 공개 정보에는 없다
   await w.idle(2000);
   await w.bootHost({ freshConn: true });                                             // 공용 화면 새로고침
   await w.idle(2000);

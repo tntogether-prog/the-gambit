@@ -4,11 +4,62 @@
 // 감옥동과 데스매치를 섞어 쓴다(기본 번갈아, 라운드마다 바꿀 수 있음).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultPlan, drops, check, adjustEntry, canAdjust, setRounds, canSetRounds, setRevive, canSetRevive, reviveSpotsFor, setKind, canToggleKind, roundRange, reviveSpots, bestDrops, shapeError, split, roundOk, recommendedRounds, setPlayers, canSetPlayers, setFinal, timeOf, PRISON_MIN, PRISON_MAX, REVIVE_MAX } from '../core/day-plan.js';
+import { defaultPlan as createPlan, savedOf, drops, check, adjustEntry, canAdjust, setRounds, canSetRounds, setRevive, canSetRevive, reviveSpotsFor, setKind, canToggleKind, roundRange, reviveSpots, bestDrops, shapeError, split, roundOk, recommendedRounds as recommendation, setPlayers, canSetPlayers, setFinal, timeOf, PRISON_MIN, PRISON_MAX, REVIVE_MAX } from '../core/day-plan.js';
 
 // 아래 시험 여럿은 "17명 8라운드(17 → 15 → 13 → 11 → 9 → 7 → 5 → 3)" 틀을 바탕으로 짠 것이다. 12-14 18:11 YS 말씀으로 17명의
 // 추천 라운드 수가 7로 바뀌었으므로(recommendedRounds), 그 시험들은 8라운드 틀을 직접 만들어 쓴다(fixedR은 거짓 그대로).
+// 아래 기존 회귀시험은 저장 포맷에 preset이 없던 옛 추천 틀을 그대로 재현한다.
+const defaultPlan = (n, R = null, revive = null, picked = null, final = 'one', fixedR = false) =>
+  createPlan(n, R, revive, picked, final, fixedR, null);
+const recommendedRounds = (n, revive = null) => recommendation(n, revive, null);
 const P17 = () => defaultPlan(17, 8);
+
+test('YS 12-22: 새 17명 틀은 첫 감옥동·나머지 데스매치 6라운드, 탈락 최대 3명', () => {
+  const p = createPlan(17);
+  assert.equal(p.R, 6);
+  assert.deepEqual(p.entries, [17,14,11,8,6,4]);
+  assert.deepEqual(p.kinds, ['prison','death','death','death','death','death']);
+  assert.deepEqual(drops(p), [3,3,3,2,2,2]);
+  assert.deepEqual(p.rounds[1], { no: 2, x: 14, k: 3, kind: 'death', d: 1, m: 4, e: 2 });
+  assert.deepEqual(p.rounds[5], { no: 6, x: 4, k: 2, kind: 'death', d: 0, m: 3, e: 2, semi: true });
+  assert.equal(p.fixedR, false);
+  assert.equal(p.revive, null);
+  assert.deepEqual(check(savedOf(p)).kinds, p.kinds);
+  assert.equal(setPlayers(createPlan(16),17).R, 6);
+  assert.equal(setPlayers(createPlan(18),17).preset, 'short17');
+  assert.equal(setPlayers(p,20).R, recommendation(20));
+  assert.equal(setPlayers(p,20).preset, null);
+  const seven = setRounds(p,7);
+  assert.equal(seven.fixedR,true);
+  assert.equal(setRounds(seven,6).fixedR,false);
+  const alternate = setKind(p,3,'prison');
+  assert.equal(alternate.kinds[2],'prison');
+  assert.equal(check(savedOf(alternate)).kinds[2],'prison');
+  assert.equal(setRounds(alternate,7).kinds[2],'prison');
+  assert.equal(check({...savedOf(p),preset:'invalid'}).ok,false);
+  assert.equal(check({...savedOf(p),n:18}).ok,false);
+});
+test('YS 12-22: 17명 새 기본에 수동 부활 1~3명·모든 자리 조합, 저장/복원 및 이전 틀 보존', () => {
+  const base = createPlan(17);
+  for(let count=1;count<=3;count++){
+    for(let after=3;after<=5;after++){
+      const q = setRevive(base,{after,count});
+      assert.ok(q.ok && !q.blocked, JSON.stringify({after,count,q}));
+      assert.equal(q.R,6);
+      assert.equal(q.revive.after,after);
+      assert.ok(drops(q).every(k=>k>=1 && k<=3));
+      assert.deepEqual(check(savedOf(q)).rounds,q.rounds);
+      assert.deepEqual(setRevive(q,null).entries,base.entries);
+    }
+  }
+  const q = setRevive(base,{after:3,count:2});
+  assert.deepEqual(q.entries,[17,14,11,10,7,4]);
+  const old = defaultPlan(17);
+  assert.equal(old.R,7);
+  assert.equal(savedOf(old).preset,undefined);
+  assert.deepEqual(check(savedOf(old)).kinds,old.kinds);
+  assert.deepEqual(setRevive(old,{after:4,count:1}).kinds.slice(0,4),['prison','death','prison','death']);
+});
 
 test('오늘 게임 틀: 17명 기본은 7라운드, 10명까지 3명씩 빨리 줄이고 그 뒤는 2명씩(17 → 14 → 12 → 10 → 8 → 6 → 4 → 결승 2)', () => {
   // 12-14 18:11 KST YS: "5명에서 10명이 시작할 때의 시나리오를 잘 만들어 놓자. 20명이 시작해도 3라운드쯤 해서 10명 정도로 줄이면."

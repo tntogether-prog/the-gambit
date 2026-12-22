@@ -1908,3 +1908,6 @@ main.phone .phone-lesson { padding: .3em; min-width: 0; max-width: 100%; overflo
   45% { transform: translateY(-25%) rotateX(85deg); }
   100% { transform: translateY(-35%) rotateX(180deg); }
 }
+
+/* 오늘 게임 짜기: 준비 시간 안내는 변경·저장 알림과 별개로 아래에 유지한다. */
+body.host .pl .sc-foot .pl-prep { display: block; flex: 1 1 100%; overflow: visible; -webkit-line-clamp: unset; }
