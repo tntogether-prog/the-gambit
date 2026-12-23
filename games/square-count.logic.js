@@ -114,19 +114,22 @@ export function createState({ players, config = {}, seed = 1, now }) {
     qi: -1, q: null, phase: 'gap', gapUntil: null,
     score: Object.fromEntries(units.map((u) => [u.id, 0])),
     tsum: Object.fromEntries(units.map((u) => [u.id, 0])),
-    ...(cfg.tieBreak ? { seriesRounds: 0, seriesQuestions: 0 } : {}),
+    ...(cfg.tieBreak ? { seriesRounds: 0, seriesQuestions: 0, noScoreStreak: 0 } : {}),
     passed: [], fills: [], lock: {}, used: {}, ready: {}, tries: {}, quit: {}, away: {}, last: null, rng: seed >>> 0,
   };
   st.gapUntil = now + st.cfg.countMs;                 // 첫 문제 앞: 3, 2, 1 카운트다운
   return st;
 }
 
+// 득점 성공 시 연속 무득점 한도를 초기화한다. 별도로 한 자리 30문제 한도는 유지.
+const tieLimit = st => st.cfg.tieBreak && (st.seriesQuestions >= 30 || (st.noScoreStreak || 0) >= 5);
+
 function openNext(st, now) {
   st.qi++;
   st.lock = {};
   st.used = {};
   st.ready = {};
-  if (st.qi >= st.cfg.mainCount || st.cfg.tieBreak && st.seriesQuestions >= 30) return finishByExhaustion(st);
+  if (st.qi >= st.cfg.mainCount || tieLimit(st)) return finishByExhaustion(st);
   if (st.cfg.tieBreak) st.seriesQuestions++;
   const board = st.cfg.source === 'manual' ? BOARDS[st.qi]
     : makeQuestion(rngOf(st), st.qi + 1, {
@@ -147,6 +150,7 @@ function closeQuestion(st, now, winner, by, why) {
   st.last = { qi: st.qi, n: q.n, grid: q.grid, target: q.target, kind: q.kind, answer: q.answer, rects: q.rects, how: q.how || null, winner, by, why, ms: winner ? now - q.openAt : null };
   st.q = null;
   st.ready = {};
+  if (st.cfg.tieBreak) st.noScoreStreak = winner ? 0 : (st.noScoreStreak || 0) + 1;
   if (st.passed.length >= st.goal || nobodyLeft(st)) { st.phase = 'over'; return; }
   st.phase = 'gap';
   st.gapUntil = now + st.cfg.gapMs;
@@ -217,7 +221,7 @@ export function applyAction(st, pid, a, ctx) {
     return ok();
   }
   if (a.t === 'quit') {
-    if (st.cfg.tieBreak) return fail('동점전은 임의 포기·탈락 없이 진행합니다. 진행자에게 알려 주세요.');
+    if (st.cfg.tieBreak) return fail('동점 판정은 임의 포기·탈락 없이 진행합니다. 대기실에서 같은 판정을 다시 시작할 수 있습니다.');
     // 폰의 "이 게임 그만하기", 또는 공용 화면에서 그 사람을 빼기(보낸 쪽이 공용 화면이고 a.pid가 뺄 사람).
     // 이 게임이 끝날 때까지 되돌릴 수 없고, 통과하지 못한 것으로 끝난다. 참가자는 자기 자신만 그만둘 수 있다.
     const byHost = pid === '@host';
@@ -328,7 +332,7 @@ export function shiftTime(st, ms) {
 
 export function publicView(st) {
   return {
-    ...(st.cfg.tieBreak ? { tieBreak: true, seriesRounds: st.seriesRounds } : {}),
+    ...(st.cfg.tieBreak ? { tieBreak: true, seriesRounds: st.seriesRounds, tieStopping: st.phase === 'gap' && (tieLimit(st) || st.qi + 1 >= st.cfg.mainCount) } : {}),
     phase: st.phase, qNo: st.qi + 1, total: st.cfg.mainCount, goal: st.goal, need: st.cfg.need,
     q: st.q && { n: st.q.n, grid: st.q.grid, target: st.q.target, kind: st.q.kind, deadline: st.q.deadline },   // 정답과 풀이는 넣지 않는다
     gapUntil: st.gapUntil, countMs: st.cfg.countMs,
@@ -358,6 +362,6 @@ export function getResult(st) {
   const rankings = st.passed.map((id, i) => ({ ids: unit(id).members, name: unit(id).name, rank: i + 1, label: st.cfg.tieBreak ? `${i + 1}번째 2승` : `${i + 1}번째 통과` }));
   st.fills.forEach((id, i) => rankings.push({ ids: unit(id).members, name: unit(id).name, rank: st.passed.length + i + 1, label: `문제 소진 뒤 채움 (정답 ${st.score[id]}회)` }));
   const done = new Set([...st.passed, ...st.fills]);
-  const unranked = st.units.filter((u) => !done.has(u.id)).map((u) => ({ ids: u.members, name: u.name, label: `${st.cfg.tieBreak ? '2승 미확정' : hasQuit(st, u) ? '그만둠' : '미통과'} (정답 ${st.score[u.id]}회)` }));
-  return { rankings, unranked, eliminated: [], rewards: [], note: st.cfg.tieBreak ? (st.passed.length === st.goal ? '동점 판정 자리 확정 · 별도 갬빗 없음' : '동점 판정 미완료 · 자동으로 자리를 채우지 않습니다') : '통과한 순서가 순위입니다. 미통과끼리의 순위와 보상은 정해지지 않았습니다.' };
+  const unranked = st.units.filter((u) => !done.has(u.id)).map((u) => ({ ids: u.members, name: u.name, label: st.cfg.tieBreak ? (st.passed.length === st.goal ? '두 번 못 맞힘' : '아직 순서 미확정') : `${hasQuit(st, u) ? '그만둠' : '미통과'} (정답 ${st.score[u.id]}회)` }));
+  return { rankings, unranked, eliminated: [], rewards: [], note: st.cfg.tieBreak ? (st.passed.length === st.goal ? '동점 판정 완료 · 별도 갬빗 없음' : '동점 판정 미완료 · 자동으로 자리를 채우지 않습니다') : '통과한 순서가 순위입니다. 미통과끼리의 순위와 보상은 정해지지 않았습니다.' };
 }

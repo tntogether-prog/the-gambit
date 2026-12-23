@@ -138,7 +138,7 @@ export function progression(plan, step, res, alive, gameId, shuffle) {
 export function summarize(step) {
   const n = step.players.length;
   if (step.kind === 'revive') return '부활전 · ' + step.round.count + '명이 다시 들어와요';
-  if (step.kind === 'tiebreak') return '경계 동점 · 네모 세기 3판 2선승 · ' + n + '명 중 ' + step.groups[step.group].slots + '자리 확정';
+  if (step.kind === 'tiebreak') return '같은 순위 ' + n + '명 · 네모 세기 3판 2선승 · 먼저 두 번 맞히는 사람부터 순서 확정';
   if (step.kind === 'revivalGroup') return '부활전 · ' + (step.group + 1) + '조 ' + n + '명 · 1위가 다시 들어와요';
   const r = step.round;
   if (step.kind === 'final') return step.goal === 1 ? '결승 · 단판' : `결승 · 2선승 · ${step.wins[0]} 대 ${step.wins[1]}`;

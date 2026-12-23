@@ -112,7 +112,7 @@ export function resultLine(pub, name) {
   let win = elim && out.length
     ? `이번 경기에서 ${out.map(id => name(id)).join(', ')} 님이 탈락했습니다.`
     : first ? `${first} 님이 1위를 차지했습니다!` : '모두 수고하셨습니다.';
-  if (pub.game?.view?.tieBreak) win = d?.issue ? '동점 판정을 완료하지 못했습니다.' : first ? first + ' 님이 동점 판정에서 먼저 2승을 했습니다.' : '동점 판정 결과입니다.';
+  if (pub.game?.view?.tieBreak) win = d?.issue ? '동점이 아직 가려지지 않았어요.' : first ? first + ' 님이 동점 판정에서 먼저 2승을 했습니다.' : '동점 판정 결과입니다.';
   if (['main','semi'].includes(d?.step.kind) && out.length) win += ` ${out.map(name).join(', ')} 님은 여기서 탈락입니다.`;
   if (!d) return { win, next: '결과를 확인한 뒤 대기실에서 다음 게임을 골라 주세요.' };
   if (d.champion) return { win: `오늘의 우승자는 ${name(d.champion)} 님입니다! 축하합니다.`, next: '이제 오늘의 기록을 함께 볼게요.' };

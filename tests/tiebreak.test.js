@@ -47,3 +47,28 @@ test('같은 동점 묶음에 두 경계가 걸리면 필요한 위쪽 자리만
   assert.equal(move.ties[0].slots,4);
   assert.equal(move.ties[0].pending.length,2);
 });
+
+test('연속 5문제 무득점에서만 쉬고 새 득점은 연속 횟수를 초기화한다',()=>{
+  const st=state(1,30);
+  for(let i=0;i<4;i++){next(st);next(st);assert.equal(st.noScoreStreak,i+1);}
+  next(st);assert.ok(answer(st,'A').ok);assert.equal(st.noScoreStreak,0);
+  for(let i=0;i<5;i++){next(st);next(st);assert.equal(st.noScoreStreak,i+1);}
+  assert.equal(st.phase,'gap');next(st);
+  assert.ok(sq.isOver(st));assert.equal(st.q,null);
+  assert.deepEqual(sq.getResult(st).rankings,[]);assert.deepEqual(st.fills,[]);
+  assert.ok(sq.getResult(st).unranked.every(u=>u.label==='아직 순서 미확정'));
+  const normal=sq.createState({players,config:{passCount:1,need:2,attempts:1,qMs:60000,mainCount:30},now:0});
+  for(let i=0;i<6;i++){next(normal);next(normal);}
+  assert.equal(normal.phase,'gap');assert.equal(normal.noScoreStreak,undefined);
+});
+test('동점 판정 화면은 전체 문제 수를 숨기고, 판정 완료 여부에 따라 결과 말을 구분한다',()=>{
+  const st=state(1,150), x={now:0,me:'A',local:{n:''},gb:0,busy:false};
+  let v=sq.publicView(st);
+  assert.doesNotMatch(publicHtml(v,x),/150개|\/ 150/);
+  assert.doesNotMatch(phoneHtml(v,sq.playerView(st,'A'),x),/150개|\/ 150/);
+  next(st);v=sq.publicView(st);
+  assert.match(publicHtml(v,x),/아무도 못 맞힌 문제는 세지 않아요/);
+  assert.doesNotMatch(phoneHtml(v,sq.playerView(st,'A'),x),/\/ 150/);
+  answer(st,'A');next(st);answer(st,'A');
+  assert.ok(sq.getResult(st).unranked.every(u=>u.label==='두 번 못 맞힘'));
+});

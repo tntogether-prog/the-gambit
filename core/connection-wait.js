@@ -2,7 +2,8 @@
 // 진행 중인 사람만 다룬다. 낸 답·카드·비밀 역할로 끊김 대상을 좁히지 않는다.
 // 세거나 외우는 중에는 다른 참가자의 폰 때문에 시계를 멈추지 않는다.
 // 2026-12-22 YS 확정(C-1222-124500): 나머지 30종은 기존처럼 합계 최대 1분 기다리고, 못 돌아오면 각 종목의 시간 초과 판정을 적용한다.
-export const continuesOffline = id => id === 'square-count' || id === 'hexagon';
+// 네모 세기 동점 판정은 탈락·부활이 걸린 맞대결이므로 보통 네모 세기와 다르게 기다린다.
+export const continuesOffline = (id, role) => (id === 'square-count' && role !== 'tiebreak') || id === 'hexagon';
 
 export function missingPlayers(game, online) {
   const { id, players, st } = game;

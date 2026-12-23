@@ -12,7 +12,7 @@ export function roundLine(step, gameId) {
   if (!step) return '';
   const { kind, round: r, players, left } = step;
   if (kind === 'revive') return '부활전 · 참가 신청';
-  if (kind === 'tiebreak') return '동점 판정 · 네모 세기 3판 2선승 · ' + players.length + '명 중 ' + step.groups[step.group].slots + '자리';
+  if (kind === 'tiebreak') return '동점 판정 · 같은 순위 ' + players.length + '명 · 네모 세기 3판 2선승';
   if (kind === 'revivalGroup') return '부활전 · ' + (step.group + 1) + '조 ' + players.length + '명 · 1위가 다시 들어와요';
   if (kind === 'final') return step.goal === 1 ? '결승 · 단판 승부' : '결승 · 2선승 · 현재 ' + step.wins.join(' 대 ');
   const n = players.length;
