@@ -5,7 +5,7 @@ import { roundCountText } from '../games/two-thirds.logic.js';
 function coreRules(meta, n, cfg) {
   const r = rulesOf(meta, n, cfg);
   switch (meta.id) {
-    case 'heavy13': return ['0~6 중 한 장과 색 칩 하나를 몰래 내요. 한 번씩 쓰고 7라운드 뒤 다시 받아요.', ...r.slice(1)];
+    case 'heavy13': if (cfg.role === 'revival') return r; return ['0~6 중 한 장과 색 칩 하나를 몰래 내요. 한 번씩 쓰고 7라운드 뒤 다시 받아요.', ...r.slice(1)];
     case 'gradation': return [r[1], r[2], r[3], ...(n === 3 ? [r[0] + ' ' + r[4]] : [])];
     case 'double-sided-poker': return r.map(t => t.replace('선의 숫자보다', '선이 정한 면의 숫자보다'));
     case 'trust-pairs': return [r[0], r[1], r[2], '한 명만 배신하면 배신한 사람은 5점, 협력한 사람은 0점이에요. 나만 내면 나는 2점, 짝은 0점이에요.', ...r.slice(4)];
@@ -117,7 +117,8 @@ export function guideFrames(meta, n, cfg, captions, rules, inGame = false) {
   const { goal } = lesson(meta, n, cfg);
   const id = meta.id;
   const frames = [{ ...slide('게임 목표', meta.name, goal), intro: true, line: meta.name + '. ' + goal }];
-  if (id === 'heavy13') frames.push(slide('내기', '0 ~ 6|색 칩 하나|7라운드 뒤 보충', '숫자 한 장과 색 칩 하나를 몰래 내요. 일곱 라운드 뒤 다시 받아요.'));
+  if (id === 'heavy13' && cfg.role === 'revival') frames.push(slide('내기', '0 ~ 6|색 칩 하나|7라운드', '숫자 한 장과 색 칩 하나를 몰래 내요. 일곱 라운드 동안 보충 없이 써요.'));
+  else if (id === 'heavy13') frames.push(slide('내기', '0 ~ 6|색 칩 하나|7라운드 뒤 보충', '숫자 한 장과 색 칩 하나를 몰래 내요. 일곱 라운드 뒤 다시 받아요.'));
   if (id === 'time-auction') frames.push(slide('입찰 방법', '예고 중에 누르기|신호 뒤에 떼기', '예고가 끝날 때까지 버튼을 누르고 있어야 경매에 참여해요.'));
   if (id === 'russian-roulette') frames.push(slide('내 차례', '조사|회전|적립', '각자 16크레딧으로 시작해요. 내 차례에 세 가지 중 하나를 고르세요.'));
   if (id === 'price-market') frames.push(slide('내 선택', '시장 한 곳|가격 1~12', '시장과 가격을 몰래 정하세요. 같은 가격은 두 번까지 쓸 수 있어요.'));
@@ -167,7 +168,8 @@ export function guideFrames(meta, n, cfg, captions, rules, inGame = false) {
     caution('남은 칩 나누기', '시간 초과|앱이 고르게 나눔', '시간 안에 못 나누면 칩이 적은 사람부터 고르게 나눠요.');
   }
   if (id === 'gradation' && n === 3) frames.push(slide('세 명일 때', '승자와 쉰 사람|다음 대국', '이긴 사람이 쉬던 사람과 겨뤄요. 연달아 이기면 결승에 가요.'));
-  if (id === 'heavy13' && cfg.role === 'main') frames.push(slide('열네 라운드 뒤', '벌점이 적은 순', '열네 라운드가 끝나면 벌점이 적은 순서로 순위를 정해요.'));
+  if (id === 'heavy13' && cfg.role === 'revival') frames.push(slide('일곱 라운드 뒤', '벌점이 적은 순|1위 부활', '일곱 라운드가 끝나면 벌점이 적은 순서로 순위를 정해요.'));
+  else if (id === 'heavy13' && cfg.role === 'main') frames.push(slide('열네 라운드 뒤', '벌점이 적은 순', '열네 라운드가 끝나면 벌점이 적은 순서로 순위를 정해요.'));
   else if (id === 'heavy13') frames.push(slide('열네 라운드 뒤', '벌점이 많은 순|탈락 ' + (n === 7 ? '2명' : '1명'), '열네 라운드 뒤 벌점이 많은 ' + (n === 7 ? '두 명' : '한 명') + '이 탈락해요.'));
   if (bans[id]) caution('이건 안 돼요', ...bans[id]);
   if (id === 'two-thirds' && !inGame && (rules?.talkMs || rules?.talkUntil)) {

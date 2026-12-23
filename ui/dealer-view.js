@@ -1,7 +1,9 @@
 import { esc, timer } from './dom.js';
 import { summarize, prisonOut, seats, candidates, readPlan } from '../core/dealer.js';
 import { roundLine, seatLine } from './round-guide.js';
-import { GAMES } from '../core/registry.js';
+import { revivalConfig } from '../core/revival.js';
+import { CONFIG } from '../config.js';
+import { rulesOf, GAMES } from '../core/registry.js';
 
 const game = id => GAMES.get(id).meta.name;
 const place = { main: '메인 매치', semi: '준결승', prison: '감옥동', death: '데스매치', final: '결승' };
@@ -16,7 +18,10 @@ export function preview(saved, problemWith, log = []) {
   // 시작 전에 이미 알 수 있는 수동 구간은 추첨을 누르기 전에 알린다.
   let note = '';
   for (const r of p.rounds) {
-    if (r.revive) { note = '패자부활전부터는 대기실에서 직접 진행해 주세요.'; break; }
+    if (r.revive) {
+      if (Math.ceil(r.p/r.count) > 7) { note = '부활전의 조가 7명을 넘으면 대기실에서 직접 진행해 주세요.'; break; }
+      continue;
+    }
     const people = Array.from({ length: r.x }, (_, i) => i);
     const match = { kind: r.semi ? 'semi' : 'main', players: people };
     const cut = { kind: r.kind, players: people.slice(0, r.kind === 'death' ? 2 : r.m), left: r.e };
@@ -33,7 +38,7 @@ export function preview(saved, problemWith, log = []) {
 export function resumePreview(saved, name) {
   if (saved.issue) return `<aside class="deal-plan bad" role="status">${esc(saved.issue)}</aside>`;
   const { step, order, ids } = saved;
-  const draw = order ? '이미 뽑은 게임 · ' + game(order.at(-1)) : '추첨 후보 · ' + ids.map(game).join(' / ');
+  const draw = step.kind === 'revive' ? '부활전 신청·준비를 이어 가요' : order ? '이미 뽑은 게임 · ' + game(order.at(-1)) : '추첨 후보 · ' + ids.map(game).join(' / ');
   const queue = step.queue?.length ? ' · 대기 ' + step.queue.map(name).join(', ') : '';
   return `<aside class="deal-plan" role="status"><b>${esc(summarize(step))}</b>
     <div>이번 대진 · ${esc(namesOf(step, name) + queue)}</div><div>${esc(draw)}</div></aside>`;
@@ -41,6 +46,7 @@ export function resumePreview(saved, name) {
 
 export function drawHtml(d, x, seat = '') {
   const { step, order, at } = d;
+  if (step.kind === 'revive') return revivalHtml(d, x);
   const size = order.length, chosen = order[size - 1];
   const elapsed = Math.max(0, x.now - at);
   const cards = [...order].sort().map(id => {
@@ -62,6 +68,40 @@ export function drawHtml(d, x, seat = '') {
   </section>`;
 }
 
+export function revivalHtml(d, x) {
+  const s = d.step, { eligible = [], joined = [], groups = [], ready = [] } = s;
+  const names = ids => ids.map(id => esc(x.name(id))).join(', ') || '없음';
+  const clock = d.until ? timer(d.until, x.now) : '';
+  const button = s.stage === 'enroll' && eligible.includes(x.me) && !d.issue && x.now < d.until
+    ? '<button class="btn primary wide" data-act="revivalJoin" ' + (joined.includes(x.me) || x.busy ? 'disabled' : '') + '>' +
+      (joined.includes(x.me) ? '참가 신청 완료' : '부활전에 나갈게요') + '</button>' : '';
+  const prep = s.stage === 'brief' && joined.includes(x.me) && x.now >= s.readUntil && x.now < d.until && !d.issue
+    ? '<button class="btn primary wide" data-act="revivalReady" ' + (x.busy ? 'disabled' : '') + '>' +
+      (ready.includes(x.me) ? '준비 완료 (누르면 취소)' : '작전 준비 완료') + '</button>' : '';
+  const groupList = groups.map((g,i) => '<p><b>' + (i+1) + '조 · ' + g.players.length + '명 · ' + esc(game(g.id)) + '</b> · ' + names(g.players) + '</p>').join('');
+  const explanations = [...new Set(groups.map(g => g.id))].map(id => {
+    const g = groups.find(row => row.id === id);
+    const cfg = { ...CONFIG.games[id], ...revivalConfig(id), role: 'revival' };
+    return '<section class="panel"><h3>' + esc(game(id)) + '</h3><ol class="rule-list">' +
+      rulesOf(GAMES.get(id).meta, g.players.length, cfg).map(t => '<li>' + esc(t) + '</li>').join('') + '</ol></section>';
+  }).join('');
+  const body = s.stage === 'done'
+    ? '<p>부활한 사람 · ' + names(s.winners) + '</p><p>다음 라운드까지 ' + clock + '</p>'
+    : s.stage === 'brief'
+      ? groupList + '<p>각 조 1위가 다시 들어와요. 공동 1위가 나오면 잠시 멈추고 화면 안내를 따라요. ' + (x.now < s.readUntil ? '설명 ' + timer(s.readUntil, x.now) : '작전 준비 ' + clock) + '</p>' + prep + explanations
+      : '<p>참가 신청 ' + clock + ' · ' + joined.length + '명</p><p>신청한 사람 · ' + names(joined) + '</p>' + button;
+  return '<section class="game"><h2>' + (s.stage === 'done' ? '부활전 결과' : '부활전 · ' + s.round.count + '명이 다시 들어와요') + '</h2>' + body +
+    (d.issue ? '<p class="bad">' + esc(d.issue) + '</p>' : '') + '</section>';
+}
+
+export function revivalRestHtml(pub, x) {
+  const rest = pub.revivalRest;
+  if (!rest || rest.until <= x.now || pub.dealer?.rest) return '';
+  const button = rest.players.includes(x.me)
+    ? '<button class="btn small" data-act="revivalRestReady">' + (rest.ok.includes(x.me) ? '준비 완료 (누르면 취소)' : '휴식 끝, 준비됐어요') + '</button>' : '';
+  return '<aside class="deal-result revival-rest"><span>남은 사람 쉬는 시간 · ' + timer(rest.until, x.now) + ' · 준비 ' + rest.ok.length + ' / ' + rest.players.length + '명</span>' + button + '</aside>';
+}
+
 export function resultLine(pub, name) {
   const rows = (pub.result.res.rankings || []).filter(r => r.rank === 1);
   const first = rows.length === 1 && rows[0].ids.length === 1 ? name(rows[0].ids[0]) : null;
@@ -75,9 +115,12 @@ export function resultLine(pub, name) {
   if (d?.step.kind === 'main' && out.length) win += ` ${out.map(name).join(', ')} 님은 여기서 탈락입니다.`;
   if (!d) return { win, next: '결과를 확인한 뒤 대기실에서 다음 게임을 골라 주세요.' };
   if (d.champion) return { win: `오늘의 우승자는 ${name(d.champion)} 님입니다! 축하합니다.`, next: '이제 오늘의 기록을 함께 볼게요.' };
-  if (d.rest) return { win, next: '최대 3분 쉽니다. 남은 참가자가 모두 준비하면 바로 이어갑니다.' };
+  if (d.step.kind === 'revivalGroup' && pub.result.res.revived?.length) win = pub.result.res.revived.map(name).join(', ') + ' 님이 부활했어요! 갬빗 5개를 받아요.';
+  if (d.rest && Number.isFinite(d.until)) return { win, next: '최대 3분 쉽니다. 남은 참가자가 모두 준비하면 바로 이어갑니다.' };
   if (d.issue) return { win, next: d.issue };
   const next = d.next;
+  if (next.kind === 'revive') return { win, next: '다음은 부활전입니다. 탈락한 분은 폰에서 참가 신청을 해 주세요.' };
+  if (next.kind === 'revivalGroup') return { win, next: (next.group + 1) + '조 ' + namesOf(next, name) + ' 님의 부활전을 시작합니다.' };
   if (next.kind === 'death') {
     const wait = next.queue?.length ? ` 대기 중인 분은 ${next.queue.map(id => name(id)).join(', ')} 님입니다.` : '';
     return { win, next: `데스매치에서 ${name(next.players[0])} 님과 ${name(next.players[1])} 님이 겨룹니다.${wait}` };
@@ -112,11 +155,15 @@ export function closingLines(pub, name, message) {
 
 export function resultBanner(pub, x) {
   const d = pub.dealer, line = resultLine(pub, x.name);
-  if (d?.rest) {
+  if (d?.rest && Number.isFinite(d.until)) {
     const { players, ok } = d.rest;
     const button = players.includes(x.me)
-      ? `<button class="btn primary" data-act="breakReady">${ok.includes(x.me) ? '준비 완료 (누르면 취소)' : '휴식 끝, 준비됐어요'}</button>`
+      ? `<button class="btn primary" data-act="${pub.revivalRest ? 'revivalRestReady' : 'breakReady'}">${ok.includes(x.me) ? '준비 완료 (누르면 취소)' : '휴식 끝, 준비됐어요'}</button>`
       : x.me ? '관전 중' : '모두 준비하면 바로 이어 가요';
+    if (d.step.kind === 'revivalGroup') {
+      const restUntil = pub.revivalRest?.until || d.until;
+      return `<div class="deal-result revival-rest" role="status"><span>${esc(line.win)} <strong>남은 사람 쉬는 시간 · ${timer(restUntil, x.now)}</strong> · 준비 ${ok.length} / ${players.length}명</span>${x.me ? `<span>${button}</span>` : ''}</div>`;
+    }
     return `<div class="deal-result" role="status"><div>${esc(line.win)} <strong>중간 휴식 · ${timer(d.until, x.now)}</strong> 준비 ${ok.length} / ${players.length}명</div>${button}</div>`;
   }
   const who = seatLine(pub, x.me);

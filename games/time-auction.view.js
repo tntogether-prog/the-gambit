@@ -9,7 +9,7 @@ const sec = (n) => (n / 10).toFixed(1);
 const nameIn = (v, id) => { const p = v.players.find((q) => q.id === id); return p ? p.name : '?'; };
 const roundText = (v) => (v.playoff ? '꼴찌 결정 단판' : `${Math.min(v.round, v.rounds)} / ${v.rounds}경매`);
 const lastOf = (v) => (v.hist.length ? v.hist[v.hist.length - 1] : null);
-const roleTag = (v) => v.role === 'main' ? '<span class="pill ok">메인 매치</span>' : '';
+const roleTag = (v) => v.role === 'revival' ? '<span class="pill ok">부활전</span>' : v.role === 'main' ? '<span class="pill ok">메인 매치</span>' : '';
 
 /** 경매 하나의 결과를 한 줄로. 알리는 것은 낙찰자와 가장 긴 시간뿐이다. */
 function histText(v, e) {
@@ -167,7 +167,7 @@ const growCss = (n, lens) => { const slot = 100 / n; return [...new Set(lens)].m
 
 export function rulesHtml(n, cfg = {}) {
   const [r1, r2] = demoPlay();
-  const main = cfg.role === 'main';
+  const main = ['main', 'revival'].includes(cfg.role);
   const end = demoEnd(main);
   const validEnd = main ? end.map((r) => r.rank).join() === '1,1,3' : end[2].id === 'b';
   if (r1.joined.join() !== 'a,b' || r1.log.kind !== 'win' || r1.log.winner !== 'b' || r2.log.kind !== 'tie' || !validEnd) throw new Error('시간 경매 예시: 결과가 어긋남');
@@ -198,7 +198,7 @@ export function rulesHtml(n, cfg = {}) {
       html: `<p class="ta-demo-head">공용 화면</p><div class="panel center ta-demo-screen"><p class="hint">첫 번째 경매 결과</p><p class="big">${histText(v1, v1.hist[0])}</p></div>${tokensHtml(v1, { me: null })}` },
     { caption: '가장 긴 시간이 같으면 유찰입니다. 표식은 없고 쓴 시간만 줄어듭니다.',
       html: `<p class="ta-demo-head">두 번째 경매 · 누른 시간</p>${bars(r2.log)}${result(r2.view, r2.log)}` },
-    { caption: main ? '19번 뒤 표식과 남은 시간이 같은 A와 B는 공동 1위입니다.' : '19번 뒤 표식이 가장 적으면 꼴찌, 같으면 시간이 적게 남은 쪽이 꼴찌입니다.',
+    { caption: main ? (cfg.role === 'revival' ? '12번' : '19번') + ' 뒤 표식과 남은 시간이 같은 A와 B는 공동 1위입니다.' : '19번 뒤 표식이 가장 적으면 꼴찌, 같으면 시간이 적게 남은 쪽이 꼴찌입니다.',
       html: `<p class="ta-demo-head">19번 뒤 · 전체 공개</p><ul class="ta-players ta-demo-end">${endRows}</ul>` },
   ], { sec: 4, title: '세 사람의 예시 · 실제로 누를 때는 시계가 없습니다', head: `<style>${growCss(N, lens)}</style>` });
 }

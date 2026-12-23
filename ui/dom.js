@@ -5,7 +5,7 @@ import { beep, primeSound } from './sound.js';
 export { esc };
 
 /** 올린 판을 구분하는 표시. 공용 화면 오른쪽 위에 보인다. 새로 올린 뒤 이 값이 바뀌어 보이면 새 파일이 열린 것이다. */
-export const BUILD = '12.23-1';
+export const BUILD = '12.23-3';
 
 /**
  * 움직이는 예시(규칙 안내와 폰의 "게임 설명"에 붙인다). 장면 [{ html, caption }]을 sec초씩 차례로 되풀이해 보여 준다.
@@ -337,7 +337,9 @@ export function resultHtml(result, name, me = null) {
   return `<section class="result">
     <h2>${esc(result.name)} 결과</h2>
     <ol class="ranks">${res.rankings.map((r) => row(r, r.rank)).join('')}${res.unranked.map((r) => row(r, '–')).join('')}</ol>
-    ${res.rewards.map((w) => `<p class="hint">보상: ${esc(w.ids.map(name).join(', '))} ${w.ids.length > 1 ? '각 ' : ''}${w.amount}${esc(w.unit)} · ${esc(w.note)}</p>`).join('')}
+    ${res.rewards.map((w) => w.unit === '갬빗' && w.ids.length && w.ids.every(id => res.revived?.includes(id))
+      ? w.ids.map(id => `<p class="hint">${esc(name(id))} 님 갬빗 ${w.amount}개</p>`).join('')
+      : `<p class="hint">보상: ${esc(w.ids.map(name).join(', '))} ${w.ids.length > 1 ? '각 ' : ''}${w.amount}${esc(w.unit)} · ${esc(w.note)}</p>`).join('')}
     ${res.note ? `<p class="hint">${esc(res.note)}</p>` : ''}
   </section>`;
 }

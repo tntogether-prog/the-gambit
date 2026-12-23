@@ -386,7 +386,19 @@ export function timeOf(rounds, final = 'one') {
   const t = breakAfter(rounds.filter(r => !r.revive).length) ? [0, BREAK_SECONDS / 2, BREAK_SECONDS] : [0, 0, 0];
   const add = (a) => { for (let i = 0; i < 3; i++) t[i] += a[i]; };
   for (const r of rounds) {
-    if (r.revive) { add(one(r.p)); continue; }
+    if (r.revive) {
+      // 참가 신청 1분, 설명·작전 준비 한 번. 4~7명 무거운 13은 7판,
+      // 2~3명 시간 경매는 12회(기존 시간표의 선택 속도 가정). 휴식은 이 구간과 겹침.
+      const sizes = Array.from({ length: r.count }, (_, j) => Math.floor(r.p / r.count) + (j < r.p % r.count ? 1 : 0));
+      const sec = sizes.map(n => n >= 4 ? [[20,3],[30,5],[60,10]].map(([a,b]) => 7*(a+n*b)) : [8,15,30].map(a => 12*(11+a)));
+      const parallel = r.after === breakAfter(rounds.filter(x => !x.revive).length);
+      const read = 60 * new Set(sizes.map(n => n >= 4 ? 'heavy13' : 'time-auction')).size;
+      add([0,1,2].map(i => {
+        const groups = sec.reduce((a,b) => a+b[i]+20,0);
+        return 60 + read + i*PREPARATION_SECONDS/2 + groups - (parallel ? Math.min(groups, i*BREAK_SECONDS/2) : 0);
+      }));
+      continue;
+    }
     add(r.semi ? match(semiSeconds(r.x)) : one(r.x));
     if (r.kind === 'prison') {
       // 2명 탈락: 3명은 그라데이션, 7명은 무거운 13 한 번. 4·5명은 한 명씩 두 번.

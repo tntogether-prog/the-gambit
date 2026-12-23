@@ -1,7 +1,7 @@
 // 공용 화면(호스트). 이 창이 방의 진행과 판정을 맡는다.
 
 import { guideView, presenter } from './presenter.js';
-import { preview, resumePreview, drawHtml, closingLines, resultBanner, narration } from './dealer-view.js';
+import { preview, resumePreview, drawHtml, closingLines, resultBanner, revivalRestHtml, narration } from './dealer-view.js';
 import { primeSound, drawChime, stopChime } from './sound.js';
 import { lobbyOutIds } from '../core/roster.js';
 import { CONFIG } from '../config.js';
@@ -330,7 +330,7 @@ function announce() {
   if (closingKey && (pub?.phase !== 'result' || closingKey !== pub.game?.gid)) stopReading();
   if (!pub || pub.paused || engine.yielded || engine.halted) return;
   if (pub.phase !== 'setup' || !speech.on || !pub.dealer) stopChime();
-  if (pub.phase === 'setup' && pub.dealer && !pub.dealer.issue && pub.dealer.serial !== drawn) {
+  if (pub.phase === 'setup' && pub.dealer && !pub.dealer.issue && pub.dealer.order.length && pub.dealer.serial !== drawn) {
     drawn = pub.dealer.serial;
     if (speech.on) drawChime(pub.dealer.at, screenNow(), pub.dealer.order.length);
   }
@@ -394,7 +394,7 @@ function html() {
   if (card) return `${ended}${err}${card}${toastHtml}${overlay}`;      // 스코어카드는 위쪽 띠 없이 화면 전체에(스크린샷 한 장에 들어가게)
   const plan = planScreen(pub);
   if (plan) return `${ended}${err}${plan}${toastHtml}${overlay}`;      // 오늘 게임 짜기도 위쪽 띠 없이 화면 전체에(세로 80%가 빈 스코어카드)
-  return `${bar}${ended}${err}${grantWarn}${paused}<main class="stage phase-${pub.phase} ${engine.halted ? 'halted' : ''}">${phaseHtml(pub, x)}</main>${overlay}`;
+  return `${bar}${ended}${err}${grantWarn}${paused}<main class="stage phase-${pub.phase} ${engine.halted ? 'halted' : ''}">${revivalRestHtml(pub, x)}${phaseHtml(pub, x)}</main>${overlay}`;
 }
 
 /**
@@ -806,7 +806,7 @@ function phaseHtml(pub, x) {
     // 오늘 게임 짜기(QUESTIONS 55): 저장한 틀이 있으면 버튼 안에 "17명 · 8라운드"를 작게. 참가자가 없어도 열 수 있다(미리 짜 두기)
     const sp = engine.s.plan;
     const resume = engine.dealerResume();
-    const label = resume?.step && (resume.step.kind === 'final' ? '결승' : resume.step.round.no + '라운드');
+    const label = resume?.step && (resume.step.kind === 'final' ? '결승' : ['revive','revivalGroup'].includes(resume.step.kind) ? '부활전' : resume.step.round.no + '라운드');
     const restartReady = resume?.issue && engine.dealerRestartReady();
     const dealBtn = resume && !resume.issue
       ? btn(label + '부터 이어서', 'dealer.resume', { serial: resume.serial }, 'primary')
@@ -850,6 +850,8 @@ function phaseHtml(pub, x) {
       <footer class="controls">${btn('대기실로', 'check.close', {})}</footer>`;
   }
   if (pub.phase === 'setup') {
+    if (pub.dealer?.step.kind === 'revive') return drawHtml(pub.dealer, x) +
+      '<footer class="controls">' + btn('멈추고 대기실로', 'setup.close', {}) + '</footer>';
     if (pub.dealer) return drawHtml(pub.dealer, x) +
       `<footer class="controls">${btn('추첨 취소 · 대기실로', 'setup.close', {})}${btn('바로 규칙 보기', 'dealer.advance', { serial: pub.dealer.serial }, 'primary', !!pub.dealer.issue)}</footer>`;
     const picked = pub.setup.picked;
@@ -889,6 +891,8 @@ function phaseHtml(pub, x) {
       <footer class="controls">${btn('취소', 'setup.close', {})}${btn(pub.checkingRoster ? '명단 확인 중…' : '규칙 안내로', 'setup.rules', {}, 'primary', !!problem || pub.checkingRoster)}</footer>`;
   }
   if (pub.phase === 'rules') {
+    if (pub.dealer?.step.kind === 'revivalGroup') return '<section class="game"><h2>' + esc(roundLine(pub.dealer.step)) + '</h2><p>참가자 연결 확인 뒤 바로 시작합니다.</p></section>' +
+      '<footer class="controls">' + btn('멈추고 대기실로', 'rules.back', {}) + '</footer>';
     const meta = GAMES.get(pub.setup.gameId).meta;
     const guide = guideView(meta, pub.setup.picked.length, pub.setup, pub.rules);
     const route = roundLine(pub.dealer?.step, meta.id);
@@ -900,7 +904,7 @@ function phaseHtml(pub, x) {
     const view = VIEWS[pub.game.id];
     // 멈춘 동안에는 암기 문제나 선착순 판을 더 볼 수 없도록 가린다.
     if (pub.pausedBy === 'connection') return `<section class="game center"><h2>게임을 잠시 멈췄어요</h2><p>연결이 돌아오면 남은 시간부터 이어집니다.</p></section>${playControls(view, pub)}`;
-    return `<section class="game g-${pub.game.id}">${view.publicHtml(pub.game.view, x)}</section>
+    return `<section class="game g-${pub.game.id}">${pub.dealer?.step.kind === 'revivalGroup' ? '<p>' + esc(roundLine(pub.dealer.step)) + '</p>' : ''}${view.publicHtml(pub.game.view, x)}</section>
       ${playControls(view, pub)}`;
   }
   if (pub.phase === 'result') {

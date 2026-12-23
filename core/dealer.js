@@ -1,5 +1,6 @@
 // 오늘 게임 짜기의 수치와 실제 판정의 연결. 원래 순위와 탈락을 쓰며, 동점이나 빠진 순위를 임의로 메우지 않는다.
 import { check } from './day-plan.js';
+import { revivalGame } from './revival.js';
 import { roleProblem } from './gambit-play.js';
 
 const ranked = new Set(['two-thirds', 'lone-number', 'trust-pairs', 'price-market', 'doubt-bet', 'bluff-relay', 'heavy13', 'time-auction']);
@@ -11,7 +12,7 @@ export function seats(plan, index, alive) {
   if (!r) return alive.length === 2
     ? { index, kind: 'final', players: alive, wins: [0, 0], used: [], goal: plan.final === 'bo3' ? 2 : 1 }
     : { issue: '결승에 나갈 두 사람을 확인해 주세요.' };
-  if (r.revive) return { issue: '패자부활전 차례입니다. 대기실에서 예선과 부활 결과를 확인한 뒤 남은 일정을 정해 주세요.' };
+  if (r.revive) return { index, kind: 'revive', players: [], round: r };
   if (r.x !== alive.length) return { issue: `계획은 ${r.x}명, 현재 참가자는 ${alive.length}명입니다. 오늘 게임 짜기에서 인원을 맞춰 주세요.` };
   return { index, kind: r.semi ? 'semi' : 'main', players: alive, round: r };
 }
@@ -35,6 +36,11 @@ function leastPlayed(ids, log) {
 export function candidates(games, step, problemWith, log = []) {
   const { kind, players, left } = step;
   const n = players.length, role = roleOf(kind);
+  if (kind === 'revive') return ['heavy13', 'time-auction'].filter(id => games.has(id));
+  if (kind === 'revivalGroup') {
+    const id = revivalGame(n);
+    return id && games.has(id) && !problemWith(games.get(id).meta, n) ? [id] : [];
+  }
   const choices = [...games.values()].map(g => g.meta).filter(m =>
     !problemWith(m, n) && !roleProblem(m.id, role, n, n));
   if (kind === 'prison') {
@@ -130,6 +136,8 @@ export function progression(plan, step, res, alive, gameId, shuffle) {
 
 export function summarize(step) {
   const n = step.players.length;
+  if (step.kind === 'revive') return '부활전 · ' + step.round.count + '명이 다시 들어와요';
+  if (step.kind === 'revivalGroup') return '부활전 · ' + (step.group + 1) + '조 ' + n + '명 · 1위가 다시 들어와요';
   const r = step.round;
   if (step.kind === 'final') return step.goal === 1 ? '결승 · 단판' : `결승 · 2선승 · ${step.wins[0]} 대 ${step.wins[1]}`;
   const place = r.kind === 'prison' ? '감옥동' : '데스매치';

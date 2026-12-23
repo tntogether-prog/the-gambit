@@ -19,6 +19,7 @@
 //    실패한 뒤에는 정해 둔 다시 보내기 때(1~15초)까지 새 입력이 와도 모아 두기만 한다.
 //  - R5: 멈추면 명단·입력함 구독을 끊어서 멈춘 뒤에는 화면 속 상태도 바뀌지 않는다.
 
+import { REVIVAL_ENROLL_MS, REVIVAL_READ_MS, revivalConfig, revivalGroups, revivalWinner, revivalPlanInput } from './revival.js';
 import { readPlan, seats, candidates, progression, roleOf, summarize } from './dealer.js';
 import { SERVER_TS, clone, pushId, majorityOf } from './util.js';
 import { rngOf, seedFrom } from './rng.js';
@@ -656,10 +657,32 @@ export class HostEngine {
     if (type === 'gb.send' || type === 'gb.take' || type === 'gb.back') {
       return walletInput(s, uid, type, payload, ctx.at, pausedAt(s, ctx.at));
     }
+    if (type === 'revivalJoin' || type === 'revivalReady') {
+      const d = s.dealer, step = d?.step;
+      if (s.phase !== 'setup' || step?.kind !== 'revive' || d.issue || payload?.serial !== d.serial ||
+          ctx.at < d.at || ctx.at >= d.until) return fail('지금은 부활전 신청·준비 시간이 아닙니다.');
+      if (type === 'revivalJoin' && step.stage === 'enroll' && step.eligible.includes(uid) && s.eve.out[uid]) {
+        if (!step.joined.includes(uid)) step.joined.push(uid);
+      } else if (type === 'revivalReady' && step.stage === 'brief' && step.joined.includes(uid) && ctx.at >= step.readUntil) {
+        step.ready = step.ready.filter(id => id !== uid);
+        if (payload.on) step.ready.push(uid);
+      } else return fail('이번 부활전 대상이 아닙니다.');
+      this.saveDealerStep(step, null);
+      if (step.stage === 'brief' && step.ready.length === step.joined.length) return this.advanceRevival(ctx.now);
+      return ok();
+    }
+    if (type === 'revivalRestReady') {
+      const rest = s.eve?.revivalRest;
+      if (!rest || payload?.at !== rest.at) return fail('지금 휴식 대상이 아닙니다.');
+      return this.readyRevivalRest(uid, payload.on, ctx);
+    }
     if (type === 'breakReady') {
       const d = s.dealer, rest = d?.rest;
       if (s.phase !== 'result' || !rest || payload?.serial !== d.serial || ctx.at < rest.at ||
           !rest.players.includes(uid)) return fail('지금 휴식에 참여하는 사람이 아닙니다.');
+      // 연습 상대와 이전 화면의 breakReady도 부활전과 겹친 동일 휴식에 대한 입력이다.
+      if (d.step.kind === 'revivalGroup' && s.eve?.revivalRest?.at === rest.at)
+        return this.readyRevivalRest(uid, payload.on, ctx);
       rest.ok = rest.ok.filter(id => id !== uid);
       if (payload.on) rest.ok.push(uid);
       if (rest.ok.length === rest.players.length) return this.advanceDealer(ctx.now);
@@ -832,6 +855,22 @@ export class HostEngine {
     return result;
   }
 
+  // 부활전과 겹친 휴식의 준비 상태는 eve.revivalRest 하나가 기준이다.
+  // 결과 화면의 dealer.rest는 기존 화면·봇과의 호환을 위한 투영이며 별도로 수정하지 않는다.
+  readyRevivalRest(uid, on, ctx) {
+    const s = this.s, d = s.dealer, rest = s.eve?.revivalRest;
+    if (!d || !rest || ctx.at < rest.at || ctx.at >= rest.until || !rest.players.includes(uid))
+      return fail('지금 휴식 대상이 아닙니다.');
+    rest.ok = rest.ok.filter(id => id !== uid);
+    if (on) rest.ok.push(uid);
+    if (rest.ok.length === rest.players.length) rest.until = ctx.now;
+    if (s.phase === 'result' && d.step.kind === 'revivalGroup' && d.rest?.at === rest.at) {
+      d.rest = { at: rest.at, players: rest.players.slice(), ok: rest.ok.slice() };
+      if (rest.until <= ctx.now) return this.advanceDealer(ctx.now);
+    }
+    return ok();
+  }
+
   fireTimer(timer) {
     const s = this.s;
     const now = Math.max(timer.at, s.lastAt);
@@ -873,13 +912,20 @@ export class HostEngine {
       this.recordResult(now);
       // 탈락 정산이 끝난 라운드 경계만 사용한다. 연속 대결 사이에는 쉬지 않는다.
       const d = s.dealer;
-      if (d && ['death', 'prison'].includes(d.step.kind) && !s.eve.breakTaken && d.step.round?.no === breakAfter(s.plan.R) &&
+      if (d && d.next?.kind !== 'revive' && ['death', 'prison'].includes(d.step.kind) && !s.eve.breakTaken && d.step.round?.no === breakAfter(s.plan.R) &&
           d.next && (d.next.index === d.step.index + 1 ||
             (d.next.issue && s.plan.revive?.after === d.step.round.no))) {
         const at = Math.max(now, this.conn.serverNow());
         s.eve.breakTaken = true;
         d.rest = { at, players: this.aliveIds(), ok: [] };
         d.until = at + BREAK_SECONDS * 1000;
+      }
+      if (d?.step.kind === 'revivalGroup' && d.next?.kind !== 'revivalGroup') {
+        const rest = s.eve.revivalRest;
+        if (!d.issue && rest && rest.until > now) {
+          d.rest = { at: rest.at, players: rest.players.slice(), ok: rest.ok.slice() };
+          d.until = Math.max(d.until, rest.until);
+        }
       }
       // 기록과 정산을 마친 뒤의 상태만 저장한다. 이어 갈 때 결과 처리를 다시 호출하지 않는다.
       if (s.dealer) {
@@ -1004,6 +1050,9 @@ export class HostEngine {
   startDraw(step, now, previousOrder = null) {
     const s = this.s;
     if (step.issue) return fail(step.issue);
+    if (step.kind === 'revive') return this.openRevival(step, now);
+    if (step.kind === 'revivalGroup') return this.openRevivalGroup(step, now);
+    if (s.eve?.revivalRest?.until > now) return fail('부활전과 함께 시작한 휴식이 아직 끝나지 않았습니다.');
     const alive = this.aliveIds();
     if (![...step.players, ...(step.queue || [])].every(id => alive.includes(id))) return fail('명단이 바뀌어 추첨을 멈췄습니다.');
     const ids = candidates(this.games, step, problemWith, s.eve?.log);
@@ -1013,6 +1062,7 @@ export class HostEngine {
     const gameId = order[order.length - 1], role = roleOf(step.kind);
     const picked = alive.filter(id => step.players.includes(id));
     if (s.gb) s.gb.show = null;
+    if (s.eve) delete s.eve.revivalRest;
     s.game = s.result = s.rules = null;
     s.phase = 'setup';
     s.setup = { gameId, role, picked, ...(role === 'main' && canBuy(gameId) ? { gbEnabled: true, notice: true } : {}) };
@@ -1021,6 +1071,117 @@ export class HostEngine {
     s.dealer = { step, order, at: now, until, serial: s.dealerSeq };
     this.saveDealerStep(step, order);
     return ok();
+  }
+
+  revivalEligible() { return this.activeIds().filter(id => this.s.eve?.out[id]); }
+
+  openRevival(step, now) {
+    const s = this.s;
+    if (!step.stage) {
+      autoSettle(s, this.aliveIds(), now);
+      step = { ...step, stage: 'enroll', eligible: this.revivalEligible(), joined: [], deadline: now + REVIVAL_ENROLL_MS };
+    } else if (step.eligible.some(id => !this.revivalEligible().includes(id))) return fail('부활전 참가 명단을 확인해 주세요.');
+    s.game = s.result = s.rules = null;
+    s.phase = 'setup';
+    s.setup = { gameId: null, picked: [] };
+    s.dealer = { step, order: [], at: now, until: step.deadline, serial: ++s.dealerSeq };
+    this.saveDealerStep(step, null);
+    return ok();
+  }
+
+  revivalNext(step, count, alive) {
+    const s = this.s, plan = readPlan(s.plan);
+    const input = revivalPlanInput(plan, count, alive.length);
+    if (!input) return { issue: '부활 인원이 달라졌습니다. 남은 라운드의 입장 인원을 대기실에서 확인해 주세요.' };
+    const nextPlan = checkPlan(input);
+    if (!nextPlan.ok || nextPlan.rounds.slice(0, step.index).some((r,i) => JSON.stringify(r) !== JSON.stringify(plan.rounds[i])))
+      return { issue: '남은 라운드의 인원을 자동으로 맞출 수 없습니다. 대기실에서 확인해 주세요.' };
+    const next = seats(nextPlan, nextPlan.revive ? step.index + 1 : step.index, alive);
+    if (next.issue) return next;
+    if (!candidates(this.games, next, problemWith).length) return { issue: '부활 뒤 자동 대진을 만들 수 없습니다. 대기실에서 확인해 주세요.' };
+    s.plan = { ...planSaved(nextPlan), at: s.plan.at };
+    return next;
+  }
+
+  advanceRevival(now) {
+    const s = this.s, d = s.dealer, step = d.step;
+    if (step.stage === 'done') return this.startDraw(d.next, now);
+    if (step.stage === 'enroll') {
+      if (now < step.deadline) return fail('부활전 신청 시간이 남아 있습니다.');
+      const joined = step.joined.filter(id => this.revivalEligible().includes(id));
+      const groups = revivalGroups(joined, step.round.count, rngOf(s, 'rng').shuffle);
+      if (groups === null) {
+        d.issue = '조마다 2~7명이 되지 않아 자동 부활전을 열 수 없습니다. 대기실에서 참가 명단을 확인해 주세요.';
+        delete d.until; this.saveDealerStep(step, null, d.issue); return ok();
+      }
+      if (!groups.length) {
+        for (const uid of joined) {
+          delete s.eve.out[uid];
+          s.eve.log.push({ k: 'in', uid, n: s.eve.games, at: now });
+          reviveWallet(s, uid, [{ ids: [uid], amount: 5, unit: '갬빗' }], now);
+        }
+        s.eve.revivalDone = { after: step.round.after, winners: joined, at: now };
+        const next = this.revivalNext(step, joined.length, this.aliveIds());
+        if (step.round.after === breakAfter(s.plan.R) && !s.eve.breakTaken) {
+          s.eve.breakTaken = true;
+          s.eve.revivalRest = { at: now, until: now + BREAK_SECONDS * 1000, players: this.aliveIds().filter(id => !joined.includes(id)), ok: [] };
+        }
+        d.step = { ...step, stage: 'done', winners: joined }; d.next = next;
+        if (next.issue) { d.issue = next.issue; delete d.until; }
+        else d.until = Math.max(now + 20000, s.eve.revivalRest?.until || 0);
+        this.saveDealerStep(next, null, next.issue);
+        return ok();
+      }
+      const readUntil = now + REVIVAL_READ_MS * new Set(groups.map(g => g.id)).size;
+      return this.openRevival({ ...step, stage: 'brief', joined, groups, ready: [], readUntil,
+        deadline: readUntil + PREPARATION_SECONDS * 1000 }, now);
+    }
+    if (step.stage !== 'brief' || now < step.readUntil || (now < step.deadline && step.ready.length !== step.joined.length))
+      return fail('설명과 작전 준비가 끝나지 않았습니다.');
+    return this.openRevivalGroup({ index: step.index, kind: 'revivalGroup', round: step.round, group: 0,
+      groups: step.groups, players: step.groups[0].players, winners: [] }, now);
+  }
+
+  openRevivalGroup(step, now) {
+    const s = this.s, group = step.groups?.[step.group];
+    if (!group || group.players.some(id => !this.revivalEligible().includes(id)) ||
+        JSON.stringify(group.players) !== JSON.stringify(step.players) ||
+        !candidates(this.games, step, problemWith).includes(group.id)) return fail('부활전 조의 참가 명단을 다시 확인해 주세요.');
+    if (!s.eve.breakTaken && step.round.after === breakAfter(s.plan.R)) {
+      s.eve.breakTaken = true;
+      s.eve.revivalRest = { at: now, until: now + BREAK_SECONDS * 1000, players: this.aliveIds(), ok: [] };
+    }
+    s.game = s.result = null;
+    s.setup = { gameId: group.id, role: 'revival', picked: group.players.slice() };
+    s.dealer = { step, order: [group.id], at: now, serial: ++s.dealerSeq };
+    s.phase = 'rules';
+    s.rulesSeq = (s.rulesSeq || 0) + 1;
+    s.rules = { n: s.rulesSeq, g: s.rulesSeq, read: true, strategy: true, talkStarted: true, ok: {} };
+    this.saveDealerStep(step, [group.id]);
+    return ok();
+  }
+
+  revivalResult(now) {
+    const s = this.s, step = s.dealer.step, res = s.result.res;
+    const result = revivalWinner(step.players, res);
+    let issue, next;
+    res.revived = []; res.eliminated = []; res.rewards = [];
+    if (!result || step.players.some(id => !this.revivalEligible().includes(id))) issue = '부활전 순위나 참가 명단을 확인해 주세요.';
+    else if (result.ties) issue = result.ties.map(id => s.roster[id].name).join(', ') + ' 님이 공동 1위예요. 공동 1위인 분끼리 따로 겨룬 뒤 공용 화면 대기실에서 이긴 분을 다시 들여보내 주세요. 그 뒤 경기는 직접 진행해 주세요.';
+    else {
+      const winner = result.winner, winners = [...step.winners, winner];
+      res.revived = [winner];
+      res.rewards = [{ ids: [winner], amount: 5, unit: '갬빗', note: '부활한 사람에게 지급' }];
+      if (step.group + 1 < step.groups.length) {
+        const group = step.group + 1;
+        next = { ...step, group, players: step.groups[group].players, winners };
+      } else {
+        s.eve.revivalDone = { after: step.round.after, winners, at: now };
+        next = this.revivalNext(step, winners.length, [...this.aliveIds(), winner]);
+        issue = next.issue;
+      }
+    }
+    s.dealer = { serial: ++s.dealerSeq, step, next, ...(issue ? { issue } : { until: now + 20000 }) };
   }
 
   // 공용 화면의 복구 기록에만 쓰는 대진 확인용 정보.
@@ -1070,7 +1231,8 @@ export class HostEngine {
     const plan = readPlan(s.plan);
     if (!plan.ok || !step || serial !== s.dealerSeq ||
         !equal(step.round, plan.rounds[step.index]) || !Array.isArray(step.players) ||
-        ![...step.players, ...(step.queue || [])].every(id => saved.alive.includes(id)))
+        ![...step.players, ...(step.queue || [])].every(id => step.kind === 'revivalGroup' ? this.revivalEligible().includes(id) : saved.alive.includes(id)) ||
+        (step.kind === 'revive' && step.eligible?.some(id => !this.revivalEligible().includes(id))))
       return { issue: '다음 대진과 저장된 라운드가 맞지 않아요.' };
     const ids = candidates(this.games, step, problemWith, e.log);
     if (!ids.length || (order && (order.length !== ids.length || !ids.every(id => order.includes(id)))))
@@ -1080,6 +1242,7 @@ export class HostEngine {
 
   dealerResult(now) {
     const s = this.s, d = s.dealer;
+    if (d.step.kind === 'revivalGroup') return this.revivalResult(now);
     const res = s.result.res;
     const move = progression(readPlan(s.plan), d.step, res, this.aliveIds(), s.game.id, rngOf(s, 'rng').shuffle);
     if (move.out) res.eliminated = move.out;
@@ -1103,15 +1266,17 @@ export class HostEngine {
   advanceDealer(now) {
     const s = this.s, d = s.dealer;
     if (s.phase === 'result') {
-      if (d.rest) {
+      // 수동 안내가 이미 확정된 경우만 휴식을 닫는다.
+      // 다음 추첨이 거부되면 기존 화면·마감을 그대로 보존한다.
+      if (d.rest && d.issue) {
         delete d.rest;
         delete d.until;
-        // 부활 인원이나 다음 대진이 미정이면 원래의 수동 진행 안내에서 멈춘다.
-        if (d.issue) return ok();
+        return ok();
       }
       if (d.champion) return this.hostCommand('result.close', {}, { now });
       return this.startDraw(d.next, now);
     }
+    if (d.step.kind === 'revive') return this.advanceRevival(now);
     const okList = this.aliveIds().filter(id => d.step.players.includes(id));
     if (okList.length !== d.step.players.length) return fail('참가자 명단이 바뀌었습니다. 다시 확인해 주세요.');
     return this.hostCommand('setup.rules', {}, { now, drawn: true });
@@ -1177,11 +1342,12 @@ export class HostEngine {
       }
       case 'dealer.advance': case 'dealer.hold': {
         const d = s.dealer;
-        if (!d || d.rest || d.issue || d.serial !== p.serial || !['result', 'setup'].includes(s.phase)) return fail('이미 지나간 안내입니다.');
+        if (!d || d.step.kind === 'revive' || d.rest || d.issue || d.serial !== p.serial || !['result', 'setup'].includes(s.phase)) return fail('이미 지나간 안내입니다.');
         if (type === 'dealer.advance') return this.advanceDealer(ctx.now);
         if (s.phase !== 'result') return fail('결과 화면에서만 멈출 수 있습니다.');
-        if (d.until) { d.left = Math.max(1000, d.until - ctx.now); delete d.until; }
-        else { d.until = ctx.now + d.left; delete d.left; }
+        if (Number.isFinite(d.until)) { d.left = Math.max(1000, d.until - ctx.now); delete d.until; }
+        else if (Number.isFinite(d.left) && d.left > 0) { d.until = ctx.now + d.left; delete d.left; }
+        else return fail('자동 진행 마감이 없습니다.');
         return ok();
       }
       case 'eve.start': {                                         // 탈락 기록을 켠다. 지금 명단의 모두가 생존자로 시작한다
@@ -1300,6 +1466,9 @@ export class HostEngine {
         return ok();
       }
       case 'rules.back':
+        if (s.dealer?.step.kind === 'revivalGroup' && s.phase === 'rules') {
+          delete s.dealer; s.phase = 'lobby'; s.setup = s.rules = null; return ok();
+        }
         if (s.phase !== 'rules') return fail('규칙 안내 화면이 아닙니다');
         tradeWindow(s, false);
         delete s.dealer;
@@ -1407,14 +1576,14 @@ export class HostEngine {
     }
     const rng = rngOf(s, 'rng');
     const logic = this.games.get(s.setup.gameId);
-    const eligible = this.eligibleIds(logic.meta);
+    const eligible = s.setup.role === 'revival' && s.dealer?.step.kind === 'revivalGroup' ? this.revivalEligible() : this.eligibleIds(logic.meta);
     if (s.setup.picked.some((id) => !eligible.includes(id)) || new Set(s.setup.picked).size !== s.setup.picked.length ||
         problemWith(logic.meta, s.setup.picked.length)) {
       return fail('참가 명단을 다시 확인해 주세요');
     }
     const players = s.setup.picked.map((id) => ({ id, name: s.roster[id].name }));
     const role = s.setup.role || defaultRole(logic.meta);
-    const config = { ...(this.gameCfg[logic.meta.id] || {}), ...(extra || {}), role };
+    const config = { ...(this.gameCfg[logic.meta.id] || {}), ...(extra || {}), ...(role === 'revival' ? revivalConfig(logic.meta.id) : {}), role };
     config.gbEnabled = !!s.gb && role === 'main' && canBuy(logic.meta.id);
     if (s.gb && role === 'semi' && logic.meta.id === 'hit-stay') config.chipBonus = chipBonus(s, players);
     const seed = rng.int(4294967296);
@@ -1483,7 +1652,11 @@ export class HostEngine {
         sense: s.check.sense ? { n: s.check.sense.n, got: s.check.sense.got } : null,
       },
       setup: s.dealer && s.phase === 'setup' ? { gameId: null, picked: s.setup.picked } : s.setup,
-      ...(s.dealer ? { dealer: s.dealer } : {}),
+      ...(s.dealer ? { dealer: s.dealer.step.kind === 'revivalGroup' && s.dealer.rest &&
+        s.eve?.revivalRest?.at === s.dealer.rest.at
+        ? { ...s.dealer, rest: { at: s.eve.revivalRest.at, players: s.eve.revivalRest.players, ok: s.eve.revivalRest.ok } }
+        : s.dealer } : {}),
+      ...(s.dealer && s.eve?.revivalRest && s.eve.revivalRest.until > this.conn.serverNow() ? { revivalRest: s.eve.revivalRest } : {}),
       rules: s.phase === 'rules' && s.rules ? { n: s.rules.n,
         ...(s.rules.strategy ? { strategy: true } : {}),
         ...(offlineCount ? { offlineCount } : {}),

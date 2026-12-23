@@ -14,7 +14,9 @@ export const meta = {
     '무지개 칩은 받침대를 골라 놓습니다. 내 차례가 왔을 때 라운드에 한 번 보류하면 맨 뒤에 놓습니다.',
     '14라운드 뒤 벌점이 가장 많은 사람이 탈락합니다(7명이면 두 명).',
   ],
-  rulesFor: (n, cfg = {}) => cfg.role === 'main'
+  rulesFor: (n, cfg = {}) => cfg.role === 'revival'
+    ? [...meta.rules.slice(0, -1), '7라운드 뒤 벌점이 적은 순입니다. 조 1위가 부활합니다.']
+    : cfg.role === 'main'
     ? [...meta.rules.slice(0, -1), '14라운드 뒤 벌점이 적은 사람이 앞섭니다. 이 경기에서는 순위만 정합니다.']
     : meta.rules,
   // detail: 읽어 주지 않는 전체 규칙(동점, 시간 초과, 한도까지). 폰 "게임 설명"의 "자세한 규칙 보기"를 눌렀을 때만 보인다.
@@ -28,7 +30,10 @@ export const meta = {
     '놓은 뒤 합이 13 이상이면 놓은 사람이 먼저 있던 바위 개수만큼 벌점을 받고, 받침대에는 새 바위만 남습니다. 마지막으로 벌점을 받은 사람이 다음 선입니다.',
     '14라운드 뒤 벌점이 적은 순서로 순위를 정합니다. 벌점이 같으면 더 최근에 받은 사람이 아래입니다. 7명이면 6·7위, 4~6명이면 꼴찌 1명이 탈락합니다.',
   ],
-  detailFor: (n, cfg = {}) => cfg.role === 'main'
+  detailFor: (n, cfg = {}) => cfg.role === 'revival'
+    ? ['각자 숫자 0~6, 빨강·초록·파랑 2개씩, 무지개 1개로 7라운드를 합니다. 손패는 보충하지 않습니다.',
+      ...meta.detail.slice(1, -1), '7라운드 뒤 벌점이 적은 순입니다. 같으면 마지막 벌점을 먼저 받은 사람이 앞서고 무벌점끼리는 공동 순위입니다. 단독 1위가 부활합니다.']
+    : cfg.role === 'main'
     ? [...meta.detail.slice(0, -1), '14라운드 뒤 벌점이 적은 순입니다. 벌점이 같으면 마지막 벌점을 더 일찍 받은 사람이 앞서고, 무벌점끼리는 공동 순위입니다.']
     : meta.detail,
 };
@@ -42,6 +47,10 @@ const fullHand = () => ({ nums: [0, 1, 2, 3, 4, 5, 6], chips: { R: 2, G: 2, B: 2
 
 export function createState({ players, config = {}, seed = 1, now }) {
   const cfg = { ...DEFAULTS, ...config };
+  if (cfg.role === 'revival') {
+    if (players.length < 4 || players.length > 7) throw new RangeError('부활전 무거운 13은 4~7명이 필요합니다');
+    cfg.rounds = 7;
+  }
   if (cfg.role === 'main' && players.length !== 7) throw new RangeError('무거운 13 메인 매치는 7명이 필요합니다');
   const st = { rng: seed >>> 0 };
   const rng = rngOf(st);
@@ -111,7 +120,7 @@ function endRound(st, now) {
   st.prev = { round: st.round, log: st.log, sub: st.sub };
   st.cur = null; st.curKind = null; st.sub = {};
   if (st.round >= st.cfg.rounds) {
-    if (st.cfg.role !== 'main') {
+    if (!['main', 'revival'].includes(st.cfg.role)) {
       const rng = rngOf(st);
       st.lots = Object.fromEntries(st.seats.map((id) => [id, rng.next()]));            // 탈락 경계 동률에만 쓰는 추첨값
     }
@@ -255,7 +264,7 @@ export function standings(st) {
 export function getResult(st) {
   const table = standings(st);
   const rankings = table.map((x) => ({ ids: [x.id], name: st.names[x.id], rank: x.rank, label: `벌점 ${x.pen}` }));
-  if (st.cfg.role === 'main') {
+  if (['main', 'revival'].includes(st.cfg.role)) {
     return {
       rankings, unranked: [], eliminated: [], rewards: [],
       note: '벌점이 적은 순입니다. 같으면 마지막 벌점을 먼저 받은 사람이 앞서고 무벌점끼리는 공동 순위입니다.',

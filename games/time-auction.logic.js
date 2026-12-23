@@ -16,6 +16,7 @@ const fail = (error) => ({ ok: false, error });
 function settings(config) {
   const cfg = { ...DEFAULTS, ...config };
   const main = cfg.role === 'main';
+  if (cfg.role === 'revival') { cfg.budgetMs = 120000; cfg.rounds = 12; }
   return {
     role: cfg.role ?? null, gbEnabled: main && cfg.gbEnabled === true,
     budget: Math.max(0, Math.floor(cfg.budgetMs / TICK)),
@@ -40,8 +41,9 @@ function instructions(config, detail) {
   } else {
     lines.push('손을 뗄 때까지 시간이 줄고 시계는 보이지 않습니다. 가장 오래 누른 한 사람만 표식 1개를 받습니다.');
   }
-  if (cfg.role === 'main') {
+  if (['main', 'revival'].includes(cfg.role)) {
     lines.push(`${cfg.rounds}번 뒤 표식이 많은 순입니다. 같으면 시간이 더 남은 사람이 앞서고, 남은 시간까지 같으면 공동 순위입니다.`);
+    if (cfg.role === 'revival') lines.push('단독 1위가 부활합니다.');
     if (cfg.gbEnabled) lines.push('10번째 경매가 끝나고 다음 예고 전까지 갬빗 2개로 내 시간이 절반 이상 남았는지 한 번 확인할 수 있습니다.');
   } else {
     const tie = detail ? ` 같으면 시간이 적게 남은 쪽, 그것도 같으면 그들끼리 새 ${cfg.playoff / 10}초로 한 번 더 겨뤄 가장 짧게 누른 사람이 꼴찌입니다(또 같으면 추첨).` : '';
@@ -61,6 +63,7 @@ export const meta = {
 
 export function createState({ players, config = {}, seed = 1, now }) {
   const cfg = settings(config);
+  if (cfg.role === 'revival' && ![2, 3].includes(players.length)) throw new RangeError('부활전 시간 경매는 2~3명이 필요합니다');
   if (cfg.role === 'main' && ![5, 6].includes(players.length)) throw new RangeError('시간 경매 메인 매치는 5~6명이 필요합니다');
   const pids = players.map((p) => p.id);
   return {
@@ -153,7 +156,7 @@ function closeAuction(st, now) {
   st.log.push({ round, kind, winner, top, bids });
 
   if (round < st.cfg.rounds) { st.round++; return openGap(st, now); }
-  if (st.cfg.role === 'main') { st.phase = 'over'; st.until = null; return; }
+  if (['main', 'revival'].includes(st.cfg.role)) { st.phase = 'over'; st.until = null; return; }
   const tied = lastTied(st);
   if (tied.length === 1) { st.out = tied[0]; st.phase = 'over'; st.until = null; return; }
   st.playoff = { ids: tied, bal: Object.fromEntries(tied.map((id) => [id, st.cfg.playoff])) };
@@ -262,7 +265,7 @@ export function getResult(st) {
   const table = standings(st);
   const sec = (n) => (n / 10).toFixed(1);
   const rankings = table.map((r) => ({ ids: [r.id], name: st.names[r.id], rank: r.rank, label: `표식 ${r.tokens}개 · 남은 시간 ${sec(r.bal)}초` }));
-  if (st.cfg.role === 'main') {
+  if (['main', 'revival'].includes(st.cfg.role)) {
     return {
       rankings, unranked: [], eliminated: [], rewards: [],
       note: '표식이 많을수록 앞섭니다. 표식이 같으면 남은 시간이 많은 순이고, 둘 다 같으면 공동 순위입니다.',
