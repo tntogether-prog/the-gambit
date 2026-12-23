@@ -909,7 +909,7 @@ export class HostEngine {
       s.phase = 'result';
       s.paused = null;
       if (s.dealer) this.dealerResult(Math.max(now, this.conn.serverNow()));
-      this.recordResult(now);
+      if (s.game.role !== 'tiebreak') this.recordResult(now);
       // 탈락 정산이 끝난 라운드 경계만 사용한다. 연속 대결 사이에는 쉬지 않는다.
       const d = s.dealer;
       if (d && d.next?.kind !== 'revive' && ['death', 'prison'].includes(d.step.kind) && !s.eve.breakTaken && d.step.round?.no === breakAfter(s.plan.R) &&
@@ -920,7 +920,7 @@ export class HostEngine {
         d.rest = { at, players: this.aliveIds(), ok: [] };
         d.until = at + BREAK_SECONDS * 1000;
       }
-      if (d?.step.kind === 'revivalGroup' && d.next?.kind !== 'revivalGroup') {
+      if (d?.step.kind === 'revivalGroup' && !['revivalGroup', 'tiebreak'].includes(d.next?.kind)) {
         const rest = s.eve.revivalRest;
         if (!d.issue && rest && rest.until > now) {
           d.rest = { at: rest.at, players: rest.players.slice(), ok: rest.ok.slice() };
@@ -1052,6 +1052,7 @@ export class HostEngine {
     if (step.issue) return fail(step.issue);
     if (step.kind === 'revive') return this.openRevival(step, now);
     if (step.kind === 'revivalGroup') return this.openRevivalGroup(step, now);
+    if (step.kind === 'tiebreak') return this.openTiebreak(step, now);
     if (s.eve?.revivalRest?.until > now) return fail('부활전과 함께 시작한 휴식이 아직 끝나지 않았습니다.');
     const alive = this.aliveIds();
     if (![...step.players, ...(step.queue || [])].every(id => alive.includes(id))) return fail('명단이 바뀌어 추첨을 멈췄습니다.');
@@ -1167,21 +1168,100 @@ export class HostEngine {
     let issue, next;
     res.revived = []; res.eliminated = []; res.rewards = [];
     if (!result || step.players.some(id => !this.revivalEligible().includes(id))) issue = '부활전 순위나 참가 명단을 확인해 주세요.';
-    else if (result.ties) issue = result.ties.map(id => s.roster[id].name).join(', ') + ' 님이 공동 1위예요. 공동 1위인 분끼리 따로 겨룬 뒤 공용 화면 대기실에서 이긴 분을 다시 들여보내 주세요. 그 뒤 경기는 직접 진행해 주세요.';
+    else if (result.ties) next = this.tieStep(step, [{ rank: 1, ids: result.ties, slots: 1, pending: ['부활'] }]);
     else {
-      const winner = result.winner, winners = [...step.winners, winner];
-      res.revived = [winner];
-      res.rewards = [{ ids: [winner], amount: 5, unit: '갬빗', note: '부활한 사람에게 지급' }];
-      if (step.group + 1 < step.groups.length) {
-        const group = step.group + 1;
-        next = { ...step, group, players: step.groups[group].players, winners };
-      } else {
-        s.eve.revivalDone = { after: step.round.after, winners, at: now };
-        next = this.revivalNext(step, winners.length, [...this.aliveIds(), winner]);
-        issue = next.issue;
-      }
+      ({ next, issue } = this.revivalMove(step, result.winner, now));
     }
     s.dealer = { serial: ++s.dealerSeq, step, next, ...(issue ? { issue } : { until: now + 20000 }) };
+  }
+
+  revivalMove(step, winner, now) {
+    const s = this.s, res = s.result.res, winners = [...step.winners, winner];
+    res.revived = [winner];
+    res.rewards = [{ ids: [winner], amount: 5, unit: '갬빗', note: '부활한 사람에게 지급' }];
+    if (step.group + 1 < step.groups.length) {
+      const group = step.group + 1;
+      return { next: { ...step, group, players: step.groups[group].players, winners } };
+    }
+    s.eve.revivalDone = { after: step.round.after, winners, at: now };
+    const next = this.revivalNext(step, winners.length, [...this.aliveIds(), winner]);
+    return { next, issue: next.issue };
+  }
+
+  tieStep(origin, groups) {
+    return { kind: 'tiebreak', index: origin.index, round: origin.round, origin,
+      originN: this.s.eve.games + 1, originGame: this.s.game.id, alive: this.aliveIds(),
+      groups, group: 0, players: groups[0].ids.slice(), resolved: [] };
+  }
+
+  tieValid(step) {
+    const s = this.s, group = step.groups?.[step.group], line = s.eve?.log.at(-1);
+    const eligible = step.origin.kind === 'revivalGroup' ? this.revivalEligible() : this.aliveIds();
+    return group && line?.k === 'game' && line.n === step.originN && line.id === step.originGame &&
+      s.eve.games === step.originN &&
+      JSON.stringify(step.alive) === JSON.stringify(this.aliveIds()) &&
+      JSON.stringify(group.ids) === JSON.stringify(step.players) &&
+      step.origin.players.every(id => eligible.includes(id)) &&
+      candidates(this.games, step, problemWith).length === 1;
+  }
+
+  openTiebreak(step, now) {
+    const s = this.s;
+    if (!this.tieValid(step)) return fail('동점전 원래 경기와 참가 명단을 다시 확인해 주세요.');
+    s.game = s.result = null;
+    s.setup = { gameId: 'square-count', role: 'tiebreak', picked: step.players.slice() };
+    s.dealer = { step, order: ['square-count'], at: now, serial: ++s.dealerSeq };
+    s.phase = 'rules';
+    s.rulesSeq = (s.rulesSeq || 0) + 1;
+    s.rules = { n: s.rulesSeq, g: s.rulesSeq, read: true, strategy: true, talkStarted: true, ok: {} };
+    this.saveDealerStep(step, ['square-count']);
+    return ok();
+  }
+
+  tieResult(now) {
+    const s = this.s, step = s.dealer.step, res = s.result.res;
+    const group = step.groups[step.group], winners = (res.rankings || []).flatMap(r => r.ids);
+    const stop = issue => { s.dealer = { serial: ++s.dealerSeq, step, issue }; };
+    if (!this.tieValid(step) || winners.length !== group.slots ||
+        new Set(winners).size !== winners.length || winners.some(id => !step.players.includes(id)) ||
+        s.game.st.passed.length !== group.slots || s.game.st.fills.length)
+      return stop('동점 판정이 끝나지 않았습니다. 임의 탈락·부활 없이 진행자가 확인해야 합니다.');
+    const resolved = [...step.resolved, winners];
+    if (step.group + 1 < step.groups.length) {
+      const group = step.group + 1;
+      const next = { ...step, group, resolved, players: step.groups[group].ids.slice() };
+      s.dealer = { serial: ++s.dealerSeq, step, next, until: now + 20000 };
+      return;
+    }
+    const origin = step.origin, line = s.eve.log.at(-1);
+    let move;
+    if (origin.kind === 'revivalGroup') {
+      move = this.revivalMove(origin, winners[0], now);
+      line.rv = [winners[0]];
+      delete s.eve.out[winners[0]];
+      reviveWallet(s, winners[0], res.rewards, now);
+    } else {
+      // 다음 대진 판정에만 사용한다. 원 순위와 메인 갬빗은 변경하지 않는다.
+      const ranks = line.ranks.filter(r => !step.groups.some(g => g.rank === r.r))
+        .map(r => ({ rank: r.r, ids: r.ids.slice() }));
+      for (const [i, g] of step.groups.entries()) {
+        const won = resolved[i];
+        won.forEach((id, j) => ranks.push({ rank: g.rank + j, ids: [id] }));
+        const remain = g.ids.filter(id => !won.includes(id));
+        if (remain.length) ranks.push({ rank: g.rank + won.length, ids: remain });
+      }
+      move = progression(readPlan(s.plan), origin, { rankings: ranks }, this.aliveIds(), step.originGame, rngOf(s, 'rng').shuffle);
+      if (!move.out || move.ties || move.issue) return stop(move.issue || '동점 판정과 원래 순위를 확인해 주세요.');
+      res.eliminated = move.out;
+      line.out = move.out.slice();
+      for (const id of move.out) if (!s.eve.out[id]) s.eve.out[id] = { n: line.n, at: now, by: 'game' };
+      for (const id of move.out) loseWallet(s, id, now);
+    }
+    // 원 경기와 경계 판정의 연결 기록. 별도 경기를 추가하거나 원 순위를 덮지 않는다.
+    line.tiebreak = step.groups.map((g, i) => ({ rank: g.rank, ids: g.ids.slice(), winners: resolved[i] }));
+    const next = move.next;
+    const issue = move.issue || next?.issue || (next && !candidates(this.games, next, problemWith).length ? '다음 대진 조건을 확인해 주세요.' : null);
+    s.dealer = { serial: ++s.dealerSeq, step: origin, ...move, ...(issue ? { issue } : { until: now + 20000 }) };
   }
 
   // 공용 화면의 복구 기록에만 쓰는 대진 확인용 정보.
@@ -1231,7 +1311,7 @@ export class HostEngine {
     const plan = readPlan(s.plan);
     if (!plan.ok || !step || serial !== s.dealerSeq ||
         !equal(step.round, plan.rounds[step.index]) || !Array.isArray(step.players) ||
-        ![...step.players, ...(step.queue || [])].every(id => step.kind === 'revivalGroup' ? this.revivalEligible().includes(id) : saved.alive.includes(id)) ||
+        ![...step.players, ...(step.queue || [])].every(id => (step.kind === 'revivalGroup' || step.kind === 'tiebreak' && step.origin.kind === 'revivalGroup') ? this.revivalEligible().includes(id) : saved.alive.includes(id)) ||
         (step.kind === 'revive' && step.eligible?.some(id => !this.revivalEligible().includes(id))))
       return { issue: '다음 대진과 저장된 라운드가 맞지 않아요.' };
     const ids = candidates(this.games, step, problemWith, e.log);
@@ -1243,20 +1323,19 @@ export class HostEngine {
   dealerResult(now) {
     const s = this.s, d = s.dealer;
     if (d.step.kind === 'revivalGroup') return this.revivalResult(now);
+    if (d.step.kind === 'tiebreak') return this.tieResult(now);
     const res = s.result.res;
     const move = progression(readPlan(s.plan), d.step, res, this.aliveIds(), s.game.id, rngOf(s, 'rng').shuffle);
     if (move.out) res.eliminated = move.out;
     if (move.issue) res.eliminated = [];
     // 이전 안내의 건너뛰기 요청이 새 추첨에 적용되지 않도록 식별 번호를 바꾼다.
+    if (move.ties) {
+      const next = this.tieStep(d.step, move.ties);
+      s.dealer = { serial: ++s.dealerSeq, step: d.step, next, until: now + 20000 };
+      return;
+    }
     const next = move.next;
     let issue = move.issue || next?.issue;
-    if (move.ties) {
-      const details = move.ties.map(t => {
-        const names = t.ids.map(id => s.roster[id].name).join(', ');
-        return `${names} 님이 공동 ${t.rank}위라 ${t.pending.join(' 및 ')} 대상을 정할 수 없어요.`;
-      });
-      issue = `${d.step.round.no}라운드 · ${details.join(' ')} 동점 판정 전까지 자동 진행을 멈춥니다.`;
-    }
     if (!issue && next && !candidates(this.games, next, problemWith).length) {
       issue = summarize(next) + ' 대진은 직접 정해 주세요. 자동 진행을 멈췄습니다.';
     }
@@ -1466,7 +1545,7 @@ export class HostEngine {
         return ok();
       }
       case 'rules.back':
-        if (s.dealer?.step.kind === 'revivalGroup' && s.phase === 'rules') {
+        if (['revivalGroup','tiebreak'].includes(s.dealer?.step.kind) && s.phase === 'rules') {
           delete s.dealer; s.phase = 'lobby'; s.setup = s.rules = null; return ok();
         }
         if (s.phase !== 'rules') return fail('규칙 안내 화면이 아닙니다');
@@ -1576,7 +1655,9 @@ export class HostEngine {
     }
     const rng = rngOf(s, 'rng');
     const logic = this.games.get(s.setup.gameId);
-    const eligible = s.setup.role === 'revival' && s.dealer?.step.kind === 'revivalGroup' ? this.revivalEligible() : this.eligibleIds(logic.meta);
+    const tie = s.setup.role === 'tiebreak' && s.dealer?.step.kind === 'tiebreak' ? s.dealer.step : null;
+    if (s.setup.role === 'tiebreak' && (!tie || !this.tieValid(tie) || JSON.stringify(s.setup.picked) !== JSON.stringify(tie.players))) return fail('동점전 원래 경기와 명단을 확인해 주세요.');
+    const eligible = (s.setup.role === 'revival' && s.dealer?.step.kind === 'revivalGroup' || tie?.origin.kind === 'revivalGroup') ? this.revivalEligible() : this.eligibleIds(logic.meta);
     if (s.setup.picked.some((id) => !eligible.includes(id)) || new Set(s.setup.picked).size !== s.setup.picked.length ||
         problemWith(logic.meta, s.setup.picked.length)) {
       return fail('참가 명단을 다시 확인해 주세요');
@@ -1584,6 +1665,8 @@ export class HostEngine {
     const players = s.setup.picked.map((id) => ({ id, name: s.roster[id].name }));
     const role = s.setup.role || defaultRole(logic.meta);
     const config = { ...(this.gameCfg[logic.meta.id] || {}), ...(extra || {}), ...(role === 'revival' ? revivalConfig(logic.meta.id) : {}), role };
+    if (!tie) delete config.tieBreak;
+    if (tie) Object.assign(config, { tieBreak: true, passCount: tie.groups[tie.group].slots, need: 2, attempts: 1, qMs: 60000, gapMs: 18000, countMs: 3000, mainCount: 30 * tie.groups[tie.group].slots, source: 'gen', order: 'easy', easy: ['num3','num4','ones','sparse'], hard: false, units: null });
     config.gbEnabled = !!s.gb && role === 'main' && canBuy(logic.meta.id);
     if (s.gb && role === 'semi' && logic.meta.id === 'hit-stay') config.chipBonus = chipBonus(s, players);
     const seed = rng.int(4294967296);

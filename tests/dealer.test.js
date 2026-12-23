@@ -540,7 +540,7 @@ test('저장한 틀, 마지막 경기, 같은 인원 다른 명단, 탈락 후 �
   assert.equal(w.engine.dealerResume(), null);
 });
 
-test('통과 경계 동점은 결과와 대기실에 두 이름과 미정 사유를 남기고 추첨을 차단한다', async () => {
+test('통과 경계 동점은 원 순위를 보존하고 재개 뒤 실제 네모 2승으로 다음 대진 확정', async () => {
   const w = await lobby();
   await w.readyCommand('dealer.start');
   await w.idle(9000);
@@ -550,37 +550,42 @@ test('통과 경계 동점은 결과와 대기실에 두 이름과 미정 사유
   const pass = round.x - round.d - round.m;
   const tied = players.slice(pass - 1, pass + 1);
   const rankings = rankedRows(players, players.map((_, i) => i === pass ? pass : i + 1));
-  // 실제 첫 경기의 종료 판정만 경계 동점으로 바꿔 결과 기록과 대기실 복구를 거친다.
   const logic = w.engine.logic();
   w.engine.logic = () => ({ ...logic, isOver: () => true, getResult: () => ({ rankings }) });
   w.engine.afterStep(w.sim.now);
   delete w.engine.logic;
-  const { issue, serial, next, until } = w.s.dealer;
-  assert.match(issue, /1라운드.*공동.*라운드 통과/);
-  for (const id of tied) assert.ok(issue.includes(w.s.roster[id].name));
-  assert.equal(next, undefined);
-  assert.equal(until, undefined);
+  assert.equal(w.s.dealer.next.kind, 'tiebreak');
+  assert.deepEqual(w.s.dealer.next.players, tied);
   assert.deepEqual(w.s.eve.log.at(-1).out, []);
+  const ranks = structuredClone(w.s.eve.log.at(-1).ranks), pending = structuredClone(w.s.gb.pend);
   assert.ok(w.cmd('result.close').ok);
   await w.idle(1200);
   await w.bootHost({freshConn:true});
-  await w.idle(1500);
   const resume = w.engine.dealerResume();
-  assert.deepEqual(resume, { issue });
-  assert.ok(resumePreview(resume, id => id).includes(issue));
-  assert.ok(!w.cmd('dealer.resume', { serial }).ok);
-  assert.ok(!w.cmd('dealer.start').ok);
-  assert.equal(w.s.eve.games, 1);
-  // 진행자가 수동으로 동점을 정리하고 새 틀을 확정한 경로만 허용한다.
-  assert.ok(w.cmd('eve.out',{uid:tied[1]}).ok);
-  assert.ok(!w.cmd('dealer.start').ok);
-  assert.ok(w.cmd('plan.save',{plan:savedOf(defaultPlan(w.engine.aliveIds().length))}).ok);
-  const record = structuredClone(w.s.eve.log), bal = structuredClone(w.s.gb.bal);
-  assert.ok(w.engine.dealerRestartReady());
-  assert.ok(w.cmd('dealer.start').ok);
-  assert.deepEqual(w.s.eve.log,record);
-  assert.deepEqual(w.s.gb.bal,bal);
-  assert.ok(!w.s.dealer.step.players.includes(tied[1]));
+  assert.equal(resume.step.kind, 'tiebreak');
+  assert.ok(w.cmd('dealer.resume', { serial: resume.serial }).ok);
+  await w.idle(5000);
+  assert.equal(w.s.game.role,'tiebreak');
+  assert.deepEqual(w.s.game.players,tied);
+  const answer = async uid => {
+    const st = w.s.game.st;
+    assert.equal(st.phase,'q');
+    w.phone(uid).session.sendGame({t:'answer',q:st.qi,n:st.q.answer});
+    await w.idle(1000);
+  };
+  assert.equal(w.engine.buildPrivate(tied[1]).gbAvailable,null);
+  await answer(tied[1]);
+  await w.idle(18500);
+  await w.bootHost({freshConn:true}); await w.idle(1000);
+  await answer(tied[1]);
+  assert.equal(w.s.phase,'result');
+  assert.equal(w.s.eve.games,1);
+  assert.deepEqual(w.s.eve.log.at(-1).ranks,ranks);
+  assert.deepEqual(w.s.eve.log.at(-1).tiebreak[0].winners,[tied[1]]);
+  assert.deepEqual(w.s.gb.pend,pending);
+  assert.ok(w.s.dealer.next.players.includes(tied[0]));
+  assert.ok(!w.s.dealer.next.players.includes(tied[1]));
+  assert.deepEqual(w.log,[]);
 });
 
 test('손 탈락 뒤 새 생존자 틀을 저장하고 시작하면 기존 경기·갬빗·종목 기록을 유지한다', async () => {
@@ -995,4 +1000,38 @@ test('#262: 1대1 조기 대기 만료 시에는 원래 명단으로 출발해 �
   assert.deepEqual(w.s.game.absentAtStart, [picked[0]]);
   assert.equal(w.s.paused, null);
   assert.deepEqual(w.mismatches(), []);
+});
+
+test('서로 다른 두 경계 동점은 두 조만 순서대로 열고 원 경기의 바로 탈락·지갑 소실을 한 번 반영',async()=>{
+  const w=await lobby(17,731);
+  await w.readyCommand('dealer.start');
+  await w.idle(9000);assert.ok(w.cmd('rules.start').ok);await w.idle(1200);
+  const {players,round}=w.s.dealer.step;
+  const end=round.x-round.d, pass=end-round.m;
+  const upper=players.slice(pass-1,pass+1), lower=players.slice(end-1,end+1);
+  const ranks=rankedRows(players,players.map((_,i)=>i===pass?pass:i===end?end:i+1));
+  const logic=w.engine.logic();
+  w.engine.logic=()=>({...logic,isOver:()=>true,getResult:()=>({rankings:ranks})});
+  w.engine.afterStep(w.sim.now);delete w.engine.logic;
+  w.engine.dirty=true;w.engine.pump();
+  assert.deepEqual(w.s.dealer.next.groups.map(g=>g.ids),[upper,lower]);
+  const n=w.s.eve.games;
+  for(const group of [upper,lower]){
+    await w.idle(25000);
+    assert.equal(w.s.game.role,'tiebreak');
+    assert.deepEqual(w.s.game.players,group);
+    for(let i=0;i<2;i++){
+      const st=w.s.game.st;
+      w.phone(group[1]).session.sendGame({t:'answer',q:st.qi,n:st.q.answer});
+      await w.idle(1000);
+      if(i===0) await w.idle(18500);
+    }
+    assert.equal(w.s.eve.games,n);
+  }
+  assert.deepEqual(w.s.result.res.eliminated,[lower[0]]);
+  assert.equal(w.s.eve.out[lower[0]].n,n);
+  assert.equal(w.s.gb.log.filter(e=>e.k==='lose'&&e.uid===lower[0]).length,1);
+  assert.deepEqual(w.s.eve.log.at(-1).tiebreak.map(g=>g.winners),[[upper[1]],[lower[1]]]);
+  assert.deepEqual(w.s.eve.log.at(-1).ranks.map(r=>r.r),ranks.map(r=>r.rank));
+  assert.deepEqual(w.log,[]);
 });

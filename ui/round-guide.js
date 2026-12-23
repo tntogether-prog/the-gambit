@@ -12,6 +12,7 @@ export function roundLine(step, gameId) {
   if (!step) return '';
   const { kind, round: r, players, left } = step;
   if (kind === 'revive') return '부활전 · 참가 신청';
+  if (kind === 'tiebreak') return '동점 판정 · 네모 세기 3판 2선승 · ' + players.length + '명 중 ' + step.groups[step.group].slots + '자리';
   if (kind === 'revivalGroup') return '부활전 · ' + (step.group + 1) + '조 ' + players.length + '명 · 1위가 다시 들어와요';
   if (kind === 'final') return step.goal === 1 ? '결승 · 단판 승부' : '결승 · 2선승 · 현재 ' + step.wins.join(' 대 ');
   const n = players.length;
@@ -37,10 +38,11 @@ export function seatLine(pub, me) {
   const step = result ? d.next : d.step;
   if (!step?.players) return '';
   if (step.players.includes(me)) {
-    const name = { revivalGroup: '부활전', prison: '감옥동', death: '데스매치', main: '메인 매치', semi: '준결승', final: '결승' }[step.kind];
+    const name = { tiebreak: '동점 판정', revivalGroup: '부활전', prison: '감옥동', death: '데스매치', main: '메인 매치', semi: '준결승', final: '결승' }[step.kind];
     return result ? '다음 게임에 참가해요 · ' + name : name + ' 참가';
   }
   if (step.kind === 'revive') return '부활전 안내를 확인해 주세요';
+  if (step.kind === 'tiebreak') return '동점 판정 관전';
   if (step.kind === 'revivalGroup') {
     const group = step.groups.findIndex(g => g.players.includes(me));
     return group > step.group ? '부활전 ' + (group+1) + '조 · 대기 중' : '부활전 관전';
