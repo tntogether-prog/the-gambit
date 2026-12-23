@@ -891,7 +891,7 @@ function phaseHtml(pub, x) {
       <footer class="controls">${btn('취소', 'setup.close', {})}${btn(pub.checkingRoster ? '명단 확인 중…' : '규칙 안내로', 'setup.rules', {}, 'primary', !!problem || pub.checkingRoster)}</footer>`;
   }
   if (pub.phase === 'rules') {
-    if (pub.dealer?.step.kind === 'revivalGroup') return '<section class="game"><h2>' + esc(roundLine(pub.dealer.step)) + '</h2><p>참가자 연결 확인 뒤 바로 시작합니다.</p></section>' +
+    if (['revivalGroup','tiebreak'].includes(pub.dealer?.step.kind)) return '<section class="game"><h2>' + esc(roundLine(pub.dealer.step)) + '</h2>' + (pub.dealer.step.kind === 'tiebreak' ? '<p>먼저 맞힌 사람 1점 · 2점으로 한 자리 확정 · 모두 오답 또는 시간 초과는 다시 출제 · 갬빗 없음</p>' : '') + '<p>참가자 연결 확인 뒤 바로 시작합니다.</p></section>' +
       '<footer class="controls">' + btn('멈추고 대기실로', 'rules.back', {}) + '</footer>';
     const meta = GAMES.get(pub.setup.gameId).meta;
     const guide = guideView(meta, pub.setup.picked.length, pub.setup, pub.rules);
@@ -904,7 +904,7 @@ function phaseHtml(pub, x) {
     const view = VIEWS[pub.game.id];
     // 멈춘 동안에는 암기 문제나 선착순 판을 더 볼 수 없도록 가린다.
     if (pub.pausedBy === 'connection') return `<section class="game center"><h2>게임을 잠시 멈췄어요</h2><p>연결이 돌아오면 남은 시간부터 이어집니다.</p></section>${playControls(view, pub)}`;
-    return `<section class="game g-${pub.game.id}">${pub.dealer?.step.kind === 'revivalGroup' ? '<p>' + esc(roundLine(pub.dealer.step)) + '</p>' : ''}${view.publicHtml(pub.game.view, x)}</section>
+    return `<section class="game g-${pub.game.id}">${['revivalGroup','tiebreak'].includes(pub.dealer?.step.kind) ? '<p>' + esc(roundLine(pub.dealer.step)) + '</p>' : ''}${view.publicHtml(pub.game.view, x)}</section>
       ${playControls(view, pub)}`;
   }
   if (pub.phase === 'result') {

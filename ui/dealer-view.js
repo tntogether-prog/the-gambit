@@ -88,7 +88,7 @@ export function revivalHtml(d, x) {
   const body = s.stage === 'done'
     ? '<p>부활한 사람 · ' + names(s.winners) + '</p><p>다음 라운드까지 ' + clock + '</p>'
     : s.stage === 'brief'
-      ? groupList + '<p>각 조 1위가 다시 들어와요. 공동 1위가 나오면 잠시 멈추고 화면 안내를 따라요. ' + (x.now < s.readUntil ? '설명 ' + timer(s.readUntil, x.now) : '작전 준비 ' + clock) + '</p>' + prep + explanations
+      ? groupList + '<p>각 조 1위가 다시 들어와요. 공동 1위끼리 네모 세기 3판 2선승으로 부활자를 정해요. ' + (x.now < s.readUntil ? '설명 ' + timer(s.readUntil, x.now) : '작전 준비 ' + clock) + '</p>' + prep + explanations
       : '<p>참가 신청 ' + clock + ' · ' + joined.length + '명</p><p>신청한 사람 · ' + names(joined) + '</p>' + button;
   return '<section class="game"><h2>' + (s.stage === 'done' ? '부활전 결과' : '부활전 · ' + s.round.count + '명이 다시 들어와요') + '</h2>' + body +
     (d.issue ? '<p class="bad">' + esc(d.issue) + '</p>' : '') + '</section>';
@@ -112,7 +112,8 @@ export function resultLine(pub, name) {
   let win = elim && out.length
     ? `이번 경기에서 ${out.map(id => name(id)).join(', ')} 님이 탈락했습니다.`
     : first ? `${first} 님이 1위를 차지했습니다!` : '모두 수고하셨습니다.';
-  if (d?.step.kind === 'main' && out.length) win += ` ${out.map(name).join(', ')} 님은 여기서 탈락입니다.`;
+  if (pub.game?.view?.tieBreak) win = d?.issue ? '동점 판정을 완료하지 못했습니다.' : first ? first + ' 님이 동점 판정에서 먼저 2승을 했습니다.' : '동점 판정 결과입니다.';
+  if (['main','semi'].includes(d?.step.kind) && out.length) win += ` ${out.map(name).join(', ')} 님은 여기서 탈락입니다.`;
   if (!d) return { win, next: '결과를 확인한 뒤 대기실에서 다음 게임을 골라 주세요.' };
   if (d.champion) return { win: `오늘의 우승자는 ${name(d.champion)} 님입니다! 축하합니다.`, next: '이제 오늘의 기록을 함께 볼게요.' };
   if (d.step.kind === 'revivalGroup' && pub.result.res.revived?.length) win = pub.result.res.revived.map(name).join(', ') + ' 님이 부활했어요! 갬빗 5개를 받아요.';
@@ -120,6 +121,7 @@ export function resultLine(pub, name) {
   if (d.issue) return { win, next: d.issue };
   const next = d.next;
   if (next.kind === 'revive') return { win, next: '다음은 부활전입니다. 탈락한 분은 폰에서 참가 신청을 해 주세요.' };
+  if (next.kind === 'tiebreak') return { win, next: namesOf(next, name) + ' 님의 네모 세기 3판 2선승 동점 판정을 시작합니다.' };
   if (next.kind === 'revivalGroup') return { win, next: (next.group + 1) + '조 ' + namesOf(next, name) + ' 님의 부활전을 시작합니다.' };
   if (next.kind === 'death') {
     const wait = next.queue?.length ? ` 대기 중인 분은 ${next.queue.map(id => name(id)).join(', ')} 님입니다.` : '';
@@ -169,7 +171,7 @@ export function resultBanner(pub, x) {
   const who = seatLine(pub, x.me);
   // 작은 폰에서 순위표를 끝까지 내리지 않아도 현재 경기의 확정 순위와 다음 행동이 보인다.
   const rows = pub.result.res.rankings || [];
-  const myRank = who && d.step.kind === 'main' ? rows.find(r => r.ids.includes(x.me))?.rank : null;
+  const myRank = who && d.step.kind === 'main' && !pub.game?.view?.tieBreak ? rows.find(r => r.ids.includes(x.me))?.rank : null;
   const tied = myRank && rows.some(r => r.rank === myRank && (r.ids.length > 1 || !r.ids.includes(x.me)));
   const mine = (myRank ? (tied ? '공동 ' : '') + myRank + '위 · ' : '') + who;
   const out = pub.result.res.eliminated || [];

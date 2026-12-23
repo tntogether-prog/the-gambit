@@ -37,6 +37,7 @@ export function candidates(games, step, problemWith, log = []) {
   const { kind, players, left } = step;
   const n = players.length, role = roleOf(kind);
   if (kind === 'revive') return ['heavy13', 'time-auction'].filter(id => games.has(id));
+  if (kind === 'tiebreak') return games.has('square-count') && !problemWith(games.get('square-count').meta, n) ? ['square-count'] : [];
   if (kind === 'revivalGroup') {
     const id = revivalGame(n);
     return id && games.has(id) && !problemWith(games.get(id).meta, n) ? [id] : [];
@@ -99,7 +100,7 @@ export function progression(plan, step, res, alive, gameId, shuffle) {
       const pending = [];
       if (i < pass && pass < j) pending.push(kind === 'semi' ? '결승 직행' : '라운드 통과');
       if (i < end && end < j) pending.push('바로 탈락');
-      if (pending.length) ties.push({ rank, ids: order.slice(i, j), pending });
+      if (pending.length) ties.push({ rank, ids: order.slice(i, j), pending, slots: Math.max(...[pass, end].filter(c => i < c && c < j)) - i });
       i = j;
     }
     if (ties.length) return { issue: '동점으로 다음 대진을 정하지 못했습니다.', ties };
@@ -137,6 +138,7 @@ export function progression(plan, step, res, alive, gameId, shuffle) {
 export function summarize(step) {
   const n = step.players.length;
   if (step.kind === 'revive') return '부활전 · ' + step.round.count + '명이 다시 들어와요';
+  if (step.kind === 'tiebreak') return '경계 동점 · 네모 세기 3판 2선승 · ' + n + '명 중 ' + step.groups[step.group].slots + '자리 확정';
   if (step.kind === 'revivalGroup') return '부활전 · ' + (step.group + 1) + '조 ' + n + '명 · 1위가 다시 들어와요';
   const r = step.round;
   if (step.kind === 'final') return step.goal === 1 ? '결승 · 단판' : `결승 · 2선승 · ${step.wins[0]} 대 ${step.wins[1]}`;

@@ -266,8 +266,8 @@ function phaseHtml(pub, priv, x, mine) {
     return parts.join('') || '<div class="panel center"><p class="big">시작 전 점검</p><p class="hint">공용 화면의 안내를 따라 주세요</p></div>';
   }
   if (pub.phase === 'setup' && pub.dealer) return drawHtml(pub.dealer, x, seatLine(pub, x.me));
-  if (pub.phase === 'rules' && pub.dealer?.step.kind === 'revivalGroup')
-    return '<section class="panel"><p>' + esc(seatLine(pub, x.me)) + '</p><p>참가자 연결 확인 뒤 바로 시작합니다.</p></section>';
+  if (pub.phase === 'rules' && ['revivalGroup','tiebreak'].includes(pub.dealer?.step.kind))
+    return '<section class="panel"><p>' + esc(seatLine(pub, x.me)) + '</p>' + (pub.dealer.step.kind === 'tiebreak' ? '<p>첫 정답 1점 · 2점으로 한 자리 확정 · 갬빗 없음</p>' : '') + '<p>참가자 연결 확인 뒤 바로 시작합니다.</p></section>';
   if (pub.phase === 'setup' || pub.phase === 'rules') {
     const meta = pub.setup && pub.setup.gameId ? GAMES.get(pub.setup.gameId).meta : null;
     if (!meta) return `<div class="panel center"><p class="big">게임을 고르는 중</p><p class="hint">공용 화면을 봐 주세요</p></div>`;

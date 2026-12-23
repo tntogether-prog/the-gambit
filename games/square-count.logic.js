@@ -99,6 +99,7 @@ export function createState({ players, config = {}, seed = 1, now }) {
   const st = {
     cfg: {
       qMs: cfg.qMs, attempts: Number.isInteger(cfg.attempts) && cfg.attempts > 0 ? cfg.attempts : 0, lockMs: cfg.lockMs,
+      ...(cfg.tieBreak ? { tieBreak: true } : {}),
       need: cfg.need, gapMs: cfg.gapMs, countMs: Math.min(cfg.countMs, cfg.gapMs),
       source: cfg.source === 'manual' ? 'manual' : 'gen',
       order: cfg.order === 'levels' ? 'levels' : 'easy',
@@ -113,6 +114,7 @@ export function createState({ players, config = {}, seed = 1, now }) {
     qi: -1, q: null, phase: 'gap', gapUntil: null,
     score: Object.fromEntries(units.map((u) => [u.id, 0])),
     tsum: Object.fromEntries(units.map((u) => [u.id, 0])),
+    ...(cfg.tieBreak ? { seriesRounds: 0, seriesQuestions: 0 } : {}),
     passed: [], fills: [], lock: {}, used: {}, ready: {}, tries: {}, quit: {}, away: {}, last: null, rng: seed >>> 0,
   };
   st.gapUntil = now + st.cfg.countMs;                 // 첫 문제 앞: 3, 2, 1 카운트다운
@@ -124,7 +126,8 @@ function openNext(st, now) {
   st.lock = {};
   st.used = {};
   st.ready = {};
-  if (st.qi >= st.cfg.mainCount) return finishByExhaustion(st);
+  if (st.qi >= st.cfg.mainCount || st.cfg.tieBreak && st.seriesQuestions >= 30) return finishByExhaustion(st);
+  if (st.cfg.tieBreak) st.seriesQuestions++;
   const board = st.cfg.source === 'manual' ? BOARDS[st.qi]
     : makeQuestion(rngOf(st), st.qi + 1, {
       easy: st.cfg.order === 'easy' ? st.cfg.easy : null,                                             // 예전 판에서 저장된 방(order가 없다)은 예전 순서로 이어 간다
@@ -180,6 +183,8 @@ function recheck(st, now) {
  * 다만 한 문제도 못 맞힌 쪽은 채우지 않는다(사용자 결정 12/05). 그래서 통과 인원이 정원보다 적게 끝날 수 있다.
  */
 function finishByExhaustion(st) {
+  // 동점전은 반드시 2승으로만 자리를 정한다. 문제 소진 시 임의 채움 금지.
+  if (st.cfg.tieBreak) { st.q = null; st.phase = 'over'; return; }
   const rng = rngOf(st);
   const left = st.units.filter((u) => !st.passed.includes(u.id) && !hasQuit(st, u) && st.score[u.id] > 0).map((u) => ({ id: u.id, score: st.score[u.id], time: st.tsum[u.id], lot: rng.next() }));
   left.sort((a, b) => b.score - a.score || a.time - b.time || a.lot - b.lot);
@@ -212,6 +217,7 @@ export function applyAction(st, pid, a, ctx) {
     return ok();
   }
   if (a.t === 'quit') {
+    if (st.cfg.tieBreak) return fail('동점전은 임의 포기·탈락 없이 진행합니다. 진행자에게 알려 주세요.');
     // 폰의 "이 게임 그만하기", 또는 공용 화면에서 그 사람을 빼기(보낸 쪽이 공용 화면이고 a.pid가 뺄 사람).
     // 이 게임이 끝날 때까지 되돌릴 수 없고, 통과하지 못한 것으로 끝난다. 참가자는 자기 자신만 그만둘 수 있다.
     const byHost = pid === '@host';
@@ -255,6 +261,7 @@ export function applyAction(st, pid, a, ctx) {
   // 잘못된 예비 답을 넣고 접수 여부로 정답을 짐작하거나 다시 시도할 수 없게 한다.
   const backup = a.backup !== undefined;
   if (backup) {
+    if (st.cfg.tieBreak) return fail('동점전에서는 갬빗을 쓰지 않습니다');
     if (st.units.some((u) => u.members.length !== 1)) return fail('예비 답은 개인전에서만 낼 수 있습니다');
     if (!Number.isSafeInteger(ctx.gb) || ctx.gb < 2 || st.backupUsed?.[unit]) return fail('예비 답을 쓰려면 갬빗 2개와 사용 기회가 필요합니다');
     if (!Number.isInteger(a.backup) || a.backup < 0 || a.backup > 9999 || a.backup === a.n) return fail('예비 답은 첫 답과 다른 0 이상의 정수로 입력해 주세요');
@@ -282,8 +289,21 @@ export function applyAction(st, pid, a, ctx) {
   }
   st.score[unit]++;
   st.tsum[unit] += ctx.now - st.q.openAt;
-  if (st.score[unit] >= st.cfg.need) st.passed.push(unit);
+  const clinched = st.score[unit] >= st.cfg.need;
+  if (clinched) st.passed.push(unit);
+  if (st.cfg.tieBreak) {
+    st.seriesRounds++;
+    // 한 자리마다 별도 3판 2선승. 3인 이상 1-1-1이면 그 자리만 다시 겨룬다.
+    if (clinched || st.seriesRounds === 3) {
+      st.seriesRounds = 0;
+      for (const u of st.units) if (!st.passed.includes(u.id)) st.score[u.id] = 0;
+    }
+  }
   closeQuestion(st, ctx.now, unit, pid, 'correct');
+  if (st.cfg.tieBreak) {
+    if (clinched) { st.seriesQuestions = 0; st.last.seriesEnd = 'won'; }
+    else if (st.seriesRounds === 0) st.last.seriesEnd = 'draw';
+  }
   return result(ok('정답입니다'));
 }
 
@@ -308,6 +328,7 @@ export function shiftTime(st, ms) {
 
 export function publicView(st) {
   return {
+    ...(st.cfg.tieBreak ? { tieBreak: true, seriesRounds: st.seriesRounds } : {}),
     phase: st.phase, qNo: st.qi + 1, total: st.cfg.mainCount, goal: st.goal, need: st.cfg.need,
     q: st.q && { n: st.q.n, grid: st.q.grid, target: st.q.target, kind: st.q.kind, deadline: st.q.deadline },   // 정답과 풀이는 넣지 않는다
     gapUntil: st.gapUntil, countMs: st.cfg.countMs,
@@ -334,9 +355,9 @@ export const isOver = (st) => st.phase === 'over';
 
 export function getResult(st) {
   const unit = (id) => st.units.find((u) => u.id === id);
-  const rankings = st.passed.map((id, i) => ({ ids: unit(id).members, name: unit(id).name, rank: i + 1, label: `${i + 1}번째 통과` }));
+  const rankings = st.passed.map((id, i) => ({ ids: unit(id).members, name: unit(id).name, rank: i + 1, label: st.cfg.tieBreak ? `${i + 1}번째 2승` : `${i + 1}번째 통과` }));
   st.fills.forEach((id, i) => rankings.push({ ids: unit(id).members, name: unit(id).name, rank: st.passed.length + i + 1, label: `문제 소진 뒤 채움 (정답 ${st.score[id]}회)` }));
   const done = new Set([...st.passed, ...st.fills]);
-  const unranked = st.units.filter((u) => !done.has(u.id)).map((u) => ({ ids: u.members, name: u.name, label: `${hasQuit(st, u) ? '그만둠' : '미통과'} (정답 ${st.score[u.id]}회)` }));
-  return { rankings, unranked, eliminated: [], rewards: [], note: '통과한 순서가 순위입니다. 미통과끼리의 순위와 보상은 정해지지 않았습니다.' };
+  const unranked = st.units.filter((u) => !done.has(u.id)).map((u) => ({ ids: u.members, name: u.name, label: `${st.cfg.tieBreak ? '2승 미확정' : hasQuit(st, u) ? '그만둠' : '미통과'} (정답 ${st.score[u.id]}회)` }));
+  return { rankings, unranked, eliminated: [], rewards: [], note: st.cfg.tieBreak ? (st.passed.length === st.goal ? '동점 판정 자리 확정 · 별도 갬빗 없음' : '동점 판정 미완료 · 자동으로 자리를 채우지 않습니다') : '통과한 순서가 순위입니다. 미통과끼리의 순위와 보상은 정해지지 않았습니다.' };
 }

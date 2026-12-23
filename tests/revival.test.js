@@ -145,15 +145,38 @@ test('7명 신청, 4·3명 조, 첫 조 중 연결 끊김·공용 새로고침·
   assert.deepEqual(w.log,[]);
 });
 
-test('6명 1조·공동 1위는 정하지 않고 보류',async()=>{
+test('6명 1조 공동 1위만 네모 2승으로 부활, 원 경기 기록과 5갬빗 1회 유지',async()=>{
   const w=await atRevival(1);
   await join(w,6);await brief(w);
   assert.equal(w.s.game.players.length,6);
-  await finishGroup(w,true);
-  assert.match(w.s.dealer.issue,/공동 1위/);
+  const winner=await finishGroup(w,true);
+  const tied=w.s.dealer.next.players.slice();
+  assert.equal(w.s.dealer.next.kind,'tiebreak');
   assert.equal(w.s.gb.log.filter(e=>e.k==='revive').length,0);
   assert.deepEqual(w.s.result.res.revived,[]);
-  assert.ok(w.engine.dealerResume().issue);
+  assert.equal(w.s.dealer.rest,undefined);
+  const n=w.s.eve.games;
+  await w.idle(25000);
+  assert.equal(w.s.game.role,'tiebreak');
+  assert.deepEqual(w.s.game.players,tied);
+  for(let i=0;i<2;i++){
+    const st=w.s.game.st;
+    assert.equal(st.phase,'q');
+    w.phone(winner).session.sendGame({t:'answer',q:st.qi,n:st.q.answer});
+    await w.idle(1000);
+    if(i===0) await w.idle(18500);
+  }
+  assert.equal(w.s.phase,'result');
+  assert.deepEqual(w.s.result.res.revived,[winner]);
+  assert.deepEqual(w.s.eve.log.at(-1).rv,[winner]);
+  assert.equal(w.s.eve.games,n);
+  assert.equal(w.s.gb.bal[winner],5);
+  assert.equal(w.s.gb.log.filter(e=>e.k==='revive').length,1);
+  assert.equal(w.s.eve.out[winner],undefined);
+  assert.equal(w.s.eve.revivalDone.winners.length,1);
+  await w.bootHost({freshConn:true});
+  assert.equal(w.s.gb.log.filter(e=>e.k==='revive').length,1);
+  assert.deepEqual(w.log,[]);
 });
 
 async function finalRest() {
@@ -220,14 +243,14 @@ test('결과 화면에 유효한 마감·정지 시간 없으면 hold는 거부�
   assert.equal(d.until,undefined);
 });
 
-test('부활 안내와 보상 문구: 대기실 수동 동점 처리 안내, 복귀·휴식·5갬빗 표현', async()=>{
+test('부활 안내와 보상 문구: 자동 동점 처리 안내, 복귀·휴식·5갬빗 표현', async()=>{
   const {revivalHtml,revivalRestHtml,resultBanner}=await import('../ui/dealer-view.js');
   const {resultHtml}=await import('../ui/dom.js');
   const w=await atRevival(2); await join(w,9);
   const x={now:w.sim.now,name:id=>id,me:null};
   const html=revivalHtml(w.s.dealer,x);
   assert.match(html,/2명이 다시 들어와요/);
-  assert.match(html,/공동 1위가 나오면 잠시 멈추고 화면 안내를 따라요/);
+  assert.match(html,/공동 1위끼리 네모 세기 3판 2선승으로 부활자를 정해요/);
   assert.doesNotMatch(html,/공동 설명|복귀 예정|진행자가 확인/);
   await brief(w);
   const rest=w.engine.buildPublic().revivalRest;
@@ -236,5 +259,25 @@ test('부활 안내와 보상 문구: 대기실 수동 동점 처리 안내, 복
   assert.match(resultHtml(w.s.result,id=>id),new RegExp(winner+' 님 갬빗 5개'));
   assert.doesNotMatch(resultHtml(w.s.result,id=>id),/보상:/);
   await w.idle(25000);await finishGroup(w,true);
-  assert.match(w.s.dealer.issue,/공용 화면 대기실.*직접 진행/);
+  assert.equal(w.s.dealer.next.kind,'tiebreak');
+  assert.match(resultBanner(w.engine.buildPublic(),x),/네모 세기 3판 2선승/);
+});
+
+test('부활 공동 1위의 동점전이 미완료로 끝나면 임의로 복귀·5갬빗 지급하지 않는다',async()=>{
+  const w=await atRevival(1);
+  await join(w,3);await brief(w);
+  await finishGroup(w,true);await w.idle(25000);
+  assert.equal(w.s.game.role,'tiebreak');
+  // 시험에서만 문제 한도로 당겨 실제 종료 타이머·판정 경로를 확인.
+  w.s.game.st.cfg.mainCount=1;
+  const st=w.s.game.st;
+  w.phone(w.s.game.players[0]).session.sendGame({t:'answer',q:st.qi,n:st.q.answer});
+  await w.idle(21000);
+  assert.equal(w.s.phase,'result');
+  assert.match(w.s.dealer.issue,/동점 판정이 끝나지/);
+  assert.equal(w.s.eve.revivalDone,undefined);
+  assert.deepEqual(w.s.eve.log.at(-1).rv,[]);
+  assert.equal(w.s.gb.log.filter(e=>e.k==='revive').length,0);
+  assert.ok(w.engine.dealerResume().issue);
+  assert.deepEqual(w.log,[]);
 });
