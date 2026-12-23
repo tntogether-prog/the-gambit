@@ -88,9 +88,9 @@ export function revivalHtml(d, x) {
   const body = s.stage === 'done'
     ? '<p>부활한 사람 · ' + names(s.winners) + '</p><p>다음 라운드까지 ' + clock + '</p>'
     : s.stage === 'brief'
-      ? groupList + '<p>각 조 1위가 다시 들어와요. 공동 1위는 진행자가 확인합니다. ' + (x.now < s.readUntil ? '공동 설명 ' + timer(s.readUntil, x.now) : '작전 준비 ' + clock) + '</p>' + prep + explanations
+      ? groupList + '<p>각 조 1위가 다시 들어와요. 공동 1위가 나오면 잠시 멈추고 화면 안내를 따라요. ' + (x.now < s.readUntil ? '설명 ' + timer(s.readUntil, x.now) : '작전 준비 ' + clock) + '</p>' + prep + explanations
       : '<p>참가 신청 ' + clock + ' · ' + joined.length + '명</p><p>신청한 사람 · ' + names(joined) + '</p>' + button;
-  return '<section class="game"><h2>' + (s.stage === 'done' ? '부활전 결과' : '부활전 · ' + s.round.count + '명 복귀 예정') + '</h2>' + body +
+  return '<section class="game"><h2>' + (s.stage === 'done' ? '부활전 결과' : '부활전 · ' + s.round.count + '명이 다시 들어와요') + '</h2>' + body +
     (d.issue ? '<p class="bad">' + esc(d.issue) + '</p>' : '') + '</section>';
 }
 
@@ -99,7 +99,7 @@ export function revivalRestHtml(pub, x) {
   if (!rest || rest.until <= x.now || pub.dealer?.rest) return '';
   const button = rest.players.includes(x.me)
     ? '<button class="btn small" data-act="revivalRestReady">' + (rest.ok.includes(x.me) ? '준비 완료 (누르면 취소)' : '휴식 끝, 준비됐어요') + '</button>' : '';
-  return '<aside class="deal-result">생존자 중간 휴식 · ' + timer(rest.until, x.now) + ' · 준비 ' + rest.ok.length + ' / ' + rest.players.length + '명 ' + button + '</aside>';
+  return '<aside class="deal-result revival-rest"><span>남은 사람 쉬는 시간 · ' + timer(rest.until, x.now) + ' · 준비 ' + rest.ok.length + ' / ' + rest.players.length + '명</span>' + button + '</aside>';
 }
 
 export function resultLine(pub, name) {
@@ -116,7 +116,7 @@ export function resultLine(pub, name) {
   if (!d) return { win, next: '결과를 확인한 뒤 대기실에서 다음 게임을 골라 주세요.' };
   if (d.champion) return { win: `오늘의 우승자는 ${name(d.champion)} 님입니다! 축하합니다.`, next: '이제 오늘의 기록을 함께 볼게요.' };
   if (d.step.kind === 'revivalGroup' && pub.result.res.revived?.length) win = pub.result.res.revived.map(name).join(', ') + ' 님이 부활했어요! 갬빗 5개를 받아요.';
-  if (d.rest) return { win, next: '최대 3분 쉽니다. 남은 참가자가 모두 준비하면 바로 이어갑니다.' };
+  if (d.rest && Number.isFinite(d.until)) return { win, next: '최대 3분 쉽니다. 남은 참가자가 모두 준비하면 바로 이어갑니다.' };
   if (d.issue) return { win, next: d.issue };
   const next = d.next;
   if (next.kind === 'revive') return { win, next: '다음은 부활전입니다. 탈락한 분은 폰에서 참가 신청을 해 주세요.' };
@@ -155,11 +155,15 @@ export function closingLines(pub, name, message) {
 
 export function resultBanner(pub, x) {
   const d = pub.dealer, line = resultLine(pub, x.name);
-  if (d?.rest) {
+  if (d?.rest && Number.isFinite(d.until)) {
     const { players, ok } = d.rest;
     const button = players.includes(x.me)
       ? `<button class="btn primary" data-act="${pub.revivalRest ? 'revivalRestReady' : 'breakReady'}">${ok.includes(x.me) ? '준비 완료 (누르면 취소)' : '휴식 끝, 준비됐어요'}</button>`
       : x.me ? '관전 중' : '모두 준비하면 바로 이어 가요';
+    if (d.step.kind === 'revivalGroup') {
+      const restUntil = pub.revivalRest?.until || d.until;
+      return `<div class="deal-result revival-rest" role="status"><span>${esc(line.win)} <strong>남은 사람 쉬는 시간 · ${timer(restUntil, x.now)}</strong> · 준비 ${ok.length} / ${players.length}명</span>${x.me ? `<span>${button}</span>` : ''}</div>`;
+    }
     return `<div class="deal-result" role="status"><div>${esc(line.win)} <strong>중간 휴식 · ${timer(d.until, x.now)}</strong> 준비 ${ok.length} / ${players.length}명</div>${button}</div>`;
   }
   const who = seatLine(pub, x.me);

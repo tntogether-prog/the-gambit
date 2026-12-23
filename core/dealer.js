@@ -136,7 +136,7 @@ export function progression(plan, step, res, alive, gameId, shuffle) {
 
 export function summarize(step) {
   const n = step.players.length;
-  if (step.kind === 'revive') return '부활전 · ' + step.round.count + '명 복귀 예정';
+  if (step.kind === 'revive') return '부활전 · ' + step.round.count + '명이 다시 들어와요';
   if (step.kind === 'revivalGroup') return '부활전 · ' + (step.group + 1) + '조 ' + n + '명 · 1위가 다시 들어와요';
   const r = step.round;
   if (step.kind === 'final') return step.goal === 1 ? '결승 · 단판' : `결승 · 2선승 · ${step.wins[0]} 대 ${step.wins[1]}`;

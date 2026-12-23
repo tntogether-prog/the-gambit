@@ -155,3 +155,86 @@ test('6명 1조·공동 1위는 정하지 않고 보류',async()=>{
   assert.deepEqual(w.s.result.res.revived,[]);
   assert.ok(w.engine.dealerResume().issue);
 });
+
+async function finalRest() {
+  const w = await atRevival(2);
+  await join(w,9); await brief(w);
+  await finishGroup(w); await w.idle(25000);
+  assert.equal(w.s.phase,'play');
+  await finishGroup(w);
+  assert.equal(w.s.phase,'result');
+  assert.ok(w.s.dealer.rest);
+  assert.ok(w.s.eve.revivalRest.until > w.sim.now);
+  return w;
+}
+
+test('부활 결과 휴식: 기존 연습 상대 breakReady 전원으로 즉시 다음 경기', async () => {
+  const w = await finalRest(), d = w.s.dealer;
+  for (const uid of d.rest.players) w.phone(uid).session.send('breakReady',{serial:d.serial,on:true});
+  await w.idle(1000);
+  assert.equal(w.s.phase,'setup');
+  assert.equal(w.s.dealer.step.kind,'main');
+  assert.equal(w.s.dealer.step.players.length,10);
+  assert.equal(w.s.eve.revivalRest,undefined);
+  assert.equal(w.s.gb.log.filter(e=>e.k==='revive').length,2);
+});
+
+test('부활 결과 휴식: 혼합 신호·취소·오래된 번호·공용 재시작 후 하나의 준비 기록', async () => {
+  const w = await finalRest(), d = w.s.dealer, rest=w.s.eve.revivalRest;
+  const [first,second,...others]=rest.players;
+  w.phone(first).session.send('breakReady',{serial:d.serial,on:true});
+  w.phone(second).session.send('revivalRestReady',{at:rest.at,on:true});
+  await w.idle(1000);
+  assert.deepEqual(w.s.eve.revivalRest.ok.slice().sort(),[first,second].sort());
+  await w.bootHost({freshConn:true});
+  w.phone(first).session.send('revivalRestReady',{at:rest.at,on:false});
+  w.phone(first).session.send('breakReady',{serial:d.serial-1,on:true});
+  w.phone(first).session.send('revivalRestReady',{at:rest.at-1,on:true});
+  await w.idle(1000);
+  assert.deepEqual(w.s.eve.revivalRest.ok,[second]);
+  assert.deepEqual(w.s.dealer.rest.ok,[second]);
+  for(const uid of others) w.phone(uid).session.send('breakReady',{serial:d.serial,on:true});
+  await w.idle(1000);
+  assert.equal(w.s.phase,'result');
+  w.phone(first).session.send('revivalRestReady',{at:rest.at,on:true});
+  await w.idle(1000);
+  assert.equal(w.s.dealer.step.kind,'main');
+  assert.equal(w.s.phase,'setup');
+});
+
+test('부활 결과 휴식: 준비 미완료 강제 진행 거부 시 마감·휴식 보존, 만료로 자동 진행', async () => {
+  const w=await finalRest(), d=w.s.dealer;
+  const until=d.until, rest=structuredClone(d.rest);
+  assert.equal(w.engine.advanceDealer(w.sim.now).ok,false);
+  assert.deepEqual(w.s.dealer.rest,rest);
+  assert.equal(w.s.dealer.until,until);
+  await w.idle(until-w.sim.now+1000);
+  assert.equal(w.s.phase,'setup');
+  assert.equal(w.s.dealer.step.kind,'main');
+});
+
+test('결과 화면에 유효한 마감·정지 시간 없으면 hold는 거부하고 NaN을 저장하지 않음', async()=>{
+  const w=await finalRest(), d=w.s.dealer;
+  delete d.rest;delete d.until;delete d.left;
+  assert.equal(w.engine.hostCommand('dealer.hold',{serial:d.serial},{now:w.sim.now}).ok,false);
+  assert.equal(d.until,undefined);
+});
+
+test('부활 안내와 보상 문구: 대기실 수동 동점 처리 안내, 복귀·휴식·5갬빗 표현', async()=>{
+  const {revivalHtml,revivalRestHtml,resultBanner}=await import('../ui/dealer-view.js');
+  const {resultHtml}=await import('../ui/dom.js');
+  const w=await atRevival(2); await join(w,9);
+  const x={now:w.sim.now,name:id=>id,me:null};
+  const html=revivalHtml(w.s.dealer,x);
+  assert.match(html,/2명이 다시 들어와요/);
+  assert.match(html,/공동 1위가 나오면 잠시 멈추고 화면 안내를 따라요/);
+  assert.doesNotMatch(html,/공동 설명|복귀 예정|진행자가 확인/);
+  await brief(w);
+  const rest=w.engine.buildPublic().revivalRest;
+  assert.match(revivalRestHtml({revivalRest:rest}, {...x,now:w.sim.now}),/<span>남은 사람 쉬는 시간/);
+  const winner=await finishGroup(w);
+  assert.match(resultHtml(w.s.result,id=>id),new RegExp(winner+' 님 갬빗 5개'));
+  assert.doesNotMatch(resultHtml(w.s.result,id=>id),/보상:/);
+  await w.idle(25000);await finishGroup(w,true);
+  assert.match(w.s.dealer.issue,/공용 화면 대기실.*직접 진행/);
+});

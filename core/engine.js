@@ -673,20 +673,16 @@ export class HostEngine {
     }
     if (type === 'revivalRestReady') {
       const rest = s.eve?.revivalRest;
-      if (!s.dealer || !rest || payload?.at !== rest.at || ctx.at < rest.at || ctx.at >= rest.until || !rest.players.includes(uid)) return fail('지금 휴식 대상이 아닙니다.');
-      rest.ok = rest.ok.filter(id => id !== uid);
-      if (payload.on) rest.ok.push(uid);
-      if (rest.ok.length === rest.players.length) rest.until = ctx.now;
-      if (s.phase === 'result' && s.dealer.rest) {
-        s.dealer.rest.ok = rest.ok.slice();
-        if (rest.until <= ctx.now) return this.advanceDealer(ctx.now);
-      }
-      return ok();
+      if (!rest || payload?.at !== rest.at) return fail('지금 휴식 대상이 아닙니다.');
+      return this.readyRevivalRest(uid, payload.on, ctx);
     }
     if (type === 'breakReady') {
       const d = s.dealer, rest = d?.rest;
       if (s.phase !== 'result' || !rest || payload?.serial !== d.serial || ctx.at < rest.at ||
           !rest.players.includes(uid)) return fail('지금 휴식에 참여하는 사람이 아닙니다.');
+      // 연습 상대와 이전 화면의 breakReady도 부활전과 겹친 동일 휴식에 대한 입력이다.
+      if (d.step.kind === 'revivalGroup' && s.eve?.revivalRest?.at === rest.at)
+        return this.readyRevivalRest(uid, payload.on, ctx);
       rest.ok = rest.ok.filter(id => id !== uid);
       if (payload.on) rest.ok.push(uid);
       if (rest.ok.length === rest.players.length) return this.advanceDealer(ctx.now);
@@ -859,6 +855,22 @@ export class HostEngine {
     return result;
   }
 
+  // 부활전과 겹친 휴식의 준비 상태는 eve.revivalRest 하나가 기준이다.
+  // 결과 화면의 dealer.rest는 기존 화면·봇과의 호환을 위한 투영이며 별도로 수정하지 않는다.
+  readyRevivalRest(uid, on, ctx) {
+    const s = this.s, d = s.dealer, rest = s.eve?.revivalRest;
+    if (!d || !rest || ctx.at < rest.at || ctx.at >= rest.until || !rest.players.includes(uid))
+      return fail('지금 휴식 대상이 아닙니다.');
+    rest.ok = rest.ok.filter(id => id !== uid);
+    if (on) rest.ok.push(uid);
+    if (rest.ok.length === rest.players.length) rest.until = ctx.now;
+    if (s.phase === 'result' && d.step.kind === 'revivalGroup' && d.rest?.at === rest.at) {
+      d.rest = { at: rest.at, players: rest.players.slice(), ok: rest.ok.slice() };
+      if (rest.until <= ctx.now) return this.advanceDealer(ctx.now);
+    }
+    return ok();
+  }
+
   fireTimer(timer) {
     const s = this.s;
     const now = Math.max(timer.at, s.lastAt);
@@ -911,7 +923,7 @@ export class HostEngine {
       if (d?.step.kind === 'revivalGroup' && d.next?.kind !== 'revivalGroup') {
         const rest = s.eve.revivalRest;
         if (!d.issue && rest && rest.until > now) {
-          d.rest = { at: rest.at, players: rest.players, ok: rest.ok };
+          d.rest = { at: rest.at, players: rest.players.slice(), ok: rest.ok.slice() };
           d.until = Math.max(d.until, rest.until);
         }
       }
@@ -1125,7 +1137,7 @@ export class HostEngine {
         deadline: readUntil + PREPARATION_SECONDS * 1000 }, now);
     }
     if (step.stage !== 'brief' || now < step.readUntil || (now < step.deadline && step.ready.length !== step.joined.length))
-      return fail('공동 설명과 작전 준비가 끝나지 않았습니다.');
+      return fail('설명과 작전 준비가 끝나지 않았습니다.');
     return this.openRevivalGroup({ index: step.index, kind: 'revivalGroup', round: step.round, group: 0,
       groups: step.groups, players: step.groups[0].players, winners: [] }, now);
   }
@@ -1155,7 +1167,7 @@ export class HostEngine {
     let issue, next;
     res.revived = []; res.eliminated = []; res.rewards = [];
     if (!result || step.players.some(id => !this.revivalEligible().includes(id))) issue = '부활전 순위나 참가 명단을 확인해 주세요.';
-    else if (result.ties) issue = result.ties.map(id => s.roster[id].name).join(', ') + ' 님이 공동 1위예요. 동점 대결 결과를 직접 확인해 주세요.';
+    else if (result.ties) issue = result.ties.map(id => s.roster[id].name).join(', ') + ' 님이 공동 1위예요. 공동 1위인 분끼리 따로 겨룬 뒤 공용 화면 대기실에서 이긴 분을 다시 들여보내 주세요. 그 뒤 경기는 직접 진행해 주세요.';
     else {
       const winner = result.winner, winners = [...step.winners, winner];
       res.revived = [winner];
@@ -1254,11 +1266,12 @@ export class HostEngine {
   advanceDealer(now) {
     const s = this.s, d = s.dealer;
     if (s.phase === 'result') {
-      if (d.rest) {
+      // 수동 안내가 이미 확정된 경우만 휴식을 닫는다.
+      // 다음 추첨이 거부되면 기존 화면·마감을 그대로 보존한다.
+      if (d.rest && d.issue) {
         delete d.rest;
         delete d.until;
-        // 부활 인원이나 다음 대진이 미정이면 원래의 수동 진행 안내에서 멈춘다.
-        if (d.issue) return ok();
+        return ok();
       }
       if (d.champion) return this.hostCommand('result.close', {}, { now });
       return this.startDraw(d.next, now);
@@ -1332,8 +1345,9 @@ export class HostEngine {
         if (!d || d.step.kind === 'revive' || d.rest || d.issue || d.serial !== p.serial || !['result', 'setup'].includes(s.phase)) return fail('이미 지나간 안내입니다.');
         if (type === 'dealer.advance') return this.advanceDealer(ctx.now);
         if (s.phase !== 'result') return fail('결과 화면에서만 멈출 수 있습니다.');
-        if (d.until) { d.left = Math.max(1000, d.until - ctx.now); delete d.until; }
-        else { d.until = ctx.now + d.left; delete d.left; }
+        if (Number.isFinite(d.until)) { d.left = Math.max(1000, d.until - ctx.now); delete d.until; }
+        else if (Number.isFinite(d.left) && d.left > 0) { d.until = ctx.now + d.left; delete d.left; }
+        else return fail('자동 진행 마감이 없습니다.');
         return ok();
       }
       case 'eve.start': {                                         // 탈락 기록을 켠다. 지금 명단의 모두가 생존자로 시작한다
@@ -1638,7 +1652,10 @@ export class HostEngine {
         sense: s.check.sense ? { n: s.check.sense.n, got: s.check.sense.got } : null,
       },
       setup: s.dealer && s.phase === 'setup' ? { gameId: null, picked: s.setup.picked } : s.setup,
-      ...(s.dealer ? { dealer: s.dealer } : {}),
+      ...(s.dealer ? { dealer: s.dealer.step.kind === 'revivalGroup' && s.dealer.rest &&
+        s.eve?.revivalRest?.at === s.dealer.rest.at
+        ? { ...s.dealer, rest: { at: s.eve.revivalRest.at, players: s.eve.revivalRest.players, ok: s.eve.revivalRest.ok } }
+        : s.dealer } : {}),
       ...(s.dealer && s.eve?.revivalRest && s.eve.revivalRest.until > this.conn.serverNow() ? { revivalRest: s.eve.revivalRest } : {}),
       rules: s.phase === 'rules' && s.rules ? { n: s.rules.n,
         ...(s.rules.strategy ? { strategy: true } : {}),
