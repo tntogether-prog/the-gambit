@@ -8,7 +8,7 @@ import { GAMES, detailOf } from '../core/registry.js';
 import { readyInfo, seatLine } from './round-guide.js';
 import { normalizeCode } from '../core/util.js';
 import { guideView, presenter } from './presenter.js';
-import { resultBanner, drawHtml } from './dealer-view.js';
+import { resultBanner, revivalRestHtml, drawHtml } from './dealer-view.js';
 import { connectionBanner, morph, esc, attr, timer, startTicker, roundReminder, buzz, keepAwake, browserSched, inAppBrowser, resultHtml, demoAlert, BUILD } from './dom.js';
 import { sound, primeSound } from './sound.js';
 import { walletButton, walletHtml, walletAction, syncWallet } from './gambit-view.js';
@@ -184,7 +184,7 @@ function runHtml() {
   const gameBar = meta ? `<div class="gamebar"><b class="gname">${esc(meta.name)}</b><button class="btn small" data-act="sheet">게임 설명</button></div>` : '';
   const sheet = meta && ui.sheet ? `<div class="sheet" role="dialog" aria-label="${esc(meta.name)} 게임 설명"><div class="sheet-head"><b>${esc(meta.name)} 설명</b><button class="btn small" data-act="sheet-close">닫기</button></div>
     ${rulesContent(meta, pub.game.players.length)}<button class="btn primary wide" data-act="sheet-close">닫고 게임으로</button></div>` : '';
-  return `${bar}${gameBar}${paused}<main class="phone phase-${pub.phase}">${phaseHtml(pub, priv, x, mine)}</main>${sheet}${walletHtml(ui, session, nameOf)}${toast}`;
+  return `${bar}${gameBar}${paused}<main class="phone phase-${pub.phase}">${revivalRestHtml(pub, x)}${phaseHtml(pub, priv, x, mine)}</main>${sheet}${walletHtml(ui, session, nameOf)}${toast}`;
 }
 
 /**
@@ -266,6 +266,8 @@ function phaseHtml(pub, priv, x, mine) {
     return parts.join('') || '<div class="panel center"><p class="big">시작 전 점검</p><p class="hint">공용 화면의 안내를 따라 주세요</p></div>';
   }
   if (pub.phase === 'setup' && pub.dealer) return drawHtml(pub.dealer, x, seatLine(pub, x.me));
+  if (pub.phase === 'rules' && pub.dealer?.step.kind === 'revivalGroup')
+    return '<section class="panel"><p>' + esc(seatLine(pub, x.me)) + '</p><p>참가자 연결 확인 뒤 바로 시작합니다.</p></section>';
   if (pub.phase === 'setup' || pub.phase === 'rules') {
     const meta = pub.setup && pub.setup.gameId ? GAMES.get(pub.setup.gameId).meta : null;
     if (!meta) return `<div class="panel center"><p class="big">게임을 고르는 중</p><p class="hint">공용 화면을 봐 주세요</p></div>`;
@@ -370,6 +372,14 @@ app.addEventListener('click', (ev) => {
   }
   if (kind === 'ready') { const mine = session.pub.roster.find((r) => r.id === session.uid); session.send('ready', { on: !(mine && mine.ready) }); }
   // g: 어느 게임 설명에 누른 준비인지(엔진이 다른 설명의 늦은 준비를 거절함, G-1218-013400 A)
+  if (kind === 'revivalJoin' || kind === 'revivalReady') {
+    const d = session.pub.dealer;
+    if (d && !session.busy && session.online) session.send(kind, { serial: d.serial, on: !d.step.ready?.includes(session.uid) });
+  }
+  if (kind === 'revivalRestReady') {
+    const rest = session.pub.revivalRest;
+    if (rest && !session.busy && session.online) session.send(kind, { at: rest.at, on: !rest.ok.includes(session.uid) });
+  }
   if (kind === 'breakReady') {
     const d = session.pub.dealer;
     if (d?.rest && !session.busy && session.online) session.send('breakReady', { serial: d.serial, on: !d.rest.ok.includes(session.uid) });

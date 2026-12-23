@@ -35,7 +35,7 @@ function seatsHtml(v, x) {
 export function publicHtml(v, x) {
   const status = v.phase === 'submit' ? `카드와 색 칩을 고르는 중 ${timer(v.deadline, x.now, 'xl')}`
     : v.phase === 'place' ? `<b>${esc(x.name(v.cur))}</b> 차례${v.curKind === 'held' ? ' (보류 뒤 배치)' : ''} ${timer(v.deadline, x.now, 'xl')}` : '종료';
-  return `<header class="g-head"><h2>무거운 13</h2>${v.role === 'main' ? '<span class="pill ok">메인 매치 · 벌점이 적은 순</span>' : ''}<span class="pill">${Math.min(v.round, v.rounds)} / ${v.rounds} 라운드</span><span class="pill">선 ★ ${esc(x.name(v.lead))}</span></header>
+  return `<header class="g-head"><h2>무거운 13</h2>${v.role === 'revival' ? '<span class="pill ok">부활전 · 벌점이 적은 순</span>' : v.role === 'main' ? '<span class="pill ok">메인 매치 · 벌점이 적은 순</span>' : ''}<span class="pill">${Math.min(v.round, v.rounds)} / ${v.rounds} 라운드</span><span class="pill">선 ★ ${esc(x.name(v.lead))}</span></header>
     <p class="status">${status}</p>
     <div class="g-cols"><div>${pedestals(v)}${logHtml(v.log, x, '이번 라운드')}${v.phase === 'submit' && v.prev ? logHtml(v.prev.log, x, `${v.prev.round}라운드 결과`) : ''}</div><aside>${seatsHtml(v, x)}</aside></div>`;
 }
@@ -49,7 +49,7 @@ export function reduceLocal(local, msg) { return msg.k === 'n' ? { ...local, n: 
 export function phoneHtml(v, pv, x) {
   if (v.phase === 'over') return publicHtml(v, x);
   const my = v.seats.find((s) => s.id === x.me);
-  const head = `<p class="status">${v.role === 'main' ? '<span class="pill ok">메인</span>' : ''}${v.round} / ${v.rounds} 라운드 · 내 벌점 <b>${my.pen}</b></p>`;
+  const head = `<p class="status">${v.role === 'revival' ? '<span class="pill ok">부활전</span>' : v.role === 'main' ? '<span class="pill ok">메인</span>' : ''}${v.round} / ${v.rounds} 라운드 · 내 벌점 <b>${my.pen}</b></p>`;
   if (v.phase === 'submit') {
     const n = x.local.n ?? (pv.mine ? pv.mine.n : null);
     const c = x.local.c ?? (pv.mine ? pv.mine.c : null);

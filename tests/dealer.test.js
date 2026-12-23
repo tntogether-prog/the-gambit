@@ -199,7 +199,7 @@ test('추첨 전 예고는 감옥동과 탈락 인원을 구분하고 직접 진
   const view = (...args) => preview(savedOf(defaultPlan(...args)), problemWith);
   assert.match(view(8), /하위 4명 감옥동행 · 총 2명 탈락.*\s*.*후보 6개/);
   for (let n = 5; n <= 20; n++) assert.doesNotMatch(view(n), /직접 진행/, String(n));
-  assert.match(view(17, 8, { after: 5, count: 2 }), /패자부활전부터는.*직접 진행/);
+  assert.doesNotMatch(view(17, 8, { after: 5, count: 2 }), /패자부활전부터는.*직접 진행/);
   assert.match(view(8, 1), /1라운드에 자동 추첨할 수 없는 대진/);
 });
 
@@ -734,7 +734,7 @@ test('17명 6라운드의 3R 뒤 부활 위치와 20명 5라운드 2명 복귀 �
   assert.match(planHtml(twenty), /준결승 6명.*힛스테이/);
 });
 
-test('17명 6라운드 모의 결과: 세 번째 탈락 매치 뒤 한 번 쉬고 부활 판정을 기다린다', async () => {
+test('17명 6라운드 모의 결과: 세 번째 탈락 매치 뒤 부활 신청을 열고 첫 조와 휴식을 겹친다', async () => {
   const w = await lobby(17);
   const plan = defaultPlan(17, 6, { after: 3, count: 2 }, ['prison', 'death', 'death', 'death', 'death', 'death'], 'one', true);
   assert.ok(w.cmd('plan.save', {plan: savedOf(plan)}).ok);
@@ -758,18 +758,29 @@ test('17명 6라운드 모의 결과: 세 번째 탈락 매치 뒤 한 번 쉬�
     w.engine.logic = () => ({ ...logic, isOver: () => true, getResult: () => ({ rankings, eliminated }) });
     w.engine.afterStep(w.sim.now);
     delete w.engine.logic;
-    const {rest, issue, serial} = w.s.dealer;
-    if (rest) {
+    const {issue, serial, next} = w.s.dealer;
+    if (next?.kind === 'revive') {
       assert.equal(round.no, 3);
       assert.equal(kind, 'death');
-      assert.match(issue, /패자부활전/);
-      assert.equal(rest.players.length, 8);
-      for (const uid of rest.players) w.phone(uid).session.send('breakReady', { serial, on: true });
-      await w.idle(2000);
-      assert.equal(w.s.dealer.rest, undefined);
-      assert.equal(w.s.dealer.until, undefined);
-      assert.equal(w.s.dealer.issue, issue);
+      assert.ok(!w.s.dealer.rest);
       assert.equal(w.engine.aliveIds().length, 8);
+      assert.ok(w.cmd('dealer.advance', {serial}).ok);
+      await w.idle(1500);
+      assert.equal(w.s.dealer.step.stage, 'enroll');
+      const ids = w.s.dealer.step.eligible;
+      assert.equal(ids.length,9);
+      for (const uid of ids) w.phone(uid).session.send('revivalJoin', {serial:w.s.dealer.serial});
+      await w.idle(62000);
+      assert.equal(w.s.dealer.step.stage, 'brief');
+      assert.deepEqual(w.s.dealer.step.groups.map(g=>g.players.length),[5,4]);
+      await w.idle(62000);
+      for (const uid of ids) w.phone(uid).session.send('revivalReady', {serial:w.s.dealer.serial,on:true});
+      await w.idle(2500);
+      assert.equal(w.s.phase,'play');
+      assert.equal(w.s.game.role,'revival');
+      assert.equal(w.s.game.st.cfg.rounds,7);
+      assert.equal(w.s.eve.revivalRest.players.length,8);
+      assert.equal(w.s.eve.breakTaken,true);
       return;
     }
     assert.ok(!issue, issue);
