@@ -537,7 +537,14 @@ export class HostEngine {
     const g = s.game;
     if (s.phase !== 'play' || g?.inputNo == null || s.pauseReq) return;
     if (s.paused && s.paused.by !== 'connection') return;
-    if (!s.paused && (continuesOffline(g.id) || g.waited >= limit)) return;
+    // 동점 판정은 이미 대기를 끝낸 폰도 복귀하면 같은 문제에 합류할 수 있다.
+    // 공용 화면의 20초 확인보다 먼저, 실제 접속 관측을 순서 있는 입력으로 넘긴다.
+    if (!s.paused && g.role === 'tiebreak') {
+      for (const uid of g.players) {
+        if (this.online[uid] && g.st.away?.[uid]) this.queueHostAction('game.away', { uid, on: false }, Math.max(now, s.lastAt));
+      }
+    }
+    if (!s.paused && (continuesOffline(g.id, g.role) || g.waited >= limit)) return;
     // 시작 직전에 이미 1분 기다린 폰은 실제 복귀 전까지 다시 게임을 멈추지 않는다.
     // 다른 참가자의 끊김과 복귀 후 새 단절에는 게임 플레이의 누적 한도가 남아 있다.
     if (g.absentAtStart) {
@@ -929,8 +936,9 @@ export class HostEngine {
       }
       // 기록과 정산을 마친 뒤의 상태만 저장한다. 이어 갈 때 결과 처리를 다시 호출하지 않는다.
       if (s.dealer) {
-        const { next, champion, issue } = s.dealer;
+        const { next, champion, issue, retryTie } = s.dealer;
         if (champion) delete s.eve.resume;
+        else if (retryTie) this.saveDealerStep(s.dealer.step, ['square-count']);
         else this.saveDealerStep(next, null, issue);
       }
       delete s.game.exchange;
@@ -1222,10 +1230,17 @@ export class HostEngine {
     const s = this.s, step = s.dealer.step, res = s.result.res;
     const group = step.groups[step.group], winners = (res.rankings || []).flatMap(r => r.ids);
     const stop = issue => { s.dealer = { serial: ++s.dealerSeq, step, issue }; };
-    if (!this.tieValid(step) || winners.length !== group.slots ||
+    if (!this.tieValid(step) || winners.length > group.slots ||
         new Set(winners).size !== winners.length || winners.some(id => !step.players.includes(id)) ||
-        s.game.st.passed.length !== group.slots || s.game.st.fills.length)
-      return stop('동점 판정이 끝나지 않았습니다. 임의 탈락·부활 없이 진행자가 확인해야 합니다.');
+        s.game.st.passed.length !== winners.length || s.game.st.fills.length)
+      return stop('동점 판정과 원래 경기의 참가 명단·기록을 다시 확인해 주세요.');
+    if (winners.length < group.slots) {
+      // 아직 원 경기의 탈락·부활 또는 지갑을 정산하지 않았다. 이전 조 결과만
+      // 보존하고 지금 조 전체가 새 문제·0점으로 다시 시작할 수 있게 저장한다.
+      s.dealer = { serial: ++s.dealerSeq, step, retryTie: true,
+        issue: '동점이 아직 가려지지 않았어요. 대기실로 나간 뒤 ‘동점 판정 이어서 하기’를 누르면 같은 사람들이 새 문제로 다시 겨룹니다.' };
+      return;
+    }
     const resolved = [...step.resolved, winners];
     if (step.group + 1 < step.groups.length) {
       const group = step.group + 1;
@@ -1314,6 +1329,7 @@ export class HostEngine {
         ![...step.players, ...(step.queue || [])].every(id => (step.kind === 'revivalGroup' || step.kind === 'tiebreak' && step.origin.kind === 'revivalGroup') ? this.revivalEligible().includes(id) : saved.alive.includes(id)) ||
         (step.kind === 'revive' && step.eligible?.some(id => !this.revivalEligible().includes(id))))
       return { issue: '다음 대진과 저장된 라운드가 맞지 않아요.' };
+    if (step.kind === 'tiebreak' && !this.tieValid(step)) return { issue: '동점 판정과 원래 경기의 참가 명단·기록을 다시 확인해 주세요.' };
     const ids = candidates(this.games, step, problemWith, e.log);
     if (!ids.length || (order && (order.length !== ids.length || !ids.every(id => order.includes(id)))))
       return { issue: '이어 갈 대진에 맞는 추첨 후보가 달라졌어요.' };
@@ -1666,7 +1682,7 @@ export class HostEngine {
     const role = s.setup.role || defaultRole(logic.meta);
     const config = { ...(this.gameCfg[logic.meta.id] || {}), ...(extra || {}), ...(role === 'revival' ? revivalConfig(logic.meta.id) : {}), role };
     if (!tie) delete config.tieBreak;
-    if (tie) Object.assign(config, { tieBreak: true, passCount: tie.groups[tie.group].slots, need: 2, attempts: 1, qMs: 60000, gapMs: 18000, countMs: 3000, mainCount: 30 * tie.groups[tie.group].slots, source: 'gen', order: 'easy', easy: ['num3','num4','ones','sparse'], hard: false, units: null });
+    if (tie) Object.assign(config, { tieBreak: true, passCount: tie.groups[tie.group].slots, need: 2, attempts: 1, qMs: 60000, gapMs: 8000, countMs: 3000, mainCount: 30 * tie.groups[tie.group].slots, source: 'gen', order: 'easy', easy: ['num3','num4','ones','sparse'], hard: false, units: null });
     config.gbEnabled = !!s.gb && role === 'main' && canBuy(logic.meta.id);
     if (s.gb && role === 'semi' && logic.meta.id === 'hit-stay') config.chipBonus = chipBonus(s, players);
     const seed = rng.int(4294967296);
@@ -1685,6 +1701,9 @@ export class HostEngine {
     }
     s.result = null; s.paused = null; s.lastError = null; s.rules = null;
     s.phase = 'play';
+    // 시작 전 1분을 이미 기다린 동점 참가자는 자리를 비운 것으로 표시한다.
+    // 직접 상태를 덮지 않고 일반 입력 경로에 넣어 재실행 기록도 일치시킨다.
+    if (tie) for (const uid of s.game.absentAtStart || []) this.queueHostAction('game.away', { uid, on: true }, ctx.now);
     this.afterStep(ctx.now);
     return ok();
   }
@@ -1752,7 +1771,7 @@ export class HostEngine {
         ...(s.rules.g != null ? { g: s.rules.g } : {}), read: s.rules.read, ok: s.setup.picked.filter((id) => s.rules.ok[id]) } : null,
       wait: waitView(s),
       game: g && { id: g.id, gid: g.gid, players: g.players, view: logic.publicView(g.st),
-        ...(g.inputNo != null ? { inputNo: g.inputNo, waitUsed: continuesOffline(g.id) || g.waited >= this.cfg.connectionWaitMs } : {}) },
+        ...(g.inputNo != null ? { inputNo: g.inputNo, waitUsed: continuesOffline(g.id, g.role) || g.waited >= this.cfg.connectionWaitMs } : {}) },
       result: s.result,
       err: s.lastError || null,
     };

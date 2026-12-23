@@ -29,7 +29,7 @@ function lastLine(v) {
   const last = v.last;
   const who = last.winner ? esc(v.units.find((u) => u.id === last.winner).name) : null;
   const head = who ? `<span class="sq-who">${who}</span> 정답!` : last.why === 'allwrong' ? '모두 오답' : last.why === 'skip' ? '넘긴 문제' : '시간 초과';
-  return `${head} · 정답은 <b>${last.answer}개</b>${last.seriesEnd === 'draw' ? ' · 1승씩, 이번 자리 다시 3판 2선승' : last.seriesEnd === 'won' ? ' · 자리 확정' : ''}`;
+  return `${head} · 정답은 <b>${last.answer}개</b>${last.seriesEnd === 'draw' ? ' · 1승씩, 이번 자리 다시 3판 2선승' : last.seriesEnd === 'won' ? ' · 순서 확정' : ''}`;
 }
 
 /** 정답 직사각형 목록. 많으면 앞의 몇 개만 보여 준다. */
@@ -89,8 +89,8 @@ export function publicHtml(v, x) {
   const passed = v.units.filter((u) => u.pass).length;
   // 풀이를 보여 주는 동안에는 "준비 완료"를 누른 사람 수와 다음 문제까지 남은 시간을 함께 보여 준다. 모두 누르면 바로 3, 2, 1로 넘어간다.
   const showing = v.phase === 'gap' && !!v.last && v.readyOf > 0;
-  const readyPill = showing ? `<span class="pill ${v.ready.length >= v.readyOf ? 'ok' : ''}" data-k="ready">준비 ${v.ready.length} / ${v.readyOf}</span><span class="pill quiet" data-k="next">다음 문제까지 ${timer(v.gapUntil, x.now, 'calm')}</span>` : '';
-  const head = `<header class="g-head"><h2>${v.tieBreak ? "동점 판정 · 네모 세기" : "네모 세기"}</h2><span class="pill">문제 ${Math.min(v.qNo, v.total)} / ${v.total}</span><span class="pill">${v.tieBreak ? "2승" : "통과"} ${passed} / ${v.goal}</span>${readyPill}</header>${v.tieBreak ? `<p class="hint">3판 2선승 · 이번 자리 득점 문제 ${v.seriesRounds}/3 · 무득점 문제는 다시 출제 · 갬빗 없음</p>` : ""}`;
+  const readyPill = showing ? `<span class="pill ${v.ready.length >= v.readyOf ? 'ok' : ''}" data-k="ready">준비 ${v.ready.length} / ${v.readyOf}</span><span class="pill quiet" data-k="next">${v.tieStopping ? "결과까지" : "다음 문제까지"} ${timer(v.gapUntil, x.now, 'calm')}</span>` : '';
+  const head = `<header class="g-head"><h2>${v.tieBreak ? "동점 판정 · 네모 세기" : "네모 세기"}</h2><span class="pill">${v.tieBreak && !v.qNo ? "첫 문제 준비" : "문제 " + Math.min(v.qNo, v.total)}${v.tieBreak ? "" : " / " + v.total}</span><span class="pill">${v.tieBreak ? "순서 확정" : "통과"} ${passed} / ${v.goal}</span>${readyPill}</header>${v.tieBreak ? `<p class="hint">먼저 두 번 맞히는 사람부터 순서가 정해져요. 아무도 못 맞힌 문제는 세지 않아요 · 갬빗 없음</p>` : ""}`;
   // 문제가 닫히면 목표 숫자가 있던 자리에 결과가 나오고, 판은 같은 자리에 흐리게 남는다.
   // 문제가 닫히면 목표 숫자가 있던 자리에 결과가 나오고, 판은 왼쪽으로 줄어들며 그 오른쪽에 풀이가 나온다. 참가자 목록은 제자리에 그대로 있다.
   const lastBox = v.last ? `<div class="panel sq-last"><h4>목표 숫자 ${v.last.target} · ${v.last.how && v.last.how.length ? '풀이' : `합이 ${v.last.target}${iGa(v.last.target)} 되는 직사각형`}</h4>${solutionHtml(v.last, 16)}</div>` : '';
@@ -98,7 +98,7 @@ export function publicHtml(v, x) {
     ? `<div class="sq-main"><div class="sq-target">목표 숫자 <b>${v.q.target}</b>${timer(v.q.deadline, x.now, 'xl')}</div>${gridHtml(v.q.grid, 'xl')}</div>`
     : v.last
       ? `<div class="sq-main"><div class="sq-target sq-done">${lastLine(v)}</div><div class="sq-reveal"><div class="sq-board">${gridHtml(v.last.grid, 'xl dim')}</div>${lastBox}</div></div>`
-      : `<div class="sq-main">${v.phase === 'gap' ? `<p class="big">곧 첫 문제가 공개됩니다</p><p class="hint">문제는 모두 ${v.total}개 준비되어 있습니다</p>` : ''}</div>`;
+      : `<div class="sq-main">${v.phase === 'gap' ? `<p class="big">곧 첫 문제가 공개됩니다</p>${v.tieBreak ? "" : `<p class="hint">문제는 모두 ${v.total}개 준비되어 있습니다</p>`}` : ''}</div>`;
   return `${head}<div class="g-cols">${body}<aside>${unitsHtml(v, x)}</aside></div>${gapCount(v, x)}`;
 }
 
@@ -131,7 +131,7 @@ export function forceInfo(v) {
 
 /** 문제 사이(그리고 첫 문제 앞)의 3, 2, 1. */
 function gapCount(v, x) {
-  return v.phase === 'gap' ? countdown(v.gapUntil, v.countMs, x.now, v.last ? '다음 문제' : `첫 문제 · 준비된 문제는 모두 ${v.total}개`) : '';
+  return v.phase === 'gap' ? countdown(v.gapUntil, v.countMs, x.now, v.tieStopping ? '동점 판정 결과' : v.last ? '다음 문제' : v.tieBreak ? '첫 문제' : `첫 문제 · 준비된 문제는 모두 ${v.total}개`) : '';
 }
 
 /**
@@ -225,13 +225,13 @@ export function phoneHtml(v, pv, x) {
   if (pv.passed) return `<div class="panel center"><p class="big">${v.tieBreak ? "2승을 확정했습니다" : "통과했습니다"}</p>${backupNote}<p class="hint">${mine.pass}번째 ${v.tieBreak ? "2승" : "통과"} · 남은 사람들이 끝날 때까지 기다려 주세요</p></div>${unitsHtml(v, x)}`;
   if (pv.quit) return `<div class="panel center"><p class="big">이 게임에서 빠졌습니다</p><p class="hint">남은 사람들이 끝날 때까지 기다려 주세요 · 다음 게임에는 그대로 참가할 수 있습니다</p></div>${unitsHtml(v, x)}`;
   if (!v.q) {
-    const box = v.last ? `<div class="panel sq-last"><p class="big">${lastLine(v)}</p>${solutionHtml(v.last, 24)}</div>` : `<div class="panel center"><p class="big">곧 첫 문제가 공개됩니다</p><p class="hint">문제는 모두 ${v.total}개 준비되어 있습니다</p></div>`;
+    const box = v.last ? `<div class="panel sq-last"><p class="big">${lastLine(v)}</p>${solutionHtml(v.last, 24)}</div>` : `<div class="panel center"><p class="big">곧 첫 문제가 공개됩니다</p>${v.tieBreak ? "" : `<p class="hint">문제는 모두 ${v.total}개 준비되어 있습니다</p>`}</div>`;
     // 풀이를 다 봤으면 "준비 완료"를 누른다. 통과하지 않은 사람이 모두 누르면 남은 시간을 기다리지 않고 바로 3, 2, 1로 넘어간다. 누르지 않아도 시간이 되면 넘어간다.
     const count = `${(v.ready || []).length} / ${v.readyOf}`;
     const ready = !(v.phase === 'gap' && v.last && v.readyOf > 0) ? ''
-      : pv.ready ? `<p class="hint center sq-ready-note">준비 완료 · 다른 사람을 기다리는 중 (${count}) · ${timer(v.gapUntil, x.now, 'calm')} 뒤 다음 문제</p>`
+      : pv.ready ? `<p class="hint center sq-ready-note">준비 완료 · 다른 사람을 기다리는 중 (${count}) · ${timer(v.gapUntil, x.now, 'calm')} 뒤 ${v.tieStopping ? "결과" : "다음 문제"}</p>`
         : `<button class="btn primary wide sq-ready" ${x.busy ? 'disabled' : ''} data-send='${attr({ t: 'ready', q: v.qNo - 1 })}'>준비 완료</button>
-           <p class="hint center sq-ready-note">모두 누르면 바로 다음 문제로 넘어갑니다 (${count}) · 누르지 않아도 ${timer(v.gapUntil, x.now, 'calm')} 뒤에 넘어갑니다</p>`;
+           <p class="hint center sq-ready-note">모두 누르면 바로 ${v.tieStopping ? "결과" : "다음 문제"}로 넘어갑니다 (${count}) · 누르지 않아도 ${timer(v.gapUntil, x.now, 'calm')} 뒤에 넘어갑니다</p>`;
     return `${backupNote}${box}${ready}${unitsHtml(v, x)}${v.phase === 'gap' && !v.tieBreak ? quitHtml(x) : ''}${gapCount(v, x)}`;
   }
   const locked = pv.lockUntil > x.now;
@@ -239,7 +239,7 @@ export function phoneHtml(v, pv, x) {
   const offer = !v.tieBreak && Number.isSafeInteger(x.gb) && x.gb >= 2 && v.units.every((u) => u.members.length === 1);
   const repeated = x.local.backup && x.local.n && x.local.backup === x.local.n;
   const key = (d) => `<button class="key" data-ui='${attr({ k: 'd', d })}'>${d}</button>`;
-  const head = `<div class="sq-target">문제 ${v.qNo} / ${v.total} · 목표 <b>${v.q.target}</b>${timer(v.q.deadline, x.now)}</div>${gridHtml(v.q.grid, '', Number.isSafeInteger(x.gb))}`;
+  const head = `<div class="sq-target">문제 ${v.qNo}${v.tieBreak ? "" : " / " + v.total} · 목표 <b>${v.q.target}</b>${timer(v.q.deadline, x.now)}</div>${gridHtml(v.q.grid, '', Number.isSafeInteger(x.gb))}`;
   if (out) {
     const answer = tried && !tried.ok ? `낸 답 ${tried.n}${eunNeun(tried.n)} ` : '';
     return `<div class="sq-phone">${head}

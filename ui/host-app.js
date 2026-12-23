@@ -809,7 +809,7 @@ function phaseHtml(pub, x) {
     const label = resume?.step && (resume.step.kind === 'final' ? '결승' : ['revive','revivalGroup'].includes(resume.step.kind) ? '부활전' : resume.step.round.no + '라운드');
     const restartReady = resume?.issue && engine.dealerRestartReady();
     const dealBtn = resume && !resume.issue
-      ? btn(label + '부터 이어서', 'dealer.resume', { serial: resume.serial }, 'primary')
+      ? btn(resume.step.kind === 'tiebreak' ? '동점 판정 이어서 하기' : label + '부터 이어서', 'dealer.resume', { serial: resume.serial }, 'primary')
       : sp && (!resume || restartReady) ? btn('계획대로 자동 추첨', 'dealer.start', {}, 'primary', !!pub.checkingRoster || !pub.roster.length) : '';
     const dealerPreview = resume
       ? resumePreview(resume, nameOf) + (resume.issue
@@ -891,7 +891,7 @@ function phaseHtml(pub, x) {
       <footer class="controls">${btn('취소', 'setup.close', {})}${btn(pub.checkingRoster ? '명단 확인 중…' : '규칙 안내로', 'setup.rules', {}, 'primary', !!problem || pub.checkingRoster)}</footer>`;
   }
   if (pub.phase === 'rules') {
-    if (['revivalGroup','tiebreak'].includes(pub.dealer?.step.kind)) return '<section class="game"><h2>' + esc(roundLine(pub.dealer.step)) + '</h2>' + (pub.dealer.step.kind === 'tiebreak' ? '<p>먼저 맞힌 사람 1점 · 2점으로 한 자리 확정 · 모두 오답 또는 시간 초과는 다시 출제 · 갬빗 없음</p>' : '') + '<p>참가자 연결 확인 뒤 바로 시작합니다.</p></section>' +
+    if (['revivalGroup','tiebreak'].includes(pub.dealer?.step.kind)) return '<section class="game"><h2>' + esc(roundLine(pub.dealer.step)) + '</h2>' + (pub.dealer.step.kind === 'tiebreak' ? '<p>먼저 맞힌 사람 1점 · 먼저 두 번 맞히는 사람부터 순서가 정해져요. 아무도 못 맞힌 문제는 세지 않아요 · 갬빗 없음</p>' : '') + '<p>참가자 연결 확인 뒤 바로 시작합니다.</p></section>' +
       '<footer class="controls">' + btn('멈추고 대기실로', 'rules.back', {}) + '</footer>';
     const meta = GAMES.get(pub.setup.gameId).meta;
     const guide = guideView(meta, pub.setup.picked.length, pub.setup, pub.rules);

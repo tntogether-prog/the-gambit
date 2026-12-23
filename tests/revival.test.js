@@ -164,7 +164,7 @@ test('6명 1조 공동 1위만 네모 2승으로 부활, 원 경기 기록과 5�
     assert.equal(st.phase,'q');
     w.phone(winner).session.sendGame({t:'answer',q:st.qi,n:st.q.answer});
     await w.idle(1000);
-    if(i===0) await w.idle(18500);
+    if(i===0) await w.idle(8500);
   }
   assert.equal(w.s.phase,'result');
   assert.deepEqual(w.s.result.res.revived,[winner]);
@@ -272,12 +272,23 @@ test('부활 공동 1위의 동점전이 미완료로 끝나면 임의로 복귀
   w.s.game.st.cfg.mainCount=1;
   const st=w.s.game.st;
   w.phone(w.s.game.players[0]).session.sendGame({t:'answer',q:st.qi,n:st.q.answer});
-  await w.idle(21000);
+  await w.idle(11000);
   assert.equal(w.s.phase,'result');
-  assert.match(w.s.dealer.issue,/동점 판정이 끝나지/);
+  assert.match(w.s.dealer.issue,/동점이 아직 가려지지/);
   assert.equal(w.s.eve.revivalDone,undefined);
   assert.deepEqual(w.s.eve.log.at(-1).rv,[]);
   assert.equal(w.s.gb.log.filter(e=>e.k==='revive').length,0);
-  assert.ok(w.engine.dealerResume().issue);
+  const people=w.s.game.players.slice(), oldGid=w.s.game.gid, n=w.s.eve.games;
+  const oldRng=w.s.game.st.rng, oldOut=structuredClone(w.s.eve.out), oldLog=structuredClone(w.s.eve.log);
+  assert.equal(w.engine.dealerResume().step.kind,'tiebreak');
+  assert.ok(w.cmd('result.close').ok);
+  await w.idle(1200);await w.bootHost({freshConn:true});
+  const saved=w.engine.dealerResume();assert.equal(saved.issue,undefined);
+  assert.ok(w.cmd('dealer.resume',{serial:saved.serial}).ok);await w.idle(5000);
+  assert.equal(w.s.phase,'play');assert.deepEqual(w.s.game.players,people);
+  assert.notEqual(w.s.game.gid,oldGid);assert.notEqual(w.s.game.st.rng,oldRng);
+  assert.ok(Object.values(w.s.game.st.score).every(x=>x===0));
+  assert.equal(w.s.eve.games,n);assert.deepEqual(w.s.eve.out,oldOut);assert.deepEqual(w.s.eve.log,oldLog);
+  assert.equal(w.s.gb.log.filter(e=>e.k==='revive').length,0);
   assert.deepEqual(w.log,[]);
 });

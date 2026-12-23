@@ -575,7 +575,7 @@ test('통과 경계 동점은 원 순위를 보존하고 재개 뒤 실제 네�
   };
   assert.equal(w.engine.buildPrivate(tied[1]).gbAvailable,null);
   await answer(tied[1]);
-  await w.idle(18500);
+  await w.idle(8500);
   await w.bootHost({freshConn:true}); await w.idle(1000);
   await answer(tied[1]);
   assert.equal(w.s.phase,'result');
@@ -1020,11 +1020,28 @@ test('서로 다른 두 경계 동점은 두 조만 순서대로 열고 원 경�
     await w.idle(25000);
     assert.equal(w.s.game.role,'tiebreak');
     assert.deepEqual(w.s.game.players,group);
+    if(group===lower){
+      const originalLog=structuredClone(w.s.eve.log), originalOut=structuredClone(w.s.eve.out);
+      const oldGid=w.s.game.gid;
+      // 가상 시계에서 실제 무응답 5회. 첫 조의 순서만 남고 원 경기 정산은 미룸.
+      await w.idle(5*68000+1000);
+      assert.equal(w.s.phase,'result');assert.equal(w.s.game.st.noScoreStreak,5);
+      assert.equal(w.s.game.st.qi,5);assert.equal(w.s.dealer.retryTie,true);
+      assert.deepEqual(w.s.eve.log,originalLog);assert.deepEqual(w.s.eve.out,originalOut);
+      assert.deepEqual(w.s.dealer.step.resolved,[[upper[1]]]);
+      assert.ok(w.cmd('result.close').ok);await w.idle(1200);
+      await w.bootHost({freshConn:true});
+      const saved=w.engine.dealerResume();assert.equal(saved.issue,undefined);
+      assert.deepEqual(saved.step.resolved,[[upper[1]]]);
+      assert.ok(w.cmd('dealer.resume',{serial:saved.serial}).ok);await w.idle(5000);
+      assert.notEqual(w.s.game.gid,oldGid);assert.deepEqual(w.s.game.players,lower);
+      assert.ok(Object.values(w.s.game.st.score).every(n=>n===0));
+    }
     for(let i=0;i<2;i++){
       const st=w.s.game.st;
       w.phone(group[1]).session.sendGame({t:'answer',q:st.qi,n:st.q.answer});
       await w.idle(1000);
-      if(i===0) await w.idle(18500);
+      if(i===0) await w.idle(8500);
     }
     assert.equal(w.s.eve.games,n);
   }
@@ -1033,5 +1050,48 @@ test('서로 다른 두 경계 동점은 두 조만 순서대로 열고 원 경�
   assert.equal(w.s.gb.log.filter(e=>e.k==='lose'&&e.uid===lower[0]).length,1);
   assert.deepEqual(w.s.eve.log.at(-1).tiebreak.map(g=>g.winners),[[upper[1]],[lower[1]]]);
   assert.deepEqual(w.s.eve.log.at(-1).ranks.map(r=>r.r),ranks.map(r=>r.rank));
+  assert.deepEqual(w.log,[]);
+});
+
+test('동점 판정 연결 대기: 두 폰이 순차 끊겨도 합계 60초만 멈추고 복귀 뒤 새 점수로 계속한다',async()=>{
+  const w=await lobby();
+  await w.readyCommand('dealer.start');await w.idle(9000);
+  assert.ok(w.cmd('rules.start').ok);await w.idle(1200);
+  const {players,round}=w.s.dealer.step, pass=round.x-round.d-round.m;
+  const tied=players.slice(pass-1,pass+1);
+  const rankings=rankedRows(players,players.map((_,i)=>i===pass?pass:i+1));
+  const logic=w.engine.logic();
+  w.engine.logic=()=>({...logic,isOver:()=>true,getResult:()=>({rankings})});
+  w.engine.afterStep(w.sim.now);delete w.engine.logic;
+  w.engine.dirty=true;w.engine.pump();await w.idle(25000);
+  assert.equal(w.s.game.role,'tiebreak');assert.deepEqual(w.s.game.players,tied);
+  assert.equal(w.s.game.st.cfg.gapMs,8000);
+  assert.equal(w.pub.game.waitUsed,false);
+  const deadline=w.s.game.st.q.deadline, q=w.s.game.st.qi;
+  w.phone(tied[0]).conn.setOffline(true);await w.idle(2000);
+  assert.equal(w.s.paused.by,'connection');const at=w.s.paused.at;
+  assert.equal(w.s.paused.until-at,60000);
+  w.phone(tied[1]).conn.setOffline(true);await w.idle(2000);
+  assert.equal(w.s.paused.missing.length,2);assert.equal(w.s.paused.until-at,60000);
+  w.phone(tied[1]).conn.setOffline(false);await w.idle(1500);
+  assert.deepEqual(w.s.paused.missing,[tied[0]]);
+  await w.bootHost({freshConn:true});await w.idle(1000);
+  assert.equal(w.s.paused.at,at);
+  assert.equal(w.s.game.st.q.deadline,deadline);assert.equal(w.s.game.st.qi,q);
+  await w.idle(at+60000-w.sim.now+1500);
+  assert.equal(w.s.paused,null);assert.equal(w.s.game.waited,60000);
+  assert.equal(w.s.game.st.q.deadline,deadline+60000);
+  assert.equal(w.pub.game.waitUsed,true);assert.equal(w.s.game.st.away[tied[0]],true);
+  w.phone(tied[0]).conn.setOffline(false);await w.idle(1500);
+  assert.equal(w.s.game.st.away[tied[0]],undefined);
+  // 다시 끊겨도 같은 판의 1분은 이미 소진했다. 남은 사람의 문제는 계속한다.
+  w.phone(tied[0]).conn.setOffline(true);await w.idle(1500);
+  assert.equal(w.s.paused,null);
+  for(let i=0;i<2;i++){
+    const st=w.s.game.st;assert.equal(st.phase,'q');
+    w.phone(tied[1]).session.sendGame({t:'answer',q:st.qi,n:st.q.answer});
+    await w.idle(1000);if(i===0)await w.idle(8500);
+  }
+  assert.equal(w.s.phase,'result');assert.deepEqual(w.s.eve.log.at(-1).tiebreak[0].winners,[tied[1]]);
   assert.deepEqual(w.log,[]);
 });
