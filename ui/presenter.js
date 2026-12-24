@@ -61,7 +61,6 @@ function mount(root, r, controls) {
     const caption = page.querySelector('.demo-cap');
     const text = caption.textContent.replace(/^\s*\d+\/\d+\s*/, '');
     caption.remove();
-    if (id === 'time-auction') page.insertAdjacentHTML('afterbegin', '<small class="clock-caution">실제로는 시계 없음</small>');
     // 이 표시는 설명 그림에만 붙고 실제 게임의 공개 정보에는 닿지 않는다.
     page.querySelectorAll('.hid,.bw-tile.big,.gr-mine .gr-cup,.rr-card,.pb-demo-in,.db-hidden,.ip-card.back,.cj-hand,.bfr-scene > .demo-pulse .bfr-mark').forEach(el => {
       el.classList.add('lesson-secret');

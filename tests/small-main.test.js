@@ -78,21 +78,106 @@ test('시간 경매 · 기존 6명 탈락 매치의 단판·추첨·보상 유�
   assert.deepEqual(res.rewards[0].ids, ['P0']);
 });
 
-test('시간 경매 · 예고 시계 유지, 누르는 동안 공용·폰 경과 시각 비공개, 종료 후 기존 낙찰 발표', () => {
-  for (const cfg of [main, {}]) {
-    const st = open(auction, 5, cfg);
+// 공용판, 먼저 손을 뗀 사람, 계속 누르는 사람 모두 같은 시각을 본다.
+function auctionScreens(st, now, view = auction.publicView(st)) {
+  const phone = (me) => auctionView.phoneHtml(view, auction.playerView(st, me), { ...x, now, me });
+  return [auctionView.publicHtml(view, { ...x, now }), phone('P0'), phone('P1')];
+}
+
+test('시간 경매 · 신호부터 공용·폰 공통 시계, 손을 떼도 계속 흐르고 정지 시간은 제외한다', () => {
+  for (const [n, cfg] of [[5, main], [3, { role: 'revival' }], [2, {}]]) {
+    const st = open(auction, n, cfg);
+    const begin = st.until;
     tick(auction, st);
-    assert.match(auctionView.publicHtml(auction.publicView(st), x), /data-until/);
-    auction.applyAction(st, 'P0', { t: 'down', r: 1 }, { now: st.startAt - 1 });
+    const go = st.startAt;
+    assert.equal(go, begin + 5000);
+    assert.equal(auction.publicView(st).startAt, null);
+    for (const html of auctionScreens(st, begin)) {
+      assert.match(html, /data-until/);
+      assert.doesNotMatch(html, /data-since/);
+    }
+    for (const id of ['P0', 'P1']) assert.ok(auction.applyAction(st, id, { t: 'down', r: 1 }, { now: go - 1 }).ok);
     tick(auction, st);
+    const before = clone(auction.publicView(st));
+    assert.deepEqual([before.startAt, before.deadline, before.until], [go, null, null]);
+    for (const html of auctionScreens(st, go)) assert.ok(html.includes('data-since="' + go + '">0.0<'));
+    assert.ok(auction.applyAction(st, 'P0', { t: 'up', r: 1 }, { now: go + 1850 }).ok);
+    assert.deepEqual(auction.publicView(st), before);
+    auction.shiftTime(st, 20000);
+    const since = go + 20000;
+    const screens = auctionScreens(st, since + 2399);
+    assert.match(screens[2], /누르는 중/);
+    for (const html of screens) {
+      assert.ok(html.includes('data-since="' + since + '">2.3<'));
+      assert.doesNotMatch(html, /data-until|1\.8초/);
+    }
+    assert.ok(auction.applyAction(st, 'P1', { t: 'up', r: 1 }, { now: since + 3250 }).ok);
+    const view = auction.publicView(st);
+    assert.equal(view.startAt, null);
+    assert.equal(view.final, null);
+    assert.deepEqual(view.hist, [{ round: 1, kind: 'win', winner: 'P1', top: 32 }]);
+    for (const out of [...auctionScreens(st, since + 3250), auctionView.announce(view).text]) {
+      assert.match(out, /사람1/);
+      assert.match(out, /3\.2초/);
+      assert.doesNotMatch(out, /data-since|1\.8초/);
+    }
+    tick(auction, st);
+    assert.ok(auction.applyAction(st, 'P0', { t: 'down', r: 2 }, { now: st.startAt - 1 }).ok);
+    tick(auction, st);
+    for (const html of auctionScreens(st, st.startAt)) assert.ok(html.includes('data-since="' + st.startAt + '">0.0<'));
+  }
+});
+
+test('시간 경매 · 유찰과 불참은 시간 없이 발표한다. 0.0초도 낙찰 시간으로 표시한다', () => {
+  const st = open(auction, 2, { rounds: 3 });
+  bid(st, { P0: 8430, P1: 8499 });
+  const tie = auction.publicView(st);
+  assert.deepEqual(tie.hist, [{ round: 1, kind: 'tie', winner: null }]);
+  assert.equal(tie.final, null);
+  // 예전 형식의 기록으로 다시 열어도 유찰된 입찰 시간은 화면과 대사에 노출되지 않는다.
+  for (const v of [tie, { ...tie, hist: [{ ...tie.hist[0], top: 84 }] }]) {
+    for (const out of [...auctionScreens(st, st.until - 1, v), auctionView.announce(v).text]) {
+      assert.match(out, /유찰/);
+      assert.doesNotMatch(out, /8\.4|NaN|undefined|data-since/);
+    }
+  }
+  bid(st);
+  const none = auction.publicView(st);
+  assert.deepEqual(none.hist[1], { round: 2, kind: 'none', winner: null });
+  for (const out of [...auctionScreens(st, st.until - 1), auctionView.announce(none).text]) {
+    assert.doesNotMatch(out, /8\.4|0\.0초|NaN|undefined|data-since/);
+  }
+  bid(st, { P0: 99 });
+  const end = auction.publicView(st);
+  assert.equal(end.startAt, null);
+  assert.deepEqual(end.hist[2], { round: 3, kind: 'win', winner: 'P0', top: 0 });
+  assert.deepEqual(end.final.log[0].bids, { P0: 84, P1: 84 });
+  assert.equal(auctionView.announce(end), null);
+  assert.match(auctionView.announceResult(end).text, /사람0.*0\.0초/);
+  for (const html of auctionScreens(st, 50000)) assert.doesNotMatch(html, /data-since/);
+  const g = open(auction, 2, {});
+  bid(g, { P0: 99 });
+  for (const out of [...auctionScreens(g, g.until - 1), auctionView.announce(auction.publicView(g)).text]) assert.match(out, /0\.0초/);
+});
+
+test('시간 경매 · 마지막 발표는 바로 종료하면 결산 때, 꼴찌 단판이 있으면 단판 예고 직전에만 한다', () => {
+  for (const n of [2, 3]) {
+    const st = open(auction, n, { rounds: 1 });
+    bid(st, { P0: 4350 });
     const v = auction.publicView(st);
-    assert.deepEqual([v.startAt, v.deadline, v.until], [null, null, null]);
-    const html = auctionView.publicHtml(v, x) + auctionView.phoneHtml(v, auction.playerView(st, 'P0'), x);
-    assert.doesNotMatch(html, /stopwatch|data-since|data-until|공통 시계/);
-    assert.match(html, /누르는 중/);
-    auction.applyAction(st, 'P0', { t: 'up', r: 1 }, { now: st.startAt + 3250 });
-    assert.equal(auction.publicView(st).hist[0].top, 32);
-    assert.match(auctionView.announce(auction.publicView(st)).text, /3\.2초/);
+    const messages = [auctionView.announce(v), auctionView.announceResult(v)];
+    assert.equal(v.phase, n === 2 ? 'over' : 'gap');
+    assert.equal(messages[n === 2 ? 0 : 1], null);
+    assert.match(messages[n === 2 ? 1 : 0].text, /사람0.*4\.3초/);
+    if (n === 3) {
+      assert.ok(v.playoff);
+      for (const html of auctionScreens(st, st.until - 1)) assert.match(html, /사람0.*4\.3초/);
+      bid(st, { P1: 1300, P2: 2700 });
+      const end = auction.publicView(st);
+      assert.equal(end.phase, 'over');
+      assert.equal(auctionView.announce(end), null);
+      assert.equal(auctionView.announceResult(end), null);
+    }
   }
 });
 

@@ -2,6 +2,7 @@ import {esc, resultHtml} from '../../../../ui/dom.js';
 import {boardClick,drawBoard} from './board.js';
 import {showEvening} from './evening.js';
 import {auctionAudit,drawGame,drawLesson,tick} from './stage.js';
+import {auctionClosing} from './auction.js';
 import {START} from './human.js';
 import {rehearsal,roster,defaults,levels,names,modes} from './session.js';
 
@@ -169,22 +170,22 @@ function render(){
    voiceText=frame.warning?frame.note:note||frame.note||m.rule;
    ribbon(e);
   }else tick(visual,START+dt);
-  line=voiceText;show=m.id==='time-auction'?'입찰 시간 비공개':'진행 '+clock(dt);
+  line=voiceText;show=(m.id==='time-auction'?'경기 누적 ':'진행 ')+clock(dt);
  }else if(e.kind==='result'){
+  const finalBid=auctionClosing(m);
   if(changed){
    const res={unranked:[],rewards:[],...m.game.res,eliminated:m.removed.filter(x=>m.players.includes(x))};
-   set('<div class="lab-result"><div class="lab-outcome">'+esc(m.outcome)+'</div><div class="results-line">생존 '+m.alive.length+'명　'+m.alive.join(' · ')+'</div>'+resultHtml({name:m.name,res},id=>id)+auctionAudit(m)+'</div>');
+   set('<div class="lab-result"><div class="lab-outcome">'+(finalBid?esc(finalBid)+'<br>':'')+esc(m.outcome)+'</div><div class="results-line">생존 '+m.alive.length+'명　'+m.alive.join(' · ')+'</div>'+resultHtml({name:m.name,res},id=>id)+auctionAudit(m)+'</div>');
   }
   line=m.kind==='final'?m.outcome+'. 축하드립니다.':m.returned.length?m.returned.join(', ')+' 님이 본선에 복귀합니다.':m.removed.length?'이번 경기 탈락자는 '+m.removed.join(', ')+' 님입니다.':m.outcome;
+  if(finalBid)line=finalBid+' '+line;
  }else if(e.kind==='winner'){
   if(changed)set(standing(run.champion+' 우승',run.plan.n+'명 참가 · '+run.matches.length+'경기 · '+fmt(run.total),'<div class="lab-layout"><b>결승　'+run.matches.at(-1).players.join(' vs ')+'</b></div>',true));
   show='';
  }
  if($('caption').textContent!==line)$('caption').textContent=line;
  $('ticker').textContent=show;
- const blind=e.kind==='game'&&m?.id==='time-auction';
- $('scrub').parentElement.hidden=blind;
- $('stamp').textContent=blind?'':clock(position);$('scrub').value=blind?m.playAt:position;
+ $('stamp').textContent=clock(position);$('scrub').value=position;
 }
 function pauseWheel(){if(wheel)wheel.pause();lastSound=null;}
 function stop(){
@@ -255,9 +256,7 @@ function noteEntry(){
  const m=run.matches[current.match];
  const who=run.plan.n+'명 · 재생 번호 '+options.seed+' · 목표 '+options.target+'분 · '+levels[options.profile];
  const where=[m?.title,m?.name,head[current.kind],current.kind==='lesson'?(current.scene+1)+'쪽':''].filter(Boolean).join(' · ');
- const blind=current.kind==='game'&&m?.id==='time-auction';
- const at=blind?m.playAt:position;
- const stamp=blind?'시간 경매 시작':clock(at);
+ const at=position,stamp=clock(at);
  return {at,stamp,who,where,opts:{...options},line:current.kind==='lesson'?m.guide[current.scene].text:$('caption').textContent};
 }
 function notePanel(){

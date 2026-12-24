@@ -150,7 +150,7 @@ export function playGame({id, players, config = {}, seed = '1', profile = 'regul
       // 개인별 손을 뗀 순서가 드러나지 않도록 단계가 바뀔 때만 저장한다.
       const prior = frames.at(-1)?.view;
       if (prior?.round === view.round && prior.phase === view.phase) return;
-      view = {...view, hist:view.hist.map(({round, kind, winner}) => ({round, kind, winner}))};
+      // 공개 이력은 운영판의 publicView가 걸러 낸 낙찰자와 낙찰 시간만 쓴다.
     }
     frames.push({at: now - START, view: structuredClone(view), note, warning});
   };
