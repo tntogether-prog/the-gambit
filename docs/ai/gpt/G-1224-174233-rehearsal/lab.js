@@ -1,21 +1,21 @@
 import {esc, resultHtml} from '../../../../ui/dom.js';
-import {drawGame,drawLesson,tick} from './stage.js';
+import {boardClick,drawBoard} from './board.js';
+import {showEvening} from './evening.js';
+import {auctionAudit,drawGame,drawLesson,tick} from './stage.js';
 import {START} from './human.js';
 import {rehearsal,roster,defaults,levels,names,modes} from './session.js';
-import {schedules,getPlan} from './draw.js';
+
 import {fmt,clock,comparisons,report,download,saveRows} from './report.js';
 
 const $=id=>document.getElementById(id);
 const visual=$('visual'),wheel=$('wheel'),panel=$('detail'),settings=$('settings');
 const notes=[];
-let options={...defaults},draft,run,position=0,playing=false,speed=1,muted=false,autoSpeed=false;
+let options={...defaults},draft,run,position=0,playing=false,speed=1,muted=false,autoSpeed=false,gameSpeed=0,estTicket=0;
 let current,frameIndex=-1,active=-2,voiceText='',lastSound,wall=0,clockStamp=0;
 const select=(id,items,v,label=x=>x)=>{
  $(id).innerHTML=items.map(x=>'<option value="'+x+'">'+esc(label(x))+'</option>').join('');
  $(id).value=v;$(id).disabled=items.length<2;
 };
-const inOrder=(a,k)=>[...new Set(a.map(x=>x[k]))].sort((a,b)=>a-b);
-
 function simple(){
  select('n',Array.from({length:19},(_,i)=>i+2),options.n,x=>x+'명');
  select('profile',Object.keys(levels),options.profile,x=>levels[x]);
@@ -23,17 +23,22 @@ function simple(){
 }
 function edit(){
  const n=draft.n-Number(draft.n>2&&draft.miss);
- const p=getPlan({...draft,n});
- select('revive',[0,1,2,3].filter(c=>schedules(n,c).length),p.count,x=>x?x+'명':'없음');
- const plans=schedules(n,p.count);
- select('rounds',inOrder(plans,'r'),p.r,v=>v+'회');
- const same=plans.filter(x=>x.r===p.r);
- select('first',inOrder(same,'first'),p.first,x=>x+'명');
- select('after',inOrder(same.filter(x=>x.first===p.first),'after'),p.after,x=>x?x+'라운드 뒤':'진행 안 함');
- select('mode',n>=6?Object.keys(modes):['ladder'],n>=6?draft.mode:'ladder',key=>n>=6?modes[key]:'한 명씩 탈락');
+ const p=drawBoard($('board'),draft,'계산 중');
+ select('mode',n>=6?Object.keys(modes):['ladder'],n>=6?draft.mode:'ladder',key=>n>=6?modes[key]:n===2?'바로 결승':'한 명씩 탈락');
  $('seed').value=draft.seed;$('wait').value=draft.wait;$('ready').value=draft.ready;
- $('miss').checked=draft.miss;$('miss').disabled=draft.n<3;$('ten').checked=draft.ten;
- $('settingsHint').textContent=n+'명 확정 · '+(p.r?'일반 라운드별 탈락 '+p.drops.join(' → ')+'명. ':'')+(p.count?'부활전 '+p.size.join('명 + ')+'명, 조별 1명 복귀. ':'')+'목표를 바꾸면 일부 경기의 판수와 후보가 달라집니다.'+(draft.full?' 상의 시간 다 쓰기가 준비 행동보다 우선합니다.':'');
+ $('miss').checked=draft.miss;$('miss').disabled=draft.n<3;$('ten').value=draft.ten?'ten':'auto';
+ $('legacyBid').checked=!!draft.legacyBid;
+
+ $('ten').options[0].textContent='목표 시간에 맞춤 · '+(draft.target===120?4:draft.target===150?6:8)+'판 기준';
+ $('settingsHint').textContent='목표 '+draft.target+'분 · '+(draft.miss?'입장 마감 후 '+n+'명 · ':'')+(n===2?'결승만 진행':n>=6?'첫 탈락은 '+p.first+'명 동시':'한 명씩 탈락')+(draft.full?' · 준비 시간 전부 사용':'');
+ const ticket=++estTicket;
+ setTimeout(()=>{
+  if(ticket!==estTicket||!settings.open)return;
+  try{
+   const total=JSON.stringify(draft)===JSON.stringify(options)?run.total:rehearsal(draft,false).total;
+   $('estimate').textContent=fmt(total);
+  }catch(error){$('estimate').textContent='대진 조건을 다시 확인하세요';}
+ },70);
 }
 function load(){
  stop();simple();
@@ -48,12 +53,12 @@ function load(){
   $('compare').className=d>0?'long':'';
   $('compare').textContent='목표 '+fmt(options.target*60000).replace(' 0초','')+' · '+fmt(Math.abs(d))+(d>0?' 초과':' 여유');
   $('costs').innerHTML=run.matches.map(m=>'<i class="'+(m.kind==='revival'?'rv':m.kind==='main'?'':m.kind==='final'?'last':'duel')+'" style="flex:'+m.total+'" title="'+esc(m.title)+' '+fmt(m.total)+'"></i>').join('');
-  $('seedtag').textContent='추첨 '+options.seed+'번';
+  $('seedtag').textContent='재생 번호 '+options.seed;
   $('bracket').textContent=p.n+'명 확정 · 일반 '+p.r+'R'+(p.count?' · '+p.after+'R 뒤 '+p.count+'명 복귀':'')+' · '+run.matches.length+'경기 / '+new Set(run.matches.map(x=>x.id)).size+'종';
   $('tip').textContent='준비·판단 속도는 가정값입니다. '+(options.target<=150?'단축 판수와 짧은 종목을 우선합니다.':'목표별로 후보와 종목 설정이 달라집니다.')+' 스페이스로 재생과 정지, ← →로 장면 이동.';
   $('queue').scrollTop=0;active=-2;seek(0);
  }catch(err){
-  $('msg').hidden=false;$('msg').textContent='진행을 계산하지 못했습니다. '+err.message+' 다시 추첨해 주세요.';
+  $('msg').hidden=false;$('msg').textContent='진행을 계산하지 못했습니다. '+err.message+' 새 대진을 뽑아 주세요.';
   console.error(err);
   if(run){options={...run.opts};simple();}
  }
@@ -62,8 +67,8 @@ function queue(i){
  const list=$('queue');
  list.innerHTML=[{title:'입장과 개회',start:0,end:run.opening,total:run.opening,index:-1,name:'참가자 준비'},...run.matches].map(m=>{
   const reveal=$('spoiler').checked||m.index<i||position>=(m.revealedAt??0);
-  const sub=reveal?m.name:(m.players.length+'명 · 추첨 대기');
-  return '<button class="'+(m.index===i?'active':m.index<i?'past':'')+'" data-jump="'+m.start+'"><i>'+(m.index<i?'✓':m.index===-1?'IN':String(m.index+1).padStart(2,'0'))+'</i><span><b>'+esc(m.title)+'</b><small>'+esc(sub)+'</small></span><time>'+clock(m.total)+'</time></button>';
+  const sub=m.kind==='tie'?m.context+' 동점':reveal?m.name:(m.players.length+'명 · 선정 대기');
+  return '<button class="'+(m.index===i?'active':m.index<i?'past':'')+'" data-jump="'+m.start+'"><i>'+(m.index<i?'✓':m.index===-1?'IN':String(m.index+1).padStart(2,'0'))+'</i><span><b>'+esc(m.kind==='tie'?'추가 경기 · 동점 판정':m.title)+'</b><small>'+esc(sub)+'</small></span><time>'+clock(m.total)+'</time></button>';
  }).join('');
  const row=list.querySelector('.active');
  if(row){
@@ -79,7 +84,7 @@ function ribbon(e){
   if(next)buttons.push(['다음 판',m.playAt+next.at]);
  }
  if(run.plan.count)buttons.push(['부활전',run.matches.find(x=>x.kind==='revival').start]);
- buttons.push(['결승',run.matches.at(-1).start]);
+ buttons.push(['결승',run.matches.find(x=>x.kind==='final').start]);
  $('subnav').innerHTML=buttons.map(([name,at])=>'<button data-jump="'+at+'" class="'+(at===e.start?'active':'')+'">'+name+'</button>').join('');
 }
 const countLabel=(when,elapsed)=>when.filter(x=>x<=elapsed).length;
@@ -111,7 +116,7 @@ function render(){
   current=e;frameIndex=-1;voiceText='';
   if(e.kind!=='draw')pauseWheel();
   const id=e.kind==='winner'?run.matches.length:e.match??-1;
-  if(id!==active||['chosen','draw','enroll'].includes(e.kind)||m&&e.start>=m.revealedAt&&$('queue').querySelector('.active small')?.textContent.includes('추첨 대기'))queue(id);
+  if(id!==active||['chosen','draw','enroll'].includes(e.kind)||m&&e.start>=m.revealedAt&&$('queue').querySelector('.active small')?.textContent.includes('선정 대기'))queue(id);
   active=id;
   $('nowstage').textContent=m?.title||head[e.kind];
   $('kind').textContent=m?m.title:head[e.kind];
@@ -140,10 +145,10 @@ function render(){
  }else if(e.kind==='draw'){
   const u=Math.max(0,dt-e.spinAt),r=Math.min(1,u/4150),k=Math.floor((2*r-r*r)*32);
   const items=e.pool.map((id,j)=>'<li class="'+(e.spinning&&u>0&&(r>.955?id===m.id:j===k%e.pool.length)?'lit':'')+'"><b>'+esc(names(id))+'</b></li>').join('');
-  set('<section class="game deal-draw"><div class="lab-kicker">'+(e.spinning?'추첨 후보　'+e.pool.length+'종':'지정 종목')+'</div><h2>'+(e.spinning?'이번 경기는 무엇일까요?':m.kind==='revival'?'참가 인원에 맞춘 부활전':'이번 경기의 종목')+'</h2><ul class="deal-cards">'+items+'</ul><p class="hint">출전　'+m.players.join(' · ')+'</p></section>');
+  set('<section class="game deal-draw"><div class="lab-kicker">'+(e.spinning?'추첨 후보　'+e.pool.length+'종':'지정 종목')+'</div><h2>'+(e.spinning?'이번 경기는 무엇일까요?':m.kind==='tie'?'앞 경기 동점으로 추가 대결':m.kind==='revival'?'참가 인원에 맞춘 부활전':'이번 경기의 종목')+'</h2><ul class="deal-cards">'+items+'</ul><p class="hint">출전　'+m.players.join(' · ')+'</p></section>');
   if(e.spinning&&u>0&&playing&&lastSound!==e&&speed<=2&&wheel&&!muted){lastSound=e;wheel.currentTime=u/1000;wheel.playbackRate=speed;wheel.play().catch(()=>{});}
  }else if(e.kind==='chosen'){
-  if(changed)set(standing(m.name,m.rule,'<div class="lab-layout"><b>'+m.players.length+'명</b>'+(m.variant?'<b>'+esc(m.variant)+'</b>':'')+(m.repeat>1?'<b>'+(m.kind==='revival'?'조별 동일 규칙':m.repeat+'번째 편성')+'</b>':'')+'</div>',true));
+  if(changed)set(standing(m.name,(m.kind==='main'&&m.repeat>1?'현재 인원에 맞는 새 종목이 없어 다시 선정했습니다. ':'')+m.rule,'<div class="lab-layout"><b>'+m.players.length+'명</b>'+(m.variant?'<b>'+esc(m.variant)+'</b>':'')+(m.repeat>1?'<b>'+(m.kind==='revival'?'조별 동일 규칙':m.repeat+'번째 편성')+'</b>':'')+'</div>',true));
  }else if(e.kind==='lesson'){
   if(changed)drawLesson(visual,m.id,m.players,m.config,m.guide,e.scene,dt);
   else tick(visual,dt);
@@ -164,11 +169,11 @@ function render(){
    voiceText=frame.warning?frame.note:note||frame.note||m.rule;
    ribbon(e);
   }else tick(visual,START+dt);
-  line=voiceText;show='진행 '+clock(dt);
+  line=voiceText;show=m.id==='time-auction'?'입찰 시간 비공개':'진행 '+clock(dt);
  }else if(e.kind==='result'){
   if(changed){
-   const res={eliminated:[],unranked:[],rewards:[],...m.game.res};
-   set('<div class="lab-result"><div class="lab-outcome">'+esc(m.outcome)+'</div><div class="results-line">생존 '+m.alive.length+'명　'+m.alive.join(' · ')+'</div>'+resultHtml({name:m.name,res},id=>id)+'</div>');
+   const res={unranked:[],rewards:[],...m.game.res,eliminated:m.removed.filter(x=>m.players.includes(x))};
+   set('<div class="lab-result"><div class="lab-outcome">'+esc(m.outcome)+'</div><div class="results-line">생존 '+m.alive.length+'명　'+m.alive.join(' · ')+'</div>'+resultHtml({name:m.name,res},id=>id)+auctionAudit(m)+'</div>');
   }
   line=m.kind==='final'?m.outcome+'. 축하드립니다.':m.returned.length?m.returned.join(', ')+' 님이 본선에 복귀합니다.':m.removed.length?'이번 경기 탈락자는 '+m.removed.join(', ')+' 님입니다.':m.outcome;
  }else if(e.kind==='winner'){
@@ -177,11 +182,13 @@ function render(){
  }
  if($('caption').textContent!==line)$('caption').textContent=line;
  $('ticker').textContent=show;
- $('stamp').textContent=clock(position);$('scrub').value=position;
+ const blind=e.kind==='game'&&m?.id==='time-auction';
+ $('scrub').parentElement.hidden=blind;
+ $('stamp').textContent=blind?'':clock(position);$('scrub').value=blind?m.playAt:position;
 }
 function pauseWheel(){if(wheel)wheel.pause();lastSound=null;}
 function stop(){
- playing=false;pauseWheel();$('play').textContent=position?'▶ 계속':'▶ 리허설 시작';
+ playing=false;pauseWheel();$('topPlay').textContent=$('play').textContent=position>=run?.total?'▶ 다시 시작':position?'▶ 계속':'▶ 게임 시작';
 }
 function seek(t){
  pauseWheel();position=Math.max(0,Math.min(run.total,t));wall=performance.now();current=null;
@@ -210,7 +217,14 @@ function reviewPosition(elapsed){
 function loop(now){
  if(playing&&now-clockStamp>=30){
   clockStamp=now;
-  const elapsed=Math.max(0,now-wall);position=autoSpeed?reviewPosition(elapsed):Math.min(run.total,position+elapsed*speed);wall=now;
+  const elapsed=Math.max(0,now-wall);
+  if(gameSpeed){
+    const dt=position-current.start, match=run.matches[current.match];
+    const nativeCount=match&&['two-thirds','lone-number','trust-pairs','price-market'].includes(match.id)&&match.game.phases.gap>=3000;
+    const accelerated=current.kind==='game'&&(!nativeCount||dt>=3000);
+    position=Math.min(current.end,position+elapsed*(accelerated?gameSpeed:1));
+  }else position=autoSpeed?reviewPosition(elapsed):Math.min(run.total,position+elapsed*speed);
+  wall=now;
   try{render();}catch(error){stop();$('msg').textContent='표시 오류 · '+error.message;$('msg').hidden=false;console.error(error);}
   if(position>=run.total)stop();
  }
@@ -220,7 +234,7 @@ function play(){
  if(!run)return;
  if(playing){stop();return;}
  if(position>=run.total)seek(0);
- playing=true;$('play').textContent='Ⅱ 일시정지';wall=performance.now();
+ playing=true;$('topPlay').textContent=$('play').textContent='Ⅱ 일시정지';wall=performance.now();
 }
 function move(forward){
  const i=run.events.indexOf(current);
@@ -239,23 +253,32 @@ function openReport(which,howMany){
 }
 function noteEntry(){
  const m=run.matches[current.match];
- const who=run.plan.n+'명 · 추첨 '+options.seed+' · 목표 '+options.target+'분 · '+levels[options.profile];
+ const who=run.plan.n+'명 · 재생 번호 '+options.seed+' · 목표 '+options.target+'분 · '+levels[options.profile];
  const where=[m?.title,m?.name,head[current.kind],current.kind==='lesson'?(current.scene+1)+'쪽':''].filter(Boolean).join(' · ');
- return {at:position,who,where,opts:{...options},line:current.kind==='lesson'?m.guide[current.scene].text:$('caption').textContent};
+ const blind=current.kind==='game'&&m?.id==='time-auction';
+ const at=blind?m.playAt:position;
+ const stamp=blind?'시간 경매 시작':clock(at);
+ return {at,stamp,who,where,opts:{...options},line:current.kind==='lesson'?m.guide[current.scene].text:$('caption').textContent};
 }
 function notePanel(){
  stop();const n=noteEntry();
- $('memoAt').textContent=n.who+' / '+clock(n.at)+' / '+n.where+'　“'+n.line+'”';
+ $('memoAt').textContent=n.who+' / '+n.stamp+' / '+n.where+'　“'+n.line+'”';
  $('getNotes').disabled=!notes.length;
  $('memo').textContent='장면 메모'+(notes.length?' '+notes.length:'');
- $('myNotes').innerHTML=notes.map((row,i)=>'<article><button data-note="'+i+'">'+clock(row.at)+'</button> '+esc(row.where)+'<p>'+esc(row.note)+'</p></article>').reverse().join('');
+ $('myNotes').innerHTML=notes.map((row,i)=>'<article><button data-note="'+i+'">'+row.stamp+'</button> '+esc(row.where)+'<p>'+esc(row.note)+'</p></article>').reverse().join('');
  if(!$('notepad').open)$('notepad').showModal();
  $('note').focus();
 }
 function navigate(t){if(panel.open)panel.close();seek(t);if(innerWidth<1000)$('theater').scrollIntoView({block:'start'});}
-function clearPlan(opt){for(const k of ['revive','after','first','rounds'])delete opt[k];opt.mode='auto';}
+function clearPlan(opt){for(const k of ['revive','after','first','rounds','drops','prisons'])delete opt[k];opt.mode='auto';}
 document.addEventListener('click',ev=>{
  const b=ev.target.closest('button');if(!b||b.disabled)return;
+ if(b.dataset.replaySeed){
+  panel.close();options.seed=Number(b.dataset.replaySeed);load();return;
+ }
+ if(b.dataset.act&&settings.contains(b)){
+  if(boardClick(draft,b))edit();return;
+ }
  if(b.hasAttribute('data-close')){b.closest('dialog').close();return;}
  if(b.dataset.note!=null){const row=notes[+b.dataset.note];$('notepad').close();options={...row.opts};load();navigate(row.at);return;}
  if(b.dataset.jump!=null){navigate(+b.dataset.jump);return;}
@@ -265,17 +288,21 @@ document.addEventListener('click',ev=>{
    const note=$('note').value.trim(); if(!note){$('note').focus();break;}
    notes.push({...noteEntry(),note});$('note').value='';notePanel();break;
   }
-  case 'getNotes':saveRows([['설정','시각','장면','대사','메모','초','재현 조건'],...notes.map(r=>[r.who,clock(r.at),r.where,r.line,r.note,Math.round(r.at)/1000,JSON.stringify(r.opts)])],'Gambit-Notes.csv');break;
-  case 'play':play();break;
+  case 'getNotes':saveRows([['설정','시각','장면','대사','메모','초','재현 조건'],...notes.map(r=>[r.who,r.stamp,r.where,r.line,r.note,Math.round(r.at)/1000,JSON.stringify(r.opts)])],'Gambit-Notes.csv');break;
+  case 'topPlay':case 'play':play();break;
   case 'reroll':options.seed=options.seed%999999+1;load();break;
-  case 'openSettings':stop();draft={...options};edit();settings.showModal();break;
-  case 'apply':settings.close();options=draft;load();break;
+  case 'openSettings':stop();draft={...options};$('advanced').open=false;edit();settings.showModal();settings.scrollTop=0;break;
+  case 'applyPlay':case 'apply':settings.close();options=draft;load();if(b.id==='applyPlay'&&$('msg').hidden)play();break;
   case 'reset':draft={...defaults};edit();break;
   case 'restart':stop();seek(0);break;
   case 'back':move(false);break;
   case 'next':move(true);break;
   case 'jump':seek(run.matches.find(x=>x.start>position)?.start??run.total);break;
   case 'end':stop();seek(run.total);break;
+  case 'evening':
+   stop();$('detailTitle').textContent='전체 모임 10회 비교';
+   $('detailBody').innerHTML='<div id="allTrials"></div>';panel.showModal();panel.scrollTop=0;
+   showEvening(run,$('allTrials'));break;
   case 'timeView':openReport();break;
   case 'bench':case 'seeBench':openReport('pair10');break;
   case 'csv':download(run);break;
@@ -288,14 +315,12 @@ document.addEventListener('change',ev=>{
  if(key==='selectTest'){openReport(el.value);return;}
  if(key==='testN'){openReport($('selectTest').value,+el.value);return;}
  if(key==='spoiler'){queue(active);return;}
- if(key==='speed'){autoSpeed=el.value==='auto';speed=autoSpeed?1:Number(el.value);pauseWheel();wall=performance.now();return;}
+ if(key==='speed'){autoSpeed=el.value==='auto';gameSpeed=el.value.startsWith('game')?Number(el.value.slice(4)):0;speed=(autoSpeed||gameSpeed)?1:Number(el.value);pauseWheel();wall=performance.now();return;}
  if(el.closest('#settings')){
-  draft[key]=el.type==='checkbox'?el.checked:['ready','mode'].includes(key)?el.value:+el.value;
+  draft[key]=key==='ten'?el.value==='ten':el.type==='checkbox'?el.checked:['ready','mode'].includes(key)?el.value:+el.value;
   if(key==='seed')draft.seed=Math.max(1,Math.min(999999,Math.round(draft.seed)||1));
   if(key==='miss')clearPlan(draft);
-  if(key==='revive'){delete draft.rounds;delete draft.first;delete draft.after;}
-  if(key==='rounds'){delete draft.first;delete draft.after;}
-  if(key==='first')delete draft.after;
+
   edit();return;
  }
  if(!['n','profile','target','full','slow'].includes(key))return;

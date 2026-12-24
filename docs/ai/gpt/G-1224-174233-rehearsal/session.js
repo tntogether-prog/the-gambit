@@ -8,7 +8,7 @@ import { guide } from './stage.js';
 export const names=id=>GAMES.get(id).meta.name;
 export const roster=n=>Array.from({length:n},(_,i)=>String.fromCharCode(65+i));
 export const defaults={ n:17, seed:12, target:180, mode:'auto', profile:'regular', ten:false, slow:'', full:false,
-  wait:300, miss:false, ready:'random' };
+  wait:300, final:'one', legacyBid:false, miss:false, ready:'random' };
 export const modes={auto:'딜러 선택',ladder:'4위와 3위 차례로 탈락',bye:'1위 직행 후 3인전',top:'상위 두 명 직행',team:'2 대 2 팀전',pairs:'1 대 1 두 경기'};
 export const levels={novice:'첫 모임',regular:'익숙한 모임',expert:'숙련자'};
 export const speechMs=text=>Math.max(2800,Math.round(850+text.replace(/\s/g,'').length*190));
@@ -49,7 +49,7 @@ export function rehearsal(options,record=true){
   const open='더 갬빗에 오신 것을 환영합니다. 오늘 이 자리에 모인 '+n+'명 가운데, 끝까지 살아남을 사람은 단 한 명입니다.';
   say('THE GAMBIT',open,{splash:true});
   const layout=[...plan.drops].map((k,i)=>(i+1)+'R −'+k+(plan.after===i+1?' / 부활 +'+plan.count:''));
-  const guideLine=(plan.r?'먼저 '+plan.r+'번의 일반 라운드를 진행합니다. ':'')+(plan.count?plan.after+'라운드가 끝나면 패자부활전에서 '+plan.count+'명이 돌아옵니다. ':'')+(plan.semi===4?'네 명이 남으면 준결승을 치릅니다. ':plan.semi===3?'세 명이 남으면 두 명이 결승에 진출합니다. ':'')+'마지막 두 명이 결승에서 맞붙습니다.';
+  const guideLine=(plan.r?'먼저 '+plan.r+'번의 일반 라운드를 진행합니다. ':'')+(plan.count?plan.after+'라운드가 끝나면 패자부활전에서 '+plan.count+'명이 돌아옵니다. ':'')+(plan.semi===4?'네 명이 남으면 준결승을 치릅니다. ':plan.semi===3?'세 명이 남으면 두 명이 결승에 진출합니다. ':'')+(o.final==='bo3'?'결승은 서로 다른 종목으로 두 경기를 먼저 이기면 우승입니다.':'마지막 두 명이 결승에서 맞붙습니다.');
   say('오늘의 대진',guideLine,{layout});
   if(n>=6){
     say('첫 라운드', '첫 메인 매치에서는 아무도 바로 탈락하지 않습니다. 하위권은 감옥동에서 다시 겨룹니다. 그 결과로 '+plan.first+'명이 함께 탈락합니다.');
@@ -84,9 +84,11 @@ export function rehearsal(options,record=true){
     const pool=[...new Set(m.pool)];
     const spinning=pool.length>1;
     const preface=i===0?'지금부터 게임을 시작하겠습니다. '+(kind==='main'?'첫 번째 메인 매치를 추첨합니다.':'첫 경기를 시작합니다.'):
-      kind==='revival'?('패자부활전 '+m.group+'조입니다.'):m.title.replace('·',',')+(spinning?' 종목을 추첨합니다.':' 참가자는 화면을 확인해 주세요.');
+      kind==='revival'?('패자부활전 '+m.group+'조입니다.'):kind==='tie'?'앞 경기에서 동점이 발생했습니다. 추가로 한 자리를 가립니다.':m.title.replace(/\s*·\s*/g,', ')+(spinning?' 종목을 추첨합니다.':' 참가자는 화면을 확인해 주세요.');
     add('draw',speechMs(preface)+(spinning?4400:800),{...extra,line:preface,spinAt:speechMs(preface),pool,spinning});
-    const selected=(repeated&&!secondGroup?'이번에는 '+m.name+'을 다시 진행합니다. ':'이번 경기는 '+m.name+'입니다. ')+m.rule;
+    const endCode=m.name.charCodeAt(m.name.length-1);
+    const objectMark=(endCode>=0xac00 && endCode<=0xd7a3 ? (endCode-0xac00)%28!==0 : /[013678]$/.test(m.name))?'을':'를';
+    const selected=(repeated&&kind==='main'?'참가 인원에 맞는 새 종목이 없어 '+m.name+objectMark+' 다시 진행합니다. ':repeated&&!secondGroup?'이번에는 '+m.name+objectMark+' 다시 진행합니다. ':'이번 경기는 '+m.name+'입니다. ')+m.rule;
     add('chosen',speechMs(selected),{...extra,line:selected});
     m.draw=time-m.start;m.revealedAt=time-speechMs(selected);
     const frames=secondGroup?[{title:'다음 조',text:'앞 조와 같은 규칙입니다. '+m.group+'조는 준비를 눌러 주세요.',ms:5200}]:guide(id,ids,m.config);
@@ -110,7 +112,7 @@ export function rehearsal(options,record=true){
     pending=pending.filter(x=>!m.returned.includes(x)).concat(m.removed);
     m.alive=live.slice();
     const outcome=m.outcome||'순위를 확인해 주세요.';
-    const summary=outcome.replaceAll('·',', ').replaceAll('/','。');
+    const summary=outcome.replace(/\s*·\s*/g,', ').replace(/\s*\/\s*/g,'. ');
     const resultMs=Math.max(8000,Math.min(33000,speechMs(summary)+2200));
     add('result',resultMs,{...extra,line:summary});
     m.result=resultMs;m.end=time;m.total=time-m.start;

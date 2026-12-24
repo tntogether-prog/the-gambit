@@ -12,6 +12,34 @@ const meetings = new Set(['two-thirds', 'trust-pairs', 'lone-number', 'price-mar
 // The random streams for decisions and responses are separate. Each participant has
 // a relatively stable speed, with variation by table, round and individual decision.
 class Participant extends PracticeBot {
+  // Estimate a bid using only the announced starting budget, round and our own
+  // intended spending. The participant never reads actual balances or bid logs.
+  tick(now) {
+    const s=this.session, v=s.pub.game.view;
+    if(s.pub.game.id!=='time-auction'||this.room.legacyBid||v.phase!=='run'||!s.priv.view.holding) return super.tick(now);
+    const key='hold-'+v.round;
+    if(this.key!==key) {
+      const u=this.clock.next;
+      const unit=this.room.initialBudget/v.rounds;
+      const left=Math.max(1,v.rounds+1-v.round);
+      const estimate=Math.max(0,this.room.initialBudget-(this.intended||0));
+      const allowance=Math.min(unit*2.1,estimate/left);
+      const weight=.12+2.35*Math.pow(u(),1.85);
+      const magnitude={novice:.44,regular:.24,expert:.12}[this.room.profile];
+      const error=1+magnitude*(2*u()-1);
+      const plan=v.playoff?v.playoff.sec*1000*(.80+u()*.22):
+        left===1?estimate*1.03:Math.min(estimate,allowance*weight);
+      this.intended=(this.intended||0)+plan;
+      this.key=key;
+      this.at=now+Math.max(200,Math.round(plan*error));
+      return false;
+    }
+    if(now<this.at)return false;
+    this.key=null;
+    s.sendGame({t:'up',r:v.round});
+    return true;
+  }
+
   due(key, now, plan, deadline) {
     if (this.key === key) return now >= this.at;
     this.key = key;
@@ -103,6 +131,8 @@ export function playGame({id, players, config = {}, seed = '1', profile = 'regul
   const table = .84 + .32 * makeRng(seed + ':table').next();
   let now = START, actions = 0, transitions = 0, lastWarning = null;
   let state = game.createState({players: roster, config: setup, seed: makeRng(seed).int(2 ** 32), now});
+  room.initialBudget = state.cfg?.budget * 100;
+  room.legacyBid = !!config.legacyBid;
   const frames = [], phases = {};
   const actors = makeRng(seed + ':order').shuffle(players).map(uid => {
     const session = { uid, registered: true, online: true, inRoster: true,
@@ -114,7 +144,15 @@ export function playGame({id, players, config = {}, seed = '1', profile = 'regul
     return bot;
   });
   const save = (view, note = '', warning = false) => {
-    if (record) frames.push({at: now - START, view: structuredClone(view), note, warning});
+    if (!record) return;
+    if (id === 'time-auction' && view.phase !== 'over') {
+      // 입찰 중 누르고 떼는 동작은 공용 장면 전환이 아니다. '다음 장면'으로도
+      // 개인별 손을 뗀 순서가 드러나지 않도록 단계가 바뀔 때만 저장한다.
+      const prior = frames.at(-1)?.view;
+      if (prior?.round === view.round && prior.phase === view.phase) return;
+      view = {...view, hist:view.hist.map(({round, kind, winner}) => ({round, kind, winner}))};
+    }
+    frames.push({at: now - START, view: structuredClone(view), note, warning});
   };
   const advance = time => {
     if (!Number.isFinite(time) || time < now) throw Error(id + ' 시계 확인 필요 · ' + state.phase);
