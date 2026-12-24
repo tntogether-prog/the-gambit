@@ -4,6 +4,12 @@ import { guideFrames, dwell } from '../../../../ui/lesson.js';
 import { VIEWS } from '../../../../ui/views.js';
 import { esc, morph, left, tenths } from '../../../../ui/dom.js';
 
+import { auctionPanel, auctionDemo } from './auction.js';
+
+function sample(id, n, config) {
+  return id === 'time-auction' ? auctionDemo(config) : labels(id, config, VIEWS[id].rulesHtml?.(n, config) || '');
+}
+
 const examples = new WeakMap();
 const clock = ms => Math.floor(ms / 60000) + ':' + String(Math.ceil(ms / 1000) % 60).padStart(2, '0');
 const plain = html => html.replace(/<[^>]+>/g, '').replace(/^\s*\d+\/\d+\s*/, '')
@@ -32,7 +38,7 @@ function labels(id, cfg, html) {
 
 export function guide(id, players, config = {}) {
   const n = players.length;
-  const html = labels(id, config, VIEWS[id].rulesHtml?.(n, config) || '');
+  const html = sample(id, n, config);
   const captions = [...html.matchAll(/<div class="demo-scene"([^>]*)>[\s\S]*?<p class="demo-cap">([\s\S]*?)<\/p>/g)]
     .map(m => [plain(m[2]), parseFloat(m[1].match(/--page-sec:([.\d]+)/)?.[1]) || 0]);
   const frames = guideFrames(GAMES.get(id).meta, n, config, captions, {});
@@ -103,7 +109,7 @@ function fitLesson(root, picture, figure) {
 export function drawLesson(root, id, players, config, frames, index, elapsedMs) {
   clear(root);
   const f = frames[index], demo = f.demo !== undefined;
-  const example = demo ? (examples.get(frames) ?? labels(id, config, VIEWS[id].rulesHtml(players.length, config))) : '';
+  const example = demo ? (examples.get(frames) ?? sample(id, players.length, config)) : '';
   const graphic = f.graphic || (GAMES.get(id).meta.name + '|' + players.join(' · '));
   const cards = graphic.split('|').map((s, i) => '<b style="--part:' + i + '">' + esc(s) + '</b>').join('');
   const intro = id === 'two-thirds' && f.intro ? '<span class="lesson-preview">숫자 하나 선택 <i>→</i> 평균의 ⅔ <i>→</i> 차이만큼 벌점</span>' : '';
@@ -127,7 +133,7 @@ export function drawLesson(root, id, players, config, frames, index, elapsedMs) 
       if (i !== f.demo) { page.remove(); continue; }
       page.classList.add('is-current');
       if (page.style.getPropertyValue('--demo-cycle')) page.style.setProperty('--demo-cycle', f.ms * pages.length + 'ms');
-      if (id === 'time-auction') page.insertAdjacentHTML('afterbegin', '<small class="clock-caution">실제로는 시계 없음</small>');
+      if (id === 'time-auction') page.insertAdjacentHTML('afterbegin', '<small class="clock-caution">설명용 예시 · 실제 입찰 중에는 시간 비공개</small>');
       page.querySelectorAll('.hid,.bw-tile.big,.gr-mine .gr-cup,.rr-card,.pb-demo-in,.db-hidden,.ip-card.back,.cj-hand,.bfr-scene > .demo-pulse .bfr-mark').forEach(el => {
         el.classList.add('lesson-secret');
         el.title = '예시에서만 표시 · 실전에서는 가려져요';
@@ -150,11 +156,23 @@ export function drawGame(root, id, players, config, view, now) {
   // 결승 직행과 탈락 경계는 이번 대진이 정한다.
   const pub = id === 'hit-stay' && view.phase === 'over' ? { ...view, semi:false } : view;
   const context = { me:null, now, name:pid => pid, local:{}, busy:false };
-  const html = labels(id, config, game.publicHtml(pub, context));
+  const auction = id === 'time-auction' && pub.phase !== 'over' ? auctionPanel(pub, now) : null;
+  const html = auction?.html ?? labels(id, config, game.publicHtml(pub, context));
   morph(root, '<section class="game g-' + esc(id) + '">' + html + '</section>');
   tick(root, now);
+  if (auction) return auction.line;
   const announce = pub.phase === 'over' ? game.announceResult : game.announce;
   return labels(id, config, announce?.(pub)?.text || '');
+}
+
+// 결과 장면에만 붙인다. 입찰과 무관한 경기에는 표시하지 않는다.
+export function auctionAudit(m) {
+  if (m.id !== 'time-auction') return '';
+  const view = m.game.frames.at(-1)?.view;
+  if (view?.phase !== 'over' || !view.final) return '';
+  const board = VIEWS[m.id].publicHtml(view, { me:null, name:pid=>pid });
+  return '<details class="auction-audit"><summary>경기 종료 · 개인별 입찰 시간과 잔여 시간 보기</summary><div class="lab-table final g-time-auction">' +
+    labels(m.id, m.config, board) + '</div></details>';
 }
 
 // 공용 화면과 같은 시계 필드를 재생 시점으로 갱신한다. 네트워크와 별도 타이머는 사용하지 않는다.

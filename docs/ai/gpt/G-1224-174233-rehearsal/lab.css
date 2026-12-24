@@ -144,3 +144,42 @@ dialog .lab-box{margin:12px 0}
  .lab-bar{min-height:41px;padding-block:8px}
  .lab-controls .btn,.lab-controls select{height:33px;min-height:33px}
 }
+#settings{max-width:none;max-height:100dvh;width:100vw;height:100dvh;box-sizing:border-box;margin:0;padding:0;border:none;border-radius:0;overflow:auto;background:#0c121c}
+#settings[open]{display:flex;flex-direction:column}
+#board{flex:1 0 auto;min-height:520px}
+#board .sc.pl{height:100%;min-height:520px;container-type:inline-size;font-size:clamp(14px,1.2vw,21px)}
+#board .pl-card{overflow:auto}
+#board .pl-grid{min-height:310px;min-width:calc(3em + var(--pl-u) * 8.7em)}
+#board .pl-grid.small{min-height:275px}
+#board .pl-grid .pl-side.lab-semi{background:#112335;color:#98cbff;align-items:center;justify-content:center;gap:7px}
+#board .pl-grid .pl-main{padding:.6em}
+#board .sc-legend{flex-wrap:wrap;line-height:1.55}
+#board .pl-spot.on:disabled{opacity:1}
+#board .sc-head .brand{color:var(--lab-gold);font-family:Georgia,serif;letter-spacing:.08em}
+.lab-config{position:relative;padding:13px 20px;border-top:1px solid var(--line);display:flex;align-items:flex-start;gap:25px;flex-wrap:wrap;background:#111925}
+.lab-config label{font-size:14px}
+.lab-config label>select{margin-left:6px}
+.lab-config details{flex:1;min-width:225px}
+.lab-config summary{cursor:pointer;color:#add5ff;padding:.45em;font-weight:650}
+.lab-config .lab-form{margin:12px 0}
+.lab-config .lab-form label{display:grid;align-content:start;gap:7px}
+.lab-config .lab-form label select{margin:0}
+.lab-config small,#settingsHint{color:var(--lab-soft);font-weight:400;line-height:1.55}
+.lab-plan-actions{background:#161f2e;padding:13px 20px;position:sticky;bottom:0;border-top:1px solid var(--line);z-index:5}
+.lab-plan-actions button{min-height:40px;padding:9px 16px;font-size:14px}
+.lab-plan-actions small{font-size:14px}
+#topPlay{font-weight:750}
+.auction-audit summary{cursor:pointer}
+#allTrials [data-replay-seed]{color:#a5daff}
+#allTrials h3{line-height:1.65}
+@media(max-width:760px){
+ #board,#board .sc.pl{min-height:490px}
+ #board .pl-grid{font-size:14px;min-height:275px;min-width:calc(50px + var(--pl-u)*105px)}
+ #board .sc-legend{font-size:12px;display:flex}
+ .lab-config{padding:10px 12px;gap:6px}
+ .lab-config .lab-form{grid-template-columns:1fr}
+ .lab-plan-actions{padding:9px;gap:6px}
+ .lab-plan-actions button{min-height:36px;padding:6px 9px;font-size:12px}
+ .lab-plan-actions small{width:100%;font-size:12px}
+ .lab-top .grow{display:none}
+}

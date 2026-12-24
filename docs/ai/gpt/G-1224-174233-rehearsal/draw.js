@@ -57,12 +57,35 @@ function pick(n,count=baseSeats(n),opts={}){
  return best;
 }
 
+// An entry +/- moves one elimination between two adjacent rounds.
+// Keep the return groups and final four valid after each edit.
+export function customPlan(plan, drops) {
+  if(plan.n<6 || !Array.isArray(drops) || drops.length!==plan.r || drops[0]<2 ||
+     drops.some(k=>!Number.isInteger(k)||k<1||k>3))return null;
+  const p=sum(drops.slice(0,plan.after));
+  const size=ids(plan.count).map(i=>Math.floor(p/plan.count)+Number(i<p%plan.count));
+  if(size.some(x=>!revivalGame(x)))return null;
+  let live=plan.n;
+  const rounds=drops.map((drop,i)=>{const at=live;live+=Number(i+1===plan.after)*plan.count-drop;return {at,drop};});
+  if(live!==4||rounds.some(x=>x.at-x.drop<2))return null;
+  return {...plan,rounds,drops,p,size,first:drops[0]};
+}
+
+export function distribution(n,round,k,prisons=[]) {
+  if(n<5 || n===5&&k===3)return {kind:'solo',m:0,d:k,e:0};
+  const prison=round===1&&n>=6 || n>=6&&prisons.includes(round);
+  const d=Number(!prison&&k>1);
+  const m=prison?(k===2&&n===6?3:Math.min(6,n-1)):2*(k-d);
+  return {kind:prison?'prison':'death',m,d,e:k-d};
+}
+
 const modes = ['top','ladder','bye','team','pairs'];
 export function getPlan(opts) {
   const { n, seed=12, target=180, mode='auto', revive, rounds:r, after, first } = opts;
   const count = revive ?? baseSeats(n);
-  const p = pick(n,count,{r,first,after}) || pick(n,count,{r,first}) ||
+  const base = pick(n,count,{r,first,after}) || pick(n,count,{r,first}) ||
     pick(n,count,{r}) || pick(n,count) || pick(n);
+  const p = base && (customPlan(base,opts.drops)||base);
   if (!p) throw Error('참가 인원은 2~20명입니다.');
   // Keep the special 2 vs 2 heavy13 format opt-in if the return heats use it already.
   const choices = target<=150 ? ['top','pairs'] : p.size.some(n=>revivalGame(n)==='heavy13') ? modes.filter(m=>m!=='team') : modes;
@@ -84,6 +107,7 @@ function settings(id,kind,n,opts,repeat,rankOnly) {
     id==='hit-stay' ? 'semi' : kind==='main' && !['piggy-bank','sniper-holdem','formula-tower'].includes(id) ? 'main' : kind==='final' ? 'final' : 'elim';
   const cfg = {...CONFIG.games[id],stageKind:kind,role,gbEnabled:false};
   const {target=180}=opts;
+  if(id==='time-auction')cfg.legacyBid=!!opts.legacyBid;
   const short=target<=150, tight=target<=120;
   // Budgets control rule parameters, never the time already spent on a match.
   const tier=(two,twoHalf,three,threeHalf,four,five)=>target<=120?two:target<=150?twoHalf:
@@ -166,10 +190,11 @@ export function tournament(opts,run) {
     last.removed=removed.slice(); last.returned=returned.slice();
     last.outcome=[label,removed.length?list(removed)+' 탈락':'',returned.length?list(returned)+' 복귀':''].filter(Boolean).join('  /  ');
   }
-  function tie(people) {
+  function tie(people,context=last.title,reason='진출자를 정해야 합니다.') {
+    const why=context+'에서 '+list(people)+' 님이 동점입니다. '+reason;
     last.outcome+=(last.outcome?'  /  ':'')+list(people)+' 동점 · 네모 세기로 결정';
     for(let retry=0;retry<3;retry++) {
-      const g=start('tie','동점 판정',people,'네모 세기에서 두 번 먼저 맞힌 사람에게 앞 순위를 드립니다.',['square-count']);
+      const g=start('tie','동점 판정',people,why+' 네모 세기에서 먼저 두 번 맞힌 사람이 앞섭니다.',['square-count'],{context,why});
       const winner=g.res.rankings[0]?.ids[0];
       if (people.includes(winner)) {last.outcome=winner+' 동점전 승리';return winner;}
       last.outcome='두 번 맞힌 사람이 없어 다시 겨룹니다.';
@@ -177,6 +202,7 @@ export function tournament(opts,run) {
     throw Error('동점전 미확정');
   }
   function rank(g,players,cuts) {
+    const source=last.title;
     const rows=g.res.rankings.flatMap(row=>row.ids.map(id=>({rank:row.rank,id}))).sort((a,b)=>a.rank-b.rank);
     if(!same(rows.map(x=>x.id),players)) throw Error(last.title+' 순위 미확정');
     const order=[];
@@ -186,14 +212,14 @@ export function tournament(opts,run) {
       const group=rows.slice(i,j).map(x=>x.id);
       const slots=Math.max(0,...cuts.filter(b=>i<b&&b<j).map(b=>b-i));
       for(let k=0;k<slots;k++) {
-        const w=tie(group.slice()); order.push(w); group.splice(group.indexOf(w),1);
+        const w=tie(group.slice(),source,'통과와 탈락 또는 재대결을 가르는 순위를 정합니다.'); order.push(w); group.splice(group.indexOf(w),1);
       }
       order.push(...group); i=j;
     }
     return order;
   }
-  function duel(people,kind,title) {
-    let pool=fresh(duels);
+  function duel(people,kind,title,series=null) {
+    let pool=fresh(duels.filter(id=>!series?.seen.includes(id)));
     if (target<=150) {
       const preference = pool.filter(id=>fastDuels.includes(id));
       if(preference.length) pool=preference;
@@ -202,10 +228,17 @@ export function tournament(opts,run) {
     const prev=log.at(-1)?.id;
     if (prev?.startsWith('black-white') && pool.some(id=>!id.startsWith('black-white'))) pool=pool.filter(id=>!id.startsWith('black-white'));
     const label=kind==='final'?'우승':kind==='semi'?'결승 진출':'통과';
-    const {res}=start(kind,title,people,list(people)+' 중 승자는 '+label+'합니다.',pool);
+    const {res}=start(kind,title,people,series?list(people)+' 두 분 중 두 경기를 먼저 이긴 사람이 우승합니다.':list(people)+' 중 승자는 '+label+'합니다.',pool);
     const lost=res.eliminated;
     if (lost?.length!==1 || !people.includes(lost[0])) throw Error(title+' 승자 미확정');
     const winner=people.find(x=>x!==lost[0]);
+    if(series){
+      series.seen.push(last.id);
+      series.wins[winner]++;
+      const score=people.map(id=>id+' '+series.wins[id]+'승').join(' · ');
+      if(series.wins[winner]<2){change([],[],winner+' 승리 / '+score);return;}
+      change(lost,[],winner+' 우승');last.outcome=winner+' 우승 · '+lost[0]+' 준우승 / '+score;return;
+    }
     change(lost,[],winner+' '+label);
     if(kind==='final') last.outcome=winner+' 우승 · '+lost[0]+' 준우승';
   }
@@ -231,10 +264,9 @@ export function tournament(opts,run) {
     if (round===1 && plan.first>=3) reserve.add('time-auction');
     if (pool.some(id=>!reserve.has(id))) pool=pool.filter(id=>!reserve.has(id));
     if (pool.length>1 && previousMain) pool=pool.filter(id=>id!==previousMain);
-    const first=round===1 && n>=6;
-    const direct=Number(!first && drop>1);
-    const place=first?'감옥동':'1대1 데스매치';
-    const group=first ? (drop===2 && n===6 ? 3 : Math.min(6,n-1)) : 2*(drop-direct);
+    const {kind,d:direct,m:group}=distribution(n,round,drop,opts.prisons);
+    const prison=kind==='prison';
+    const place=prison?'감옥동':'1대1 데스매치';
     const pass=n-direct-group;
     const rule='상위 '+pass+'명은 통과합니다. '+(direct?'최하위 한 명은 바로 탈락합니다. ':'')+
       '나머지 '+group+'명은 '+place+'에서 겨룹니다. 이 라운드에서는 총 '+drop+'명이 탈락합니다.';
@@ -242,7 +274,7 @@ export function tournament(opts,run) {
     previousMain=last.id;
     const order=rank(g,live,[pass,n-direct]), players=order.slice(pass,n-direct);
     change(order.slice(n-direct),[],list(order.slice(0,pass))+' 통과 · '+list(players)+' '+place+'행');
-    if (first) {
+    if (prison) {
       const ids=group===3?['gradation']:group===6&&drop===2?['russian-roulette','time-auction']:['time-auction'];
       const match=start('prison',title+' · 감옥동',players,
          group+'명이 겨뤄 하위 '+drop+'명이 함께 탈락합니다.',ids);
@@ -265,7 +297,7 @@ export function tournament(opts,run) {
         {series:'revival',group:i+1,groups:groups.length});
       const first=revivalWinner(players,g.res);
       if(!first) throw Error('부활전 순위 오류');
-      const winner=first.winner||tie(first.ties);
+      const winner=first.winner||tie(first.ties,last.title,'복귀할 한 명을 정합니다.');
       revived.push(winner);
       change([],[winner]);
     }
@@ -313,7 +345,10 @@ export function tournament(opts,run) {
   round=0;
   semis();
   if(live.length!==2) throw Error('결승 참가 인원 오류');
-  duel(live,'final','결승');
+  if(opts.final==='bo3'){
+    const series={seen:[],wins:Object.fromEntries(live.map(id=>[id,0]))};
+    for(let i=1;i<=3&&live.length>1;i++)duel(live,'final','결승 '+i+'경기',series);
+  }else duel(live,'final','결승');
   if(live.length!==1 || revived.length!==plan.count) throw Error('최종 인원 오류');
   return {champion:live[0],plan,revived};
 }

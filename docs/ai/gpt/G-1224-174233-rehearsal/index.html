@@ -7,8 +7,8 @@
 <body class="host">
 <header class="topbar lab-top">
  <span class="brand"><i></i> THE GAMBIT</span><span class="lab-marker">공용 화면 리허설</span><span id="nowstage"></span>
- <span class="grow"></span><button class="btn small" id="openSettings">오늘 게임 짜기</button>
- <button class="btn small" id="reroll">다시 추첨</button><button class="btn small" id="big" title="설정과 시간표 숨기기">화면 확대</button>
+ <span class="grow"></span><button class="btn small primary" id="topPlay">▶ 게임 시작</button><button class="btn small" id="openSettings">오늘 게임 짜기</button>
+ <button class="btn small" id="reroll">새 대진 뽑기</button><button class="btn small" id="big" title="설정과 시간표 숨기기">화면 확대</button>
 </header>
 <div class="lab-tools">
  <label>참가 <select id="n"></select></label>
@@ -16,7 +16,7 @@
  <label>숙련도 <select id="profile"></select></label>
  <label class="lab-box"><input id="slow" type="checkbox"> A가 오래 고민</label>
  <label class="lab-box"><input id="full" type="checkbox"> 상의 시간 다 쓰기</label>
- <span class="grow"></span><button id="timeView" class="btn small">경기별 시간</button><button id="bench" class="btn small">10회 비교</button>
+ <span class="grow"></span><button id="timeView" class="btn small">경기별 시간</button><button id="evening" class="btn small">전체 10회 비교</button><button id="bench" class="btn small">종목별 10회</button>
 </div>
 <div class="lab-wrap">
  <main id="theater">
@@ -28,9 +28,9 @@
  <div id="transport">
  <div class="lab-clock"><span id="stamp"></span><input type="range" min="0" step="10" aria-label="진행 시간" id="scrub"><span id="duration"></span></div>
  <div class="lab-controls">
- <button id="play" class="btn primary">▶ 리허설 시작</button><button id="back" class="btn" title="이전 장면">이전</button><button id="next" class="btn">다음 장면</button>
+ <button id="play" class="btn primary">▶ 게임 시작</button><button id="back" class="btn" title="이전 장면">이전</button><button id="next" class="btn">다음 장면</button>
  <button id="jump" class="btn">다음 경기</button>
- <select id="speed" aria-label="배속"><option value="1">1× 실시간</option><option value="auto">대기만 빠르게</option><option value="2">2×</option><option value="5">5×</option><option value="15">15×</option><option value="60">60×</option><option value="180">180×</option></select>
+ <select id="speed" aria-label="배속"><option value="1">1× 실시간</option><option value="game15">경기만 15×</option><option value="game60">경기만 60×</option><option value="auto">대기만 빠르게</option><option value="2">2×</option><option value="5">5×</option><option value="15">15×</option><option value="60">60×</option><option value="180">180×</option></select>
  <button class="btn" id="memo">장면 메모</button><button id="audio" class="btn">효과음 켬</button><span class="grow"></span>
  <button id="restart" class="btn">처음</button><button id="end" class="btn">우승</button>
  </div>
@@ -39,7 +39,7 @@
  </div>
  </main>
  <aside class="lab-rail">
-  <section class="lab-summary"><div class="lab-row"><b>오늘의 진행</b><span id="seedtag"></span></div>
+  <section class="lab-summary"><div class="lab-row"><b>오늘의 진행</b><span id="seedtag" title="설정과 재생 번호가 같으면 같은 대진과 입력을 다시 봅니다."></span></div>
   <div class="lab-total" id="total">계산 중</div><div id="compare"></div>
   <div id="costs"></div>
   <small id="bracket"></small>
@@ -48,23 +48,28 @@
   <div id="queue"></div>
  </aside>
 </div>
-<dialog id="settings" aria-labelledby="settingsTitle">
- <div class="lab-row"><h2 id="settingsTitle">오늘 게임 짜기</h2><button data-close>닫기</button></div>
- <p>준비 마감은 입장 때만 참가 명단에 반영합니다. 경기 설명 중 준비를 눌러도 설명은 끝까지 이어집니다.</p>
- <div class="lab-form">
- <label>추첨 번호<input id="seed" type="number" min="1" max="999999" step="1"></label>
- <label>패자부활 인원<select id="revive"></select></label>
- <label>일반 라운드<select id="rounds"></select></label>
- <label>첫 탈락 인원<select id="first"></select></label>
- <label>부활 시점<select id="after"></select></label>
- <label>결승 진출 방식<select id="mode"></select></label>
- <label>설명 후 준비 한도<select id="wait"><option value="300">5분</option><option value="120">2분</option></select></label>
- <label>준비 행동<select id="ready"><option value="random">사람마다 다르게</option><option value="early">설명 중 전원 준비</option><option value="late">늦게 누르는 사람 포함</option></select></label>
+<dialog id="settings" aria-label="오늘 게임 짜기">
+ <div id="board"></div>
+ <div class="lab-config">
+  <label>준결승 <select id="mode"></select></label>
+  <details id="advanced">
+   <summary>리허설 세부 설정</summary>
+   <div class="lab-form">
+    <label>재생 번호<input id="seed" type="number" min="1" max="999999" step="1">
+    <small>설정과 번호가 같으면 추첨과 가상 참가자 행동을 그대로 재현합니다.</small></label>
+    <label>평균의 3분의 2 · 판수<select id="ten"><option value="auto">목표 시간에 맞춤</option><option value="ten">10판 고정</option></select>
+    <small>이 종목이 뽑혔을 때만 적용합니다. 후보에 넣거나 추첨 확률을 높이지 않습니다.</small></label>
+    <label>설명 후 준비 한도<select id="wait"><option value="300">5분</option><option value="120">2분</option></select></label>
+    <label>준비 행동<select id="ready"><option value="random">사람마다 다르게</option><option value="early">설명 중 전원 준비</option><option value="late">늦게 누르는 사람 포함</option></select></label>
+   </div>
+   <label class="lab-box"><input type="checkbox" id="miss"> 입장 마감까지 한 명 미준비 · 해당 인원을 제외하고 대진 재계산</label>
+   <label class="lab-box"><input type="checkbox" id="legacyBid"> 이전 리허설의 시간 경매 봇으로 비교 · 누르는 시간을 무작위로 연장</label>
+  </details>
  </div>
- <label class="lab-box"><input type="checkbox" id="miss"> 입장 마감까지 한 명 미준비 · 해당 인원을 제외하고 대진 재계산</label>
- <label class="lab-box"><input type="checkbox" id="ten"> 평균의 3분의 2는 추첨 시 항상 10판으로 진행</label>
- <p id="settingsHint"></p>
- <div class="lab-row"><button id="reset">기본 설정</button><button class="btn primary" id="apply">대진 다시 계산</button></div>
+ <div class="lab-controls lab-plan-actions">
+  <small id="settingsHint"></small><span class="grow"></span><button id="reset">초기화</button><button data-close>취소</button>
+  <button id="apply">적용하고 대기실로</button><button class="btn primary" id="applyPlay">▶ 이 대진으로 게임 시작</button>
+ </div>
 </dialog>
 <dialog id="detail" aria-labelledby="detailTitle">
  <div class="lab-row"><h2 id="detailTitle">경기별 시간</h2><button data-close>닫기</button></div><div id="detailBody"></div>
@@ -74,7 +79,7 @@
  <p id="memoAt"></p>
  <textarea id="note" rows="3" maxlength="1000" placeholder="예를 들어, 여기서 자리를 옮길 시간을 30초 더 주기" aria-label="의견 입력"></textarea>
  <div class="lab-row"><button id="getNotes">메모 CSV 저장</button><button class="btn primary" id="saveNote">메모 추가</button></div>
- <p>메모에 추첨 번호와 장면 시각을 함께 기록합니다. 시각을 누르면 그 대진과 장면으로 돌아갑니다. 파일을 닫기 전에 CSV로 저장하세요.</p>
+ <p>메모에 재생 번호와 장면을 함께 기록합니다. 장면을 누르면 그 대진과 장면으로 돌아갑니다. 파일을 닫기 전에 CSV로 저장하세요.</p>
  <div id="myNotes"></div>
 </dialog>
 <!--WHEEL-->
