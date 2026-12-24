@@ -1,0 +1,30 @@
+/* 공용판 안에서만 카운트다운을 표시하고 설명 그림의 크기를 가로폭에 맞춘다. */
+body.host .lab-viewport .lesson-picture { height: clamp(230px,40dvh,520px); font-size:clamp(15px,2.6dvh,32px); }
+body.host .lab-viewport .lesson-track { font-size:clamp(15px,1.8vw,34px); text-align:center; }
+body.host .lab-viewport .lesson-script {
+  grid-template-columns: minmax(7em, auto) minmax(0,1fr); grid-template-areas:"progress progress" "index caption";
+  font-size:clamp(14px,1.2vw,22px); padding:0 1em .7em; gap:.6em 1em;
+}
+body.host .lab-viewport .lesson-caption { font-size:1.2em; text-wrap:pretty; }
+body.host .lab-viewport .lesson-index { flex-direction:column; align-items:start; }
+body.host .lab-viewport .game { position:relative; min-width:0; min-height:300px; }
+body.host .lab-viewport .countdown { position:absolute; border-radius:.55em; }
+body.host .lab-viewport .countdown b { font-size:min(22vmin,9em); }
+body.host .lab-viewport .countdown span { font-size:1.2em; }
+body.host .lab-viewport .lesson-clip { min-width:355px; }
+@media(max-width:760px){
+  body.host .lab-viewport .lesson-script { grid-template-columns:minmax(0,1fr); grid-template-areas:"progress" "index" "caption"; gap:.28em; }
+  body.host .lab-viewport .lesson-index { flex-direction:row; }
+  body.host .lab-viewport .lesson-caption { font-size:1.05em; }
+  body.host .lab-viewport .lesson-picture { height:clamp(192px,31dvh,312px); }
+}
+body.host .lab-viewport .game { overflow-x:auto; }
+@media(max-width:900px) {
+  body.host .lab-viewport .game :is(.ip-cols,.sh-cols) { grid-template-columns:minmax(0,1fr); }
+  body.host .lab-viewport .game .sh-board { font-size:min(8vw,2.3em); }
+  body.host .lab-viewport .game .sh-table { flex-wrap:wrap; gap:.6em; }
+  body.host .lab-viewport .game .sh-seats { grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr)); }
+  body.host .lab-viewport .game .dp-duel { gap:.3em; }
+  body.host .lab-viewport .game .dp-duel .side { padding:.4em .22em; }
+  body.host .lab-viewport .game .dp-card { font-size:min(6vw,2em); }
+}
