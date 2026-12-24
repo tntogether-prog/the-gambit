@@ -4,10 +4,10 @@ import { guideFrames, dwell } from '../../../../ui/lesson.js';
 import { VIEWS } from '../../../../ui/views.js';
 import { esc, morph, left, tenths } from '../../../../ui/dom.js';
 
-import { auctionPanel, auctionDemo } from './auction.js';
+import { auctionPanel } from './auction.js';
 
 function sample(id, n, config) {
-  return id === 'time-auction' ? auctionDemo(config) : labels(id, config, VIEWS[id].rulesHtml?.(n, config) || '');
+  return labels(id, config, VIEWS[id].rulesHtml?.(n, config) || '');
 }
 
 const examples = new WeakMap();
@@ -133,7 +133,6 @@ export function drawLesson(root, id, players, config, frames, index, elapsedMs) 
       if (i !== f.demo) { page.remove(); continue; }
       page.classList.add('is-current');
       if (page.style.getPropertyValue('--demo-cycle')) page.style.setProperty('--demo-cycle', f.ms * pages.length + 'ms');
-      if (id === 'time-auction') page.insertAdjacentHTML('afterbegin', '<small class="clock-caution">설명용 예시 · 실제 입찰 중에는 시간 비공개</small>');
       page.querySelectorAll('.hid,.bw-tile.big,.gr-mine .gr-cup,.rr-card,.pb-demo-in,.db-hidden,.ip-card.back,.cj-hand,.bfr-scene > .demo-pulse .bfr-mark').forEach(el => {
         el.classList.add('lesson-secret');
         el.title = '예시에서만 표시 · 실전에서는 가려져요';
@@ -157,7 +156,7 @@ export function drawGame(root, id, players, config, view, now) {
   const pub = id === 'hit-stay' && view.phase === 'over' ? { ...view, semi:false } : view;
   const context = { me:null, now, name:pid => pid, local:{}, busy:false };
   const auction = id === 'time-auction' && pub.phase !== 'over' ? auctionPanel(pub, now) : null;
-  const html = auction?.html ?? labels(id, config, game.publicHtml(pub, context));
+  const html = labels(id, config, auction?.html ?? game.publicHtml(pub, context));
   morph(root, '<section class="game g-' + esc(id) + '">' + html + '</section>');
   tick(root, now);
   if (auction) return auction.line;

@@ -32,14 +32,14 @@ function instructions(config, detail) {
   const lines = [intro, ready];
   if (detail) {
     lines.push(
-      '누르는 동안 시계는 보이지 않습니다. 예고가 끝난 때부터 손을 뗄 때까지 내 시간이 줄어듭니다(남은 시간까지만). 낙찰받지 못해도 돌아오지 않습니다.',
+      '예고가 끝나면 공용 화면과 폰에서 같은 시계가 0.0초부터 올라갑니다. 손을 떼면 내 시간 차감은 멈추고 공통 시계는 경매가 끝날 때까지 갑니다. 낙찰에 실패해도 쓴 시간은 돌아오지 않습니다.',
       '연결이 끊겨 자동으로 멈추면, 누르던 사람은 재개 예고 때 다시 꾹 누르세요. 확인이 없으면 멈춘 순간까지 계산합니다.',
       '가장 오래 누른 한 사람이 표식 1개를 받습니다. 0.1초 미만은 버리고, 가장 긴 시간이 같으면 유찰입니다.',
-      '경매 뒤에는 낙찰자와 가장 긴 시간만 알려 줍니다. 누가 참여했는지와 각자 쓴 시간은 끝날 때까지 숨깁니다.',
+      '각 경매가 끝나면 낙찰자와 낙찰 시간만 알립니다. 유찰되면 시간은 알리지 않습니다. 참가자별 입찰 기록과 잔여 시간은 모든 경매가 끝난 뒤 공개합니다.',
       '아무도 참여하지 않으면 표식은 버립니다. 남은 시간이 0인 사람은 눌러도 낙찰받지 못합니다.',
     );
   } else {
-    lines.push('손을 뗄 때까지 시간이 줄고 시계는 보이지 않습니다. 가장 오래 누른 한 사람만 표식 1개를 받습니다.');
+    lines.push('공통 시계를 보며 손을 떼세요. 가장 오래 누른 한 명이 표식 1개를 받습니다. 낙찰자와 낙찰 시간만 알리고, 동률이면 유찰입니다.');
   }
   if (['main', 'revival'].includes(cfg.role)) {
     lines.push(`${cfg.rounds}번 뒤 표식이 많은 순입니다. 같으면 시간이 더 남은 사람이 앞서고, 남은 시간까지 같으면 공동 순위입니다.`);
@@ -235,14 +235,15 @@ export function standings(st) {
 
 export function publicView(st) {
   const over = st.phase === 'over';
-  // 경매마다 알리는 것은 낙찰자와 가장 긴 시간뿐이다. 누가 참여했는지와 각자 쓴 시간(bids)은 끝난 뒤에만 넣는다.
-  const hist = st.log.filter((e) => e.kind !== 'playoff').map((e) => ({ round: e.round, kind: e.kind, winner: e.winner, top: e.top }));
+  // 공통 시계에는 시작 시각만 필요하다. 손을 뗀 시각과 유찰된 입찰가는 중간 기록으로 전송하지 않는다.
+  const hist = st.log.filter(e => e.kind !== 'playoff').map(({round, kind, winner, top}) =>
+    kind === 'win' ? {round, kind, winner, top} : {round, kind, winner: null});
   return {
     role: st.cfg.role ?? null, phase: st.phase, round: st.round, rounds: st.cfg.rounds,
     hintOpen: !!hintOpen(st),
     until: st.phase === 'gap' ? st.until : null,
     deadline: st.phase === 'ready' ? st.startAt : null,
-    startAt: null,   // 경매 중의 시작 시각은 판정용 기록에만 둔다(QUESTIONS 57-가).
+    startAt: st.phase === 'run' ? st.startAt : null,
     players: st.pids.map((id) => ({ id, name: st.names[id], tokens: st.tokens[id] })),
     hist,
     playoff: st.playoff ? { ids: st.playoff.ids, sec: st.cfg.playoff / 10 } : null,

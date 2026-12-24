@@ -1966,14 +1966,15 @@ test('시간 경매: 매뉴얼 손계산 (최고 8.4초 동률이면 유찰이�
   assert.deepEqual(first.bids, { P1: 84, P2: 84, P3: 70 });
   assert.deepEqual(g.box.st.bal, { P1: 5916, P2: 5916, P3: 5930, P4: 6000 });         // 유찰이어도 세 시간은 각각 차감
   assert.deepEqual(Object.values(g.box.st.tokens), [0, 0, 0, 0]);
-  // 경매 뒤에 알리는 것은 낙찰자와 가장 긴 시간뿐이다
+  // 유찰에서는 가장 긴 시간도 공개하지 않는다. 실제 차감 내역은 위의 내부 장부에서 확인한다.
   const pub = ta.publicView(g.box.st);
-  assert.deepEqual(pub.hist, [{ round: 1, kind: 'tie', winner: null, top: 84 }]);
+  assert.deepEqual(pub.hist, [{ round: 1, kind: 'tie', winner: null }]);
   assert.ok(!JSON.stringify(pub).includes('bids') && !('bal' in pub) && pub.final === null);
   assert.deepEqual(ta.playerView(g.box.st, 'P1'), { holding: false, inPlayoff: true }); // 남은 시간은 본인에게도 주지 않는다
   // 20초 대 21초
   const second = g.auction({ P1: 20000, P2: 21000 });
   assert.deepEqual([second.kind, second.winner, second.top], ['win', 'P2', 210]);
+  assert.deepEqual(ta.publicView(g.box.st).hist[1], { round: 2, kind: 'win', winner: 'P2', top: 210 });
   assert.deepEqual([g.box.st.tokens.P1, g.box.st.tokens.P2, g.box.st.bal.P1, g.box.st.bal.P2], [0, 1, 5716, 5706]);
   // 하위 입찰끼리 같은 것은 유찰이 아니다
   const third = g.auction({ P1: 3000, P3: 3000, P4: 5000 });
@@ -2075,10 +2076,11 @@ test('시간 경매: 예고 중에 떼면 불참, 신호 뒤에는 못 누름, �
   assert.ok(!JSON.stringify(ta.publicView(g.box.st)).includes('held'));                // 누가 누르고 있는지는 공개 정보에 없다
   tick(ta, g.box, 'go1', start);
   assert.deepEqual([g.box.st.phase, g.box.st.in], ['run', ['P1']]);
-  assert.equal(ta.publicView(g.box.st).startAt, null);                                 // 입찰 중 흐른 시간을 공개하지 않는다
+  assert.equal(ta.publicView(g.box.st).startAt, start);                                // 공통 시계는 예고가 끝난 신호부터 잰다
   assert.equal(act(ta, g.box, 'P3', { t: 'down', r: 1 }, start + 500).ok, false);      // 신호 뒤에는 못 낀다
   // 일시정지 20초: 멈춘 시간은 누른 시간에 넣지 않는다
   ta.shiftTime(g.box.st, 20000);
+  assert.equal(ta.publicView(g.box.st).startAt, start + 20000);
   assert.equal(act(ta, g.box, 'P1', { t: 'up', r: 1 }, start + 20000 + 3250).ok, true);
   assert.deepEqual(g.box.st.log[0].bids, { P1: 32 });
   // 경매 사이의 대신 진행: 바로 예고로. 경매 도중의 대신 진행: 누르고 있는 사람이 지금 뗀 것으로 하고 닫는다
@@ -2105,6 +2107,8 @@ test('시간 경매: 무작위 자동 플레이(전체 3,000판), 표식은 19�
         assert.ok(s.bal[id] >= 0 && s.bal[id] <= 6000);
         assert.equal(6000 - s.bal[id], s.log.filter((e) => e.kind !== 'playoff').reduce((a, e) => a + (e.bids[id] || 0), 0));   // 차감액 = 누른 시간의 합
       }
+      assert.equal(pub.startAt, s.phase === 'run' ? s.startAt : null);
+      for (const e of pub.hist) assert.equal(Object.hasOwn(e, 'top'), e.kind === 'win');
       if (s.phase === 'over') return;
       assert.ok(pub.final === null && pub.out === null && !JSON.stringify(pub).includes('bids'));
       assert.deepEqual(Object.keys(ta.playerView(s, s.pids[0])).sort(), ['holding', 'inPlayoff']);

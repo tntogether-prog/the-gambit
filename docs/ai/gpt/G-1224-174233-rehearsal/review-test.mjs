@@ -55,7 +55,7 @@ for(const target of [180,150]){
     trials.push(s.total);
   }
   const avg=clock(trials.reduce((a,b)=>a+b,0)/trials.length);
-  assert.equal(avg,target===180?'3:02:54':'2:31:04');
+  assert.equal(avg,target===180?'3:02:53':'2:31:03');
   console.log(target+'분 목표 · 10회 평균 '+avg+' · 3시간 초과 '+trials.filter(t=>t>10800000).length+'회');
 }
 console.log('재생·시간 경매·대진판 변경·결승 연전·재편성·동점 사유·합계 검증 통과');
