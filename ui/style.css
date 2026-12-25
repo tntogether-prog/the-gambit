@@ -1913,3 +1913,16 @@ main.phone .phone-lesson { padding: .3em; min-width: 0; max-width: 100%; overflo
 
 /* 오늘 게임 짜기: 준비 시간 안내는 변경·저장 알림과 별개로 아래에 유지한다. */
 body.host .pl .sc-foot .pl-prep { display: block; flex: 1 1 100%; overflow: visible; -webkit-line-clamp: unset; }
+
+/* 허락받은 공용 화면의 리허설. 입장 설정은 실제 방의 QR 위치에만 둔다. */
+.rehearsal-bar { gap: .65em; flex-wrap: wrap; }
+.rehearsal-bar ~ .sc { min-height: calc(100dvh - 3.5em); }
+.rehearsal-bar a { color: var(--dim); font-size: .82em; }
+.rehearsal-bar b { font-variant-numeric: tabular-nums; }
+.rehearsal-bar select, .rehearsal-options select {
+  border-radius: .54em; padding: .4em .6em; border: 1px solid var(--line);
+  background: var(--panel2); color: var(--ink); font: inherit; font-size: .9em;
+}
+.rehearsal-options { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .45em 1.2em; }
+.rehearsal-options p, .rehearsal-options small { flex-basis: 100%; }
+.rehearsal-options small { color: var(--dim); font-size: .76em; }

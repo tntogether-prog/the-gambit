@@ -99,6 +99,7 @@ function mount(root, r, controls) {
   let released = !!r?.read;
   const follower = !host && sequence !== null;
   const player = playGuide(frames, {
+    clock: controls?.clock,
     initial: r?.scene, held: !!r?.held, follow: follower, read: released,
     voice: host && !released ? controls.voice : null,
     stop: host && !released ? controls.stop : null,

@@ -4,6 +4,8 @@ import { roundLine, seatLine } from './round-guide.js';
 import { revivalConfig } from '../core/revival.js';
 import { CONFIG } from '../config.js';
 import { rulesOf, GAMES } from '../core/registry.js';
+import { revivalGuideHtml } from './revival-guide.js';
+export { revivalCue } from './revival-guide.js';
 
 const game = id => GAMES.get(id).meta.name;
 const place = { main: '메인 매치', semi: '준결승', prison: '감옥동', death: '데스매치', final: '결승' };
@@ -88,7 +90,7 @@ export function revivalHtml(d, x) {
   const body = s.stage === 'done'
     ? '<p>부활한 사람 · ' + names(s.winners) + '</p><p>다음 라운드까지 ' + clock + '</p>'
     : s.stage === 'brief'
-      ? groupList + '<p>각 조 1위가 다시 들어와요. 공동 1위끼리 네모 세기 3판 2선승으로 부활자를 정해요. ' + (x.now < s.readUntil ? '설명 ' + timer(s.readUntil, x.now) : '작전 준비 ' + clock) + '</p>' + prep + explanations
+      ? groupList + '<p>각 조 1위가 다시 들어와요. 공동 1위끼리 네모 세기 3판 2선승으로 부활자를 정해요. ' + (x.now < s.readUntil ? '설명 ' + timer(s.readUntil, x.now) : '작전 준비 ' + clock) + '</p>' + prep + revivalGuideHtml(d, x.now) + explanations
       : '<p>참가 신청 ' + clock + ' · ' + joined.length + '명</p><p>신청한 사람 · ' + names(joined) + '</p>' + button;
   return '<section class="game"><h2>' + (s.stage === 'done' ? '부활전 결과' : '부활전 · ' + s.round.count + '명이 다시 들어와요') + '</h2>' + body +
     (d.issue ? '<p class="bad">' + esc(d.issue) + '</p>' : '') + '</section>';

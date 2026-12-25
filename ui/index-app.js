@@ -30,7 +30,7 @@ if (until > Date.now() && !params.has('code')) {
     <h1>바보 중에 젤 똑똑이</h1>
     <p><span class="pill ok">이 기기를 공용 화면으로 쓸 수 있습니다</span></p>
     <p class="hint">${far ? '잠금 없이 도는 시험 서버입니다' : `${when}까지 · 그 전에 관리자가 끊을 수 있습니다`}</p>
-    <div class="row"><a class="btn primary" href="host.html">공용 화면 열기</a></div>
+    <div class="row"><a class="btn primary" href="host.html">공용 화면 열기</a><a class="btn" href="host.html?rehearsal=1">공용 화면 리허설</a></div>
     <p class="hint"><a href="bots.html" style="color:inherit">연습 상대 들여보내기 (혼자 시험할 때)</a> · <a href="check.html" style="color:inherit">연결 점검</a></p>
     <p class="hint"><a href="index.html?code=1" style="color:inherit">코드 넣는 화면으로</a></p>
     <a class="foot-link" href="admin.html">관리자</a>`;
