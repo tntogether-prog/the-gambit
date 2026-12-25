@@ -855,7 +855,7 @@ function phaseHtml(pub, x) {
     const alive = pub.roster.filter((r) => !r.out).length;
     // 탈락 기록을 켜고 끄는 버튼은 명단 제목 옆에 둔다(아래 버튼 줄은 폰 너비에서 세 개가 한계다)
     const eveBtn = eve ? `<button class="btn small ghost" data-ask='${attr({ key: 'eveEnd' })}'>탈락 기록 끝내기</button>`
-      : `<button class="btn small" ${pub.roster.length ? '' : 'disabled'} ${pub.checkingRoster ? 'disabled' : ''} ${cmd('eve.start', {})} title="켜 두면 게임이 끝날 때마다 탈락한 사람과 순위가 이 방에 남고, 탈락한 사람은 다음 게임의 참가자에서 빠집니다">탈락 기록 시작</button>`;
+      : `<button class="btn small" ${pub.roster.length ? '' : 'disabled'} ${pub.checkingRoster ? 'disabled' : ''} ${cmd('eve.start', {})} title="켜 두면 게임이 끝날 때마다 탈락한 사람과 순위가 이 방에 남고, 탈락한 사람은 다음 게임의 참가자에서 빠집니다">${rehearsal ? '첫 게임부터 탈락한 사람 기록' : '탈락 기록 시작'}</button>`;
     // 게임을 하나라도 기록했으면 "오늘 결과 보기"로 스코어카드를 연다(공용 화면에서만. 폰에는 우승자가 정해졌을 때만 간다)
     const scBtn = eve && eve.n ? `<button class="btn small sc-open" data-act="sc-open" title="오늘 지금까지의 라운드별 결과, 특별상, 사람별 성적을 공용 화면에 띄웁니다">오늘 결과 보기</button>` : '';
     // 오늘 게임 짜기(QUESTIONS 55): 저장한 틀이 있으면 버튼 안에 "17명 · 8라운드"를 작게. 참가자가 없어도 열 수 있다(미리 짜 두기)
@@ -882,7 +882,7 @@ function phaseHtml(pub, x) {
     const eveTip = eve ? '<p class="hint lobby-tip">게임이 끝나면 탈락한 사람이 아래 칸으로 내려가고 다음 게임의 참가자에서 빠집니다. 더 떨어뜨리거나 되돌릴 때는 이름 옆의 <b>탈락</b>, <b>되살리기</b>를 두 번 누르세요.</p>' : '';
     const rosterNote = pub.checkingRoster ? '준비한 분을 확인하고 있습니다…'
       : pub.rosterLocked ? `오늘 참가 명단이 정해졌습니다. ${planCountNote(sp)}`
-      : pub.rosterLocked === false ? `준비 ${pub.roster.filter((r) => r.ready).length} / ${pub.roster.length}명 · 탈락 기록이나 첫 게임 설명이 시작되면 준비한 분만 오늘 참가합니다.` : '';
+      : pub.rosterLocked === false ? `준비 ${pub.roster.filter((r) => r.ready).length} / ${pub.roster.length}명 · ${rehearsal ? '탈락한 사람의 기록이나 첫 게임 설명을 시작하면' : '탈락 기록이나 첫 게임 설명이 시작되면'} 준비한 분만 오늘 참가합니다.` : '';
     const join = rehearsal ? rehearsal.lobby() : `<div class="join-box ${qr ? 'has-qr' : ''} ${eve ? 'compact' : ''}">${qr ? `<div class="join-qr" data-url="${esc(joinUrl())}">${qr}</div>` : ''}<div class="join-text"><p>${pub.rosterLocked ? '참가한 폰으로 다시 연결하세요' : '폰으로 들어오세요'}</p>${qr ? '<p class="hint">폰 카메라로 QR 코드를 찍거나, 방 코드를 넣으세요</p>' : ''}<p class="code xl">${esc(code)}</p><p class="url">${esc(joinUrl())}</p>${rehearsalLink}</div></div>`;
     const body = `<section class="lobby">${join}
       ${head}${dealerPreview}${pub.rosterLocked && !rehearsal ? '<p class="hint">지금 명단으로 계속할 수 있어요. 친구를 바꾸려면 새 방을 만들어 새 코드를 알려 주세요.</p>' : ''}${rosterNote ? `<p class="hint" role="status">${esc(rosterNote)}</p>` : ''}${rosterHtml(pub, { kick: true })}${eveTip}

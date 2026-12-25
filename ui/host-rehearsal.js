@@ -144,7 +144,7 @@ export async function openRehearsal(params, { render, toast, failed }) {
       '<label>가상 참가자 <select data-rehearsal="n">' + options(counts, n) + '</select></label>' +
       '<label>숙련도 <select data-rehearsal="profile">' + options(profiles, profile) + '</select></label>') +
       (speech.supported ? '<button class="btn small" data-rehearsal-action="voice-test">목소리 확인</button>' : '') +
-      '<p class="hint">' + (waiting === 'eve.start' ? '전원이 준비되면 탈락 기록을 시작합니다.' : waiting ? '전원이 준비되면 바로 추첨합니다.' :
+      '<p class="hint">' + (waiting === 'eve.start' ? '전원이 준비되면 첫 게임부터 탈락한 사람을 기록해요.' : waiting ? '전원이 준비되면 바로 추첨합니다.' :
         n < MIN_PLAYERS ? '2~4명은 게임 고르기에서 한 경기씩 진행합니다.' :
         planTip + ' 경기만 배속하면 설명과 결과는 정상 속도로 들을 수 있습니다.') +
       '</p><small>이 탭에서만 진행합니다. 인원·숙련도 변경이나 새로고침 시 처음부터 시작합니다.</small></div>';
