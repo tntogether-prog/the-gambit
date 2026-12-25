@@ -15,9 +15,9 @@ export const speech = {
   last: null,                 // 마지막으로 읽은 문장(점검용)
 };
 
-export function toggleSpeech() {
+export function toggleSpeech(remember = true) {
   speech.on = !speech.on;
-  store.set(speech.on ? 'on' : 'off');
+  if (remember) store.set(speech.on ? 'on' : 'off');
   if (!speech.on) stopReading();
   if (!speech.on && speech.supported) { try { window.speechSynthesis.cancel(); } catch { /* 무시 */ } }
   return speech.on;

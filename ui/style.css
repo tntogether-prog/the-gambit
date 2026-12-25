@@ -1911,5 +1911,57 @@ main.phone .phone-lesson { padding: .3em; min-width: 0; max-width: 100%; overflo
   100% { transform: translateY(-35%) rotateX(180deg); }
 }
 
+/* 부활전에는 일반 설명의 재생 조작 칸이 없다. 전용 세 줄로 제목·그림·대사를
+   각각 배치해 공용 화면의 lesson-script용 grid-area가 겹치지 않게 한다. */
+.lesson.revival-guide .showcase {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "index" "picture" "caption";
+  gap: .36em;
+  padding: .48em;
+  align-items: stretch;
+}
+.revival-guide .lesson-index {
+  grid-area: index;
+  flex-direction: row;
+  align-items: baseline;
+  min-width: 0;
+  padding-inline: .35em;
+}
+.revival-guide .lesson-picture {
+  grid-area: picture;
+  height: auto;
+  min-height: 6em;
+}
+.revival-guide .lesson-caption {
+  grid-area: caption;
+  min-height: 0;
+  padding: .15em .35em;
+}
+.revival-guide .lesson-track { width: 100%; min-width: 0; }
+.revival-guide .lesson-track b { max-width: 100%; overflow-wrap: anywhere; }
+/* 설명 중 명단과 휴식 띠, 하단의 대기실 버튼까지 한 화면에 넣는다. */
+body.host .stage.phase-setup:has(.revival-guide) { gap: .4em; padding-block: .45em 4.6em; }
+body.host .stage.phase-setup .game:has(.revival-guide) { gap: .36em; }
+body.host .revival-guide .lesson-index { flex-direction: row; align-items: baseline; }
+body.host .revival-guide .lesson-picture { height: auto; min-height: clamp(130px, 23dvh, 250px); }
+body.host .revival-guide .lesson-caption { font-size: 1.12em; }
+body:not(.host) .revival-guide .lesson-picture { height: auto; min-height: 6em; }
+/* 좁은 폰에서 줄이 접히면 앞의 화살표가 그림 바깥으로 나갈 수 있다. */
+body:not(.host) .revival-guide .lesson-track { gap: .35em; }
+body:not(.host) .revival-guide .lesson-track b + b::before { display: none; }
+
 /* 오늘 게임 짜기: 준비 시간 안내는 변경·저장 알림과 별개로 아래에 유지한다. */
 body.host .pl .sc-foot .pl-prep { display: block; flex: 1 1 100%; overflow: visible; -webkit-line-clamp: unset; }
+
+/* 허락받은 공용 화면의 리허설. 입장 설정은 실제 방의 QR 위치에만 둔다. */
+.rehearsal-bar { gap: .65em; flex-wrap: wrap; }
+.rehearsal-bar ~ .sc { min-height: calc(100dvh - 3.5em); }
+.rehearsal-bar a { color: var(--dim); font-size: .82em; }
+.rehearsal-bar b { font-variant-numeric: tabular-nums; }
+.rehearsal-bar select, .rehearsal-options select {
+  border-radius: .54em; padding: .4em .6em; border: 1px solid var(--line);
+  background: var(--panel2); color: var(--ink); font: inherit; font-size: .9em;
+}
+.rehearsal-options { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .45em 1.2em; }
+.rehearsal-options p, .rehearsal-options small { flex-basis: 100%; }
+.rehearsal-options small { color: var(--dim); font-size: .76em; }

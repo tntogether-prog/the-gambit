@@ -1,7 +1,7 @@
 // 공용 화면(호스트). 이 창이 방의 진행과 판정을 맡는다.
 
 import { guideView, presenter } from './presenter.js';
-import { preview, resumePreview, drawHtml, closingLines, resultBanner, revivalRestHtml, narration } from './dealer-view.js';
+import { preview, resumePreview, drawHtml, closingLines, resultBanner, revivalRestHtml, revivalCue, narration } from './dealer-view.js';
 import { primeSound, drawChime, stopChime } from './sound.js';
 import { lobbyOutIds } from '../core/roster.js';
 import { CONFIG } from '../config.js';
@@ -49,9 +49,54 @@ const LEGACY_HALT_KEY = 'gambit.host.halt';               // 12.13-1에서 쓰�
 const RUN_KEEP_MS = 30 * 86400000;                       // 이보다 오래된 방의 기록은 지운다
 const PAUSE_BEFORE_MS = 15000;                           // 허락이 끝나기 이만큼 전에 진행 중인 게임을 스스로 일시정지해 저장해 둔다
 
+const rehearsalLink = '<a class="btn small" href="host.html?rehearsal=1" target="_blank" rel="noopener">공용 화면 리허설</a>';
+let rehearsal = null;
+const fast = () => rehearsal && rehearsal.scale() !== 1;
+
+// 운영 방과 별개로, 서버가 확인한 공용 화면 허락의 만료·회수만 실제 시각으로 지켜본다.
+// 가상 시계로 24시간을 건너뛰어도 실제 허락 기간과 마지막 방은 그대로다.
+async function bootRehearsal(params, auth, grant) {
+  ui.stage = 'rehearsal-loading';
+  const { openRehearsal } = await import('./host-rehearsal.js');
+  const failed = err => {
+    ui.stage = 'rehearsal-error';
+    ui.error = err.message;
+    render();
+  };
+  rehearsal = await openRehearsal(params, { render, toast, failed });
+  conn = rehearsal.conn;
+  engine = rehearsal.engine;
+  code = rehearsal.code;
+  ui.stage = 'run';
+  ui.grant = null;
+  window.__engine = engine;
+  rehearsal.start();
+  if (grant.state === 'ok') {
+    let until = grant.until;
+    const check = () => {
+      if (until > auth.serverNow()) return;
+      clearInterval(timer);
+      ui.stage = 'ended';
+      store.del(GRANT_HINT);
+      rehearsal.close();
+      render();
+    };
+    const timer = setInterval(check, 1000);
+    auth.onValue(L.host(auth.uid), value => { until = value?.until || 0; check(); }, () => { until = 0; check(); });
+    check();
+  }
+  render();
+}
+
 let taking = false;                                       // 이 기기에서 다시 열기로 방을 이어받는 중(실패하면 그에 맞는 안내를 띄우려고)
 async function boot() {
   const params = new URLSearchParams(location.search);
+  if (params.has('rehearsal') && (params.get('rehearsal') !== '1' ||
+      ['room', 'key', 'take', 'go', 'new'].some(k => params.has(k)))) {
+    ui.stage = 'rehearsal-error';
+    ui.error = '리허설은 실제 방이나 일회용 코드와 함께 열 수 없습니다.';
+    return render();
+  }
   code = normalizeCode(params.get('room') || '');
   const key = normalizeCode(params.get('key') || '');         // 첫 화면에서 넣은 일회용 코드
   ui.saved = store.get('gambit.host.room');
@@ -79,6 +124,10 @@ async function boot() {
     }
     ui.grant = grant;                                            // 'legacy'는 서버에 옛 규칙이 게시되어 있는 동안만 나온다(그때는 서버도 막지 않는다)
     if (grant.state === 'ok') store.set(GRANT_HINT, String(grant.until));
+    if (params.has('rehearsal')) {
+      await bootRehearsal(params, conn, grant);
+      return;
+    }
     if (code && params.has('take')) {
       taking = true;
       // 관리자 화면의 "이 기기에서 다시 열기"(질문 47-아): 남의 기기가 만든 방을 이 기기가 이어받는다. 방의 호스트를 이 접속자로 바꾼다.
@@ -108,7 +157,7 @@ async function boot() {
     window.__engine = engine;                           // 점검용
   } catch (err) {
     console.error(err);
-    ui.stage = 'error';
+    ui.stage = params.has('rehearsal') ? 'rehearsal-error' : 'error';
     ui.error = err && err.code === 'PERMISSION_DENIED'
       ? (taking
         ? `${code} 방을 이 기기로 이어받지 못했습니다. 서버 규칙을 새로 게시했는지 확인하고, 관리자 화면에서 다시 눌러 주세요.`
@@ -148,7 +197,7 @@ function watchGrant() {
 let beatKey = null;
 function beat(force = false) {
   const pub = engine && engine.pub;
-  if (!pub || engine.yielded || engine.halted || ui.stage !== 'run') return;
+  if (rehearsal || !pub || engine.yielded || engine.halted || ui.stage !== 'run') return;
   const game = pub.game && GAMES.get(pub.game.id) ? GAMES.get(pub.game.id).meta.name : '';
   const key = `${pub.phase}|${game}`;
   if (!force && key === beatKey) return;
@@ -282,7 +331,7 @@ const btn = (label, type, payload, cls = '', off = false) => `<button class="btn
 function render() {
   ui.online = engine?.online || {};
   document.body.classList.toggle('is-paused', !!engine?.pub?.paused);
-  if (engine && engine.halted) noteRun();
+  if (!rehearsal && engine && engine.halted) noteRun();
   // 누른 버튼이 0.3초 뒤 실제로 적용될 때 안 됐으면(그사이 그 사람이 먼저 통과했거나 게임이 넘어감) 그 까닭을 띄운다(ChatGPT G-1213-235249 H1)
   const notes = engine && engine.takeNotices ? engine.takeNotices() : [];
   // 여러 건이면 한 건씩 5초 동안 차례로 띄운다(한 줄에 이어 붙이면 띠를 넘쳐 아래를 가렸다, G-1214-014811 3).
@@ -295,7 +344,8 @@ function render() {
 // 음성·자막이 마지막 장면에 도달하면 이 방의 이 안내에만 완료를 보낸다.
 // 끝나기 전에 설명을 다시 시작하거나 방을 떠나면 늦게 온 완료는 버린다.
 const syncGuide = presenter({
-  voice: sayAll, stop: stopReading,
+  get clock() { return rehearsal?.clock; },
+  voice: (...args) => rehearsal ? rehearsal.voice(...args) : sayAll(...args), stop: stopReading,
   scene(n, scene, held) {
     const owner = engine;
     setTimeout(() => {
@@ -316,7 +366,7 @@ const syncGuide = presenter({
   },
 });
 function readRules() {
-  const active = engine?.pub?.phase === 'rules' && !engine.halted && !engine.yielded;
+  const active = ui.stage === 'run' && engine?.pub?.phase === 'rules' && !engine.halted && !engine.yielded;
   syncGuide(active ? app : null, active ? engine.pub.rules : null);
 }
 
@@ -328,7 +378,10 @@ function announce() {
   const pub = engine && engine.pub;
   // 진행자가 바로 다음 추첨이나 대기실로 넘어가도 지난 경기의 다음 문장이 뒤늦게 들리지 않게 한다.
   if (closingKey && (pub?.phase !== 'result' || closingKey !== pub.game?.gid)) stopReading();
-  if (!pub || pub.paused || engine.yielded || engine.halted) return;
+  if (ui.stage !== 'run' || !pub || pub.paused || engine.yielded || engine.halted) return;
+  if (fast()) { stopChime(); return; }
+  const cue = revivalCue(pub, screenNow());
+  if (cue && speech.on && spokenKey !== cue.key) { spokenKey = cue.key; say(cue.text); }
   if (pub.phase !== 'setup' || !speech.on || !pub.dealer) stopChime();
   if (pub.phase === 'setup' && pub.dealer && !pub.dealer.issue && pub.dealer.order.length && pub.dealer.serial !== drawn) {
     drawn = pub.dealer.serial;
@@ -354,10 +407,11 @@ function announce() {
 }
 
 function html() {
-  if (ui.stage === 'boot' || ui.stage === 'connecting') return `<main class="center-page"><h1>바보 중에 젤 똑똑이</h1><p class="hint">공용 화면을 준비하는 중…</p>${ui.slow ? '<p class="hint bad">연결이 오래 걸립니다. 인터넷 연결을 확인해 주세요.</p>' : ''}</main>`;
+  if (ui.stage === 'rehearsal-error') return `<main class="center-page"><h1>리허설을 멈췄습니다</h1><p class="hint">${esc(ui.error)}</p><a class="btn" href="?rehearsal=1">다시 열기</a></main>`;
+  if (ui.stage === 'boot' || ui.stage === 'connecting' || ui.stage === 'rehearsal-loading') return `<main class="center-page"><h1>바보 중에 젤 똑똑이</h1><p class="hint">공용 화면을 준비하는 중…</p>${ui.slow ? '<p class="hint bad">연결이 오래 걸립니다. 인터넷 연결을 확인해 주세요.</p>' : ''}</main>`;
   if (ui.stage === 'choose') return `<main class="center-page"><h1>바보 중에 젤 똑똑이</h1>
     <p>이 브라우저에서 열었던 방 <b class="code">${esc(ui.saved)}</b> 이(가) 있습니다.</p>
-    <div class="row"><a class="btn primary" href="?room=${esc(ui.saved)}">이어서 열기</a><a class="btn" href="?new=1">새 방 만들기</a></div></main>`;
+    <div class="row"><a class="btn primary" href="?room=${esc(ui.saved)}">이어서 열기</a><a class="btn" href="?new=1">새 방 만들기</a>${rehearsalLink}</div></main>`;
   if (ui.stage === 'denied') return `<main class="center-page"><h1>들어갈 수 없습니다</h1><p>맞는 코드가 아니거나 이미 끝난 코드입니다.</p><a class="btn primary" href="index.html?code=1">코드 다시 넣기</a></main>`;
   if (ui.stage === 'ended') return `<main class="center-page"><h1>이 기기의 공용 화면 사용 기간이 끝났습니다</h1><p>관리자에게 새 코드를 받아 넣어 주세요.</p><a class="btn primary" href="index.html?code=1">코드 넣기</a></main>`;
   if (ui.stage === 'error') return `<main class="center-page"><h1>공용 화면을 열 수 없습니다</h1><p>${esc(ui.error)}</p><div class="row"><a class="btn primary" href="?new=1">새 방 만들기</a><a class="btn" href="index.html">처음으로</a></div></main>`;
@@ -375,7 +429,7 @@ function html() {
     `<span class="pill quiet" title="올린 판 표시">버전 ${BUILD}</span>`,
     ui.awake ? '' : `<span class="pill hot" title="화면 꺼짐 방지가 걸리지 않았습니다. 이 기기의 화면이 꺼지면 게임 진행이 멈추니, 기기 설정에서 화면 자동 꺼짐을 꺼 두세요.">화면 꺼짐 주의</span>`,
   ].join('');
-  const bar = `<header class="topbar"><span class="brand">바보 중에 젤 똑똑이</span><span class="room">방 코드 <b class="code">${esc(code)}</b></span>${ui.toast ? `<span class="bar-note" role="status">${esc(ui.toast)}</span>` : useNotice(engine.s.gb, nameOf, conn.serverNow()) || `<span class="url">${esc(joinUrl())}</span>`}<span class="grow"></span>${status}</header>`;
+  const bar = rehearsal ? rehearsal.bar() + (ui.toast ? `<div class="toast" role="status">${esc(ui.toast)}</div>` : '') : `<header class="topbar"><span class="brand">바보 중에 젤 똑똑이</span><span class="room">방 코드 <b class="code">${esc(code)}</b></span>${ui.toast ? `<span class="bar-note" role="status">${esc(ui.toast)}</span>` : useNotice(engine.s.gb, nameOf, conn.serverNow()) || `<span class="url">${esc(joinUrl())}</span>`}<span class="grow"></span>${status}</header>`;
   const saveLine = planSaveLine();
   const overlay = engine.yielded ? `<div class="overlay"><div class="panel center"><h2>이 창은 멈췄습니다</h2><p>같은 방의 공용 화면이 다른 창에서 열렸습니다.</p>${saveLine ? `<p class="plan-save-line">${esc(saveLine)}</p>` : ''}<a class="btn primary" href="?room=${esc(code)}">이 창에서 다시 맡기</a></div></div>` : '';
   const err = pub.err ? `<div class="banner bad">${esc(pub.err)} ${btn('닫기', 'error.clear', {}, 'small')}</div>` : '';
@@ -391,7 +445,7 @@ function html() {
   // 위쪽 띠가 없는 스코어카드 화면에서만 아래쪽에 띄운다.
   const toastHtml = ui.toast ? `<div class="toast">${esc(ui.toast)}</div>` : '';
   const card = scorecardScreen(pub);
-  if (card) return `${ended}${err}${card}${toastHtml}${overlay}`;      // 스코어카드는 위쪽 띠 없이 화면 전체에(스크린샷 한 장에 들어가게)
+  if (card) return `${rehearsal ? bar : ''}${ended}${err}${card}${toastHtml}${overlay}`;      // 스코어카드는 위쪽 띠 없이 화면 전체에(스크린샷 한 장에 들어가게)
   const plan = planScreen(pub);
   if (plan) return `${ended}${err}${plan}${toastHtml}${overlay}`;      // 오늘 게임 짜기도 위쪽 띠 없이 화면 전체에(세로 80%가 빈 스코어카드)
   return `${bar}${ended}${err}${grantWarn}${paused}<main class="stage phase-${pub.phase} ${engine.halted ? 'halted' : ''}">${revivalRestHtml(pub, x)}${phaseHtml(pub, x)}</main>${overlay}`;
@@ -763,6 +817,7 @@ function readyHtml(pub) {
 /** 규칙 안내에서 설명을 읽고 있는지. */
 function voiceState(pub) {
   if (!pub.rules) return '';
+  if (fast()) return '<span class="pill quiet">배속 중 자막</span>';
   if (!speech.supported) return '<span class="pill quiet">이 브라우저는 소리로 읽지 못합니다</span>';
   if (!speech.on) return '<span class="pill quiet">음성 안내 꺼짐</span>';
   if (!pub.rules.read) return `<span class="pill hot">🔊 설명 시간</span>`;
@@ -795,7 +850,7 @@ function phaseHtml(pub, x) {
   if (pub.phase === 'lobby') {
     const gb = engine.s.gb;
     if (gb?.show) return announcement(gb, nameOf, x.now, btn);
-    const qr = joinQr();
+    const qr = rehearsal ? '' : joinQr();
     const eve = pub.eve;
     const alive = pub.roster.filter((r) => !r.out).length;
     // 탈락 기록을 켜고 끄는 버튼은 명단 제목 옆에 둔다(아래 버튼 줄은 폰 너비에서 세 개가 한계다)
@@ -810,7 +865,9 @@ function phaseHtml(pub, x) {
     const restartReady = resume?.issue && engine.dealerRestartReady();
     const dealBtn = resume && !resume.issue
       ? btn(resume.step.kind === 'tiebreak' ? '동점 판정 이어서 하기' : label + '부터 이어서', 'dealer.resume', { serial: resume.serial }, 'primary')
-      : sp && (!resume || restartReady) ? btn('계획대로 자동 추첨', 'dealer.start', {}, 'primary', !!pub.checkingRoster || !pub.roster.length) : '';
+      : sp && (!resume || restartReady) ? rehearsal && !pub.rosterLocked
+        ? '<button class="btn primary" data-rehearsal-action="begin"' + (pub.checkingRoster ? ' disabled' : '') + '>리허설 시작</button>'
+        : btn('계획대로 자동 추첨', 'dealer.start', {}, 'primary', !!pub.checkingRoster || !pub.roster.length) : '';
     const dealerPreview = resume
       ? resumePreview(resume, nameOf) + (resume.issue
         ? restartReady
@@ -826,16 +883,20 @@ function phaseHtml(pub, x) {
     const rosterNote = pub.checkingRoster ? '준비한 분을 확인하고 있습니다…'
       : pub.rosterLocked ? `오늘 참가 명단이 정해졌습니다. ${planCountNote(sp)}`
       : pub.rosterLocked === false ? `준비 ${pub.roster.filter((r) => r.ready).length} / ${pub.roster.length}명 · 탈락 기록이나 첫 게임 설명이 시작되면 준비한 분만 오늘 참가합니다.` : '';
-    const body = `<section class="lobby"><div class="join-box ${qr ? 'has-qr' : ''} ${eve ? 'compact' : ''}">${qr ? `<div class="join-qr" data-url="${esc(joinUrl())}">${qr}</div>` : ''}<div class="join-text"><p>${pub.rosterLocked ? '참가한 폰으로 다시 연결하세요' : '폰으로 들어오세요'}</p>${qr ? '<p class="hint">폰 카메라로 QR 코드를 찍거나, 방 코드를 넣으세요</p>' : ''}<p class="code xl">${esc(code)}</p><p class="url">${esc(joinUrl())}</p></div></div>
-      ${head}${dealerPreview}${pub.rosterLocked ? '<p class="hint">지금 명단으로 계속할 수 있어요. 친구를 바꾸려면 새 방을 만들어 새 코드를 알려 주세요.</p>' : ''}${rosterNote ? `<p class="hint" role="status">${esc(rosterNote)}</p>` : ''}${rosterHtml(pub, { kick: true })}${eveTip}
-      ${pub.roster.length && !pub.sensed ? '<p class="hint lobby-tip">게임을 시작하기 전에 <b>시작 전 점검</b>에서 각자 폰의 경고음 볼륨과 진동을 맞춰 주세요.</p>' : ''}${eveLogHtml()}</section>`;
+    const join = rehearsal ? rehearsal.lobby() : `<div class="join-box ${qr ? 'has-qr' : ''} ${eve ? 'compact' : ''}">${qr ? `<div class="join-qr" data-url="${esc(joinUrl())}">${qr}</div>` : ''}<div class="join-text"><p>${pub.rosterLocked ? '참가한 폰으로 다시 연결하세요' : '폰으로 들어오세요'}</p>${qr ? '<p class="hint">폰 카메라로 QR 코드를 찍거나, 방 코드를 넣으세요</p>' : ''}<p class="code xl">${esc(code)}</p><p class="url">${esc(joinUrl())}</p>${rehearsalLink}</div></div>`;
+    const body = `<section class="lobby">${join}
+      ${head}${dealerPreview}${pub.rosterLocked && !rehearsal ? '<p class="hint">지금 명단으로 계속할 수 있어요. 친구를 바꾸려면 새 방을 만들어 새 코드를 알려 주세요.</p>' : ''}${rosterNote ? `<p class="hint" role="status">${esc(rosterNote)}</p>` : ''}${rosterHtml(pub, { kick: true })}${eveTip}
+      ${!rehearsal && pub.roster.length && !pub.sensed ? '<p class="hint lobby-tip">게임을 시작하기 전에 <b>시작 전 점검</b>에서 각자 폰의 경고음 볼륨과 진동을 맞춰 주세요.</p>' : ''}${eveLogHtml()}</section>`;
+    if (rehearsal?.waiting) return `<section class="lobby">${join}<h2>준비 ${pub.roster.filter(r => r.ready).length} / ${pub.roster.length}명</h2>${rosterHtml(pub)}</section>
+      <footer class="controls"><button class="btn" data-rehearsal-action="cancel">시작 취소</button></footer>`;
     if (ui.confirm && ui.confirm.key === 'eveEnd' && !eve) ui.confirm = null;
     if (ui.confirm && ui.confirm.key === 'eveEnd') {
       return `${body}
       <footer class="controls ask"><p class="ask-text"><b>탈락 기록을 끝낼까요?</b> 생존·탈락 표시와 지난 게임 기록${gb ? ', 갬빗' : ''}이 지워집니다. 참가자 명단은 그대로입니다.</p>${btn('취소', 'ui.cancel', {})}${btn('기록 끝내기', 'eve.end', {}, 'danger')}</footer>`;
     }
+    const practice = rehearsal ? '' : `<a class="btn ghost left" href="bots.html?room=${esc(code)}" target="_blank" rel="noopener" title="혼자 시험할 때 쓰는 연습 상대를 새 창에서 들여보냅니다">연습 상대<span class="wide"> (혼자 시험용)</span></a>`;
     return `${body}
-      <footer class="controls"><a class="btn ghost left" href="bots.html?room=${esc(code)}" target="_blank" rel="noopener" title="혼자 시험할 때 쓰는 연습 상대를 새 창에서 들여보냅니다">연습 상대<span class="wide"> (혼자 시험용)</span></a>${btn('시작 전 점검', 'check.open', {}, '', !pub.roster.length)}${newRoom}${btn('게임 고르기', 'setup.open', {}, sp ? '' : 'primary', !pub.roster.length)}${dealBtn}</footer>`;
+      <footer class="controls">${practice}${btn('시작 전 점검', 'check.open', {}, '', !pub.roster.length)}${rehearsal ? '' : newRoom}${btn('게임 고르기', 'setup.open', {}, sp ? '' : 'primary', !pub.roster.length)}${dealBtn}</footer>`;
   }
   if (pub.phase === 'check') {
     const secret = pub.check.secret, order = pub.check.order;
@@ -850,6 +911,7 @@ function phaseHtml(pub, x) {
       <footer class="controls">${btn('대기실로', 'check.close', {})}</footer>`;
   }
   if (pub.phase === 'setup') {
+    const awaitingBots = rehearsal && !pub.rosterLocked && pub.roster.some(r => !r.ready);
     if (pub.dealer?.step.kind === 'revive') return drawHtml(pub.dealer, x) +
       '<footer class="controls">' + btn('멈추고 대기실로', 'setup.close', {}) + '</footer>';
     if (pub.dealer) return drawHtml(pub.dealer, x) +
@@ -888,7 +950,7 @@ function phaseHtml(pub, x) {
       ${roleOptions(pub.setup, engine.s.gb, btn)}
       ${meta ? `<h2>참가자 고르기 <small>${picked.length}명 선택</small> ${btn(eve ? (revivePick ? '탈락자 전원' : '생존자 전원') : '전원', 'setup.all', {}, 'small')}${btn('비우기', 'setup.none', {}, 'small')}</h2>${rosterHtml(pub, { pickable: picked, revive: revivePick })}` : ''}
       ${problem ? `<p class="hint bad">${esc(problem)}</p>` : ''}</section>
-      <footer class="controls">${btn('취소', 'setup.close', {})}${btn(pub.checkingRoster ? '명단 확인 중…' : '규칙 안내로', 'setup.rules', {}, 'primary', !!problem || pub.checkingRoster)}</footer>`;
+      <footer class="controls">${btn('취소', 'setup.close', {})}${btn(pub.checkingRoster ? '명단 확인 중…' : awaitingBots ? '가상 참가자 준비 중…' : '규칙 안내로', 'setup.rules', {}, 'primary', !!problem || pub.checkingRoster || awaitingBots)}</footer>`;
   }
   if (pub.phase === 'rules') {
     if (['revivalGroup','tiebreak'].includes(pub.dealer?.step.kind)) return '<section class="game"><h2>' + esc(roundLine(pub.dealer.step)) + '</h2>' + (pub.dealer.step.kind === 'tiebreak' ? '<p>먼저 맞힌 사람 1점 · 먼저 두 번 맞히는 사람부터 순서가 정해져요. 아무도 못 맞힌 문제는 세지 않아요 · 갬빗 없음</p>' : '') + '<p>참가자 연결 확인 뒤 바로 시작합니다.</p></section>' +
@@ -914,15 +976,20 @@ function phaseHtml(pub, x) {
     const forward = auto && !d.rest ? btn(d.until ? '결과 더 보기' : '자동 진행 재개', 'dealer.hold', { serial: d.serial }) +
       btn(d.champion ? '오늘의 기록 보기' : '지금 추첨', 'dealer.advance', { serial: d.serial }, 'primary') : '';
     return `${resultBanner(pub, x)}<section class="game g-cols even">${resultHtml(pub.result, nameOf)}<div class="final g-${pub.game.id}">${view.publicHtml(pub.game.view, x)}</div></section>
-      <footer class="controls">${eveNoteHtml(auto)}${auto ? '' : newRoom}${btn(auto && !d.champion ? '멈추고 대기실로' : '대기실로', 'result.close', {}, auto ? '' : 'primary')}${forward}</footer>`;
+      <footer class="controls">${eveNoteHtml(auto)}${auto || rehearsal ? '' : newRoom}${btn(auto && !d.champion ? '멈추고 대기실로' : '대기실로', 'result.close', {}, auto ? '' : 'primary')}${forward}</footer>`;
   }
   return '';
 }
 
+app.addEventListener('change', ev => {
+  if (rehearsal && ev.target.dataset.rehearsal) rehearsal.change(ev.target);
+});
 app.addEventListener('click', (ev) => {
   primeSound();
   primeSpeech();                                                      // 브라우저는 화면을 누른 뒤에만 소리를 내게 한다
-  if (ev.target.closest('[data-act="voice"]')) { if (toggleSpeech() && !isReading()) say('음성 안내를 켰습니다.'); render(); return; }
+  const action = ev.target.closest('[data-rehearsal-action]');
+  if (rehearsal && action) return rehearsal.action(action.dataset.rehearsalAction);
+  if (ev.target.closest('[data-act="voice"]')) { if (toggleSpeech(!rehearsal) && !fast() && !isReading()) say('음성 안내를 켰습니다.'); render(); return; }
   const sc = ev.target.closest('[data-act^="sc-"]');                // 오늘의 스코어카드: 열기, 쪽 넘기기, 닫기(이 화면 안에서만 바뀐다)
   if (sc) {
     const kind = sc.getAttribute('data-act');
@@ -954,6 +1021,8 @@ app.addEventListener('click', (ev) => {
   ui.confirm = null;
   const { type, payload } = JSON.parse(el.getAttribute('data-cmd'));
   if (type === 'ui.cancel') return render();
+  if (rehearsal && type === 'eve.start' && !engine.pub.rosterLocked && engine.pub.roster.some(r => !r.ready))
+    return rehearsal.action('record');
   const result = engine.command(type, payload || {});
   if (!result.ok) toast(result.error || '실행하지 못했습니다');
   else { if (type === 'check.sense') say(SENSE_SPEECH); render(); }
@@ -963,7 +1032,7 @@ const remindHost = roundReminder('host', sec => {
   if (sec > 5) say(`숫자 제출 마감까지 ${sec}초 남았습니다.`);
 });
 startTicker(app, screenNow, () => render(), () => conn.serverNow(), ms => {
-  if (engine?.connected && !engine.halted && !engine.yielded) remindHost(code, engine.pub, ms);
+  if (!fast() && engine?.connected && !engine.halted && !engine.yielded) remindHost(code, engine.pub, ms);
 });
 keepAwake((on) => { if (ui.awake !== on) { ui.awake = on; render(); } });
 boot();
