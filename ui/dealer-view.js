@@ -81,7 +81,10 @@ export function revivalHtml(d, x) {
     ? '<button class="btn primary wide" data-act="revivalReady" ' + (x.busy ? 'disabled' : '') + '>' +
       (ready.includes(x.me) ? '준비 완료 (누르면 취소)' : '작전 준비 완료') + '</button>' : '';
   const groupList = groups.map((g,i) => '<p><b>' + (i+1) + '조 · ' + g.players.length + '명 · ' + esc(game(g.id)) + '</b> · ' + names(g.players) + '</p>').join('');
-  const explanations = [...new Set(groups.map(g => g.id))].map(id => {
+  // 장면이 진행되는 동안은 같은 내용의 긴 규칙 목록을 다시 보이지 않는다.
+  // 작전 준비와 안내를 재생할 수 없는 경우에는 기존 글 설명을 그대로 제공한다.
+  const guide = s.stage === 'brief' ? revivalGuideHtml(d, x.now) : '';
+  const explanations = guide ? '' : [...new Set(groups.map(g => g.id))].map(id => {
     const g = groups.find(row => row.id === id);
     const cfg = { ...CONFIG.games[id], ...revivalConfig(id), role: 'revival' };
     return '<section class="panel"><h3>' + esc(game(id)) + '</h3><ol class="rule-list">' +
@@ -90,7 +93,7 @@ export function revivalHtml(d, x) {
   const body = s.stage === 'done'
     ? '<p>부활한 사람 · ' + names(s.winners) + '</p><p>다음 라운드까지 ' + clock + '</p>'
     : s.stage === 'brief'
-      ? groupList + '<p>각 조 1위가 다시 들어와요. 공동 1위끼리 네모 세기 3판 2선승으로 부활자를 정해요. ' + (x.now < s.readUntil ? '설명 ' + timer(s.readUntil, x.now) : '작전 준비 ' + clock) + '</p>' + prep + revivalGuideHtml(d, x.now) + explanations
+      ? groupList + '<p>각 조 1위가 다시 들어와요. 공동 1위끼리 네모 세기 3판 2선승으로 부활자를 정해요. ' + (x.now < s.readUntil ? '설명 ' + timer(s.readUntil, x.now) : '작전 준비 ' + clock) + '</p>' + prep + guide + explanations
       : '<p>참가 신청 ' + clock + ' · ' + joined.length + '명</p><p>신청한 사람 · ' + names(joined) + '</p>' + button;
   return '<section class="game"><h2>' + (s.stage === 'done' ? '부활전 결과' : '부활전 · ' + s.round.count + '명이 다시 들어와요') + '</h2>' + body +
     (d.issue ? '<p class="bad">' + esc(d.issue) + '</p>' : '') + '</section>';

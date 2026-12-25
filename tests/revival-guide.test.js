@@ -27,13 +27,17 @@ test('부활전 · 무거운 13 두 조가 함께 60초 동안 같은 장면과 
     assert.match(html, /&lt;U0&gt;/);
     assert.ok(html.includes('data-until="' + (now + 7500) + '"'));
     assert.ok(html.includes(cue.text) && screen(p, now, 'U0').includes(cue.text));
-    assert.doesNotMatch(html, /data-act="revivalReady"|14라운드|하위 .*탈락/);
+    assert.match(html, /class="lesson revival-guide"/);
+    assert.doesNotMatch(html, /class="rule-list"|data-act="revivalReady"|14라운드|하위 .*탈락/);
+    assert.doesNotMatch(screen(p, now, 'U0'), /class="rule-list"/);
   }
   assert.equal(cues.size, 8);
   assert.match(revivalCue(p, at).text, /7라운드/);
   assert.match(revivalCue(p, step.readUntil - 1).text, /1위가 부활합니다.*네모 세기/);
   assert.equal(revivalCue(p, step.readUntil), null);
   assert.match(screen(p, step.readUntil, 'U0'), /작전 준비 완료/);
+  assert.match(screen(p, step.readUntil, 'U0'), /class="rule-list"/);
+  assert.doesNotMatch(screen(p, step.readUntil), /class="lesson revival-guide"/);
   assert.doesNotMatch(screen(p, step.readUntil, '관전자'), /data-act="revivalReady"/);
   assert.doesNotMatch(screen(p, p.dealer.until, 'U0'), /data-act="revivalReady"/);
 });
@@ -46,7 +50,8 @@ test('부활전 · 4명과 3명 조는 무거운 13 다음 시간 경매로 전�
   assert.match(revivalCue(p, second).text, /시간 경매.*120초.*12번/);
   const html = screen(p, second);
   assert.match(html, /2조 · 시간 경매/);
-  assert.doesNotMatch(html, /300초|600초|19번/);
+  assert.doesNotMatch(html, /class="rule-list"|300초|600초|19번/);
+  assert.equal((screen(p, step.readUntil).match(/class="rule-list"/g) || []).length, 2);
   const restored = JSON.parse(JSON.stringify(p));
   restored.dealer.at = second + 15000;
   const cue = revivalCue(restored, restored.dealer.at);
@@ -66,6 +71,7 @@ test('부활전 · 신청·일시정지·종료·다른 경기에는 설명을 �
   assert.equal(revivalCue(null, now), null);
   p.dealer.issue = '확인 중';
   assert.equal(revivalCue(p, now), null);
+  assert.match(screen(p, now), /class="rule-list"/); // 장면을 표시할 수 없어도 글 설명은 남긴다.
   delete p.dealer.issue;
   for (const stage of ['enroll', 'done']) {
     p.dealer.step.stage = stage;

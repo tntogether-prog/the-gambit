@@ -78,16 +78,16 @@ export function revivalGuideHtml(d, now) {
   const teams = d.step.groups.flatMap((g, i) => g.id === id ? [(i + 1) + '조'] : []).join(' · ');
   const graphic = parts.map((part, i) => `<b style="--part:${i}">${esc(part)}</b>`).join('');
   // startTicker가 장면 경계에 공용 화면과 폰을 다시 그린다. 설명 전체 시계는 따로 유지한다.
-  return `<div class="lesson" data-k="${esc(key)}">
+  return `<div class="lesson revival-guide" data-k="${esc(key)}">
     <section class="showcase" aria-label="부활전 설명">
-      <div class="lesson-index" style="padding:.5em .8em">
+      <div class="lesson-index">
         <strong>${teams} · ${esc(GAMES.get(id).meta.name)}</strong>
         <span>${esc(title)} · ${index + 1} / ${count}</span>
       </div>
-      <div class="lesson-picture combined" style="height:auto;min-height:6em">
+      <div class="lesson-picture combined">
         <div class="lesson-track">${graphic}</div>
       </div>
-      <p class="lesson-caption" style="padding:.6em .8em" aria-live="polite">${esc(text)}</p>
+      <p class="lesson-caption" aria-live="polite">${esc(text)}</p>
       <span hidden>${timer(until, now)}</span>
     </section>
   </div>`;
